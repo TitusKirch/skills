@@ -303,19 +303,32 @@ export function renderTable(groups: Group[]): string {
 
 // Parse the committed block semantically so oxfmt's column alignment and its
 // table-padding never trip the drift check. Headings and rows both matter —
-// a skill silently moving category has to register as drift.
+// a skill silently moving category has to register as drift — and so does the
+// paragraph under each heading: it is a category's description, rendered from
+// CATEGORIES, and one that is not compared keeps its old wording forever.
 export function parseTable(block: string): string[] {
   const tokens: string[] = [];
+  let awaitingDescription = false;
   for (const line of block.split('\n')) {
     const heading = line.match(/^###\s+(.*?)\s*$/);
     if (heading) {
       tokens.push(`h\t${heading[1]}`);
+      awaitingDescription = true;
       continue;
     }
     const row = line.match(
       /^\|\s*\[`([^`]+)`\]\(([^)]+)\)\s*\|\s*(.*?)\s*\|\s*$/
     );
-    if (row) tokens.push(`r\t${row[1]}\t${row[2]}\t${row[3]}`);
+    if (row) {
+      tokens.push(`r\t${row[1]}\t${row[2]}\t${row[3]}`);
+      continue;
+    }
+    const text = line.trim();
+    if (text.startsWith('|')) awaitingDescription = false;
+    else if (awaitingDescription && text && !text.startsWith('<!--')) {
+      tokens.push(`d\t${text}`);
+      awaitingDescription = false;
+    }
   }
   return tokens;
 }
@@ -323,6 +336,7 @@ export function parseTable(block: string): string[] {
 export function expectedTableTokens(groups: Group[]): string[] {
   return groups.flatMap((group) => [
     `h\t${group.title}`,
+    `d\t${group.description}`,
     ...group.skills.map(
       (s) => `r\t${s.name}\tskills/${s.path}/SKILL.md\t${s.summary}`
     )

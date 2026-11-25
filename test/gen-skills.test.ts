@@ -537,6 +537,21 @@ describe('the table is compared semantically, not byte for byte', () => {
 
     assert.notDeepEqual(parseTable(moved), expectedTableTokens(groups));
   });
+
+  test("a category's description changing is drift", () => {
+    // The paragraph under each heading is rendered too. Left out of the comparison, a
+    // reworded description never reached the README: the check stayed green on the old text.
+    const { root } = open();
+    const groups = byCategory(discoverSkills(paths(root)));
+    const first = groups[0];
+    assert.ok(first, 'the fixture has at least one populated category');
+    const reworded = renderTable(groups).replace(
+      first.description,
+      'A description nobody rendered.'
+    );
+
+    assert.notDeepEqual(parseTable(reworded), expectedTableTokens(groups));
+  });
 });
 
 describe('names every install path flattens into one directory', () => {
