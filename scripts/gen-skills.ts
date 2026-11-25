@@ -206,7 +206,7 @@ const CATEGORIES: Record<Category, { title: string; description: string }> = {
   docs: {
     title: 'Docs & READMEs',
     description:
-      'Generate and maintain project documentation, READMEs and terminal demos in the house style.'
+      'Generate and maintain project documentation, READMEs, agent instructions and terminal demos in the house style.'
   },
   meta: {
     title: 'Meta',

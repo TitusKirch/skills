@@ -19,7 +19,7 @@ skills/
 | :------- | :-------------------------------------------------------------------------- |
 | `repo/`  | Commits, pull requests, releases, dependency updates.                       |
 | `work/`  | Issues, the AI implement/review loops, session handoffs, session summaries. |
-| `docs/`  | Documentation, READMEs, terminal demos.                                     |
+| `docs/`  | Documentation, READMEs, agent instructions, terminal demos.                 |
 | `meta/`  | Configuring the skills themselves.                                          |
 
 Categories are a **display and navigation** device, not a namespace: a skill's `name` is still globally unique and unprefixed, and `pnpm skills:link` flattens them back into each of its destinations (`~/.claude/skills/` and `~/.agents/skills/`). Category membership comes from the filesystem; each category's title and description live in `CATEGORIES` in [`scripts/gen-skills.ts`](../scripts/gen-skills.ts) — adding a category means one entry there, or `pnpm skills:sync` fails loudly rather than silently dropping the folder.
@@ -98,6 +98,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`handoff`](work/handoff/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-contributing`](docs/write-contributing/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
+- [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`tldr`](work/tldr/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs` (owns no section of its own)

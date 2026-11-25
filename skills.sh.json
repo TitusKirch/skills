@@ -31,12 +31,13 @@
     },
     {
       "title": "Docs & READMEs",
-      "description": "Generate and maintain project documentation, READMEs and terminal demos in the house style.",
+      "description": "Generate and maintain project documentation, READMEs, agent instructions and terminal demos in the house style.",
       "skills": [
         "compact-readme",
         "prune-adrs",
         "vhs-demo",
         "write-adr",
+        "write-agent-instructions",
         "write-contributing",
         "write-docs",
         "write-readme"
