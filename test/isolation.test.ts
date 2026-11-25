@@ -118,7 +118,7 @@ const withForgeBlock = skillsWithTag('<skills-forge>');
  * detection, and a listed one that lost its block keeps the prose that promises it.
  */
 const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
-  base: ['repo/prune-comments', 'repo/update-deps'],
+  base: ['repo/maintain-repo', 'repo/prune-comments', 'repo/update-deps'],
   isolated: ['repo/merge-deps', 'work/work-implement', 'work/work-review']
 };
 
@@ -151,6 +151,7 @@ const PLAN_CARRIERS = [
   'meta/tituskirch-skills-config',
   'meta/validate-skills',
   'repo/atomic-commit',
+  'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -187,6 +188,7 @@ const PLAN_CARRIERS = [
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
   'meta/validate-skills',
+  'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -265,7 +267,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      22,
+      23,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -460,6 +462,11 @@ const authorityClass: Record<
   'repo/atomic-commit': {
     tier: 'none',
     reason: "the session's own working-tree diff — no third-party text"
+  },
+  'repo/maintain-repo': {
+    tier: 'none',
+    reason:
+      "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
   },
   'repo/pull-request': {
     tier: 'none',

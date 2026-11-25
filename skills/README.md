@@ -17,7 +17,7 @@ skills/
 
 | Category | Holds                                                                       |
 | :------- | :-------------------------------------------------------------------------- |
-| `repo/`  | Commits, pull requests, releases, dependency updates.                       |
+| `repo/`  | Commits, pull requests, releases, dependency updates, upkeep passes.        |
 | `work/`  | Issues, the AI implement/review loops, session handoffs, session summaries. |
 | `docs/`  | Documentation, READMEs, agent instructions, terminal demos.                 |
 | `meta/`  | Configuring the skills themselves.                                          |
@@ -96,6 +96,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`prune-branches`](repo/prune-branches/REFERENCE.md#config) — `language`, `pr.base`, `pruneBranches.*`
 - [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify` (owns no section of its own)
 - [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
+- [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`handoff`](work/handoff/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-contributing`](docs/write-contributing/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)

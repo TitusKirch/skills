@@ -196,7 +196,7 @@ const CATEGORIES: Record<Category, { title: string; description: string }> = {
   repo: {
     title: 'Repository & release',
     description:
-      "Commits, pull requests, releases and dependency updates — each driven by the repo's own conventions."
+      "Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions."
   },
   work: {
     title: 'Tracked work',

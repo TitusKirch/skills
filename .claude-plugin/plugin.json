@@ -11,6 +11,7 @@
   "license": "MIT",
   "skills": [
     "./skills/repo/atomic-commit",
+    "./skills/repo/maintain-repo",
     "./skills/repo/merge-deps",
     "./skills/repo/prune-branches",
     "./skills/repo/prune-comments",
