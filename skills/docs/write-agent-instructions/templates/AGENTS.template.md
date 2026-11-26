@@ -15,10 +15,10 @@ Nothing in the written file names an open item, a plan or a status.
 
 <!-- The gate first. Then only commands that need a note; a name that says it all gets no row. -->
 
-| Command              | Note                                                           |
-| :------------------- | :------------------------------------------------------------- |
-| `{{verify-command}}` | **The gate** — {{what it covers}}. Run before every push.      |
-| `{{command}}`        | {{the one thing an agent has to know before or after running}} |
+| Command              | Note                                                                                                                                                                                           |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{{verify-command}}` | **The gate** — {{what it covers}}{{; what CI checks beside it, where it checks more}}.{{ When it has to run — only where the repo shows it: a hook, the contributor guide, a required check.}} |
+| `{{command}}`        | {{the one thing an agent has to know before or after running}}                                                                                                                                 |
 
 <!-- Only where the repo shows a prohibition worth stating. -->
 

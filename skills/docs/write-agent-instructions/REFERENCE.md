@@ -22,39 +22,71 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 One row per fact the file may state. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it. Deriving a fact does not put it in the file — [What earns a line](SKILL.md#what-earns-a-line) decides that afterwards.
 
-| Fact                    | Owner → fallback                                                                                                      | Never                                                                |
-| :---------------------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
-| **Gate command**        | the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask              | the script's **body** in place of its name; a command in no manifest |
-| **Package manager**     | the committed lockfile → a `packageManager` pin                                                                       | `npm` because the manifest is a `package.json`                       |
-| **Commands with notes** | the manifest's scripts, a `Makefile`, a `justfile`, `composer.json` scripts — each read for what its name hides       | every script; a flag guessed from another tool                       |
-| **Single-test command** | the test runner's own config and the manifest's test script                                                           | a filter flag the runner does not have                               |
-| **Generated artifacts** | the generator's script and what it writes → `linguist-generated` in `.gitattributes` → a "do not edit" header         | a path assumed generated because it looks it                         |
-| **Base branch**         | `pr.base` in the config — stated only where it is set                                                                 | `main` by assumption; the branch the session happens to be on        |
-| **Commit convention**   | a commitlint config → the hook that runs it → the last ~50 commit subjects                                            | "Conventional Commits" out of habit                                  |
-| **Hooks**               | `.husky/` and the lint-staged config → another hook manager's config                                                  | a hook the repo does not install                                     |
-| **CI behaviour**        | the workflow files: triggers, path filters, draft conditions, required checks                                         | how CI behaved in another repo                                       |
-| **Runtime floor**       | `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix — stated only where a wrong version fails oddly | the version installed on this machine                                |
+| Fact                    | Owner → fallback                                                                                                      | Never                                                                                                        |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| **Gate command**        | the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask              | the script's **body** in place of its name; a command in no manifest; a call the manifest kind does not have |
+| **Package manager**     | the committed lockfile → a `packageManager` pin                                                                       | `npm` because the manifest is a `package.json`                                                               |
+| **Commands with notes** | the manifest's scripts, a `Makefile`, a `justfile`, `composer.json` scripts — each read for what its name hides       | every script; a flag guessed from another tool                                                               |
+| **Single-test command** | the test runner's own config and the manifest's test script                                                           | a filter flag the runner does not have                                                                       |
+| **Generated artifacts** | the generator's script and what it writes → `linguist-generated` in `.gitattributes` → a "do not edit" header         | a path assumed generated because it looks it                                                                 |
+| **Base branch**         | `pr.base` in the config — stated only where it is set                                                                 | `main` by assumption; the branch the session happens to be on                                                |
+| **Commit convention**   | a commitlint config → the hook that runs it → the last ~50 commit subjects                                            | "Conventional Commits" out of habit                                                                          |
+| **Hooks**               | `.husky/` and the lint-staged config → another hook manager's config                                                  | a hook the repo does not install                                                                             |
+| **CI behaviour**        | the workflow files: triggers, path filters, draft conditions, required checks                                         | how CI behaved in another repo                                                                               |
+| **Runtime floor**       | `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix — stated only where a wrong version fails oddly | the version installed on this machine                                                                        |
 
 **Where the config and a repo file disagree, the config wins** — it is the file the maintainer edited on purpose. Where two _files_ disagree, nothing wins: the run asks, with both candidates and their sources.
+
+**The gate's row states three things, each derived by itself** — never one from another:
+
+| What                 | Read from                                                                                         | Written as                                                                                                                                    |
+| :------------------- | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The command**      | the chain above                                                                                   | spelled the way its owner runs it ([below](#recipes)) — a `package.json` script is not a `Makefile` target, and Cargo has no scripts          |
+| **What it covers**   | what the command runs — the script's body, the target's recipe — **and** what CI runs beside it   | "tests only" where that is all it is. Where CI checks more than the command, the row names what: "CI also runs `make verify`: lint and build" |
+| **When it must run** | a pre-push hook, a line in the contributor guide, a required check — something the repo **shows** | only where shown. "Run before every push" is a rule, and a rule nothing in the repo backs is not written                                      |
+
+A `test` script the fallback found is a **partial check**, and the row says so; it is not promoted to "the gate" because it came first in the chain.
 
 ### Recipes
 
 All reads. Nothing here writes.
 
 ```sh
-# Every instruction file the repo carries, of any client, root and nested.
-git ls-files --cached --others --exclude-standard -- \
-  ':(glob)**/AGENTS.md' ':(glob)**/CLAUDE.md' ':(glob)**/GEMINI.md' \
+# instruction-inventory:begin
+# Every instruction file of any client, root and nested, with what git knows about it:
+#   <status> TAB <path> TAB <where it points, for a symlink>
+# tracked · untracked (in no commit, and not ignored) · ignored · above (outside the repo)
+set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
+  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
   .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  .cursorrules ':(glob).cursor/rules/**' ':(glob).claude/rules/**' \
-  .windsurfrules ':(glob).windsurf/rules/**' ':(glob).clinerules*'
+  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
+  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
+  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+{
+  git ls-files --cached -- "$@" | sed 's/^/tracked\t/'
+  git ls-files --others --exclude-standard -- "$@" | sed 's/^/untracked\t/'
+  git ls-files --others --ignored --exclude-standard -- "$@" | sed 's/^/ignored\t/'
+} | sort -t "$(printf '\t')" -k2 | while IFS="$(printf '\t')" read -r status path; do
+  if [ -L "$path" ]; then target=$(readlink "$path"); else target=; fi
+  printf '%s\t%s\t%s\n' "$status" "$path" "$target"
+done
+# Above the repo: a CLAUDE.md there counts for Claude Code as one in the repo does.
+dir=$(dirname "$(git rev-parse --show-toplevel)")
+while :; do
+  for name in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do
+    [ -e "$dir/$name" ] && printf 'above\t%s\t\n' "$dir/$name"
+  done
+  [ "$dir" = / ] && break
+  dir=$(dirname "$dir")
+done
+# instruction-inventory:end
 
-# Local files are ignored on purpose, so the listing above skips them. Ask by name.
-git ls-files --others --ignored --exclude-standard -- \
-  ':(glob)**/CLAUDE.local.md' ':(glob)**/AGENTS.override.md'
-
-# The budget is measured, before and after.
+# The budget is measured, before and after — and BEFORE the file exists, from the text
+# itself. Nothing is written to measure it.
 wc -w AGENTS.md
+wc -w <<'DRAFT'
+…the planned file, as the plan shows it…
+DRAFT
 
 # Gate command — the root key, then the script the manifest declares.
 # Take the script's KEY and prefix the package manager; never take its VALUE.
@@ -67,14 +99,16 @@ if [ -z "$verify" ]; then
   [ -n "$key" ] && [ -n "$pm" ] && verify="$pm run $key"
 fi
 
-# Candidates for "What never goes in" — words first, then phrases.
+# status-scan:begin
+# A search aid for "What never goes in": the wording of that table, and nothing more.
 grep -n -i -w -E 'todo|fixme|xxx|wip|tbd' AGENTS.md
-grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|coming soon|next steps|roadmap|planned|for now|temporar|currently|recently|\[ \]|noch nicht|vorläufig|geplant|in arbeit|demnächst' AGENTS.md
+grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|early stage|experimental|(may|might|will|subject to) change|for now|(is|are|being) migrat|coming soon|next steps|roadmap|planned|recently|\[ \]|noch nicht (final|fertig|stabil|abgeschlossen)|vorläufig|geplant|in arbeit|demnächst|experimentell|frühes stadium|kann sich (noch )?ändern|wird (gerade |derzeit )?migriert|kürzlich' AGENTS.md
+# status-scan:end
 ```
 
-**`$pm` is the package manager the lockfile names** — `pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn, `composer.lock` → composer, `Cargo.lock` → cargo. `<pm> run <key>` is always valid; write the shorthand `<pm> <key>` where the repo's own workflows type it that way.
+**`$pm` is the package manager the lockfile names** — `pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn, `composer.lock` → composer, `Cargo.lock` → cargo. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
-**The scan finds candidates, not verdicts.** "Use the currently checked-out branch" is a rule and stays; "the API is currently unstable" is a status and goes. Read each hit in its sentence — and read the whole file as well, because a status note needs none of these words ("we will revisit this", "this section is a draft").
+**The scan is an optional search aid, and it finds candidates, not verdicts.** It knows the wording of the table — "early stage", "may change", "is migrating" — and no more: a status note needs none of these words ("we will revisit this", "this section is a draft"), and a rule may hold one of them. "Use the currently checked-out branch" and "Temporary files go in `tmp/`" are rules, which is why `currently` and `temporary` are not on the list. So read each hit in its sentence, and read the whole file whether or not anything hit: what is measured is the file that results, not what the pattern caught.
 
 **A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops only the config resolution, which the [config section](#config) covers.
 
@@ -111,42 +145,68 @@ A trap is something the repo does that an agent would not guess from the file it
 
 ## Which files fold
 
-One file states the repo's rules; every other repo-wide instruction file is a second copy that drifts. What a migrate job does with each file it finds:
+One file states the repo's rules; every other repo-wide instruction file is a second copy that drifts. **But a file is also how one client finds its rules**, and deleting it changes what that client loads. So each file gets two answers: what happens to its **statements**, and what happens to the **file**.
 
-| File                                                                                                                                              | What happens                                                   | Why                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`, `.claude/CLAUDE.md`                                                                                                                  | **Fold, then delete**                                          | While either exists, Claude Code reads it **instead of** `AGENTS.md`, and a client that reads both gets every rule twice          |
-| `.cursorrules`, `.github/copilot-instructions.md`                                                                                                 | **Fold, then delete**                                          | Both clients read `AGENTS.md`; and a client that takes the first file it finds stops here and never reaches `AGENTS.md`           |
-| `GEMINI.md`                                                                                                                                       | **Fold, then delete** — the report names the setting           | Gemini CLI reads `AGENTS.md` only once its settings list it; until the user sets that, deleting this file leaves it with no rules |
-| A path-scoped rule — `.cursor/rules/*.mdc` with globs, `.claude/rules/*.md` with `paths`, `.github/instructions/*.instructions.md` with `applyTo` | **Stays**                                                      | Its scope is information `AGENTS.md` cannot carry. Report a statement in it that repeats the root file                            |
-| A local, uncommitted file — `CLAUDE.local.md`, `AGENTS.override.md`                                                                               | **Left alone** — not read into the file, not edited or deleted | It is one person's, and in no commit. Report it where it changes what a client loads (below)                                      |
-| A `CLAUDE.md` that is one import line or a symlink to `AGENTS.md`                                                                                 | **Reported**; removed only on its own yes                      | It is a pointer, not a copy (below)                                                                                               |
-| Any other client's file                                                                                                                           | **Left in place**, named in the gap report                     | Folding is safe only once that client is known to read `AGENTS.md` — check its documentation, never assume                        |
+| File                                                                                                                                                 | Its statements                                   | The file                                                                                                                                                                                      |
+| :--------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`, `.claude/CLAUDE.md` — tracked                                                                                                           | **Fold**                                         | **Deleted** where every Claude Code session in use reads `AGENTS.md` by itself; otherwise **one pointer line**, `@AGENTS.md` ([below](#the-pointer-that-may-stay))                            |
+| `.github/copilot-instructions.md` — tracked                                                                                                          | **Fold**                                         | **Deleted** only where every Copilot surface in use reads `AGENTS.md`. Chat in JetBrains, Visual Studio, Xcode, Eclipse and on github.com does not — there the file **stays**                 |
+| `GEMINI.md` — tracked                                                                                                                                | **Fold**                                         | **Deleted** where a committed `.gemini/settings.json` lists `AGENTS.md` under `context.fileName`; otherwise **one pointer line**, `@AGENTS.md` — Gemini CLI imports, and has rules either way |
+| `.cursorrules` — tracked                                                                                                                             | **Fold**                                         | **Deleted** where Cursor is the client that read it: it reads `AGENTS.md`. Named in the report where Zed is in use — it takes the first file it finds, and this one comes before `AGENTS.md`  |
+| A path-scoped rule — `.cursor/rules/**/*.mdc` with globs, `.claude/rules/*.md` with `paths`, `.github/instructions/*.instructions.md` with `applyTo` | **Stay** — report one that repeats the root file | **Stays.** Its scope is information `AGENTS.md` cannot carry                                                                                                                                  |
+| `AGENTS.override.md` — **tracked**                                                                                                                   | **Reported**, not folded                         | **Stays, and is named first in the report**: while it exists, Codex reads it **instead of** the `AGENTS.md` beside it, for everyone who clones the repo. Removing it is a decision to ask for |
+| A file in **no commit** — untracked or ignored: `CLAUDE.local.md`, an `AGENTS.override.md` nobody committed, a `CLAUDE.md` that was never added      | **Not folded** — its content is one person's     | **Left alone.** Deleted only on a yes that names it: git cannot bring it back. Report it where it changes what a client loads ([below](#a-file-can-switch-the-root-file-off))                 |
+| A `CLAUDE.md` **above the repo**                                                                                                                     | **Not read**                                     | **Not this repo's.** Reported: while it exists, Claude Code does not read this repo's `AGENTS.md` by default                                                                                  |
+| A `CLAUDE.md` that is one import line, or a symlink **to** `AGENTS.md`                                                                               | Nothing to fold                                  | **A pointer, not a copy.** Stays where a client needs it; removed only on its own yes                                                                                                         |
+| `AGENTS.md` that is a symlink **to** `CLAUDE.md` (or another client's file)                                                                          | **Fold** the target's                            | The link is replaced by a real `AGENTS.md` holding the result — **before** the target is touched, so no step leaves a link pointing at nothing                                                |
+| Any other client's file, and any name not in this table — `.rules`, `AGENT.md`, `.clinerules`, `.windsurfrules`                                      | **Not folded**                                   | **Left in place**, named in the gap report. An unknown name is not a deletion order                                                                                                           |
+
+**Whose file it is comes from git, not from its name.** The [inventory](#recipes) says for each file whether it is tracked, untracked, ignored, a link and where to, or above the repo — and the row follows from that: an `AGENTS.override.md` is a shared file in one repo and a private one in the next, and a `CLAUDE.md` nobody ever committed is as unrecoverable as a `CLAUDE.local.md`. Where that cannot be settled — a file modified but never staged, a link whose target is outside the repo — the file is held and asked about.
 
 **Folding is classifying.** Nothing is copied across wholesale: every statement of a folding file goes through [What earns a line](SKILL.md#what-earns-a-line) and [What never goes in](SKILL.md#what-never-goes-in), and the plan lists what does not come along. A file is deleted only when each of its statements has a place in the plan — kept, dropped with a reason, or held.
 
+**A file is deleted only where the loading is shown.** "Shown" is one of three things: the request names the clients and surfaces in use; a committed client configuration settles it (`.gemini/settings.json`, a `.claude/settings.json` that sets _Project instructions_); or the user answers the plan's question. A client being on the [table](#clients) with a "yes" is not that — the table says what a client **can** read, not which surface of it this team opens. **Not shown → the file stays or becomes a pointer**, and the plan says so in the file's line.
+
 **A folded file is removed with `rm`, and the deletion is left unstaged** — staging belongs to the commit, which is not this skill's. The command is deliberately not pre-approved: it is the one step here that removes something, so it asks.
 
-**A file's own syntax does not come along.** A `@path` import, a frontmatter block, a client's XML tag: the statement behind it is folded as plain Markdown, or as a relative link to the file the import named.
+**An import is settled by name, not by syntax.** A `@path` import pulls another file's text into every session. The plan says for each one:
 
-**The one pointer that may stay.** The default is one file and no `CLAUDE.md`. Claude Code reads `AGENTS.md` by itself from v2.1.277; an older version, and some restricted setups, cannot. Where the user says such a session has to be served, `CLAUDE.md` stays as exactly one line — `@AGENTS.md` — which imports the file instead of copying it. Anything more than that line makes it a second file again.
+- **taken over** — the imported file is read, and its rules are classified into `AGENTS.md` like any other statement. This is the default: a session knows afterwards what it knew before.
+- **linked, loads no longer** — the import becomes a relative link, and the rule behind it is from then on something an agent has to open a file to find. Offered only as a choice, and taken only on a yes for that import.
 
-**A local file can switch the root file off.** While a `CLAUDE.local.md` exists, Claude Code does not read `AGENTS.md` in that checkout by default. This skill does not touch it; it reports it, together with the way out: the client's _Project instructions_ setting, which can load both.
+An import chain is followed to its end (Claude Code resolves up to four hops), and an import whose target is missing is reported, not carried across as a dead link. Frontmatter and a client's XML tags do not come along either way: the statement behind them is folded as plain Markdown.
+
+### The pointer that may stay
+
+The default is one file. A client's own file stays as **exactly one line** — `@AGENTS.md` — where that client imports and would otherwise load nothing or something else:
+
+- **Claude Code** reads `AGENTS.md` by itself from v2.1.277, and until v2.1.281 not in every session (Bedrock, telemetry off). An older or restricted session needs the pointer. So does a repo that relies on an **`InstructionsLoaded` hook**: the hook fires for a `CLAUDE.md` and for what it imports, and does not fire for an `AGENTS.md` read directly — deleting `CLAUDE.md` there silently switches the hook off.
+- **Gemini CLI** reads `GEMINI.md` unless its settings list another name. A `GEMINI.md` of one import line keeps it loading the shared file without a setting.
+
+Anything more than that line makes it a second file again.
+
+### A file can switch the root file off
+
+- While a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` exists **in the working directory or any directory above it**, Claude Code does not read `AGENTS.md` by default. That includes one above the repo, which no migrate job can remove. The way out is the client's _Project instructions_ setting, which loads both.
+- While an `AGENTS.override.md` exists in a directory, Codex reads it there **instead of** `AGENTS.md`.
+
+This skill touches neither; it reports each, with what it switches off and for whom.
 
 ## Clients
 
-What each client's own documentation says about `AGENTS.md`. **Documented behaviour, not something this skill tests** — a client changes faster than this table does, and its own page is the authority.
+What each client's own documentation says about `AGENTS.md` — **checked against the linked pages on 2026-11-26**. Documented behaviour, not something this skill tests: a client changes faster than this table does, and its own page is the authority. A row older than a few months is a reason to open the page, not to trust the row.
 
-| Client         | Reads `AGENTS.md`                                                                                                                     | Worth knowing                                                                                                                                                                                               |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code    | From v2.1.277 — by default only while no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or above | Its _Project instructions_ setting can load both ([memory](https://code.claude.com/docs/en/memory))                                                                                                         |
-| Codex          | Yes — from the repo root down to the working directory, one file per directory                                                        | All its instruction files together are cut off at 32 KiB by default ([AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md))                                                               |
-| Cursor         | Yes — in the project root and in subdirectories                                                                                       | A nested file is combined with its parents; the more specific one takes precedence ([rules](https://cursor.com/docs/context/rules))                                                                         |
-| OpenCode       | Yes                                                                                                                                   | In a directory without an `AGENTS.md` it reads a `CLAUDE.md` instead; files are combined, conflicts not resolved ([rules](https://opencode.ai/docs/rules/))                                                 |
-| GitHub Copilot | Yes — beside `.github/copilot-instructions.md`                                                                                        | In VS Code the root file is on by default; nested files need an experimental setting ([instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions)) |
-| Gemini CLI     | Only once `context.fileName` in its settings lists `AGENTS.md`                                                                        | Its default file is `GEMINI.md` ([context files](https://geminicli.com/docs/cli/gemini-md/))                                                                                                                |
-| Zed            | Yes — but it uses the **first** file it finds, and `.cursorrules` and `.github/copilot-instructions.md` come before `AGENTS.md`       | One more reason a folded file is deleted ([instructions](https://zed.dev/docs/ai/instructions))                                                                                                             |
-| Aider          | Only once `read: AGENTS.md` is in `.aider.conf.yml`                                                                                   | Named in the format's own FAQ ([agents.md](https://agents.md))                                                                                                                                              |
+| Client         | Reads `AGENTS.md`                                                                                                                                                                                                                                      | Worth knowing                                                                                                                                                                                                                                                                            |
+| :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code    | From v2.1.277 (every session from v2.1.281) — by default only while no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the working directory **or above it**                                                                             | Its _Project instructions_ setting can load both. `InstructionsLoaded` hooks fire for `CLAUDE.md` and its imports, not for `AGENTS.md` ([memory](https://code.claude.com/docs/en/memory))                                                                                                |
+| Codex          | Yes — from the repo root down to the working directory, one file per directory                                                                                                                                                                         | In a directory with an `AGENTS.override.md` that file is read **instead**. All files together are cut off at 32 KiB by default ([AGENTS.md guide](https://learn.chatgpt.com/docs/agent-configuration/agents-md))                                                                         |
+| Cursor         | Yes — in the project root and in subdirectories                                                                                                                                                                                                        | Project rules live in `.cursor/rules`, folders allowed, and only as `.mdc` — a plain `.md` there is ignored ([rules](https://cursor.com/docs/context/rules))                                                                                                                             |
+| OpenCode       | Yes                                                                                                                                                                                                                                                    | Falls back to `CLAUDE.md` where there is no `AGENTS.md` — **per directory from v2**; v1 stopped at the first name found anywhere up the tree, so a root `AGENTS.md` hid a nested `CLAUDE.md` ([rules](https://opencode.ai/docs/rules/), [v1 → v2](https://opencode.ai/docs/migrate-v1/)) |
+| GitHub Copilot | **By surface.** Yes: chat in VS Code, the cloud agent (github.com, VS Code, JetBrains, Xcode, Eclipse), code review on github.com, Copilot CLI. **No**: chat on github.com, chat in Visual Studio, JetBrains, Xcode and Eclipse, code review in an IDE | `.github/copilot-instructions.md` is read on every one of those surfaces except code review in Eclipse ([support matrix](https://docs.github.com/en/copilot/reference/custom-instructions-support))                                                                                      |
+| … in VS Code   | The root file where `chat.useAgentsMdFile` is on; nested files need `chat.useNestedAgentsMdFiles`, experimental and off by default                                                                                                                     | That is the local harness, announced for removal in February 2027; the Copilot harness finds the file at the root and on the way to the working directory ([reference](https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference))                               |
+| Gemini CLI     | Only once `context.fileName` in its `settings.json` lists `AGENTS.md`                                                                                                                                                                                  | Its default file is `GEMINI.md`, which can import another file with `@file.md`. Its page announces a successor, Antigravity CLI, for some accounts ([context files](https://geminicli.com/docs/cli/gemini-md/))                                                                          |
+| Zed            | Yes — but it uses the **first** file it finds: `.rules`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `AGENT.md`, then `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`                                                    | A kept `.github/copilot-instructions.md` hides `AGENTS.md` from Zed — say so where both clients are in use ([instructions](https://zed.dev/docs/ai/instructions))                                                                                                                        |
+| Aider          | Only when told to read it: `/read AGENTS.md` in the chat, `--read AGENTS.md` on the command line, or `read: AGENTS.md` in `.aider.conf.yml`                                                                                                            | Its page documents the mechanism for any conventions file and does not name `AGENTS.md` ([conventions](https://aider.chat/docs/usage/conventions.html))                                                                                                                                  |
 
 Three things follow for the file itself:
 
@@ -154,7 +214,7 @@ Three things follow for the file itself:
 - **Plain Markdown is the common subset.** An `@path` import is expanded by some clients and passed on as text by others, so a rule behind an import reaches only some agents.
 - **No documented limit comes near the [budget](SKILL.md#budget).** The budget is about what a line costs on every run, not about what a client can load.
 
-**A client missing from the table is not assumed either way.** Leave its file in place and name it in the gap report.
+**A client or a surface missing from the table is not assumed either way.** Leave its file in place and name it in the gap report.
 
 ## Why so little
 
