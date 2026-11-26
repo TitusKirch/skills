@@ -113,12 +113,27 @@ Automation opens the rollup PR; the skill **finds** it. It undrafts and merges i
 The reference shape is a workflow on push to `head` that opens a **draft** `base ← head` PR. Because such a repo's CI typically skips drafts, the draft has **no checks at all** — undrafting is what starts them:
 
 ```bash
-gh pr list --base "$base" --head "$head" --state open --json number,isDraft,author,title
+# `--head` matches a FORK's branch of the same name too, so the repository is checked, and
+# the answer has to be exactly one pull request: none is "report and stop", two is ambiguous.
+found=$(gh pr list --base "$base" --head "$head" --state open --limit 100 \
+  --json number,isDraft,isCrossRepository,author,title \
+  --jq '[.[] | select(.isCrossRepository | not)]') || exit 1
+test "$(printf '%s' "$found" | jq 'length')" = 1 || exit 1
+n=$(printf '%s' "$found" | jq -r '.[0].number')
 gh pr ready "$n"                 # starts CI where checks skip drafts
 # Capture the full head before collecting this promotion's evidence; record it in the plan.
 assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1
 test -n "$assessed_head" || exit 1
 gh pr checks "$n" --watch || exit 1   # bounded by release.timeout
+# --watch follows the checks registered when it starts. A workflow that had not registered
+# its run yet is simply not in that list — so name the workflows this base runs for a pull
+# request first ($expected, one per line), and require a passing pull-request row from each.
+rows=$(gh pr checks "$n" --json workflow,event,bucket) || exit 1
+printf '%s' "$rows" | jq -e --arg expected "$expected" '
+  ($expected | split("\n") | map(select(length > 0))) as $want
+  | map(select((.event // "") | startswith("pull_request"))) as $own
+  | all($want[]; . as $w | any($own[]; .workflow == $w and .bucket == "pass"))
+    and all($own[]; .bucket == "pass" or .bucket == "skipping")' >/dev/null || exit 1
 test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" || exit 1
 # After validating this head and obtaining confirmation for its recorded SHA:
 test -n "$assessed_head" || exit 1
@@ -220,10 +235,34 @@ git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
 **Find the release PR** (poll until found or `release.timeout` elapses, ~20s apart):
 
 ```bash
-gh pr list --base "$base" --state open \
-  --json number,headRefName,labels,author,title \
-  --jq '.[] | select(.headRefName | startswith("release-please--"))'
+# The whole list, not its first page: without --limit the answer stops at 30 rows. A fork can
+# carry a `release-please--*` branch too, so the repository is part of the match.
+gh pr list --base "$base" --state open --limit 1000 \
+  --json number,headRefName,isCrossRepository,labels,author,title \
+  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("release-please--")))]'
 ```
+
+**Exactly one, or stop.** None → keep polling. Two or more → not a choice this skill makes: report them and stop. A read that fails is neither.
+
+**Then bind it, before anything is read off it or done to it** — the un-draft, a check read, the merge:
+
+```bash
+# Who opened it, by the id that does not change. `gh pr view --json author` carries no id.
+gh api "repos/{owner}/{repo}/pulls/$n" --jq '.user | "\(.id) \(.login) \(.type)"'
+# Who opened the last release this repo shipped into this base.
+gh pr list --base "$base" --state merged --limit 30 --json number,headRefName,mergedAt \
+  --jq '[.[] | select(.headRefName | startswith("release-please--"))] | sort_by(.mergedAt) | last | .number'
+
+# What it changes — every path, not the first page of them.
+gh pr view "$n" --json files --jq '.files[].path'
+```
+
+| It must be                         | Read from                                                                                                                                                                                                                                        |
+| :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **in this repository**             | `isCrossRepository` is false                                                                                                                                                                                                                     |
+| **release-please's**               | head `release-please--*`, label `autorelease: pending`                                                                                                                                                                                           |
+| **opened by the release identity** | its `user.id` is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing                                                         |
+| **nothing but a release**          | every changed path is one release-please writes here: `.release-please-manifest.json`, a package's changelog, the version file of its release type, or an `extra-files` entry of `release-please-config.json`. Any other path → stop and name it |
 
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer:
 
@@ -265,11 +304,12 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 
 The skill **gathers**; the human **decides**. Every box is a fact to show in the plan, not a gate to auto-clear:
 
-| Check     | Fact to show                                                                         |
-| :-------- | :----------------------------------------------------------------------------------- |
-| Identity  | head is `release-please--*`, label `autorelease: pending`, author is the release app |
-| Checks    | every required check green (`gh pr checks`)                                          |
-| Bump      | manifest diff vs. `base`, and the commit types since the last tag that justify it    |
-| Changelog | `CHANGELOG.md` diff non-empty, entries match those commits                           |
+| Check     | Fact to show                                                                                                                                                                                    |
+| :-------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity  | this repository, head `release-please--*`, label `autorelease: pending`, opened by the release identity (matched on `user.id`), exactly one such PR                                             |
+| Scope     | every changed path is one release-please writes — manifest, changelog, version file, `extra-files`; any other path is named and stops the run                                                   |
+| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count |
+| Bump      | manifest diff vs. `base`, and the commit types since the last tag that justify it                                                                                                               |
+| Changelog | `CHANGELOG.md` diff non-empty, entries match those commits                                                                                                                                      |
 
 Any mismatch — a bump the commits don't justify, an empty changelog, a red or missing check — is **reported, never merged around**.

@@ -65,8 +65,9 @@ Already open before step 2? Expected — release-please updates its existing PR 
 
 Never merge on a heuristic. Record the PR’s full head SHA and target identity before collecting evidence; re-read them afterwards and stop if they changed. The diff and checks must describe that head. Show the recorded SHA with the plan and confirmation ([recipe](REFERENCE.md#gh-recipes)). Collect and show:
 
-- **It is release-please's PR** — `release-please--*` head, `autorelease: pending`, authored by the release app. Anything else → not this skill's PR; stop.
-- **Checks** — `gh pr checks <n>`; every required check green.
+- **It is release-please's PR, and the only one** — in this repository (never a fork's), `release-please--*` head, `autorelease: pending`, opened by the release identity matched on its **id**, and exactly one such PR into `base`. Anything else, or two of them → not this skill's PR; stop.
+- **It changes nothing but the release** — every changed path is one release-please writes: the manifest, a changelog, a version file, an `extra-files` entry. Any other path is named and stops the run ([recipe](REFERENCE.md#gh-recipes)).
+- **Checks** — `gh pr checks <n>`; every workflow this base runs for a pull request has **reported** and is green. One passing row is not that: a workflow that has not registered its run yet is missing, not passed, and a push run's green on the same commit says nothing about the pull request ([recipe](REFERENCE.md#gh-recipes)).
 - **The bump** — the version in the PR's `.release-please-manifest.json` diff against the one on `base`, and whether it follows the commits since the last tag (`feat` → minor, `fix` → patch; `bump-minor-pre-major` holds a breaking change to a minor pre-1.0).
 - **The changelog** — the `CHANGELOG.md` diff is non-empty and its entries match those same commits.
 
