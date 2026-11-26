@@ -33,19 +33,25 @@ base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base
 # Unset → ask, and name what the remote has; do not pick.
 git rev-parse --verify --quiet "refs/remotes/origin/$base" >/dev/null || echo "no origin/$base"
 
-# The tree is clean: this prints nothing.
-git status --porcelain
+# The tree is clean: this prints nothing. --no-optional-locks keeps the read a read: a plain
+# `git status` refreshes the index's stat cache, and this skill writes nothing.
+git --no-optional-locks status --porcelain
 
 # The session is on that branch.
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$base" ] || echo "not on $base"
 
+# The base branch tracks origin/<base>. The two reads below are spelled against @{upstream},
+# which is what lets each be the same command string on every repo.
+[ "$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null)" = "origin/$base" ] || echo "$base does not track origin/$base"
+
 # Level with the remote. Prints "<behind> <ahead>".
 git fetch origin "$base"
-git rev-list --left-right --count "origin/$base...HEAD"
+git rev-list --left-right --count @{upstream}...HEAD
 
-# After a step: the commits it added, for the record.
-before=$(git rev-parse HEAD)   # taken before the step
-git log --oneline "$before..HEAD"
+# After a step: every commit ahead of the upstream, for the record — the pass's own, on top
+# of the <ahead> that were there before it started. The pass never pushes, so the list only
+# grows by what its steps commit.
+git log --oneline @{upstream}..HEAD
 ```
 
 | `behind` | `ahead` | The pass                                                                  |
@@ -59,7 +65,7 @@ git log --oneline "$before..HEAD"
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 
-**Neither are `git rev-list` and `git log`**, though both only read here. Each takes `--output=<file>` and writes that file, `git log` with whatever a commit message holds, and a prefix rule cannot admit the two reads above without admitting that. This skill writes nothing, so it pre-approves nothing that can; the distance to the remote and the list of a step's commits cost one prompt each.
+**`git rev-list` and `git log` are pre-approved as two exact commands, never as prefixes.** Each takes `--output=<file>` and writes that file, `git log` with whatever a commit message holds, so a prefix rule would let a skill that writes nothing write a file. An exact rule names one command string and cannot carry the option: the distance to the remote and the list of the pass's commits are spelled against `@{upstream}`, the same on every repo, and run without a prompt. **A base branch that does not track `origin/<base>`** — no upstream configured, or another remote's branch — is named by the check above; then read against `origin/<base>` by name, which asks once each.
 
 ## Outcomes
 

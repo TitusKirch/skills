@@ -15,7 +15,17 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, branchFilesOf } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
@@ -188,6 +198,8 @@ const EXEC_CAPABLE_SUBCOMMANDS: Record<string, string> = {
 const EXEC_CLEARED: Record<string, string> = {
   'command -v':
     'prints where a command would be found; the -v form runs nothing',
+  'git --no-optional-locks status':
+    'reads the tree without refreshing the index; the one global option is fixed in the prefix, so no `-c` can follow it in the position where `git` reads configuration, and `status` takes no command as an argument',
   'git add': 'stages paths; takes no command as an argument',
   'git apply': 'applies a patch to the tree; takes no command as an argument',
   'git branch':
@@ -883,6 +895,86 @@ describe('a skill that writes nothing pre-approves nothing that can', () => {
           `${skill}: "${tool}" lets a skill that writes nothing write a file — ${WRITES_THROUGH_AN_OPTION[reaches ?? '']}. Grant the exact command it drives, or let the read ask`
         );
       }
+  });
+
+  test('none of them grants a status that refreshes the index', () => {
+    // `git status` rewrites `.git/index` when the stat cache is out of date — a write no
+    // working-tree diff shows. `--no-optional-locks` reads without it, and that is the form
+    // a skill that writes nothing grants.
+    for (const skill of READ_ONLY)
+      for (const tool of allowedTools(skill)) {
+        const prefix = prefixOf(tool);
+        if (!prefix) continue;
+        assert.ok(
+          !startsWith(prefix, 'git status'),
+          `${skill}: "${tool}" may refresh the index — grant "git --no-optional-locks status" instead`
+        );
+      }
+    // …and the form is one the skills actually show, not just one they grant.
+    for (const skill of READ_ONLY) {
+      if (
+        !allowedTools(skill).some(
+          (tool) => prefixOf(tool) === 'git --no-optional-locks status'
+        )
+      )
+        continue;
+      const shown = prosePaths(skill).some((path) =>
+        readFileSync(path, 'utf8').includes('git --no-optional-locks status')
+      );
+      assert.ok(
+        shown,
+        `${skill} grants the lock-free status and never shows it`
+      );
+    }
+  });
+
+  test('the lock-free status leaves a stale index alone, where the plain one rewrites it', () => {
+    // The acceptance for the rule above, on a checkout whose stat cache is out of date: a
+    // tracked file with the same content and another timestamp.
+    const dir = mkdtempSync(join(tmpdir(), 'status-index-'));
+    try {
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), 'same\n');
+      git('add', 'a.txt');
+      git(
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        'commit',
+        '-qm',
+        'init'
+      );
+      const index = () =>
+        createHash('sha256')
+          .update(readFileSync(join(dir, '.git', 'index')))
+          .digest('hex');
+      const stale = () => {
+        const then = new Date(Date.now() - 86_400_000 * (1 + Math.random()));
+        utimesSync(join(dir, 'a.txt'), then, then);
+      };
+
+      stale();
+      const before = index();
+      const quiet = git('--no-optional-locks', 'status', '--porcelain');
+      assert.equal(quiet.status, 0, quiet.stderr);
+      assert.equal(quiet.stdout, '', 'the tree is clean');
+      assert.equal(index(), before, 'the lock-free status rewrote the index');
+
+      // The control: on the same stale checkout the plain form does write. Without it the
+      // line above could hold because nothing needed refreshing.
+      const plain = git('status', '--porcelain');
+      assert.equal(plain.stdout, '');
+      assert.notEqual(
+        index(),
+        before,
+        'a plain status no longer refreshes the index'
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('the reader tells a writing grant from a reading one', () => {

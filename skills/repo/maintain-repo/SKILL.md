@@ -8,8 +8,10 @@ allowed-tools:
   - Glob
   - Grep
   - Bash(jq:*)
-  - Bash(git status:*)
+  - Bash(git --no-optional-locks status:*)
   - Bash(git rev-parse:*)
+  - Bash(git rev-list --left-right --count @{upstream}...HEAD)
+  - Bash(git log --oneline @{upstream}..HEAD)
 ---
 
 # maintain-repo
