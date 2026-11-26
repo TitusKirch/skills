@@ -85,7 +85,7 @@ Each branch lands in **exactly one** category, tested in this order. Overlap is 
 
 **Category 1 is where the work is.** `git branch --merged` sees only ancestor merges, so a squash-merged branch — the normal outcome of most review workflows — reads as unmerged. Two things fix that, in this order:
 
-1. **Ask the forge.** A merged request is direct testimony, whatever the commit graph looks like afterwards. Read the request list **once for the repo**, not once per branch, and page past the default of 30 — or the branches past the cutoff silently read as "never had one". Skip cross-repository requests, so a fork's head branch never enters the run.
+1. **Ask the forge.** A merged request is direct testimony, whatever the commit graph looks like afterwards. Read the request list **once for the repo**, not once per branch, and page past the default of 30 — or the branches past the cutoff silently read as "never had one". Skip cross-repository requests, so a fork's head branch never enters the run. **The request testifies for the commit it merged, not for the name**: read its head SHA with the list, and count the branch as merged only while its tip **is** that head, or an earlier state of it. A tip that moved on — a commit pushed after the squash, a name reused for new work — is not covered: the patch test decides on the tip as it stands, and the report says the request merged `<sha>` and the branch has moved since.
 2. **Compare patches, not hashes.** No request, or no forge answer, → `git cherry <base> <branch>` marks each commit `-` when an equivalent patch is already in the base (that catches **rebase** merges), and a synthetic single-commit tree catches **squash** merges. Recipes: [REFERENCE.md](REFERENCE.md#detecting-a-squash-or-rebase-merge).
 
 **Neither test says "probably".** A branch that fails both is not merged: category 3, 4 or nowhere — never category 1 with a caveat.
@@ -174,7 +174,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **An unreadable fact is never a green light**, and each unreadable fact has one settled answer: a fetch that did not run or an integration branch that does not resolve → **stop**; a merge state neither the forge nor patch comparison settles → **hold that branch**, `undetermined`, never category 1; a failed protected-branch read → **report every branch and delete none**.
 - **Never commit, push work, or open a PR.**
 - **Attribution-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in anything it writes.
-- **GitHub forge (v1).** No GitHub remote / `gh` unavailable → stop; never fall back to a git-only run that quietly loses two categories.
+- **A forge the run can read — GitHub via `gh`, GitLab via `glab`.** No forge remote, or its CLI unavailable or unauthenticated → stop; never fall back to a git-only run that quietly loses two categories.
 
 ## Reference
 
