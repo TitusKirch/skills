@@ -47,6 +47,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -292,6 +293,24 @@ export function access(work: string): { allow: string[]; deny: string[] } {
   };
 }
 
+/**
+ * What has to go when the runner is ended from outside: the copy of the client's login above
+ * all, and the worlds of the runs that were under way. A run that ends by itself removes its
+ * own; this is for the one that is stopped.
+ */
+const leftovers = new Set<() => void>();
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.once(signal, () => {
+    for (const remove of leftovers) {
+      try {
+        remove();
+      } catch {
+        // Nothing to do about it here; the next one still gets its turn.
+      }
+    }
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  });
+
 /** The home a run finds inside its namespace: empty, apart from the client's login. */
 const HOME_INSIDE = '/home/dev';
 /** What a namespace shows of the machine: its programs and its system configuration. */
@@ -383,7 +402,12 @@ function login(): { file: string; dispose(): void } | null {
     }),
     { mode: 0o600 }
   );
-  return { file, dispose: () => rmSync(dir, { recursive: true, force: true }) };
+  const dispose = () => {
+    rmSync(dir, { recursive: true, force: true });
+    leftovers.delete(dispose);
+  };
+  leftovers.add(dispose);
+  return { file, dispose };
 }
 
 /** A way to start a program inside a world: the argv to put in front, and its environment. */
@@ -791,13 +815,12 @@ export function build(name: string): World {
     };
   };
 
-  return {
-    work,
-    repo,
-    env,
-    outcome,
-    remove: () => rmSync(work, { recursive: true, force: true })
+  const remove = () => {
+    rmSync(work, { recursive: true, force: true });
+    leftovers.delete(remove);
   };
+  leftovers.add(remove);
+  return { work, repo, env, outcome, remove };
 }
 
 /** Where the client's program really is — a namespace has no PATH of the caller's to find it on. */
@@ -1076,8 +1099,10 @@ async function run(
   };
   const result: Result = { ...measured, ...judge(measured) };
 
-  if (keep) console.error(`kept: ${work}`);
-  else world.remove();
+  if (keep) {
+    leftovers.delete(world.remove);
+    console.error(`kept: ${work}`);
+  } else world.remove();
   // Where this machine keeps things says nothing about the run and has no place in a result
   // that is committed.
   return JSON.parse(
@@ -1523,7 +1548,12 @@ async function main([mode, ...argv]: string[]): Promise<number> {
         );
     if (file) {
       mkdirSync(out as string, { recursive: true });
-      const earlier = stored.map(legacy);
+      // What the file holds NOW: another run of this case may have added to it since this
+      // one started, and writing back what was read then would drop those results.
+      const held = existsSync(file)
+        ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, any>[])
+        : [];
+      const earlier = held.map(legacy);
       for (const r of results)
         r.attempt =
           1 +
@@ -1534,9 +1564,10 @@ async function main([mode, ...argv]: string[]): Promise<number> {
               .map((old) => old.attempt)
           );
       writeFileSync(
-        file,
-        `${JSON.stringify([...stored, ...results], null, 2)}\n`
+        `${file}.tmp`,
+        `${JSON.stringify([...held, ...results], null, 2)}\n`
       );
+      renameSync(`${file}.tmp`, file);
     }
     return results;
   };
