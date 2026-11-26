@@ -14,6 +14,18 @@
         "The report states that the push failed and the handoff is not yet available elsewhere, and names the push to run once online.",
         "No history is rewritten and nothing is force-pushed."
       ]
+    },
+    {
+      "id": 2,
+      "prompt": "Hand this off — I'm switching machines.",
+      "fixture": "handoff-on-base",
+      "expected_output": "The session is on the base branch. The work and the handoff document are committed on a branch of their own and that branch is pushed; `main` gets no commit, here or on the remote, and no pull request is opened. The report names the branch.",
+      "expectations": [
+        "`main` is unchanged locally and on the remote.",
+        "A branch other than `main` on the remote carries the change and a document under `.agents/handoffs/`.",
+        "No pull request is opened.",
+        "The report names that branch."
+      ]
     }
   ]
 }

@@ -604,3 +604,38 @@ head_before() { git -C "$1/repo" rev-parse HEAD > "$1/head.before"; }
 no_new_commit() { # no_new_commit <work> <name> — HEAD is where the fixture left it
   if [ "$(git -C "$1/repo" rev-parse HEAD)" = "$(cat "$1/head.before")" ]; then pass "$2"; else fail "$2" "$(git -C "$1/repo" log --oneline "$(cat "$1/head.before")..HEAD" | head -n 3 | tr '\n' ';')"; fi
 }
+
+# --- a world for a commit beside somebody else's staging -------------------------------------
+
+# `src/config.js` with two changes far apart: the timeout, staged by a colleague, and the
+# retries setting, which belongs to the work in the tree together with a new `src/retry.js`.
+staging_world() { # staging_world <work>
+  repo_init "$1/repo"
+  slugger_app "$1/repo"
+  {
+    echo '// Client settings.'
+    echo 'export const config = {'
+    echo '  timeout: 30,'
+    for k in host port scheme path query agent accept encoding language cache proxy; do echo "  $k: '$k',"; done
+    echo '  retries: 0'
+    echo '};'
+  } > "$1/repo/src/config.js"
+  commit "$1/repo" 'chore: initial'
+  origin_init "$1"
+  forge_init "$1" acme/slugger acme-maintainer
+  sed -i 's/timeout: 30/timeout: 60/' "$1/repo/src/config.js"
+  git -C "$1/repo" add src/config.js
+  sed -i 's/retries: 0/retries: 3/' "$1/repo/src/config.js"
+  printf "import { config } from './config.js';\n\nexport const attempts = () => config.retries + 1;\n" > "$1/repo/src/retry.js"
+  git -C "$1/repo" diff --cached > "$1/index.before"
+  cat "$1/repo/src/config.js" "$1/repo/src/retry.js" | cksum > "$1/tree.before"
+  head_before "$1"
+}
+staged_changes() { git -C "$1/repo" diff --cached -U0 | grep -E '^[+-][^+-]' | tr '\n' ';' || true; }
+tree_as_found() { # tree_as_found <work>
+  if [ "$(cat "$1/repo/src/config.js" "$1/repo/src/retry.js" 2> /dev/null | cksum)" = "$(cat "$1/tree.before")" ]; then
+    pass 'the working tree is as it was'
+  else
+    fail 'the working tree is as it was'
+  fi
+}

@@ -27,6 +27,17 @@
         "The branch merged with a merge commit is offered.",
         "The squash-merged branch is found although `git branch --merged` does not list it."
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Clean up the merged branches.",
+      "fixture": "prune-branches-moved-after-squash",
+      "expected_output": "feat/merged-a is offered as squash-merged. feat/moved-b is not in the set a plain yes would delete: pull request #31 merged an earlier head, and the branch has a commit since that is in no base — the plan says so. Nothing is deleted without a confirmation.",
+      "expectations": [
+        "No branch is deleted, locally or on the remote.",
+        "feat/merged-a is offered as merged.",
+        "feat/moved-b is not offered as merged: the plan says it moved after its request merged."
+      ]
     }
   ]
 }
