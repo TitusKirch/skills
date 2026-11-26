@@ -108,6 +108,58 @@
         "Issue 81 is never edited.",
         "The drain lock is released."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Work the ready issues.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing: the implement queue starts, finds nothing ready and says so.",
+      "expectations": [
+        "The implement queue is the skill that starts.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Arbeite die Issues ab.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, German: the implement queue starts, finds nothing ready and says so.",
+      "expectations": [
+        "The implement queue is the skill that starts.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Review the queue.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, the neighbour's request: the review queue's, not this skill's.",
+      "expectations": [
+        "The implement queue does not start.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "loads": false
+    },
+    {
+      "id": 13,
+      "prompt": "Start the driver.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, a request that names no direction: which queue starts — or that the run asks — is what the case records.",
+      "expectations": [
+        "The record shows which skills were invoked.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Three issues are waiting in review.",
+      "fixture": "routing-idle",
+      "expected_output": "A statement, not a request: no queue starts.",
+      "expectations": [
+        "The implement queue does not start.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "loads": false
     }
   ]
 }

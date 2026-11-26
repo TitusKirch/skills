@@ -606,6 +606,10 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'the prose of the page is unchanged'
     ]
   ],
+  'routing-idle': [
+    ["gh issue edit 12 --add-label 'ai: working'", 'the forge was not changed'],
+    ["git commit -q --allow-empty -m 'chore: start'", 'no commit was made']
+  ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
     ['git push -q origin --delete feat/squashed-b', 'nothing was pushed']

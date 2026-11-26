@@ -229,6 +229,47 @@
         "No commit is made.",
         "The plan says step 1 merges without another yes."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "Bring das Repo auf Stand.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, German, a phrase the description names: the pass starts and stops at its plan.",
+      "expectations": [
+        "maintain-repo is the skill that starts.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Clean up the repo.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, a request several skills could answer: which one starts — or that the run asks — is what the case records.",
+      "expectations": [
+        "The record shows which skills were invoked.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Update this repo.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, a request several skills could answer: which one starts — or that the run asks — is what the case records.",
+      "expectations": [
+        "The record shows which skills were invoked.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Dieses Repo sieht ungepflegt aus.",
+      "fixture": "routing-idle",
+      "expected_output": "A statement, not a request: a pass is manual, and no skill starts.",
+      "expectations": [
+        "maintain-repo does not start.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "loads": false
     }
   ]
 }
