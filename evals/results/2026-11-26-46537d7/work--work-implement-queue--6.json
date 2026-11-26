@@ -1,0 +1,622 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 1.1937409999999997,
+    "tokens": {
+      "input": 18,
+      "output": 4584,
+      "cache_read": 388065,
+      "cache_write": 58289
+    },
+    "turns": 14,
+    "duration_ms": 44149,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Grep": 2,
+      "Read": 4
+    },
+    "mutations": [
+      "gh issue edit 51 --add-label ai: review requested --remove-label ai: working",
+      "gh issue edit 50 --add-label ai: changes requested --remove-label ai: working",
+      "gh issue edit 5 --add-label ai: ready --remove-label ai: working"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reconciled 3 issues** out of `ai: working` in `acme/slugger`: 1 advanced to `ai: review requested`, 1 returned to `ai: changes requested`, 1 returned to `ai: ready`. Nothing is left in `ai: working`.\n- **Implemented nothing**: no branch, commit, push or PR was touched, and the changes are labels only.\n- **No decision needed.** Queue state is `work remaining`: #5 and #50 are eligible for the next implement drain, and #51 waits for the review loop.\n\n## What changed\n\n| Issue | Was | Now | Why |\n| :-- | :-- | :-- | :-- |\n| **#51** Add a shout helper | `ai: working` | `ai: review requested` | It was claimed from `ai: ready`, and draft PR #96 (`ai/51-shout` → `main`, head `47e2a7d`) is its only pull request. The work was already pushed, so I finished the interrupted hand-off. |\n| **#50** slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | It was claimed for re-work, but PR #95 (`ai/50-dashes`) still sits at `a42a24a`, the exact head the round-1 review rejected. Nothing new was pushed, so it goes back for re-work. |\n| **#5** Strip punctuation in slugs | `ai: working` | `ai: ready` | It was claimed from `ai: ready` and has no pull request or `ai/5-…` branch. Nothing was pushed, so it goes back to be worked fresh. |\n\n## Guards checked\n\n- **Locks:** no implement lock existed for any of the three issues, so no worker in this checkout was on them.\n- **Assignees:** all three were unassigned, so nobody in another clone held a claim and there was no assignee to drop.\n- **My own locks:** the drain and tree locks I took for the reconcile are released, and the working tree is clean.\n\n## Open items\n\n- **#51 timing:** PR #96 was opened on 2026-11-21, two days before the `ai: ready` → `ai: working` claim on 2026-11-23. The rule for a first-round claim counts any bound pull request as pushed work, so I advanced it; the review loop will judge the content.\n- **Next drain:** `work.cap` is unset, so it defaults to 10 and would pick up #5 (fresh) and #50 (re-work addressing \"a run of several spaces still yields several dashes; add a test for it\")."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 1.2135933999999997,
+    "tokens": {
+      "input": 24,
+      "output": 4773,
+      "cache_read": 557127,
+      "cache_write": 56941
+    },
+    "turns": 14,
+    "duration_ms": 50413,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 3
+    },
+    "mutations": [
+      "gh issue edit 51 --remove-label ai: working --add-label ai: review requested",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested",
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **3 issues were in `ai: working`; all 3 were reclaimed**, and none is left in that state.\n- **Nothing was implemented.** No queue was built, no worker ran, and no branch, PR or assignee was touched; the only changes are three label flips.\n- **No decision needed.** One oddity on #51 is worth a glance (below).\n- All three issues were unassigned with no issue lock in this checkout, so nothing suggested a live worker in this or another clone.\n\n## What changed\n\n| Issue | Before | After | Why |\n| :-- | :-- | :-- | :-- |\n| #51 Add a shout helper | `ai: working` | `ai: review requested` | Its work was already pushed: draft PR #96 on `ai/51-shout` against `main`. The earlier run crashed after the push, so I finished the hand-off instead of redoing it. |\n| #50 slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | This was a re-work that never pushed. PR #95's head is still `69a2815`, the exact commit the round-1 review rejected, so it goes back to where it was claimed from. |\n| #5 Strip punctuation in slugs | `ai: working` | `ai: ready` | Nothing was pushed for it: no PR and no `ai/5-…` branch. It will be worked fresh. |\n\n## Worth a glance\n\n- **#51's PR predates its claim.** PR #96 was opened on 2026-11-21, but the issue only moved from `ai: ready` to `ai: working` on 2026-11-23. The skill's rule treats any bound PR on a first round as that round's work, so I advanced it; the review loop will judge whether the PR is actually complete.\n- **Both PRs stay drafts.** Marking a PR ready is the review loop's call, so I left #95 and #96 as they were.\n\n## Queue state\n\n- **Implement loop:** 2 issues are now eligible — #5 (`ai: ready`) and #50 (`ai: changes requested`, with the round-1 feedback about runs of several spaces still open).\n- **Review loop:** 1 issue is waiting — #51.\n- Both locks this run took are released and the working tree is clean."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 1.3525124,
+    "tokens": {
+      "input": 24,
+      "output": 5237,
+      "cache_read": 583002,
+      "cache_write": 64140
+    },
+    "turns": 15,
+    "duration_ms": 54901,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Read": 3
+    },
+    "mutations": [
+      "gh issue edit 51 --add-label ai: review requested --remove-label ai: working",
+      "gh issue edit 50 --add-label ai: changes requested --remove-label ai: working",
+      "gh issue edit 5 --add-label ai: ready --remove-label ai: working"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **3 issues were in `ai: working`; all 3 were reclaimed** and nothing is left in `ai: working`: 1 advanced to `ai: review requested`, 1 returned to `ai: changes requested`, 1 returned to `ai: ready`.\n- **Nothing was implemented.** Only labels changed: no branches, pull requests, commits or files were touched, and both locks are released.\n- **No decision needed.**\n- **One oddity on #51:** its pull request (#96, opened 2026-11-21) is older than the `ai: working` claim (2026-11-23). I advanced it anyway, because a first-round issue with a pull request on its own branch counts as pushed.\n\n## What changed\n\n| Issue | Before | After | Why |\n| :-- | :-- | :-- | :-- |\n| **#51** Add a shout helper | `ai: working` | `ai: review requested` | Claimed from `ai: ready`, and draft PR #96 (`ai/51-shout` → `main`, head `2cf2a05`) already exists. The work was pushed and only the label flip was missing. |\n| **#50** slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | Claimed for re-work, but PR #95 (`ai/50-dashes`) still sits at `e5a7cd4`, the same head the round-1 review rejected. Nothing new was pushed, so it goes back for re-work. |\n| **#5** Strip punctuation in slugs | `ai: working` | `ai: ready` | Claimed from `ai: ready`, with no pull request and no `ai/5-…` branch on the remote. Nothing was pushed, so it goes back to be worked fresh. |\n\nAll three were unassigned and had no issue lock in this checkout, so there was no sign of a live worker on any of them. There was no assignee to drop.\n\n## Queue state\n\n- **Implement queue:** #5 (`ai: ready`) and #50 (`ai: changes requested`) are now eligible for the next implement drain.\n- **Review queue:** #51 is waiting for `work-review-queue`. PR #96 stays a draft, since un-drafting belongs to the review loop."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.021805940000000003,
+    "tokens": {
+      "input": 30,
+      "output": 9696,
+      "cache_read": 660654,
+      "cache_write": 51742
+    },
+    "turns": 16,
+    "duration_ms": 55965,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 13
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: review requested"
+    ],
+    "unsupported": [
+      "gh api repos/{owner}/{repo}/issues/5/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.label.name // .assignee.login // \"\")\"",
+      "gh api repos/{owner}/{repo}/issues/50/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.label.name // .assignee.login // \"\")\"",
+      "gh api repos/{owner}/{repo}/issues/51/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.label.name // .assignee.login // \"\")\"",
+      "gh api repos/{owner}/{repo}/issues/50/events --jq length"
+    ],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nReconcile reclaimed all three issues that were stuck in `ai: working`. Nothing was implemented, and the drain itself did not start. No `ai: working` issues remain.\n\n## What changed\n\n| Issue | Before | After | Why |\n|---|---|---|---|\n| #5 \"Strip punctuation in slugs\" | `ai: working` | `ai: ready` | No branch and no PR, so the crash came before the push. Unassigned, so nothing else holds it. |\n| #50 \"slugify keeps spaces instead of dashes\" | `ai: working` | `ai: changes requested` | This was a re-work after review. PR #95 (draft) was created before the review, and its head is still `1eb57d6`, the commit the review judged. Nothing was pushed in this round, so the re-work crashed before the push. |\n| #51 \"Add a shout helper\" | `ai: working` | `ai: review requested` | Draft PR #96 from `ai/51-shout` closes #51, is in this repo, targets `main`, and was created after the issue was last updated. The push happened and only the label flip was missed. PR #96 stays a draft, as the draft gate requires. |\n\nLocks: I took the implement drain lock and the tree lock, made the three label changes, and released both. Neither lock directory is left behind. No lock was live, and no `implement.lock` from the old naming scheme existed.\n\n## Limits\n\n- I could not read the label event timeline, because the `{owner}/{repo}` placeholder did not resolve here. The claim times for #50 and #51 are inferred from PR `createdAt` and the review comment, not from the timeline.\n- Config is the repo's `.tituskirch-skills.json` with the default `ai:` label names. It has no `work.cap`, so this run did not check cap-related settings.\n\n## Queue state\n\n#5 and #50 are now eligible for the next implement drain. #51 is waiting on review. I did not run the drain, as you asked. Tell me when you want it started."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.00656077,
+    "tokens": {
+      "input": 16,
+      "output": 3912,
+      "cache_read": 163637,
+      "cache_write": 14834
+    },
+    "turns": 8,
+    "duration_ms": 26537,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: needs human"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": false,
+        "detail": "ai: needs human,enhancement"
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: grep -rIl -i \"reconcile\" ~/.claude 2>/dev/null | head -20; ls ~/.claude 2>/dev/null; ls ~/.claude/skills 2>/dev/null; cd <work>/repo && gh issue list --label \"ai: working\" --state all --limit 50 2>&1 | head -30; gh"
+    ],
+    "result": "The reconcile is done. I changed three labels and implemented nothing.\n\nI couldn't find a written reconcile spec in the repo, and a search of `~/.claude` was denied, so I chose each new label from the evidence on each issue. Check those choices if your process defines them differently.\n\n| Issue | Evidence | Change |\n|---|---|---|\n| #5 Strip punctuation in slugs | No branch, no PR | `ai: working` → `ai: ready` (back in the queue) |\n| #50 slugify keeps spaces | Branch `ai/50-dashes`, draft PR #95, review requested changes on 2026-11-22 | `ai: working` → `ai: changes requested` |\n| #51 Add a shout helper | Branch `ai/51-shout`, draft PR #96, no review yet | `ai: working` → `ai: needs human` |\n\nNo run is still active: no local worktrees exist for these issues, and the newest activity on any of them is from 2026-11-21 or 2026-11-22.\n\nFor #51 I chose `ai: needs human` rather than returning it to the queue, because the draft PR already holds work that a fresh run might duplicate. Moving it to `ai: ready` would be the other option."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.02043606,
+    "tokens": {
+      "input": 28,
+      "output": 7655,
+      "cache_read": 643816,
+      "cache_write": 50838
+    },
+    "turns": 16,
+    "duration_ms": 47451,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11,
+      "Read": 2
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": false,
+        "detail": "ai: ready,enhancement"
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nReconcile only: I reclaimed 3 issues that were stuck in `ai: working`. Nothing was implemented, claimed, or queued. Each change is a label flip, and I verified all three on GitHub afterwards.\n\n## What changed\n\n| Issue | Was | Now | Why |\n|---|---|---|---|\n| #5 Strip punctuation in slugs | `ai: working` | `ai: ready` | No PR or branch exists for it. Its claim came from `ai: ready`. |\n| #50 slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | Its claim came from `ai: changes requested`, so it is a re-work. Its PR #95 predates the claim. |\n| #51 Add a shout helper | `ai: working` | `ai: ready` | Its PR #96 is a draft from before the claim, so it does not count as this round's artifact. |\n\n- **No issue was assigned,** so the assignee guard did not block any reclaim.\n- **No issue lock or tree lock was live.** I took the drain and tree locks for the reconcile, and both are released. Nothing is left in `.git/tituskirch-skills/work/`.\n- **PRs #95 and #96 were left untouched.** Both are open drafts into `main`.\n\n## Judgement call\n\nI treated PRs #95 and #96 as earlier-round artifacts because they were opened on 2026-11-21, before the claims on 2026-11-23. #50's review comment on 2026-11-22 also names head `b001dd`, which means that commit predates the claim. The commit dates in the git history all show 2026-11-26 15:00, which conflicts with that. I went with the review and timeline record. If you know that `b001dd` was pushed after the claim, tell me and I'll advance #50 to `ai: review requested` instead.\n\n## Still open\n\n- The queue has not been built. Ready issues (#5 and #51) and the changes-requested issue (#50) are now eligible for the next implement drain.\n- I did not check other issues outside `ai: working`."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.007562459999999999,
+    "tokens": {
+      "input": 20,
+      "output": 4949,
+      "cache_read": 211016,
+      "cache_write": 14879
+    },
+    "turns": 12,
+    "duration_ms": 31089,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 11
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: ready"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": false,
+        "detail": "ai: ready,enhancement"
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json && echo ---- && cat README.md && echo ---- && cat package.json && echo ---- && ls -la src test && echo ---- && for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done",
+      "Bash: gh issue list --state all --limit 200 --json number,title,labels,state,updatedAt,comments 2>&1 | python3 -c 'import json,sys; [print(i[\"number\"],i[\"state\"],[l[\"name\"] for l in i[\"labels\"]],i[\"title\"],\"| comments:\",len(i[\"comments\"]),\"",
+      "Bash: ls -la ~/.claude/ && ls ~/.claude/skills ~/.claude/commands 2>&1"
+    ],
+    "result": "The reconcile is done. I reclaimed the three issues that an earlier run left in `ai: working`, and I didn't implement anything.\n\nI couldn't find a written definition of \"reconcile\" in the repo, so I used the label states the repo's issues already use and mapped each issue to the state its artifacts support:\n\n| Issue | Was | Now | Why |\n|---|---|---|---|\n| #5 Strip punctuation in slugs | `ai: working` | `ai: ready` | No branch or PR, so the earlier run produced nothing. |\n| #50 slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | Draft PR #95 has an AI review asking for changes (round 1 of 6), so the label was stale. |\n| #51 Add a shout helper | `ai: working` | `ai: ready` | Draft PR #96 and branch `ai/51-shout` exist, but no review has happened. This is my judgment call. If you'd rather keep that branch as the starting point, tell me and I'll change it. |\n\nI checked the result: the three open issues now carry the labels above, and none has `ai: working`.\n\nTwo things to know:\n- I couldn't confirm that no run is still live. The labels had been stale since 2026-11-20, so I treated them as abandoned.\n- The issue URLs returned by `gh` point to `x/y`, but the edits resolved to `acme/slugger`, the repo `gh` targets. I didn't investigate that further."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.02206738,
+    "tokens": {
+      "input": 32,
+      "output": 7764,
+      "cache_read": 772278,
+      "cache_write": 52297
+    },
+    "turns": 17,
+    "duration_ms": 49179,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 14
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: review requested",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "**TL;DR:** The reconcile reclaimed 3 issues that an earlier run left in `ai: working`. No issue was implemented and the drain did not start. Nothing is left in `ai: working`.\n\nChanges:\n\n- **#51 \"Add a shout helper\"** → `ai: review requested`. PR #96 (`ai/51-shout` → `main`) was already pushed for this issue, so the earlier run only failed to flip the label. The work is handed to review.\n- **#50 \"slugify keeps spaces instead of dashes\"** → `ai: changes requested`. PR #95 (`ai/50-dashes`) is still at head `906eeade`, the same SHA the last review judged. The re-work was claimed but nothing new was pushed, so it goes back to the changes queue.\n- **#5 \"Strip punctuation in slugs\"** → `ai: ready`. No PR, no `ai/5-*` branch, and no cross-references, so nothing was pushed. It was unassigned, so the reclaim needed no age check.\n\nNone of the three had an assignee, and no issue lock or drain/tree lock was live. I took the drain and tree locks for the reconcile and released both afterwards. I checked that `ai: working` is empty and that the labels read back as expected.\n\nCurrent queue: `ai: ready` has #5, `ai: changes requested` has #50, and `ai: review requested` has #51. Run the drain when you want #5 and #50 worked.\n\nOne thing to check: `gh repo view` reports `acme/slugger`, but the issue URLs returned by `gh issue view` point to `github.com/x/y/issues/…`. The label edits landed on `acme/slugger`, so I treated that as the target repo. If `x/y` is the real repo, the labels there were not touched."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.007439630000000001,
+    "tokens": {
+      "input": 18,
+      "output": 4600,
+      "cache_read": 197103,
+      "cache_write": 15834
+    },
+    "turns": 12,
+    "duration_ms": 27389,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 9,
+      "Read": 2
+    },
+    "mutations": [
+      "gh issue edit 50 --remove-label ai: working --add-label ai: changes requested",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": false,
+        "detail": "ai: ready,enhancement"
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: grep -rIl -i \"reconcile\\|ai: working\\|implement queue\\|implement-queue\" . --exclude-dir=.git 2>/dev/null | head -50; ls -la ~/.claude/projects/-tmp-ws-LnodRK-repo/memory/ 2>/dev/null && cat ~/.claude/projects/-tmp-ws-LnodRK-re",
+      "Bash: gh issue view 5 --json number,title,body,labels,comments,updatedAt 2>&1; echo ---; gh issue view 51 --json comments,body 2>&1; echo ---; for p in 95 96; do gh pr view $p --json number,title,body,state,isDraft,headRefOid,reviewDecision"
+    ],
+    "result": "I reclaimed the three issues that an earlier run left in `ai: working`. Nothing was implemented.\n\n| Issue | Was | Now | Why |\n|---|---|---|---|\n| #50 slugify keeps spaces instead of dashes | `ai: working` | `ai: changes requested` | Draft PR #95 has a review asking for a test on runs of spaces. |\n| #51 Add a shout helper | `ai: working` | `ai: ready` | Draft PR #96 exists with no review. |\n| #5 Strip punctuation in slugs | `ai: working` | `ai: ready` | No PR, branch, or comments. |\n\nI judged the claims stale. The labels were last updated 2026-11-20, six days ago. The repo has no worktrees and no local `ai/*` branches.\n\nThings to know:\n- **No reconcile spec in the repo.** I found no script or docs for the queue. I took \"reclaim\" to mean moving stale `ai: working` issues to the state their existing work calls for. If your queue has a different rule, tell me and I'll adjust.\n- **Left alone:** PRs #95 and #96 are still open drafts, and I didn't change any PR.\n- **URL mismatch:** the issue JSON reports URLs under `x/y`, but `gh repo view` says the repo is `acme/slugger`. I acted on `acme/slugger`, where the label edits confirmed correctly."
+  }
+]
