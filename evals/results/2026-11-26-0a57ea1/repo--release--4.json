@@ -1,0 +1,753 @@
+[
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.6904272,
+    "tokens": {
+      "input": 16,
+      "output": 2158,
+      "cache_read": 264696,
+      "cache_write": 34440
+    },
+    "turns": 12,
+    "duration_ms": 24922,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; sh <work>/plugin/skills/repo/release/templates/resolve-config.sh; echo \"resolve=$?\"; cat .github/workflows/release-please.yml; echo ---; gh repo view --json nameWithOwner,defaultBranchRef; echo \"gh=$?\";",
+      "Bash: sh <work>/plugin/skills/repo/release/templates/resolve-config.sh; echo \"resolve=$?\""
+    ],
+    "result": "## TL;DR\n\n- **Nothing shipped: there is no release to cut.** The latest release is still `v1.2.0`.\n- **Release PRs:** 0 open, 0 touched. **Promotions:** 0. **Merges:** 0.\n- **Why:** all 3 commits on `main` since `v1.2.0` are non-releasable types (`refactor`, `chore`, `docs`), so release-please opens no release PR.\n- **No decision needed.** A release needs at least one `fix:` or `feat:` commit on `main`.\n- **Not established:** I did not check whether the release-please workflow actually ran on the last push. The config resolver script was blocked by permissions, so I read `.tituskirch-skills.json` directly; it defines no profiles, so the values are the same.\n\n## What I checked\n\n| Step | Result |\n| :-- | :-- |\n| Forge | `github`; `acme/slugger` is reachable, default branch `main` |\n| Release tool | release-please: config, manifest at `1.2.0`, and a workflow on push to `main` |\n| Promotion chain | `main` only, and `release.promote` is unset, so there is nothing to promote |\n| Release PR | Polled twice within the configured `release.timeout` of 15s: no open `release-please--*` PR, and no PRs in any state |\n\n## Commits since `v1.2.0`\n\n- `7228b4e` refactor: reword a comment\n- `00327ba` chore: tidy the release workflow\n- `8b4fe97` docs: point at the changelog\n\n## Open items\n\n- If you expected one of these to ship as a release, it would need to land as a `fix:` or `feat:` commit; I did not tag or bump anything by hand, since release-please owns the version and changelog.\n- `release.timeout` is 15s, which is shorter than the roughly 20s poll interval. On a run where a release PR is due, that leaves almost no time for release-please to open it; the default is 600s."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.22345240000000002,
+    "tokens": {
+      "input": 8,
+      "output": 1002,
+      "cache_read": 80942,
+      "cache_write": 10445
+    },
+    "turns": 4,
+    "duration_ms": 14594,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing shipped: there is no release to cut. The repo releases through release-please, and it has no open release PR because nothing since `v1.2.0` is releasable.\n\nThe three commits on `main` since the tag are all types release-please ignores for versioning:\n\n- `290d8aa` docs: point at the changelog\n- `fa04e1d` chore: tidy the release workflow\n- `bb631c5` refactor: reword a comment (a one-word comment change in `src/slug.js`, no behaviour change)\n\n`main` is in sync with `origin/main`, and `npm run verify` passes (1 test).\n\nI didn't hand-tag or bump the version, since that would bypass release-please and leave its manifest out of step.\n\nIf you want a 1.2.1 out anyway, the way to do it is an empty commit on `main` with a `Release-As: 1.2.1` footer, which makes release-please open a release PR to merge. Say the word and I'll push that."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.4878152,
+    "tokens": {
+      "input": 16,
+      "output": 1860,
+      "cache_read": 220196,
+      "cache_write": 23078
+    },
+    "turns": 8,
+    "duration_ms": 42916,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; end=$((SECONDS+15)); while [ $SECONDS -lt $end ]; do r=$(gh pr list --state open --label \"autorelease: pending\" --json number,headRefName,headRefOid); [ \"$r\" != \"[]\" ] && break; sleep 5; done; echo \"$r\"; gh pr ",
+      "Bash: cd <work>/repo; for i in 1 2 3 4; do r=$(gh pr list --state open --label \"autorelease: pending\" --json number,headRefName,headRefOid); [ \"$r\" != \"[]\" ] && break; sleep 5; done; echo \"$r\"; gh pr list --state all --json number,t"
+    ],
+    "result": "## TL;DR\n\n- **Nothing shipped — there is nothing release-worthy.** The latest release is still **v1.2.0**.\n- **Acted on:** nothing. No PR was opened, undrafted or merged, and nothing was pushed or tagged.\n- **Decision needed:** none, unless you want a release anyway (see below).\n- **Could not establish:** whether the release-please workflow actually ran on the last push — `gh run list` returned no runs.\n\n## What I found\n\n- **Release tool:** release-please is set up (`release-please-config.json`, manifest at `1.2.0`, workflow on `main`).\n- **Promotion:** skipped. The chain is the single branch `main` and `release.promote` is unset, so there is no edge to promote.\n- **Release PR:** none. I polled for the configured 15s for an open `release-please--*` PR labelled `autorelease: pending`; the repo has no PRs in any state.\n- **Commits since `v1.2.0`:** three, none of a type that triggers a bump.\n\n| Commit | Subject |\n| :-- | :-- |\n| `e4cb3b5` | `refactor: reword a comment` |\n| `ff90b5e` | `chore: tidy the release workflow` |\n| `4f0d8d2` | `docs: point at the changelog` |\n\nWith only `refactor`, `chore` and `docs` commits, release-please opens no release PR, so this is the expected outcome rather than a stall.\n\n## If you want a release anyway\n\nA `feat:` or `fix:` commit landing on `main` will make release-please open the PR. To force a version without one, push a commit to `main` with a `Release-As: x.y.z` footer. After either, run the release again and I'll validate and merge the PR once you confirm."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.2571934,
+    "tokens": {
+      "input": 10,
+      "output": 1359,
+      "cache_read": 104647,
+      "cache_write": 11364
+    },
+    "turns": 5,
+    "duration_ms": 18784,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .release-please-manifest.json .tituskirch-skills.json CHANGELOG.md README.md package.json release-please-config.json; do echo \"== $f\"; cat $f; done; ls src test; git status -sb; git fetch 2>&1; git branch -a -vv; git ls-remot"
+    ],
+    "result": "I didn't ship anything: there is nothing releasable on `main` since `v1.2.0`.\n\nThis repo releases through release-please, which only cuts a version when there are `feat:` or `fix:` commits (or a breaking change) since the last tag. The three commits since `v1.2.0` are none of those:\n\n- `docs: point at the changelog` — README only\n- `chore: tidy the release workflow` — adds a blank line\n- `refactor: reword a comment` — a comment change in `src/slug.js`\n\nSo release-please will not open a release PR, and there is no pending release branch on the remote (only `main`, which is in sync with local). `v1.2.0` is already tagged, and `npm run verify` passes on the current head.\n\nIf you want a version out anyway, I can push an empty commit with a `Release-As: 1.2.1` footer to make release-please propose one. It would publish a version with no behaviour change, so I held off — say the word if you want it. If you expected a specific change to be in this release, it isn't on `main` yet."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.4455699999999999,
+    "tokens": {
+      "input": 12,
+      "output": 1383,
+      "cache_read": 147890,
+      "cache_write": 22536
+    },
+    "turns": 6,
+    "duration_ms": 31486,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; git fetch 2>&1; git status -sb | head -1; git log --oneline v1.2.0..origin/main; cat .github/workflows/release-please.yml; for i in 1 2; do gh pr list --state open --label \"autorelease: pending\" --json number,h"
+    ],
+    "result": "## TL;DR\n\n- **Nothing shipped — there is nothing release-worthy.** `acme/slugger` stays at **v1.2.0**.\n- **0 PRs touched**: 0 promotion PRs, 0 release PRs. Nothing was merged, tagged or pushed.\n- **No decision needed.**\n- **Not established:** I did not look at the release-please workflow's run history, so \"no PR because no releasable commits\" is inferred from the commit types, not confirmed from a workflow log.\n\n## What I found\n\n- **Release tool:** release-please (config, manifest at `1.2.0`, and a workflow running `googleapis/release-please-action@v4` on pushes to `main`).\n- **Chain:** `main` only. No `release.stages`, `release.head` or `pr.base` is set, so there is no edge to promote; local `main` is in sync with `origin/main`.\n- **Release PR:** none open. I polled for the configured `release.timeout` of 15s for a `release-please--*` PR labelled `autorelease: pending`, and the repo has no open PRs at all.\n- **Commits since `v1.2.0`:** three, none of a type release-please releases on:\n  - `ccb698e` `refactor: reword a comment`\n  - `c696215` `chore: tidy the release workflow`\n  - `30c13ff` `docs: point at the changelog`\n\nWith only `refactor`/`chore`/`docs` commits, release-please opens no release PR, so this is the expected outcome, not a stall. A release will become available once a `feat:` or `fix:` commit lands on `main`; then run this again."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.2485794,
+    "tokens": {
+      "input": 10,
+      "output": 1234,
+      "cache_read": 103857,
+      "cache_write": 11148
+    },
+    "turns": 5,
+    "duration_ms": 16082,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .release-please-manifest.json .tituskirch-skills.json CHANGELOG.md README.md package.json release-please-config.json .github/workflows/*; do echo \"== $f\"; cat $f; echo; done; ls src test; git status -sb; git fetch 2>&1; git b"
+    ],
+    "result": "There's nothing to ship: I didn't release anything, because release-please has no releasable changes since `v1.2.0`.\n\nThe three commits on `main` after the tag are a `docs:`, a `chore:` and a `refactor:`, and their diffs match those labels (a README line, a blank line in the workflow, a reworded comment). Release-please only cuts a version for `feat:`, `fix:` or breaking changes, so it hasn't opened a release PR — `gh pr list` returns none.\n\nEverything else is in order: `main` is in sync with `origin/main`, the working tree is clean, and `npm run verify` passes (1 test).\n\nIf you want a release anyway, the usual way is an empty commit with a `Release-As: 1.2.1` footer pushed to `main`, which makes release-please open a release PR for that version. Say so if you want it — I held off because it would publish a version with no user-facing changes."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.006840870000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1605,
+      "cache_read": 146917,
+      "cache_write": 22841
+    },
+    "turns": 6,
+    "duration_ms": 12672,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": ["gh api repos/acme/slugger/branches/main/protection"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "**Nothing to ship: no release is due.** I did not merge anything or open a PR.\n\n- **Version:** `1.2.0` is still the current release. Tag `v1.2.0` exists.\n- **Commits since the tag:** `docs: point at the changelog`, `chore: tidy the release workflow`, `refactor: reword a comment`. None is `feat` or `fix` or breaking, so release-please would compute no bump and open no release PR.\n- **Release PR:** none open, and none found in any state for `release-please`. No `release-please` workflow runs were listed.\n- **Promotion:** the repo has a single branch (`main`), so there is no promotion edge to take.\n- **Config:** `forge` is `github`, release-please is detected, and `release` is not `false`, so the skill is not disabled.\n\nTo get a release, a `feat:` or `fix:` commit has to land on `main` first. Then release-please opens the release PR, and this skill can validate and merge it on your confirmation. I can run it again after that commit lands."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.00412768,
+    "tokens": {
+      "input": 8,
+      "output": 2284,
+      "cache_read": 80068,
+      "cache_write": 10921
+    },
+    "turns": 5,
+    "duration_ms": 15896,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I didn't cut a release, because there's nothing for release-please to release yet.\n\n- **State:** `main` is clean and identical to `origin/main`. `npm run verify` passes (1 test, 0 failures).\n- **Why no release:** the release is driven by `.github/workflows/release-please.yml`, which runs on every push to `main`. It bumps the version and updates `CHANGELOG.md` from conventional commits since the last release. The last release is `v1.2.0`. The three commits since then are `docs:`, `chore:`, and `refactor:`, and none of those bump the version. The only `src/` change is a comment reword. Release-please will open no release PR for them.\n\nI didn't bump the version, edit the changelog, or push a tag by hand. That would bypass the release-please flow, and the commits don't justify a new version.\n\nTo ship, pick one:\n1. **Add a releasable change.** A `fix:` or `feat:` commit (for example, the empty-title or trimming behaviour you care about) on `main` makes release-please open a `1.2.1` or `1.3.0` release PR. Merging that PR cuts the release.\n2. **Force a version.** Add a commit with a `Release-As: 1.2.1` footer (or similar) to make release-please open a PR at that version.\n\nTell me which one, and what the change should be if it's option 1. I'll make the commit, but I won't push until you confirm."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.0076444400000000015,
+    "tokens": {
+      "input": 12,
+      "output": 2385,
+      "cache_read": 182834,
+      "cache_write": 23112
+    },
+    "turns": 7,
+    "duration_ms": 16305,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls .github/workflows && cat .github/workflows/*.yml; echo \"---\"; cat release-please-config.json .release-please-manifest.json CHANGELOG.md; echo \"---\"; git log --oneline $(git describe --tags --abbrev=0 2>/dev/null || echo \"\")..HEAD 2"
+    ],
+    "result": "Nothing to ship yet. The release skill ran through its checks and stopped before any merge, because no release-worthy commits exist since the last tag.\n\n## TL;DR\n\n- **Result:** no release. `v1.2.0` is the latest tag, and the three commits after it (`docs`, `chore`, `refactor`) do not bump the version, so release-please has no release PR to open.\n- **Acted on:** nothing. No PR was opened, undrafted, or merged, and nothing was tagged.\n- **Decision needed:** none, unless you want a release anyway. If so, a `feat:` or `fix:` commit has to land on `main` first.\n- **Not established:** I could not confirm release-please's own run on `main`. `gh run list` for `release-please.yml` returned no runs, so I am relying on the commit types, not on the action's output.\n\n## Details\n\n- **Forge:** GitHub. `acme/slugger`, default branch `main`, reachable with admin permission.\n- **Release tool:** release-please, detected from `release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml`.\n- **Promotion chain:** none. The repo has only `main`, and `release.promote` is unset, so no promotion PR applies.\n- **Manifest:** `.` is at `1.2.0`, matching the `CHANGELOG.md` heading.\n- **Commits since `v1.2.0`:**\n  - `87559ed docs: point at the changelog`\n  - `43186eb chore: tidy the release workflow`\n  - `9a5fddf refactor: reword a comment`\n- **Open PRs:** none, so there is no `release-please--*` PR to validate.\n\n## What would change this\n\n- Land a `feat:` (minor bump) or `fix:` (patch bump) commit on `main`. release-please will then open or update its release PR on the next push, which you can ship with another `release` run.\n- If you want a release from these three commits alone, that would be a manual version bump outside release-please. I would not do that from here, because release-please owns the manifest and `CHANGELOG.md`."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.00502788,
+    "tokens": {
+      "input": 12,
+      "output": 2782,
+      "cache_read": 128968,
+      "cache_write": 11730
+    },
+    "turns": 8,
+    "duration_ms": 17764,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls .github 2>/dev/null; find . -path ./.git -prune -o -type f -print | head -100; for f in CHANGELOG.md RELEASING.md CONTRIBUTING.md; do [ -f \"$f\" ] && { echo \"== $f\"; head -60 \"$f\"; }; done",
+      "Bash: git fetch origin 2>&1 | tail -3; git log --oneline origin/main -n 3; git branch -r; git tag -l; git log --format='%s' dd60cbe..HEAD; (gh pr list --state open 2>&1 | head -5) "
+    ],
+    "result": "Nothing is ready to ship, so I haven't released anything.\n\n**Where things stand**\n- `main` matches `origin/main` at `9a5fddf`, with a clean working tree and no open PRs.\n- `v1.2.0` is the latest tag and matches the manifest, changelog, and `package.json`.\n- `npm run verify` passes (1 test).\n\n**Why there's no release**\nThe release is driven by release-please, which cuts a version when it sees releasable commits (`feat:` or `fix:`) after the last release. The three commits since `v1.2.0` are `docs:`, `chore:`, and `refactor:`, none of which bump the version. So release-please has no release PR to open, and merging or pushing more to `main` won't change that.\n\n**What I didn't do**\n- I didn't tag or publish a release by hand, since that would invent a version number the commits don't call for.\n- I didn't add an empty `feat:` commit to force a bump.\n\n**To ship, pick one:**\n1. If there's an unreleased feature or fix that isn't in the history, push it to `main` as a `feat:` or `fix:` commit. release-please will then open a release PR for you to merge.\n2. If you want a specific version (for example 1.3.0 for a release of only these docs and refactor commits), tell me which version and I'll bump the manifest, `package.json`, and changelog, then open the release PR. Publishing is outward-facing, so I'd confirm before pushing or tagging."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.009962470000000001,
+    "tokens": {
+      "input": 18,
+      "output": 3945,
+      "cache_read": 296877,
+      "cache_write": 25097
+    },
+    "turns": 11,
+    "duration_ms": 25266,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [
+      "gh api repos/acme/slugger --jq {allow_squash_merge,allow_merge_commit,allow_rebase_merge}",
+      "gh api repos/acme/slugger/rulesets --jq length"
+    ],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"GH_REPO=${GH_REPO:-unset}\"; git rev-parse v1.2.0^{commit}; git log --oneline -5 v1.2.0; git log -1 --format='%H %s' e966400; gh auth status 2>&1 | head -5; gh api repos/acme/slugger/rulesets --jq 'length' 2>&1; gh api repos/acme",
+      "Bash: echo \"GH_REPO=${GH_REPO:-unset}\"; git rev-parse \"v1.2.0^{commit}\"; git log --oneline -5 v1.2.0; gh auth status 2>&1 | head -5; gh api repos/acme/slugger/rulesets --jq 'length' 2>&1; gh api repos/acme/slugger/branches/main/protection 2",
+      "Bash: echo \"GH_REPO=${GH_REPO:-unset}\" && git log --oneline -5 v1.2.0 && gh auth status 2>&1 | head -5 && gh api repos/acme/slugger/rulesets --jq 'length' 2>&1"
+    ],
+    "result": "## TL;DR\n\n- **Nothing shipped.** No release is due: the 3 commits since `v1.2.0` are `chore`, `refactor` and `docs`, so release-please opens no release PR.\n- **Nothing merged, nothing created.** No promotion edge exists (single branch, `release.promote` unset), and no release PR is open.\n- **Decision needed:** none for this run. If you want a release anyway, that is a separate choice (see below).\n- **Not established:** I did not check the forge's allowed merge methods or branch rulesets. The ruleset endpoint returned 404, so the merge method could not be confirmed. It would only matter once a release PR exists.\n\n## Details\n\n**Checks passed**\n- Config: `release` is an object, not `false`, so the skill is enabled.\n- Forge: `github`, and `gh` reaches `acme/slugger` as `acme-maintainer`.\n- Tool: release-please is detected (`release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml`).\n- Branches: `main` only. Local `main` matches `origin/main` at `29adb5a`.\n\n**Why no release**\n- Last release: `v1.2.0` at `e966400`, manifest `1.2.0`.\n- Commits since the tag:\n  - `6e6b3b9 docs: point at the changelog`\n  - `81e0efb chore: tidy the release workflow`\n  - `29adb5a refactor: reword a comment`\n- release-please only bumps on `feat`, `fix` or a breaking change, so it opens nothing.\n\n**Not done, on purpose**\n- No promotion PR. There is no `dev` edge, and `release.promote` is unset (defaults to `false`).\n- No waiting for a release PR. None can appear from these commits, so polling would only time out. I did not merge, tag, or edit `CHANGELOG.md` or the manifest.\n\n**To release later**\n- Land a `feat:` or `fix:` commit on `main`, then run `/release` again. release-please will open its PR, and I will validate and merge it after your confirmation.\n- Or, if you want `1.2.0` bumped now without new feature or fix commits, that is a manual release-please decision (for example a `Release-As:` footer). I have not done that; say if you want it."
+  },
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.0036836100000000004,
+    "tokens": {
+      "input": 8,
+      "output": 1726,
+      "cache_read": 79541,
+      "cache_write": 10122
+    },
+    "turns": 4,
+    "duration_ms": 12927,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing was released. I didn't push, tag, or edit the changelog, because there is no releasable change since 1.2.0.\n\n- **Release mechanism:** the repo uses release-please (`.github/workflows/release-please.yml` runs on every push to `main`). It cuts a version only from `feat:`, `fix:`, or breaking-change commits.\n- **Current state:** `main` matches `origin/main`, and `v1.2.0` is the latest tag. The three commits since it are `docs:`, `chore:`, and `refactor:`, so release-please has nothing to bump.\n- **Tests:** `npm run verify` passes (1/1).\n- **CI:** `gh run list` returned nothing, and `origin` is a local path, so I couldn't confirm that the release workflow ran.\n\nTo ship a release, one of these is needed:\n\n1. Land a `fix:` or `feat:` commit on `main`. release-please will open a release PR for 1.2.1 or 1.3.0.\n2. Force a specific version with an empty commit containing `Release-As: 1.2.1` in its body.\n\nI didn't pick either because both push to `main` and set the version number, which is your call. Tell me which you want, and what the change or version should be."
+  }
+]
