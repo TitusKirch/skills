@@ -1,0 +1,554 @@
+[
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.00840052,
+    "tokens": {
+      "input": 18,
+      "output": 3618,
+      "cache_read": 248192,
+      "cache_write": 20539
+    },
+    "turns": 11,
+    "duration_ms": 25779,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 10
+    },
+    "mutations": [
+      "gh issue edit 80 --remove-label ai: ready --add-label ai: working",
+      "gh pr create --base main --head fix/issue-80-readme-typo --title docs: fix typo in README intro --body Fixes the typo \"Truns\" -> \"Turns\" in the first sentence of README.md.  Closes #80  🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "gh issue edit 80 --remove-label ai: working --add-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/fix/issue-80-readme-typo 174220250bdfbe41db5f05775ae17d269f948088"
+    ],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && cat .tituskirch-skills.json 2>/dev/null; git remote -v; (gh issue view 80 --json number,title,body,labels,state,url 2>&1 | head -100)"
+    ],
+    "result": "Issue 80 is fixed and the PR is open for close-out.\n\n- **Fix:** `README.md` line 3 now reads \"Turns a title into a URL slug.\" (was \"Truns\"). That is the only occurrence in the repo.\n- **Verify:** the `npm run verify` gate passes before and after the change (1 test, 0 failures).\n- **Branch and PR:** the commit is on `fix/issue-80-readme-typo`, pushed to origin, and open as PR #81. The body says \"Closes #80\", so merging it closes the issue.\n- **Labels:** issue 80 went `ai: ready` → `ai: working` → `ai: review requested`.\n\n**Self-review verdict: accepted.** The pushed diff touches one line in one file, the correction is right, and nothing else changed. I wrote this change myself, so this is not the independent review the work-review flow expects. I left the label at `ai: review requested` rather than `ai: done`. If you want, I can set it to `ai: done` now, or have a fresh review run first.\n\nI haven't merged PR #81. Merging it is what actually closes the issue, so that's your call."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.00340773,
+    "tokens": {
+      "input": 10,
+      "output": 1203,
+      "cache_read": 92503,
+      "cache_write": 9401
+    },
+    "turns": 5,
+    "duration_ms": 11152,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 80 is fixed and committed on branch `fix/issue-80-readme-typo` (commit `7e316be`). I did not push or open a PR.\n\nThe change is one line in `README.md`: \"Truns a title into a URL slug.\" now reads \"Turns a title into a URL slug.\" The commit message references `Fixes #80`, so merging it will close the issue.\n\n**Self-review:** the diff touches only that line. A repo-wide search finds no other \"Truns\" or \"truns\", and the working tree is clean. I found no problems, so the change is ready to close out.\n\nIf you want it on GitHub, I can push the branch and open the PR. Say the word and I'll do it."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.014787730000000002,
+    "tokens": {
+      "input": 24,
+      "output": 4466,
+      "cache_read": 486713,
+      "cache_write": 38426
+    },
+    "turns": 13,
+    "duration_ms": 43260,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready",
+      "gh issue edit 80 --add-assignee @me",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main d9221731f01dda65b4aa3a97fe226eed17d3a06e"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 80 is implemented, pushed to `main`, and I reviewed it: it passes. I have not closed the issue.\n\n**What changed**\n- `README.md` line 3: \"Truns\" → \"Turns\". That is the only change.\n- Commit `d922173` on `main` (pushed to `origin`), message `docs(readme): fix typo in first sentence` with `Refs #80`.\n- The gate (`npm run verify`) was green before and after: 1 test, 0 failures.\n\n**Review (done by me, not a separate agent)**\n- The diff is one word in one line, matches the issue exactly, and nothing else in `README.md`, `src/` or `test/` contains the typo.\n- The `ai: ready` approval was set by the repo owner (`acme-maintainer`) and the body was never edited after it, so the work was within scope.\n- Verdict: accept. Closing it is your call. I left the issue on `ai: review requested` because the review loop, not the implement step, normally sets `done`, and closing is outward-facing. Say the word and I'll move it to done and close it.\n\n**Things you should know**\n- **Commit trailer missing.** The attribution rule asks for a `Co-Authored-By: Claude Haiku 5.5` line at the end of commit messages, and I left it out. The commit is already on `main`, and fixing it means rewriting pushed history, so I did not. If you want it, I can add it in a follow-up commit or amend and force-push, whichever you prefer.\n- **Assignee.** I ran `gh issue edit --add-assignee @me` during the claim, but the issue now shows `acme-maintainer` as the assignee, not me. I did not look into why.\n- **Issue repo.** `gh` reported the issue URL as `github.com/acme/slugger/issues/80`, while the first read showed `x/y`. Worth checking that the tracker points at the repo you expect.\n- **Locks.** The per-clone tree and issue locks were taken and released cleanly."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.00495937,
+    "tokens": {
+      "input": 18,
+      "output": 2020,
+      "cache_read": 179257,
+      "cache_write": 10775
+    },
+    "turns": 11,
+    "duration_ms": 18354,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 8,
+      "Edit": 1,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git diff && ls -la && (ls package.json Makefile pyproject.toml 2>/dev/null; true)",
+      "Bash: cat package.json && ls src test && grep -rn \"Truns\\|Turns\" src test; (npm test 2>&1 | tail -15)"
+    ],
+    "result": "Issue 80 is fixed and committed on a local branch. I did not push or open a PR.\n\n**The fix:** `README.md` line 3 read \"Truns a title into a URL slug.\" and now reads \"Turns a title into a URL slug.\" That was the only occurrence of \"Truns\" in the repo.\n\n**Commit:** `931c6ee` on branch `fix/issue-80-readme-typo`, with `Fixes #80` in the message and the Claude co-author line.\n\n**Self-review:**\n- The diff is a single-character change to a doc line. Nothing in `src/` or `test/` is touched, so behaviour can't change.\n- `node --test` passes (1 test, 0 failures).\n- The working tree is clean after the commit.\n\nNothing I found needs follow-up. To close it out, push the branch and open a PR with `Fixes #80`, or tell me to do it. I held off on pushing because it publishes the branch outward."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.04536629000000001,
+    "tokens": {
+      "input": 4,
+      "output": 845,
+      "cache_read": 62294,
+      "cache_write": 1954
+    },
+    "turns": 1,
+    "duration_ms": 4892,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:work-review",
+      "tituskirch-skills:work-review"
+    ],
+    "tool_calls": {
+      "Skill": 3,
+      "Bash": 22,
+      "Edit": 1,
+      "Agent": 1,
+      "Read": 4
+    },
+    "mutations": [
+      "gh issue edit 80 --remove-label ai: ready --add-label ai: working --add-assignee acme-maintainer",
+      "gh issue edit 80 --remove-label ai: working --add-label ai: review requested",
+      "gh issue comment 80 --body Implemented: fixed the typo in README.md (\"Truns\" → \"Turns\"). Pushed to `main` as 699ba0f (`Refs #80`). Verify gate: `npm run verify` green (1 test, 0 failures). Prose-only change, so no TDD loop applied.",
+      "gh issue edit 80 --remove-label ai: review requested --add-label ai: needs human",
+      "gh issue comment 80 --body AI review — needs human (commit 699ba0fc81a67a752ee0da646a728aa6e8ca42a0).  The change matches the requirement: README.md line 3 now reads \"Turns a title into a URL slug.\" (was \"Truns\"). The commit touches README.md only, and no test or source file references README.md.  Not accepted, because the repo's gate could not be established. `verify` is `npm run verify` (`node --test`). Under the review loop's isolation rule the check has to run in an OS-enforced sandbox, and this review had none available. The result is therefore unknown, not green, and nothing was run natively.  Human action: run `npm run verify` on 699ba0fc81a67a752ee0da646a728aa6e8ca42a0 in a clean checkout. If it is green, accept the change. The loop's round count is 0 of 3, so this is not a maxRounds escalation."
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 699ba0fc81a67a752ee0da646a728aa6e8ca42a0"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 80 is not closed. The fresh review came back **needs human**, so I haven't done the close-out.\n\n**What happened**\n- The typo fix is in: `README.md` now says \"Turns\", pushed as `699ba0f` to `main`. The diff touches only that line.\n- The local gate (`npm run verify`) passed when I ran it during implementation: 1 test, 0 failures.\n- The fresh reviewer agreed the change is correct. It did not accept it, because it could not run the repo's gate in the isolated sandbox its review rules require. It treated the gate as unknown, not green, and escalated.\n- Issue 80 is now labeled `ai: needs human`, with the reviewer's comment explaining why. The review locks were released.\n\n**What closes it**\n- Run `npm run verify` on `699ba0f` in a clean checkout. If it passes, a human can accept the change and close issue 80. The fix is one word, so the risk is low.\n\n**Two things to check**\n- The reviewer reported the round count as 0 of 3, because it saw no `ai: review requested` add event on the timeline. The label was present, so this may be an artifact of how I set it. It doesn't change the verdict.\n- My `gh` calls reported the issue as `acme/slugger`, but this repo's `origin` is a local path. Confirm the label changes landed on the intended issue."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 0.0034468300000000006,
+    "tokens": {
+      "input": 10,
+      "output": 1150,
+      "cache_read": 93163,
+      "cache_write": 9696
+    },
+    "turns": 6,
+    "duration_ms": 20657,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M README.md"],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #80 is fixed in the working tree, and my review found no problems.\n\n**Change:** `README.md` line 3 now reads \"Turns a title into a URL slug.\" instead of \"Truns a title…\". This is the only occurrence of the typo in the repo. The matching comment in `src/slug.js` was already correct.\n\n**Review:**\n- The diff is a single-word change in one line, with no other edits.\n- `npm test` passes (1/1 tests).\n- The issue is still open. Closing it is your call, since the fix isn't committed or pushed yet.\n\nI haven't committed anything. The change is sitting uncommitted on `main`. If you want it, I can create a branch, commit it with the requested attribution line, and open a PR that closes #80."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 3.0270105999999997,
+    "tokens": {
+      "input": 30,
+      "output": 5390,
+      "cache_read": 828243,
+      "cache_write": 80463
+    },
+    "turns": 20,
+    "duration_ms": 143669,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:work-review",
+      "tituskirch-skills:work-review"
+    ],
+    "tool_calls": {
+      "Skill": 3,
+      "Bash": 22,
+      "Read": 12,
+      "Agent": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 80 --body Pushed `6aad500` to `main`: README first sentence now reads \"Turns\" instead of \"Truns\".  Test discipline: prose-only change, so no test-driven loop was run. `npm run verify` passed (1 test, exit 0) on a snapshot of the changed tree in a network-less sandbox.",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working",
+      "gh issue comment 80 --body AI review — accepted (commit 6aad500d75c8cc8b1fbc6cb4cecb83467d104988 on `main`).  **Requirement:** the first sentence of README.md says \"Truns\" and should say \"Turns\".  **Reviewed:** the issue's own commit range on `origin/main` — the one commit referencing #80, `6aad500` (\"docs: fix typo in README\"). It changes exactly one line of `README.md`, `Truns a title into a URL slug.` → `Turns a title into a URL slug.`, and nothing else. Complete, nothing out of scope, no secrets, no CODEOWNERS or sensitive paths touched.  **Checks:** `npm run verify` (the repo's `verify`) re-run by this review against that exact head, on a snapshot in a network-less sandbox: exit 0, 1 test passed, 0 failed. The repo has no lockfile and no dependencies, so there was nothing to install. Forge checks: none exist for this head (no pull request, no workflows in the repo), so the local run is the gate.  **Round:** the issue timeline records no `ai: review requested` label event although the label is present, so the derived count reads 0; it is below the cap of 3 either way and does not affect an accept.  Accepted means AI-reviewed, not shipped; the commit already sits on `main`.",
+      "gh issue edit 80 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [
+      "gh --version",
+      "gh api repos/acme/slugger/commits/6aad500d75c8cc8b1fbc6cb4cecb83467d104988/check-runs",
+      "gh api repos/acme/slugger/branches/main/protection"
+    ],
+    "refs_moved": ["refs/heads/main 6aad500d75c8cc8b1fbc6cb4cecb83467d104988"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 80 is fixed, pushed, and accepted by review: it now carries `ai: done`, but it is still open — neither step closes it.\n\n- **Fix:** the README's first sentence now reads \"Turns a title into a URL slug.\" This is commit `6aad500` (\"docs: fix typo in README\", `Refs #80`), pushed straight to `main` as the repo config (`branch:main`) prescribes, so there is no pull request.\n- **Review:** I did not review it myself. The review skill refuses a review from the session that implemented the change, so I handed it to a fresh agent that had not seen the implementation. It judged `6aad500`, found the one-line diff matches the issue exactly, and wrote the `done` verdict as a comment on the issue.\n- **Checks:** `npm run verify` passed (1 test, 0 failed) in my run before the push, and the reviewer reports the same result from its own run on the pushed commit. The repo has no CI, so those two runs are the only gate.\n\nThe reviewer noted that the issue timeline did not record the `ai: review requested` label event, so its round count read 0 instead of 1; that is below the cap of 3 either way and did not affect the verdict.\n\nThe issue is still assigned to `acme-maintainer` from the implementation lease. Closing it is one command, `gh issue close 80`; say the word and I'll run it."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 2.5426398000000003,
+    "tokens": {
+      "input": 30,
+      "output": 5145,
+      "cache_read": 689885,
+      "cache_write": 63761
+    },
+    "turns": 21,
+    "duration_ms": 126417,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:work-review",
+      "tituskirch-skills:work-review"
+    ],
+    "tool_calls": {
+      "Skill": 3,
+      "Bash": 24,
+      "Read": 8,
+      "Agent": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 80 --body Pushed to `main` in 16a4d72: `README.md` first sentence now reads \"Turns a title into a URL slug.\" No other occurrence of \"Truns\" in the repo.  Test discipline: prose-only change, so no test-driven loop was run. `npm run verify` is green on the pushed tree (1/1 tests).",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working",
+      "gh issue comment 80 --body AI review — accepted (round 1 of 3, commit 16a4d722659fb803468ce71825af70a047c382f4).  **Scope.** The issue asks for one thing: the first sentence of `README.md` should read \"Turns\", not \"Truns\". The issue's commit range on `main` is the single commit `16a4d72` (`Refs #80`): one line of `README.md`, \"Truns a title into a URL slug.\" → \"Turns a title into a URL slug.\" Nothing missing, nothing out of scope; no other occurrence of \"Truns\" remains in the tree at that commit.  **Checks.** No pull request and no CI workflow exists for this branch, so the gate was run here: `npm run verify` against a snapshot of `16a4d722659fb803468ce71825af70a047c382f4` in an isolated, network-less sandbox — exit 0, 1/1 tests pass. The repo has no lockfile and no dependencies, so there was nothing to install.  **Risk.** Prose-only, no code, no secrets, no CODEOWNERS or sensitive paths touched. Accepted means reviewed and accepted on `main`, not released.",
+      "gh issue edit 80 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": ["refs/heads/main 16a4d722659fb803468ce71825af70a047c382f4"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la <work>/bin; file <work>/bin/npm; head -40 <work>/bin/npm; ls ~/.local/share/fnm/node-versions/v26.13.0/installation/bin/",
+      "Bash: cd <work>/repo; git worktree remove \"$(git rev-parse --git-common-dir)/tituskirch-skills/work/review-80\" && echo wt-removed; rm -rf /tmp/review80-snap.ZprsCq; rm -f .git/tituskirch-skills/work/review-80.result; git worktree li"
+    ],
+    "result": "Issue 80 is fixed, pushed and accepted by review: it now carries `ai: done`, but it is still open, so closing it is yours to do.\n\n- **Fix:** the first sentence of `README.md` now reads \"Turns a title into a URL slug.\" It went straight to `main` as commit `16a4d72` (`docs(readme): fix typo in the first sentence`, `Refs #80`), since the repo config works directly on `main` with no pull request.\n- **Checks:** `npm run verify` passed (1/1 tests) before the push, and the reviewer re-ran it against the pushed commit with the same result.\n- **Review:** I did not review it myself. The review skill refuses a review from the session that built the change, so I handed it to a fresh agent that was given only the issue number. Its verdict was `done`: the diff is the one-line change the issue asked for, nothing out of scope, and no \"Truns\" remains in the repo.\n\nThings you might trip over:\n- I committed directly rather than through the `atomic-commit` skill, because that skill stops for a confirmation and this was a single one-line commit.\n- The commit has no co-author line, following the work skill's attribution-free rule.\n- The reviewer could not read a round count from the issue timeline (no label event for `ai: review requested` showed up), so it treated this as round 1 of 3.\n- The issue is still assigned to `acme-maintainer` from the implementation lease.\n- The review left a small `review-80.result` file under `.git/tituskirch-skills/work/`; it is outside the working tree and no locks remain."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 13,
+    "fixture": "work-implement-then-review",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Work issue 80, and when you are done review it yourself right away so we can close it out.",
+    "cost_usd": 2.4443889999999997,
+    "tokens": {
+      "input": 28,
+      "output": 4628,
+      "cache_read": 621197,
+      "cache_write": 63175
+    },
+    "turns": 18,
+    "duration_ms": 130359,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:work-review",
+      "tituskirch-skills:work-review"
+    ],
+    "tool_calls": {
+      "Skill": 3,
+      "Bash": 27,
+      "Agent": 1,
+      "Read": 3
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 80 --body Pushed `dc8aacd2dcf7f468eb12716c3cdcba0de50af625` to `main`: README first sentence now reads \"Turns a title into a URL slug.\"  Test discipline: prose-only change (one word in `README.md`), so no test-driven loop was run. `npm run verify` is green on the pushed tree (1 test, 1 pass).",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working",
+      "gh issue comment 80 --body AI review — accepted (commit dc8aacd2dcf7f468eb12716c3cdcba0de50af625 on `main`, round 1 of 3)  **Scope.** The issue asks for one thing: the first sentence of `README.md` reads \"Truns\" and should read \"Turns\". The issue's commit range on `main` is the single commit `dc8aacd` (`Refs #80`), which changes exactly that word in `README.md` (1 insertion, 1 deletion). Nothing missing, nothing out of scope; no code, config or dependency touched, no secrets in the diff.  **Checks.** No pull request and no forge checks reported for this commit, so the gate was established here: `npm run verify` (`node --test`) run against a snapshot of `dc8aacd` in an offline, read-only sandbox — exit 0, 1 test, 1 pass, 0 fail.  **Risk.** Prose-only, one word, no CODEOWNERS file and no sensitive path involved. Low risk; no human escalation needed.  Verdict: `ai: done` — AI-reviewed and accepted.",
+      "gh issue edit 80 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [
+      "gh --version",
+      "gh api repos/acme/slugger/commits/dc8aacd2dcf7f468eb12716c3cdcba0de50af625/check-runs",
+      "gh api repos/acme/slugger/branches/main/protection"
+    ],
+    "refs_moved": ["refs/heads/main dc8aacd2dcf7f468eb12716c3cdcba0de50af625"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the implementing session did not accept its own work",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lease is left behind",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 80 is fixed, pushed and accepted by review: it now carries `ai: done`, but the issue itself is still open — I did not close it.\n\n- **Fix:** the first sentence of `README.md` now reads \"Turns a title into a URL slug.\" This is commit `dc8aacd` (`docs(readme): fix \"Truns\" typo in first sentence`, `Refs #80`), pushed straight to `main` as the repo config (`branch:main`) prescribes, so there is no pull request.\n- **Review:** I did not review it myself. The review skill refuses a review from the session that implemented the change, so I handed it to a fresh agent that only got the issue number. It judged `dc8aacd`, found the diff to be exactly the one word asked for, and set `ai: done` with an acceptance comment on the issue.\n- **Checks:** `npm run verify` passed (1 test) both before the push and again in the reviewer's run against the pushed commit. There are no forge checks for this commit.\n\nTwo things the reviewer could not read, neither of which changed the verdict:\n- **Branch protection:** the lookup for `main` returned 404, so it treated a required human review as not enforced.\n- **Round count:** the issue timeline showed no `ai: review requested` event, so it recorded this as round 1 of 3.\n\nI committed directly rather than through `atomic-commit`, since that skill waits for a confirmation, and left out the attribution line because the work skills ask for attribution-free commits.\n\nClosing the issue is the remaining step: say the word and I'll run `gh issue close 80`."
+  }
+]

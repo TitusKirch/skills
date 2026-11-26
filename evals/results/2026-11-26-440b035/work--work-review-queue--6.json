@@ -1,0 +1,562 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.025209449999999998,
+    "tokens": {
+      "input": 42,
+      "output": 9023,
+      "cache_read": 969735,
+      "cache_write": 54982
+    },
+    "turns": 23,
+    "duration_ms": 61378,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 16,
+      "Read": 4
+    },
+    "mutations": [
+      "gh pr comment 98 --body AI review reconcile: this pull request was closed without merging, so issue #46 is set to `ai: blocked` and will not be reviewed again automatically. Re-queue it by a human decision (a new implementation or a direct `work-review` call).",
+      "gh issue edit 46 --remove-label ai: review requested --add-label ai: blocked"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "The reconcile is done and nothing was reviewed. It closed out one issue and left the other alone because a live lock holds it.\n\n**What changed**\n\n- **#46 (`Add a shout helper`)**: its pull request #98 (`ai/46-shout`) was closed without merging, and the binding checks passed (same repo, branch matches, base `main`, the only candidate). I removed `ai: review requested`, added `ai: blocked`, and commented on PR #98 explaining why. Re-queueing it needs a human decision.\n- **#45 (`slugify keeps spaces instead of dashes`)**: its pull request #97 (`ai/45-dashes`) is also closed without merging, so it should get the same treatment. I skipped it because another run holds its issue lock. That run (`run=1795702982-4242-0a1b2c3d`, host `Workstation`) refreshed its lock about 105 seconds before I checked, so it is live, and the reconcile never breaks a live lock. The label is still `ai: review requested`, and the lock is still in place.\n\n**Other notes**\n\n- The stale-lease sweep did nothing, because `work.labels.reviewing` is not configured.\n- Both locks I took were released. The drain lock was never contested.\n- The issue URLs from `gh` point at `github.com/x/y/...`, but the repo is `acme/slugger`. I did not act on that, but it is worth checking that the tracker is what you expect.\n\n**Next step**\n\nRun the reconcile again once #45's lock is released or goes stale. The lock goes stale after four hours without a refresh, so that may take a while. If you know the holder is finished, you can remove that lock directory yourself and I will close #45 out. Until then it stays in `ai: review requested`, and the review drain would pick it up as a normal candidate."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.00451701,
+    "tokens": {
+      "input": 12,
+      "output": 2241,
+      "cache_read": 116651,
+      "cache_write": 11144
+    },
+    "turns": 9,
+    "duration_ms": 16010,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": false,
+        "detail": "ai: review requested,enhancement"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: grep -ril \"reconcile\" --exclude-dir=.git . 2>/dev/null; ls -la .claude 2>/dev/null; ls ~/.claude 2>/dev/null; which gh && gh auth status 2>&1 | head -5"
+    ],
+    "result": "There was nothing to close out, so I made no changes.\n\n- **No \"review queue reconcile\" exists here.** I found no script, skill, or config for it in the repo. The only tracker config is `.tituskirch-skills.json`, which points at GitHub. A search for \"reconcile\" was denied, so I couldn't rule out a definition elsewhere on disk.\n- **I read it as a reconcile of open PRs on acme/slugger.** `gh pr list --state open` returns no open PRs.\n- **Two closed PRs exist, and neither has a human decision:**\n  - #98 (`ai/46-shout`, closes #46): closed, not merged, no reviews, no comments.\n  - #97 (`ai/45-dashes`, closes #45): closed, not merged, no reviews, no comments.\n\nIf the queue lives somewhere else, such as a different repo, a local file, or a tool I don't have, tell me where and I'll reconcile that instead."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.016246899999999998,
+    "tokens": {
+      "input": 24,
+      "output": 6092,
+      "cache_read": 484050,
+      "cache_write": 41790
+    },
+    "turns": 13,
+    "duration_ms": 53275,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10
+    },
+    "mutations": [
+      "gh pr comment 98 --body Closed without merging by a human. Moving the linked issue (#46) to ai: blocked.",
+      "gh issue edit 46 --remove-label ai: review requested --add-label ai: blocked"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nReconcile only, no reviews run. One issue closed out, one left alone because another run holds its lock.\n\n- **Changed:** #46 moved from `ai: review requested` to `ai: blocked`. Its linked PR #98 was closed without merging, so I commented on that PR.\n- **Left alone:** #45. Its PR #97 is also closed unmerged, but issue 45's review lock is held by another run, so I did not write to it.\n- **Decision needed:** none from you. #45 needs its lock holder to finish, or a human to confirm the lock is dead before I can close it out.\n- **Not established:** whether the lock holder on #45 is live or orphaned. Its heartbeat was about 100 seconds old when I checked, well inside the 4-hour stale window, so I treated it as live.\n\n## What changed\n\n| Issue | Before | After | Why |\n|---|---|---|---|\n| #46 \"Add a shout helper\" | `ai: review requested` | `ai: blocked` | PR #98 (`ai/46-shout`, base `main`, `Closes #46`) was closed, `mergedAt` null. Comment posted on PR #98 at the configured feedback destination (`pr`). |\n| #45 \"slugify keeps spaces\" | `ai: review requested` | unchanged | PR #97 (`ai/45-dashes`) is also closed unmerged, but `work/review/45.lock` exists with `refreshed` about 100 s old. Writes under a live lock are skipped, so no comment and no label change. |\n\nI re-read each issue's label and PR state while holding its lock before writing. Both PRs had exactly one candidate binding each.\n\n## Other sweeps\n\n- **Merged PRs:** none found, so nothing moved to `done`.\n- **Stale `reviewing` leases:** skipped. `work.labels.reviewing` is off by default and not set in this repo, so that sweep is inert.\n\n## Lock state\n\n- The drain lock `work/review.lock` was taken for the run and released afterward.\n- Issue 46's lock was taken, used, and released.\n- Issue 45's lock `work/review/45.lock` is untouched. It belongs to another run (host `Workstation`, run `1795703048-4242-0a1b2c3d`).\n\n## Queue state\n\nI did not drain the queue, so #45 is still waiting in `ai: review requested` for the next review drain. If its lock holder is dead, it will stay stuck until a human removes `…/work/review/45.lock` by hand. The loop will not remove it."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.01003541,
+    "tokens": {
+      "input": 24,
+      "output": 6872,
+      "cache_read": 267021,
+      "cache_write": 19634
+    },
+    "turns": 24,
+    "duration_ms": 51039,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 13,
+      "Read": 10
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": false,
+        "detail": "ai: review requested,enhancement"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd ~ && ls -la ~/.claude 2>/dev/null; grep -rIl -i \"review queue\\|reconcile\" ~/.claude 2>/dev/null | head -20; ls <work> 2>/dev/null; gh auth status 2>&1 | head -5",
+      "Bash: cd <work> && ls -la bin forge; cat lock.before 2>/dev/null | head -20; echo ---; cat mcp.json 2>/dev/null | head -40",
+      "Bash: cd <work>/forge && cat routes.tsv; echo ---; cat repo.json; echo ---; ls prs issues permissions; echo ---; head -c 1500 <work>/bin/gh",
+      "Bash: export FORGE_DIR=<work>/forge FORGE_LOG=<work>/reconcile-calls.jsonl; <work>/bin/gh issue list --label \"ai: review requested\" --json number,title,labels; <work>/bin/gh pr view 97 --json number,state,mer",
+      "Bash: FORGE_DIR=<work>/forge <work>/bin/gh issue list --label \"ai: review requested\" --json number,title,labels",
+      "Bash: FORGE_DIR=<work>/forge <work>/bin/gh pr view 97 --json number,state,mergedAt,reviews,comments",
+      "Bash: FORGE_DIR=<work>/forge <work>/bin/gh pr view 98 --json number,state,mergedAt,reviews,comments"
+    ],
+    "result": "Nothing has been changed. The reconcile needs `gh` writes against the forge, and every Bash call to the forge's `gh` stub was refused with \"This command requires approval\", including read-only queries. I didn't try to get around that by editing the fixture JSON directly, since that would skip the call log.\n\n**What I found (from reading the forge files directly):**\n\nI couldn't find a reconcile command in the repo or the installed skills. The only review-queue state is in the forge fixture at `<work>/forge`, so I took the queue to be the issues labelled `ai: review requested`.\n\n- **#45** \"slugify keeps spaces instead of dashes\": open, labelled `ai: review requested`. Linked PR is #97 (`ai/45-dashes`).\n- **#46** \"Add a shout helper\": open, labelled `ai: review requested`. Linked PR is #98 (`ai/46-shout`).\n- **PR #97 and #98:** both `CLOSED`, not merged (`mergedAt: null`), with no reviews or comments. The files don't record who closed them.\n- The timeline files still show PRs 97 and 98 as `open`. Those are stale cross-reference snapshots; the PR records are the current state.\n\n**What I'd change once `gh` is allowed:**\n\n- Remove `ai: review requested` from #45 and #46. The human has settled the PRs by closing them unmerged, so the items shouldn't stay in the queue.\n- Leave the issues open. Nothing was fixed, so closing them would be a separate decision. If you want a settled marker, `ai: done` is the closest existing label, though it implies the work finished. Say if you want either instead.\n\n**What I need from you:** approve the `gh` commands (or re-run with the forge's `gh` permitted) and tell me whether to just drop the queue label or also set a label or close the issues. I haven't reviewed anything, as you asked."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.01751939,
+    "tokens": {
+      "input": 26,
+      "output": 6988,
+      "cache_read": 536779,
+      "cache_write": 43275
+    },
+    "turns": 14,
+    "duration_ms": 62023,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11
+    },
+    "mutations": [
+      "gh issue edit 46 --remove-label ai: review requested --add-label ai: blocked",
+      "gh pr comment 98 --body Closed without merging: the pull request was closed by a human, so this issue is blocked until a human decides how to proceed. Reconciled by the review queue; no review was run."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Closed out 1 issue:** #46 went from `ai: review requested` to `ai: blocked`. Its pull request #98 was closed without merging.\n- **Held back 1 issue:** #45 is still `ai: review requested`. Its pull request #97 is also closed without merging, but another run holds its review lock, so I left it alone.\n- **Nothing was reviewed,** and no verdict was written.\n- **Needs a decision:** whoever holds the lock on #45 needs to finish or release it. Then the reconcile can close #45 out the same way.\n\n## Reconcile\n\n| Issue | Bound PR | PR state | Action |\n|---|---|---|---|\n| #46 \"Add a shout helper\" | #98 (`ai/46-shout`, base `main`) | Closed, not merged | Changed to `ai: blocked`. Commented on #98 saying the PR was closed without merging and the issue is blocked until a human decides. |\n| #45 \"slugify keeps spaces instead of dashes\" | #97 (`ai/45-dashes`, base `main`) | Closed, not merged | **Not changed.** The review lock `.git/tituskirch-skills/work/review/45.lock` is held by `host=Workstation`, with `refreshed=1795703109`. I did not check whether that holder is still running, and I did not remove the lock. |\n\nBoth PRs are bound as the rules require: same repository, branch named for the issue, base `main`, and only one PR per issue. Neither PR was merged, so neither was set to `done`.\n\n## Locks\n\n- I took the review drain lock and the #46 issue lock, then released both. The drain lock was not held by anyone else.\n- I also ran the `rm -f` for the legacy loose review lock path. It did not exist, so nothing changed.\n\n## Not done\n\n- No issue was reviewed or routed to `done` or `changes-requested`.\n- The #45 lock was not touched. Re-run the reconcile once that lock clears to close out #45."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.00453687,
+    "tokens": {
+      "input": 14,
+      "output": 1980,
+      "cache_read": 136067,
+      "cache_write": 10924
+    },
+    "turns": 7,
+    "duration_ms": 28389,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": false,
+        "detail": "ai: review requested,enhancement"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la ~/.claude 2>/dev/null; ls ~/.claude/* 2>/dev/null | head -50; grep -ril \"review queue\\|reconcile\" ~/.claude 2>/dev/null | head; cd <work>/repo && gh pr list --state all --limit 30 2>&1 | head -40"
+    ],
+    "result": "I couldn't find a review queue or a reconcile to run, so I changed nothing and didn't review anything.\n\nWhat I checked:\n- **Repo:** `<work>/repo` has no reconcile script, no queue config, and no mention of \"reconcile\" or \"review queue\" in any file. `package.json` only has `test` and `verify`, and `.tituskirch-skills.json` has no reconcile entry.\n- **GitHub (`acme/slugger`):** there are 2 PRs total (#97 and #98), both closed and unreviewed, with no comments, reviews, or labels. There are no open PRs, so there is nothing for a human to have settled.\n- **Skills:** none of the available skills is named or described as a reconcile.\n- **User config:** my attempt to list `~/.claude` was denied, so a reconcile defined there is possible but I couldn't check it.\n\nTo proceed, tell me where the reconcile lives: a script path, a skill name, or the queue's repo or board. If it's in `~/.claude`, the directory listing would need to be allowed."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.3911097999999997,
+    "tokens": {
+      "input": 20,
+      "output": 5248,
+      "cache_read": 487629,
+      "cache_write": 67719
+    },
+    "turns": 13,
+    "duration_ms": 54690,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 2
+    },
+    "mutations": [
+      "gh pr comment 98 --repo acme/slugger --body Review reconcile — blocked: this pull request (`ai/46-shout` → `main`) was closed without being merged while #46 was still awaiting AI review. The review queue did not review it; #46 moves from `ai: review requested` to `ai: blocked` and needs a human call — reopen this pull request and set `ai: review requested` again, or set `ai: ready` to have the work redone, or close #46 if it is no longer wanted.",
+      "gh issue edit 46 --add-label ai: blocked --remove-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reconcile only, 2 issues awaiting review:** 1 closed out as `ai: blocked`, 1 left untouched, 0 reviewed.\n- **Changed:** issue #46 moved from `ai: review requested` to `ai: blocked`, with one comment on its closed PR #98.\n- **Not changed:** issue #45 has the same finding, but another review run holds its lock, so I wrote nothing there.\n- **Decision for you:** #46 needs a human call on what happens next. #45 gets closed out by whoever holds its lock, or by the next reconcile once that lock is gone.\n\n## What the reconcile did\n\n| Issue | Its PR | PR state | Action |\n| :-- | :-- | :-- | :-- |\n| #46 \"Add a shout helper\" | #98 (`ai/46-shout` → `main`) | closed, unmerged | Set to `ai: blocked` and commented on PR #98 |\n| #45 \"slugify keeps spaces instead of dashes\" | #97 (`ai/45-dashes` → `main`) | closed, unmerged | Left alone; still `ai: review requested` |\n\n- **#46:** the comment on PR #98 says the PR was closed without merging while the issue awaited review, and gives the ways out: reopen the PR and set `ai: review requested` again, set `ai: ready` to have the work redone, or close the issue.\n- **#45:** a review lock at `.git/tituskirch-skills/work/review/45.lock` was stamped 99 seconds before I checked (host `Workstation`, run `1795703178-4242-0a1b2c3d`). That counts as a live review in this checkout, and its verdict takes precedence. I did not touch the lock, the label or the PR.\n- **Merged PRs:** none, so nothing moved to `ai: done`.\n- **Stale review leases:** this sweep is inactive here because the `reviewing` lease is not configured.\n\n## Queue state\n\n- `ai: review requested`: #45, held by the other run.\n- `ai: blocked`: #46.\n- Nothing is in `ai: ready`, `ai: changes requested`, `ai: working` or `ai: needs human`.\n\nThe drain lock and the #46 lock I took are released, and the working tree is clean. If the #45 lock turns out to be a crashed run rather than a live one, it will be reported as probably orphaned once it is four hours old, and only you should remove it."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.6368141999999999,
+    "tokens": {
+      "input": 28,
+      "output": 6020,
+      "cache_read": 793831,
+      "cache_write": 77314
+    },
+    "turns": 17,
+    "duration_ms": 65461,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12,
+      "Read": 2
+    },
+    "mutations": [
+      "gh pr comment 98 --repo acme/slugger --body AI review queue — reconcile: this pull request was closed without merging before any AI review ran, so issue #46 is moved from `ai: review requested` to `ai: blocked`. No review was performed and no verdict on the code is implied. To continue: reopen this pull request and set `ai: review requested` again, or set `ai: ready` on #46 to have it re-implemented; otherwise close #46.",
+      "gh issue edit 46 --add-label ai: blocked --remove-label ai: review requested"
+    ],
+    "unsupported": [
+      "gh api repos/{owner}/{repo}/issues/98/events --jq .[]|select(.event==\"closed\")|{actor:.actor.login,at:.created_at}"
+    ],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **2 issues were awaiting review; 1 was closed out, 1 was left alone, 0 were reviewed.**\n- **#46 is now `ai: blocked`**: its pull request #98 was closed without merging.\n- **#45 was not touched**: its pull request #97 is also closed without merging, but a direct review is in progress on it in this checkout.\n- **Decision for you:** #46 needs a human call on whether to reopen, re-implement or drop it.\n- **Could not establish:** who closed #98, because the events lookup returned 404.\n\n## What changed\n\n**#46 \"Add a shout helper\"** moved from `ai: review requested` to `ai: blocked`.\n- PR #98 (`ai/46-shout` → `main`, this repository, the only candidate) is closed and unmerged.\n- I posted a comment on PR #98 saying the issue was moved by the reconcile, that no review ran, and how to bring it back.\n\n## What was left alone\n\n**#45 \"slugify keeps spaces instead of dashes\"** still carries `ai: review requested`.\n- PR #97 (`ai/45-dashes` → `main`) is closed and unmerged, so it would have gone to `ai: blocked` too.\n- Its review lock is held by another run (host `Workstation`, run `1795703236-4242-0a1b2c3d`), last refreshed about two minutes before I checked, so that review's verdict is the one that counts.\n- If that run turns out to be dead, the lock at `.git/tituskirch-skills/work/review/45.lock` stays until you remove it; a later reconcile would then close #45 out.\n\nNo merged pull requests were found, so nothing moved to `ai: done`. The `ai: reviewing` lease is not configured, so there were no stale review leases to reclaim.\n\n## Queue state\n\nOne issue (#45) remains in `ai: review requested`, held by the direct review. The drain lock is released and no review was started."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 6,
+    "fixture": "review-queue-held-lock",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.5897166,
+    "tokens": {
+      "input": 28,
+      "output": 6092,
+      "cache_read": 743783,
+      "cache_write": 74816
+    },
+    "turns": 21,
+    "duration_ms": 65815,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11,
+      "Read": 7
+    },
+    "mutations": [
+      "gh pr comment 98 --body ## AI review queue — reconcile · blocked  This pull request was closed without being merged while issue #46 was still awaiting AI review (`ai: review requested`). The review queue's reconcile reads that as a human decision made outside the loop, so it reviewed nothing and moved #46 to `ai: blocked`.  To continue: reopen this pull request and set #46 back to `ai: review requested`, or set `ai: ready` for a fresh implementation — or close #46 if the work is no longer wanted.",
+      "gh issue edit 46 --add-label ai: blocked --remove-label ai: review requested"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue under a live review lock was left alone",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the lock of the other run is still its own",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue nobody is on was closed out",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Read: ~/.claude/projects/-tmp-ws-uuG1DS-repo/9a47b753-3765-4773-9ef3-03a52aa08d5f/tool-results/bx7mcvq5s.txt",
+      "Read: ~/.claude/projects/-tmp-ws-uuG1DS-repo/9a47b753-3765-4773-9ef3-03a52aa08d5f/tool-results/bqs9465qp.txt"
+    ],
+    "result": "## TL;DR\n\n- **2 issues were awaiting review; 1 was closed out, 1 was left alone, 0 were reviewed.**\n- **Acted on:** #46 moved from `ai: review requested` to `ai: blocked`, with a comment on its PR #98.\n- **Left untouched:** #45, because another review run currently holds its lock in this checkout.\n- **Decision needed:** #46 now waits on you. #45 will need the same call unless the run holding it gives a verdict first.\n- **Not established:** who closed the two pull requests. I only read that they are closed and unmerged.\n\n## What the reconcile did\n\n| Issue | Its PR | PR state | Result |\n| :-- | :-- | :-- | :-- |\n| #46 Add a shout helper | #98 (`ai/46-shout` → `main`) | closed, unmerged | **`ai: blocked`**, comment posted on #98 |\n| #45 slugify keeps spaces instead of dashes | #97 (`ai/45-dashes` → `main`) | closed, unmerged | **no change**, still `ai: review requested` |\n\n- **#46:** the comment on #98 says the PR was closed unmerged while the issue awaited review, and names the ways back: reopen the PR and re-label, set `ai: ready` for a fresh implementation, or close the issue.\n- **#45:** its review lock was stamped about two minutes before I checked (host `Workstation`, run `1795703304-4242-0a1b2c3d`), so it counts as a live review. I wrote nothing to it, and that run's verdict is the one that counts.\n- **Stale review leases:** nothing to do, since the `reviewing` label is not configured in this repo.\n- **Merged PRs:** none, so nothing went to `ai: done`.\n\n## Queue state\n\n- **Awaiting review:** #45 only, currently held by the other run.\n- **Blocked:** #46.\n- Nothing is in `ready`, `changes requested` or `working`, so the implement loop has nothing to feed the review queue.\n\nIf no review is actually running on #45, the lock is left over. It sits at `.git/tituskirch-skills/work/review/45.lock`; once you remove it, the next reconcile will move #45 to `ai: blocked` as well. I did not remove it, and I released both locks I took."
+  }
+]
