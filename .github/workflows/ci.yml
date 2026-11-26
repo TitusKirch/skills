@@ -27,7 +27,12 @@ permissions:
 
 jobs:
   check:
-    name: CI
+    # A PUSH RUN MUST NOT REPORT UNDER THE REQUIRED CHECK'S NAME. A push to dev and a
+    # pull request from dev share a head commit, so a push run named `CI` puts a green
+    # `CI / Gate` on a draft promotion PR whose own run was skipped — and it was earned
+    # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
+    # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
+    name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
     uses: kirchDev/workflows/.github/workflows/_ci-check.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
     with:
       node-version: '26'

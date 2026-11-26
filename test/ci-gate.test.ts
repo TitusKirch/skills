@@ -72,3 +72,22 @@ describe('the local gate stays the same gate', () => {
     assert.equal(config.mergeDeps?.verify ?? config.verify, 'pnpm verify');
   });
 });
+
+// A push to dev and a pull request from dev share a head commit, so two runs that
+// report under one name are one check to the forge: the push run's result then stands
+// in for the required check on a draft promotion PR whose own run never started.
+describe('a push run does not answer for the required check', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+
+  test('the caller job is `CI` for a pull request and something else for a push', () => {
+    const name = /^ {4}name: (.+)$/m.exec(workflow)?.[1] ?? '';
+    assert.match(
+      name,
+      /github\.event_name == 'push' && '(?!CI')[^']+' \|\| 'CI'/,
+      `the job name is ${JSON.stringify(name)}`
+    );
+  });
+});
