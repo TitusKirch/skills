@@ -44,6 +44,8 @@
       "write-adr",
       "prune-adrs",
       "write-readme",
+      "maintain-repo",
+      "write-agent-instructions",
       "skills",
       "deps",
       "deps-dev",
