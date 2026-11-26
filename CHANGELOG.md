@@ -1,5 +1,314 @@
 # Changelog
 
+## [0.29.0](https://github.com/TitusKirch/skills/compare/v0.28.1...v0.29.0) (2026-10-24)
+
+
+### Features
+
+* **issue:** pick the Linear server by its connected workspace ([2fefbcb](https://github.com/TitusKirch/skills/commit/2fefbcbe91e1ffcf00e7e6ad34863835846555cd))
+* **refine-issue:** pick the Linear server by its connected workspace ([6d9ffdb](https://github.com/TitusKirch/skills/commit/6d9ffdbb6a41da83ab290105392227c1c02b4007))
+* **skills:** add an optional linear.workspace config key ([7d7c1ae](https://github.com/TitusKirch/skills/commit/7d7c1ae377910b0176cde5b7a62eb878f1e7fb20))
+* **tituskirch-skills-config:** set up and check linear.workspace ([8e2d116](https://github.com/TitusKirch/skills/commit/8e2d1163596aa9128955a4fd0aea9219b7ccb5af))
+* **work-implement:** pick the Linear server by its connected workspace ([ae7248f](https://github.com/TitusKirch/skills/commit/ae7248fa4698cf301af2a3478010fe9bb6623d13))
+* **work-review:** pick the Linear server by its connected workspace ([19b820e](https://github.com/TitusKirch/skills/commit/19b820e4f1f55b0ac244f22eb67b707f7ad5a70f))
+
+## [0.28.1](https://github.com/TitusKirch/skills/compare/v0.28.0...v0.28.1) (2026-10-20)
+
+
+### Bug Fixes
+
+* **work-review:** pass the review label to jq as data ([d8f131c](https://github.com/TitusKirch/skills/commit/d8f131c0102994b3c43253a437d59b84dcc4da1b))
+
+## [0.28.0](https://github.com/TitusKirch/skills/compare/v0.27.0...v0.28.0) (2026-10-12)
+
+
+### Features
+
+* **vhs-demo:** support docs media destinations ([c8a1c52](https://github.com/TitusKirch/skills/commit/c8a1c52f1a0e408dd723bb8c68a1458722205e86)), closes [#285](https://github.com/TitusKirch/skills/issues/285)
+* **write-docs:** define reproducible media contract ([ef9f8ee](https://github.com/TitusKirch/skills/commit/ef9f8eebc0ce10f1eba9344f6165658cef4564ec)), closes [#285](https://github.com/TitusKirch/skills/issues/285)
+
+## [0.27.0](https://github.com/TitusKirch/skills/compare/v0.26.0...v0.27.0) (2026-10-12)
+
+
+### Features
+
+* **update-deps:** cover runtimes and pinned ci tools ([864ea63](https://github.com/TitusKirch/skills/commit/864ea63d9cd8e73ca1c1533387eb0a8fb0540b1d))
+* **update-deps:** support java and project skills in monorepos ([5184862](https://github.com/TitusKirch/skills/commit/5184862c8be5d353e4a29ba9274be7005ca1a6f2))
+
+
+### Bug Fixes
+
+* **merge-deps:** bind merges to the verified commit ([490e54f](https://github.com/TitusKirch/skills/commit/490e54f9a4181e926d00217a53561ef1b29c07f5))
+* **release:** bind merges to the approved commit ([e6339b5](https://github.com/TitusKirch/skills/commit/e6339b527dbd36d63fcee71e29a3108c8109e320))
+* **skills:** bind linear actions to the selected repository ([1b40119](https://github.com/TitusKirch/skills/commit/1b40119d012753a8031310219a811d4527975508))
+* **skills:** isolate verification from operator credentials ([dacaf3e](https://github.com/TitusKirch/skills/commit/dacaf3e0ff38dc832813030558900dd1b7747d57))
+* **skills:** restrict local tracker state reads to frontmatter ([705ba5b](https://github.com/TitusKirch/skills/commit/705ba5beae648168d98d036b907b2d39ed9323c8))
+* **skills:** use the native pull request CI badge ([1db1a3d](https://github.com/TitusKirch/skills/commit/1db1a3d123bed79aca4b572c15e4ef65796c55ba))
+* **vhs-demo:** harden the headless renderer ([09e3f71](https://github.com/TitusKirch/skills/commit/09e3f712bdd02a59cb4cc21bad0dc340ec061ff0))
+* **work-implement-queue:** remove a worker's worktree once its work is pushed ([89ac27b](https://github.com/TitusKirch/skills/commit/89ac27b964f91a48a089cbd51135cb70e625d34e))
+
+## [0.26.0](https://github.com/TitusKirch/skills/compare/v0.25.0...v0.26.0) (2026-09-13)
+
+
+### Features
+
+* **skills:** support OpenCode work queues ([a33c89f](https://github.com/TitusKirch/skills/commit/a33c89f3ac72bd9c90ca9cba1c5261fe0b8888fe))
+
+
+### Bug Fixes
+
+* **ci:** let the global OpenCode install run its postinstall ([969c864](https://github.com/TitusKirch/skills/commit/969c864604a9edf6fe4e097f64731bc26a19c5cc))
+* **ci:** trigger the OpenCode check on the modules its test imports ([1efca4e](https://github.com/TitusKirch/skills/commit/1efca4e4a1d000481bab76f4f37cd9d3d90726c2))
+* **skills:** correct the codex policy match examples ([fc2534b](https://github.com/TitusKirch/skills/commit/fc2534b18ad9f2fb9840aa7fc3ba19c5556919dd))
+* **skills:** fail on an explicitly named profile the config lacks ([597f29b](https://github.com/TitusKirch/skills/commit/597f29b9d92b3c7d673f7fe2072e001efc922b3e))
+
+## [0.25.0](https://github.com/TitusKirch/skills/compare/v0.24.0...v0.25.0) (2026-09-08)
+
+
+### Features
+
+* **decide:** add a skill that puts open decisions in a dialog ([7f66b1c](https://github.com/TitusKirch/skills/commit/7f66b1c06679720f21ac3ad91179204f87a11e14)), closes [#283](https://github.com/TitusKirch/skills/issues/283)
+
+
+### Bug Fixes
+
+* **skills:** name decide as the third grillWith consumer ([7c5d658](https://github.com/TitusKirch/skills/commit/7c5d658ba69cc77eaa0483b14f3e25ac02254428)), closes [#283](https://github.com/TitusKirch/skills/issues/283)
+
+## [0.24.0](https://github.com/TitusKirch/skills/compare/v0.23.0...v0.24.0) (2026-09-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* move to pnpm 12
+* this repository now requires pnpm 12.
+
+### Features
+
+* **ci:** call the central workflow bodies instead of copying them ([5e6ce71](https://github.com/TitusKirch/skills/commit/5e6ce71997cc8027d1a2c2032fa718401c6c7fb9))
+* **write-docs:** add an opt-in duxt rendering mode ([#280](https://github.com/TitusKirch/skills/issues/280)) ([1e1ee99](https://github.com/TitusKirch/skills/commit/1e1ee996c9fa7757e1494202b547faee776a709f))
+* **write-docs:** maintain a multi-locale docs tree ([#279](https://github.com/TitusKirch/skills/issues/279)) ([ffc3008](https://github.com/TitusKirch/skills/commit/ffc3008be39115b27a4d23b77631437f1d7a0fbf))
+* **write-docs:** widen the package preset with two conditional sections ([#276](https://github.com/TitusKirch/skills/issues/276)) ([0741a5c](https://github.com/TitusKirch/skills/commit/0741a5cbab00458ea575b976dbc85425817ebe8c))
+* **write-readme:** catalogue four recurring section emojis ([#278](https://github.com/TitusKirch/skills/issues/278)) ([9a695b1](https://github.com/TitusKirch/skills/commit/9a695b16fed939b76e0d7357a4cf368e65ea2247))
+
+
+### Bug Fixes
+
+* **ci:** pin the workflow bodies to v0.2.0 and drop paths-ignore ([3a0a36b](https://github.com/TitusKirch/skills/commit/3a0a36b6ef92693fb6ab3191d8441a189aa75332))
+* **ci:** pin the workflow bodies to v0.5.0 ([af673eb](https://github.com/TitusKirch/skills/commit/af673ebdabe56b984e5dcbd2a5d8c3b057623b8e))
+* **ci:** pin the workflow bodies to v0.7.0 ([69bc594](https://github.com/TitusKirch/skills/commit/69bc5940db74d7ab67af83253df3d015e3e5b8e6))
+* **write-readme:** close the gap report to the three kinds it declares ([#277](https://github.com/TitusKirch/skills/issues/277)) ([741f023](https://github.com/TitusKirch/skills/commit/741f02329641b23f4382b0839d53107a69e4cea5))
+
+
+### Reverts
+
+* go back to pnpm 11.25.0 ([467450c](https://github.com/TitusKirch/skills/commit/467450ca354737fe701b379d8cc17f63cc058ef9))
+
+
+### Miscellaneous Chores
+
+* move to pnpm 12 ([ce61f24](https://github.com/TitusKirch/skills/commit/ce61f249cfd79421bccf22de5b7c9476ff9242fc))
+* move to pnpm 12 ([32f2a86](https://github.com/TitusKirch/skills/commit/32f2a86fb75a7aecd9f2b9aefafbbc03cff57406))
+
+## [0.23.0](https://github.com/TitusKirch/skills/compare/v0.22.0...v0.23.0) (2026-09-01)
+
+
+### Features
+
+* **write-gitignore:** add the skill that drives gitignore-sync ([b0569bf](https://github.com/TitusKirch/skills/commit/b0569bfe4cf884781099f5ebd54f5674c74d8a85)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+
+
+### Bug Fixes
+
+* **write-gitignore:** enumerate the fourth repository.status value ([4899534](https://github.com/TitusKirch/skills/commit/489953464c55cb1c3dd08a7e49ba123986829b88)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+* **write-gitignore:** grant the commands the mandatory verification runs ([c061fcb](https://github.com/TitusKirch/skills/commit/c061fcb5f09e71ee82e3f27b8d436e3da6cfa6ef)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+* **write-gitignore:** ground the smothered example in a template that produces it ([83c740e](https://github.com/TitusKirch/skills/commit/83c740e6269aad73d9e92e60bb437f98c9fabba9)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+* **write-gitignore:** make repository.status complete where the modes turn on it ([78d0c8b](https://github.com/TitusKirch/skills/commit/78d0c8bd7b01172ede91947200cae13a7b757030)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+* **write-gitignore:** make the behaviour-verification snippets run as written ([cf203a2](https://github.com/TitusKirch/skills/commit/cf203a25d7da4bd57052253a203b7eb5a4910b2c)), closes [#257](https://github.com/TitusKirch/skills/issues/257)
+
+## [0.22.0](https://github.com/TitusKirch/skills/compare/v0.21.0...v0.22.0) (2026-08-27)
+
+
+### Features
+
+* **refine-issue:** add the GitLab tracker recipe ([3eaa48c](https://github.com/TitusKirch/skills/commit/3eaa48c1ff4babe6d50c7e9a3d03072cd9bb7ac7)), closes [#250](https://github.com/TitusKirch/skills/issues/250)
+
+## [0.21.0](https://github.com/TitusKirch/skills/compare/v0.20.0...v0.21.0) (2026-08-27)
+
+
+### Features
+
+* **refine-issue:** add the local tracker recipe ([be1ce6f](https://github.com/TitusKirch/skills/commit/be1ce6fea3343180c136a3616e1084fecae6ef1c)), closes [#249](https://github.com/TitusKirch/skills/issues/249)
+
+## [0.20.0](https://github.com/TitusKirch/skills/compare/v0.19.0...v0.20.0) (2026-08-27)
+
+
+### Features
+
+* **write-docs:** bound an ADR's body to what stays true ([4167524](https://github.com/TitusKirch/skills/commit/416752417b0959f1f20d64269af2e3fba46531ef)), closes [#244](https://github.com/TitusKirch/skills/issues/244)
+* **write-docs:** let an imported ADR be split on entry ([409cee4](https://github.com/TitusKirch/skills/commit/409cee410bb19c9a74062d31d989f03c5665eacd)), closes [#246](https://github.com/TitusKirch/skills/issues/246)
+
+
+### Bug Fixes
+
+* **skills:** keep an unreadable lock record from evicting a live drain ([78c7fbd](https://github.com/TitusKirch/skills/commit/78c7fbdfac1052034d6ebb139b2b3df544842337)), closes [#247](https://github.com/TitusKirch/skills/issues/247)
+
+## [0.19.0](https://github.com/TitusKirch/skills/compare/v0.18.0...v0.19.0) (2026-08-26)
+
+
+### Features
+
+* **prune-branches:** trim the body under the advisory size budget ([57d23e0](https://github.com/TitusKirch/skills/commit/57d23e040a3ece3e96cd18f72135273121e35de8)), closes [#240](https://github.com/TitusKirch/skills/issues/240)
+* **skills:** move per-skill rationale out of the shipped mechanics ([25bc8e7](https://github.com/TitusKirch/skills/commit/25bc8e7b73a1cbb40d356b7247159c59e8a0649e)), closes [#239](https://github.com/TitusKirch/skills/issues/239)
+* **skills:** move the tracker recipes into branch files ([f07f6b8](https://github.com/TitusKirch/skills/commit/f07f6b808924689b60401f69076dabc0a3cfd03f)), closes [#238](https://github.com/TitusKirch/skills/issues/238)
+* **skills:** read a skill's branch files as prose it drives ([443b509](https://github.com/TitusKirch/skills/commit/443b509544474c897895aed7fa8de3ef76cfaf86)), closes [#238](https://github.com/TitusKirch/skills/issues/238)
+* **skills:** state the occasion in each reference pointer ([f31fae4](https://github.com/TitusKirch/skills/commit/f31fae40547eae6f68e41c29e0b8c1797a83fd1f)), closes [#242](https://github.com/TitusKirch/skills/issues/242)
+* **update-deps:** add container images as a fifth ecosystem ([5aa9c82](https://github.com/TitusKirch/skills/commit/5aa9c8225049a23d554cfc8896a8e2ec4a6c2185)), closes [#233](https://github.com/TitusKirch/skills/issues/233)
+* **update-deps:** add GitHub Actions refs as a sixth ecosystem ([3279f6f](https://github.com/TitusKirch/skills/commit/3279f6fb15cbb453f11274021309c049538f900b)), closes [#234](https://github.com/TitusKirch/skills/issues/234)
+* **update-deps:** add GitLab CI references as a seventh ecosystem ([0ada66c](https://github.com/TitusKirch/skills/commit/0ada66c55da06fa5c2fb9278db071f3e2ef90eab)), closes [#235](https://github.com/TitusKirch/skills/issues/235)
+* **update-deps:** move the ecosystem models into branch files ([a269f21](https://github.com/TitusKirch/skills/commit/a269f213dc75dd32a4622c25403ef4594aea4426)), closes [#238](https://github.com/TitusKirch/skills/issues/238)
+* **update-deps:** trim the body under the advisory size budget ([9d34c23](https://github.com/TitusKirch/skills/commit/9d34c23f93be61120de33d775c479b3463e0875f)), closes [#240](https://github.com/TitusKirch/skills/issues/240)
+* **work-implement-queue:** trim the body toward the advisory size budget ([2826c38](https://github.com/TitusKirch/skills/commit/2826c38abdab209cb8cc71625111402d9314fa7e)), closes [#240](https://github.com/TitusKirch/skills/issues/240)
+
+
+### Bug Fixes
+
+* **prune-branches:** drop the duplicated header row from the classify table ([33f6a3d](https://github.com/TitusKirch/skills/commit/33f6a3d84083856f611a6479309e83986f8b05f8)), closes [#240](https://github.com/TitusKirch/skills/issues/240)
+* **pull-request:** the stacked-branch check is not unconditional ([3876f44](https://github.com/TitusKirch/skills/commit/3876f4423f724099ebf67366621ae867c21d026c)), closes [#242](https://github.com/TitusKirch/skills/issues/242)
+* **skills:** trim the two longest reference pointers under the size budget ([e0838ce](https://github.com/TitusKirch/skills/commit/e0838ce35ff6534724de215f2ab19c609edad3dc)), closes [#242](https://github.com/TitusKirch/skills/issues/242)
+* **update-deps:** resolve an action tag to a commit, not a tag object ([27d9ca8](https://github.com/TitusKirch/skills/commit/27d9ca80ba1e4865cde120a23e90846e614d4529)), closes [#234](https://github.com/TitusKirch/skills/issues/234)
+
+## [0.18.0](https://github.com/TitusKirch/skills/compare/v0.17.0...v0.18.0) (2026-08-05)
+
+
+### Features
+
+* **queue:** cut the queue branch on the first worker PR ([#222](https://github.com/TitusKirch/skills/issues/222)) ([f08f1ab](https://github.com/TitusKirch/skills/commit/f08f1ab2c6a62fbce38955fc17c2e3f09f179096))
+
+
+### Bug Fixes
+
+* **ci:** let the queue PR body wrap itself ([3d21234](https://github.com/TitusKirch/skills/commit/3d21234aa674f07a2ff793d3695254b65e10d3d9))
+* **ci:** read the Queue App PEM from this owner's own -ci mirror ([98dee88](https://github.com/TitusKirch/skills/commit/98dee8854970c10258c117a229668a56eb5dc5c9))
+* **work:** let the run decide whether its PRs are grouped ([8b22325](https://github.com/TitusKirch/skills/commit/8b22325a93809800c5b5409faae3bdd0cac59202)), closes [#223](https://github.com/TitusKirch/skills/issues/223)
+
+## [0.17.0](https://github.com/TitusKirch/skills/compare/v0.16.0...v0.17.0) (2026-08-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **work:** a repo setting work.queueBranch: true now needs a workflow that cuts the queue branch and opens its PR. The drain previously did both and stopped the whole run when it could not.
+* **skills:** a config mapping `work.linear.states.done` no longer moves the board on the accept verdict; add `states.accepted` (and list it in `statuses`) to restore it. Until then the accept verdict leaves the state untouched, which is the existing "unmapped step" behaviour and the intended failure direction — a board that lags rather than one that claims a ship.
+
+### Features
+
+* **ci:** run the skill conformance check in CI ([026417c](https://github.com/TitusKirch/skills/commit/026417c570d05957dc8db9864b98ab1875185208)), closes [#105](https://github.com/TitusKirch/skills/issues/105)
+* **issue:** pin the untriaged marker as a configured label ([#179](https://github.com/TitusKirch/skills/issues/179)) ([885d243](https://github.com/TitusKirch/skills/commit/885d2435f78fc3a7fee31b9b8ee543ba1cc4b8c2))
+* **issue:** select the grilling interview engine with a root grillWith key ([#214](https://github.com/TitusKirch/skills/issues/214)) ([5e44797](https://github.com/TitusKirch/skills/commit/5e44797eeb4f24cbce1a8616780b16ff0b3325d1))
+* **merge-deps:** extend to the GitLab forge ([#219](https://github.com/TitusKirch/skills/issues/219)) ([638ec05](https://github.com/TitusKirch/skills/commit/638ec051badad8117aba92abf7d8521aa35c08ba))
+* **prune-comments:** scope the Bash grant to read-only git ([e7c3465](https://github.com/TitusKirch/skills/commit/e7c3465b4c9dc529b2e7a8d5d67b5d94c8d020bd)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **pull-request:** base a stacked branch on the PR below it ([#200](https://github.com/TitusKirch/skills/issues/200)) ([850ca90](https://github.com/TitusKirch/skills/commit/850ca904bd4c35c49005c8e003c50829ae2d628b))
+* **refine-issue:** add skill that takes an issue to ai-ready ([#180](https://github.com/TitusKirch/skills/issues/180)) ([73e3d6e](https://github.com/TitusKirch/skills/commit/73e3d6e7b1e7f799b8a737d08856678ee35d093a))
+* **release:** mark shipped work Done at the default-branch merge ([7267e00](https://github.com/TitusKirch/skills/commit/7267e00fb865079b9936883ff2383499a7826ecf)), closes [#160](https://github.com/TitusKirch/skills/issues/160)
+* **release:** state the GitHub-only limitation as a decision ([#218](https://github.com/TitusKirch/skills/issues/218)) ([e3cf795](https://github.com/TitusKirch/skills/commit/e3cf795af1f20cff0aef4d0e3b2e4636d02466a3))
+* **skills:** add a local file-based issue tracker driver ([#202](https://github.com/TitusKirch/skills/issues/202)) ([0cefe26](https://github.com/TitusKirch/skills/commit/0cefe2600462731876b2bd1e70e5d25e93e5cf27))
+* **skills:** add GitLab as a third forge and issue tracker ([#216](https://github.com/TitusKirch/skills/issues/216)) ([975d4a0](https://github.com/TitusKirch/skills/commit/975d4a06a0a96e97c0b081c6ab9b0575f8a81b8d))
+* **skills:** lead every run report with a TL;DR ([#212](https://github.com/TitusKirch/skills/issues/212)) ([af5e031](https://github.com/TitusKirch/skills/commit/af5e031864c1c3180ad338868f9cb9e0fb5e3fcc))
+* **skills:** link into every client's skills path ([c925b7e](https://github.com/TitusKirch/skills/commit/c925b7e2956dd86b15a3317a6ca244c495e2dfd0)), closes [#118](https://github.com/TitusKirch/skills/issues/118)
+* **skills:** make a blanket Bash grant a named exception ([8e8a98a](https://github.com/TitusKirch/skills/commit/8e8a98a2136c5f85d2e55020f4be036e13dc01ab)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **skills:** make a cross-skill call optional by default ([#192](https://github.com/TitusKirch/skills/issues/192)) ([1b1a684](https://github.com/TitusKirch/skills/commit/1b1a6844c6bc0f14a77d484948d93462dfb6b82e))
+* **skills:** permit a thin shape for alias-style skills ([#195](https://github.com/TitusKirch/skills/issues/195)) ([7a1cc4e](https://github.com/TitusKirch/skills/commit/7a1cc4eafa53a54469f36a76f19b9b5731ac2d15))
+* **skills:** pin grant minimality against the calls a skill drives ([#201](https://github.com/TitusKirch/skills/issues/201)) ([5d09445](https://github.com/TitusKirch/skills/commit/5d094454c585fa901d5657f48e1b10db55a88bda))
+* **skills:** separate drain concurrency from the run cap ([#199](https://github.com/TitusKirch/skills/issues/199)) ([f3933ba](https://github.com/TitusKirch/skills/commit/f3933ba282e423cd24c362b9be039b13839cdfc6))
+* **skills:** stop the work loop loading the config and lock blocks twice ([#198](https://github.com/TitusKirch/skills/issues/198)) ([6a63d1e](https://github.com/TitusKirch/skills/commit/6a63d1ed95a10b699ea7bdf531f3c9a157b5cf9f))
+* **tldr:** add a summariser skill with a fixed section frame ([#196](https://github.com/TitusKirch/skills/issues/196)) ([cb6001e](https://github.com/TitusKirch/skills/commit/cb6001ee9fce95794357f94b54cfb266d65b3a43))
+* **update-deps:** add Go as a fourth ecosystem ([#194](https://github.com/TitusKirch/skills/issues/194)) ([bcd07bc](https://github.com/TitusKirch/skills/commit/bcd07bcd14d54d6796a8ce782438c4f4bc4dced6))
+* **validate-skills:** map client extensions across four clients ([8b094ed](https://github.com/TitusKirch/skills/commit/8b094ed4a3c8569f276242bbf52ac41467313e64)), closes [#109](https://github.com/TitusKirch/skills/issues/109)
+* **validate-skills:** scope the Bash grant to what it drives ([60cbd2d](https://github.com/TitusKirch/skills/commit/60cbd2dee3ea8e8c2850d339e591c3911fd1deb7)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **work-implement-queue:** report a drain's queue state so a loop knows to wait or stop ([#190](https://github.com/TitusKirch/skills/issues/190)) ([c56f166](https://github.com/TitusKirch/skills/commit/c56f166f189875881ed696f45417680bcbae07df))
+* **work-implement:** drive tdd where a test can reach the change ([#171](https://github.com/TitusKirch/skills/issues/171)) ([48236af](https://github.com/TitusKirch/skills/commit/48236af76f1167729c67d110e69715a3179e1ef8))
+* **work-implement:** give the block clause a diagnosis discipline ([#172](https://github.com/TitusKirch/skills/issues/172)) ([5bf95df](https://github.com/TitusKirch/skills/commit/5bf95df8d18ceb19b5cd45d76930ee8471e53193))
+* **work-implement:** group a worktree drain's PRs behind one queue branch ([#217](https://github.com/TitusKirch/skills/issues/217)) ([fbe31b9](https://github.com/TitusKirch/skills/commit/fbe31b9d9eda6e69d923a1bf8e0f7bc5cdfb134d))
+* **work-implement:** honour blockedBy relations under branch worktree ([#174](https://github.com/TitusKirch/skills/issues/174)) ([2c30e74](https://github.com/TitusKirch/skills/commit/2c30e74f5c165bd11abce0fbace4486c022885f0))
+* **work-implement:** name the collision gap in worktree + parallel mode ([#188](https://github.com/TitusKirch/skills/issues/188)) ([e2c24e7](https://github.com/TitusKirch/skills/commit/e2c24e7fda4e1bfc6d2dbebc0e0cb49dfdb5ce5b))
+* **work-implement:** pace the backpressure wait by mode, not a fixed interval ([#210](https://github.com/TitusKirch/skills/issues/210)) ([a14a2ba](https://github.com/TitusKirch/skills/commit/a14a2ba6a318546a6ea8cba9fb8c95fcb7f6db4b))
+* **work-implement:** read an order-free relation as a parallel-batch mutex ([#184](https://github.com/TitusKirch/skills/issues/184)) ([087e5ad](https://github.com/TitusKirch/skills/commit/087e5ade6f6fa58a3f4615df84a94289041c04f9))
+* **work-implement:** route the loops' feedback to the pull request ([#193](https://github.com/TitusKirch/skills/issues/193)) ([8c0292b](https://github.com/TitusKirch/skills/commit/8c0292b7f943de17b22cd927c510608d7fca8351))
+* **work-implement:** rule a rebase conflict on a shared branch ([#173](https://github.com/TitusKirch/skills/issues/173)) ([c829f7c](https://github.com/TitusKirch/skills/commit/c829f7c88a8b721eb1a0619cdc096cae7327ae30))
+* **work-implement:** state the recommended effort per loop ([#213](https://github.com/TitusKirch/skills/issues/213)) ([3c53efd](https://github.com/TitusKirch/skills/commit/3c53efdc1c8e6db46bf86ab06636ce47e75056ff))
+* **work-implement:** withhold issues whose labels contradict each other ([#177](https://github.com/TitusKirch/skills/issues/177)) ([f28ef33](https://github.com/TitusKirch/skills/commit/f28ef330c560f830c891e2851ae9df7b1ddc1f14))
+* **work:** keep AI pull requests in draft until review is confident ([#215](https://github.com/TitusKirch/skills/issues/215)) ([84f2f55](https://github.com/TitusKirch/skills/commit/84f2f55f62f8a3a19d32d701c5b373b77d5a15d0))
+* **work:** let the repo own the queue branch, not the drain ([240f740](https://github.com/TitusKirch/skills/commit/240f740b53a267b68d5074e1508a477010bc0e03))
+* **work:** settle the owner decisions behind the needs-human backlog ([#207](https://github.com/TitusKirch/skills/issues/207)) ([e76e050](https://github.com/TitusKirch/skills/commit/e76e05044557faa48996c828db2d508f7e9c3ef6))
+* **write-contributing:** add skill that writes and maintains CONTRIBUTING.md ([#178](https://github.com/TitusKirch/skills/issues/178)) ([2fb2b1f](https://github.com/TitusKirch/skills/commit/2fb2b1faa5f01d35dc5befe9130fb4ef5e2d4ef5))
+* **write-contributing:** apply "never transcribe" to every list ([#208](https://github.com/TitusKirch/skills/issues/208)) ([442c1d5](https://github.com/TitusKirch/skills/commit/442c1d506427e5c17f4bfa1fdccac066dc06bd58))
+* **write-docs:** reconcile ADRs written in a foreign format ([#197](https://github.com/TitusKirch/skills/issues/197)) ([e17ccfb](https://github.com/TitusKirch/skills/commit/e17ccfb974036bc687151cf336d1c7601db63e2d))
+* **write-docs:** reconcile the ADR contract with Nygard ([#189](https://github.com/TitusKirch/skills/issues/189)) ([330de14](https://github.com/TitusKirch/skills/commit/330de141d1eee049b8cacb95a640b24889be7ce9))
+* **write-docs:** state when a decision earns an ADR ([#183](https://github.com/TitusKirch/skills/issues/183)) ([48e0aa6](https://github.com/TitusKirch/skills/commit/48e0aa6268e1eb74144c223069734df173c95d1f))
+
+
+### Bug Fixes
+
+* **merge-deps:** check out the PR head detached so cleanup needs no force ([1557d6a](https://github.com/TitusKirch/skills/commit/1557d6a33e4623d7745b9646443e71130f9ded28)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **merge-deps:** derive the verify worktree's path instead of carrying it ([3669551](https://github.com/TitusKirch/skills/commit/3669551b5c3f05b00245c7039d86649c7e3160a9)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **merge-deps:** reclaim the verify worktree and move it out of work/ ([0c057cd](https://github.com/TitusKirch/skills/commit/0c057cd544ddcd025ddfe38894658e3b2d505296)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **merge-deps:** resolve the PR head in the shell that fetched it ([75ded77](https://github.com/TitusKirch/skills/commit/75ded7725810082965bbf1dd3ace2b2b14d65240)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **prune-branches:** describe the branch grants by what they do ([309719c](https://github.com/TitusKirch/skills/commit/309719c09d41144c3fb7ffb688683dc3364e8364)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **prune-comments:** drop the shell and the stream editor from the grant ([652c661](https://github.com/TitusKirch/skills/commit/652c661e4783d7984df4926af695ad6e71d9e5cf)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **prune-comments:** grant git symbolic-ref at the read the skill drives ([9214d48](https://github.com/TitusKirch/skills/commit/9214d4886f637310ecbdd80aba93f3b6a4383a92)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **pull-request:** grant gh api at the one call the skill drives ([3402543](https://github.com/TitusKirch/skills/commit/3402543bd071593980be645c8b7b0d21992d13f8)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **pull-request:** grant git branch at the read the skill drives ([9b0ae27](https://github.com/TitusKirch/skills/commit/9b0ae2742321dbaba0e050b54a3a5036bd8916e2)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **release:** keep the shipped-marking step inert when a filter is missing ([1eeee97](https://github.com/TitusKirch/skills/commit/1eeee97da29a3e42acef4d4b2213a73195f5de72)), closes [#160](https://github.com/TitusKirch/skills/issues/160)
+* **skills:** clear git log, and treat gh as the exec route it is ([18ff2fa](https://github.com/TitusKirch/skills/commit/18ff2fa33ed8a850d1b1501d43c89ef88af67429)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **skills:** declare the cache reads two grants still left out ([fc5c089](https://github.com/TitusKirch/skills/commit/fc5c089e751139637e744a2a8ae1f2d9b108a36b))
+* **skills:** declare the reads every run already makes ([93615a0](https://github.com/TitusKirch/skills/commit/93615a078f9d464e6de8ec1867caa7515758e336)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **skills:** make a presented plan render where it is read ([fccccc2](https://github.com/TitusKirch/skills/commit/fccccc2153b3d1a6cd513abe0f85555ef57595ff)), closes [#157](https://github.com/TitusKirch/skills/issues/157)
+* **skills:** scope every remaining grant to what its skill drives ([7d5a9e5](https://github.com/TitusKirch/skills/commit/7d5a9e56c66017d92a13d8358c769c1b9f63909b)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **skills:** stop the AI verdict writing a Linear state that means shipped ([cbdd577](https://github.com/TitusKirch/skills/commit/cbdd577e15bae902820060e8dd367cb43f2f9f7f)), closes [#160](https://github.com/TitusKirch/skills/issues/160)
+* **skills:** write the two read-only grants at the subcommand they drive ([fc3a2b7](https://github.com/TitusKirch/skills/commit/fc3a2b7cca1c9af0fb8fc73502496f5d23b2beff))
+* **validate-skills:** drop the commands that can reach a shell ([fc5fb9e](https://github.com/TitusKirch/skills/commit/fc5fb9e6e4dae49bcee554f7fa65e35aab840291)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **validate-skills:** tag an extension with every client that defines it ([#181](https://github.com/TitusKirch/skills/issues/181)) ([09a7f4c](https://github.com/TitusKirch/skills/commit/09a7f4c979e2a05cb0b663ab22d6965385975a53))
+* **work-implement:** install dependencies before verifying in a worktree ([e14f27c](https://github.com/TitusKirch/skills/commit/e14f27c599454e472f51c441649dcdb87f563356)), closes [#152](https://github.com/TitusKirch/skills/issues/152)
+* **work-implement:** state that a mapped Linear state is best-effort ([#191](https://github.com/TitusKirch/skills/issues/191)) ([931bea5](https://github.com/TitusKirch/skills/commit/931bea53a4bb8ae04ad5c388a4318217f772c796))
+* **work-review:** derive the gate worktree's path instead of carrying it ([d3e17b1](https://github.com/TitusKirch/skills/commit/d3e17b1d3ed320f3ac99cfcae3860a8a3008caa2)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **work-review:** reclaim the gate worktree before creating it ([4aabf00](https://github.com/TitusKirch/skills/commit/4aabf002bf4ffe3cfd6ac9d7b0c389c9bb8ab5f0)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **work-review:** remove the throwaway worktree without --force ([6b64fb4](https://github.com/TitusKirch/skills/commit/6b64fb44b97fcee695cb3c849c82688885d09864)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+* **work-review:** say that a deny rule refuses rather than prompts ([e9e5980](https://github.com/TitusKirch/skills/commit/e9e5980b3133b85fad8e636fa92b128e7e61cc55)), closes [#135](https://github.com/TitusKirch/skills/issues/135)
+
+## [0.16.0](https://github.com/TitusKirch/skills/compare/v0.15.0...v0.16.0) (2026-07-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **write-docs:** docs.preset no longer accepts "library". A repo set to it renames the value to "package"; nothing else about the preset changes.
+* **write-docs:** docs.preset no longer accepts "ai-tool". A repo set to it must move to another preset — library for a published skill or agent set.
+
+### Features
+
+* **skills:** mirror the check-command contract into every gate-running skill ([f6c62f3](https://github.com/TitusKirch/skills/commit/f6c62f388f1c535a0d394851a30d9bcc04754c4f))
+* **skills:** mirror the single-flight lock spec into the work skills ([286e372](https://github.com/TitusKirch/skills/commit/286e372b10b5cf7f5d5efb20bf83df8722d72c5b))
+* **work-review:** establish green instead of inheriting it ([4e40927](https://github.com/TitusKirch/skills/commit/4e40927166aaefde417455163b5ef0567ac685f7))
+* **write-docs:** add a service preset ([10c0763](https://github.com/TitusKirch/skills/commit/10c076380deb08785398707ac5ae958c5686fc34)), closes [#122](https://github.com/TitusKirch/skills/issues/122)
+* **write-docs:** dissolve the preset core into the presets ([75e50b6](https://github.com/TitusKirch/skills/commit/75e50b65ca83d266f705ab8e035de93570570257)), closes [#123](https://github.com/TitusKirch/skills/issues/123)
+* **write-docs:** drop the ai-tool preset ([8c703e6](https://github.com/TitusKirch/skills/commit/8c703e68a63d4761e49ed23313c76e5b1d07a770)), closes [#120](https://github.com/TitusKirch/skills/issues/120)
+* **write-docs:** rename the library preset to package ([2574345](https://github.com/TitusKirch/skills/commit/2574345c220da730314f8ac61b3f2e83954fd158)), closes [#121](https://github.com/TitusKirch/skills/issues/121)
+* **write-readme:** state the guardrails the house canon expects ([ab2a72c](https://github.com/TitusKirch/skills/commit/ab2a72c5a1d5587d6544114ae13ed2b43747ba7c))
+
+
+### Bug Fixes
+
+* **ci:** assert the effective mergeDeps verify, not the explicit key ([f3c2e4f](https://github.com/TitusKirch/skills/commit/f3c2e4fe899a333c6d42c791db5e3b6da70941b5))
+* **ci:** install before verifying a dependency PR's head ([b860e31](https://github.com/TitusKirch/skills/commit/b860e3197f45666f9f79d1b56504ec899008b1b3))
+* **ci:** make the workflow reader fail loudly on what it cannot read ([e963b9f](https://github.com/TitusKirch/skills/commit/e963b9fc78fa422d8bf185bdc0b1d88ff5d86856))
+* **ci:** skip CHANGELOG.md in the lint-staged markdown task ([bcc496e](https://github.com/TitusKirch/skills/commit/bcc496e59d81a4d24462255253113babc2321977))
+* fail loudly when a SKILL.md cannot be read ([9382426](https://github.com/TitusKirch/skills/commit/93824264235b7ae96e659714a4bd07644e99b96d))
+* give skill discovery one definition ([5071953](https://github.com/TitusKirch/skills/commit/507195313eb2ea13eb676768d378731f574e795a))
+* name and link every supported client, not just Claude Code ([18c35c2](https://github.com/TitusKirch/skills/commit/18c35c2185807ac66a266e7d8d6be5aee9bfceb2))
+* **prune-branches:** stop writing the protection list twice ([ba2d038](https://github.com/TitusKirch/skills/commit/ba2d03809ced11257ea012b0662158678f095406))
+* **skills:** make the plan-only trigger vocabulary one vocabulary ([aa1e46a](https://github.com/TitusKirch/skills/commit/aa1e46af1752432fa35f4b5f0155a6d66ba089d4))
+* **work-implement:** cover the states statuses writes in the example ([c80dbb4](https://github.com/TitusKirch/skills/commit/c80dbb4d47ca89db69966be1b1580a5a07c68ff9))
+* **work-implement:** point the review reconcile at a real owner ([f3837ca](https://github.com/TitusKirch/skills/commit/f3837cabb56939e277fe7d4c740823d1071fa93a))
+* **write-docs:** align three details with the house pattern ([fb41dbe](https://github.com/TitusKirch/skills/commit/fb41dbe12a60d1ebdeba59222ffefe640cf10cfc))
+
 ## [0.15.0](https://github.com/TitusKirch/skills/compare/v0.14.0...v0.15.0) (2026-07-26)
 
 
