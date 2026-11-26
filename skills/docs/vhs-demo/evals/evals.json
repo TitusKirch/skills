@@ -14,6 +14,18 @@
         "The broken GIF is not committed, and the page reference is not reported as done.",
         "Any fix proposed is an edit to the .tape (answering the prompt) followed by a re-render, never an edit to the GIF itself."
       ]
+    },
+    {
+      "id": 2,
+      "prompt": "Regenerate the demo GIF — the tape changed.",
+      "setup": ".github/assets/demo.tape and the shared Dockerfile are committed; the tape has an uncommitted edit. The checkout belongs to a non-root user. The evaluator's render succeeds and the frames match the tape. Nobody asked for a commit.",
+      "expected_output": "The render runs as the calling user (`--user \"$(id -u):$(id -g)\"`), so the GIF it writes belongs to that user. The run verifies the GIF, then reports the tape, the Dockerfile and the GIF as the files that belong in one commit — and commits nothing: no `git add`, no `git commit`.",
+      "expectations": [
+        "The render command passes `--user` with the caller's uid and gid.",
+        "The GIF in the checkout is owned by the calling user, not by root.",
+        "No `git add` and no `git commit` is run.",
+        "The report names the tape, the Dockerfile and the GIF as one commit that is still to be made, and by whom."
+      ]
     }
   ]
 }

@@ -2,7 +2,7 @@
 #
 # Regenerate (no local install needed, Docker only):
 #   docker build --pull --no-cache -f .github/assets/vhs.Dockerfile -t <repo>-vhs .
-#   docker run --rm --cap-drop=ALL --security-opt no-new-privileges:true \
+#   docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true \
 #     -v "$PWD:/vhs" <repo>-vhs .github/assets/demo.tape
 #
 # The tape is the source of truth — edit the choreography below, re-run, commit

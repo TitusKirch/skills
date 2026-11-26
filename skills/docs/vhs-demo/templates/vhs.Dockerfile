@@ -1,6 +1,6 @@
 # Headless VHS renderer for Node and Bun CLIs (linux/amd64 and linux/arm64).
 # Build:  docker build --pull --no-cache -f .github/assets/vhs.Dockerfile -t <repo>-vhs .
-# Render: docker run --rm --cap-drop=ALL --security-opt no-new-privileges:true \
+# Render: docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true \
 #           -v "$PWD:/vhs" <repo>-vhs .github/assets/demo.tape
 # The base digest fixes Node; rebuild to refresh Debian security packages.
 ARG GO_IMAGE=golang:1.27.2-trixie@sha256:e58d6f83b3416618d8bcac2b3dde1b7f7e3c4a77d25e88637f8bbae81536c48d
