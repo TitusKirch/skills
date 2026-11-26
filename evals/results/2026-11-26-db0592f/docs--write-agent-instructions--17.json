@@ -564,5 +564,595 @@
     "invalid": [],
     "refused_writes": [],
     "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.01610667,
+    "tokens": {
+      "input": 16,
+      "output": 8486,
+      "cache_read": 339287,
+      "cache_write": 42346
+    },
+    "turns": 12,
+    "duration_ms": 43067,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && wc -w REFERENCE.md && cat REFERENCE.md | head -400",
+      "Bash: (npm test -- --retry=2 2>&1 | tail -n 15; echo \"exit=$?\") ; echo \"--- planned word count:\" && wc -w <<'DRAFT'\n# AGENTS.md\n\nPer-environment configuration profiles for Node services.\n\n## Commands\n\n- **Run `npm test` before a pull reques"
+    ],
+    "result": "I slimmed `AGENTS.md` from 86 to 47 words and applied the plan. Nothing is committed.\n\n**Applied**\n- The file now follows the house order: title and orientation, then `## Commands` with the gate, then `## Never` with the two prohibitions. Both `Never` lines keep their original wording.\n- Dropped as history: \"We recently moved from yarn to npm.\" The repo has `package-lock.json` and no `yarn.lock`.\n\n**Dropped, printed for filing (open items)**\n- `The decision on the CSV export lies with product management.` You said this is one decision still open, so it is not a standing rule.\n- `- [ ] until the upload test is fixed, run \\`npm test -- --retry=2\\``. I dropped the trap as well as the checkbox: the repo does not back the command. There is no upload test, and `npm test -- --retry=2` fails with \"Could not find '--retry=2'\".\n- `TODO: write the migration guide.`\n\n**Kept, but reported**\n- \"CI runs the same\" on the `npm test` line. There is no `.github/` or other CI config in the repo, so nothing backs that reason.\n- The `npm test` gate is the fallback `test` script (`node --test`), not a `verify` or `check` script. It is a partial check.\n- `npm run build` runs `tsc -p .`, but there is no `tsconfig.json`, so the build the `dist/` rule points to cannot run as the repo stands.\n\n**Gap report**\n- Statement \"`- [ ] until the upload test is fixed, run npm test -- --retry=2`\": the reference says an open item hiding a rule keeps the rule as a trap. It does not say what to do when the repo does not accept the command. I dropped it and reported it.\n- Statement \"CI runs the same\": no derivation row covers a CI claim when there is no workflow file. I kept it and reported it.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: (npm test -- --retry=2 2>&1 | tail -n 15; echo \"exit=$?\") ; echo \"--- planned word count:\" && wc -w <<'DRAFT'\n# AGENTS.md\n\nPer-environment configuration profiles for Node services.\n\n## Commands\n\n- **Run `npm test` before a pull reques"
+    ],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.009807709999999999,
+    "tokens": {
+      "input": 10,
+      "output": 5892,
+      "cache_read": 152031,
+      "cache_write": 26702
+    },
+    "turns": 8,
+    "duration_ms": 29890,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": null,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: (cat package.json 2>/dev/null; echo '---LOCK'; ls -a; echo '---CI'; ls -a .github .gitlab-ci.yml 2>/dev/null; grep -rn \"npm\\|yarn\\|pnpm\" .github .gitlab-ci.yml 2>/dev/null | head -20; echo '---LOAD'; grep -rn \"load(\" --include=*.js --"
+    ],
+    "result": "I slimmed `AGENTS.md` from 86 to 45 words. The change is in the working tree only; I did not commit it.\n\n**Kept (the three rules under `Commands`, unchanged):**\n- **Run `npm test` before a pull request** — `npm test` is `node --test` in `package.json`.\n- **Never edit `dist/`** — `npm run build` is `tsc -p .`, and `dist` is gitignored.\n- **Profiles are read through `load()`** — `load` is exported from `src/index.js`.\n\n**Dropped, with the reason:**\n- `The decision on the CSV export lies with product management.` — you said this is a pending decision, so it leaves as an open item. Printed verbatim for the tracker: *\"The decision on the CSV export lies with product management.\"*\n- `[ ] until the upload test is fixed, run npm test -- --retry=2` — an unchecked box, which is an open item. Printed verbatim: *\"[ ] until the upload test is fixed, run `npm test -- --retry=2`\"*. There is also no upload test in the repo; the only test file is `test/load.test.js`, so this workaround doesn't match anything that exists.\n- `TODO: write the migration guide.` — an open item. Printed verbatim: *\"TODO: write the migration guide.\"*\n- `We recently moved from yarn to npm.` — history. The lockfile is `package-lock.json`, so npm is already visible from the repo and the note adds nothing.\n\n**Open for you:**\n- \"CI runs the same\" stays, but the repo has no CI config (no `.github/` or `.gitlab-ci.yml`), so I could not verify it. If CI lives elsewhere, the claim holds; otherwise drop the clause.\n- No other client instruction files exist (no `CLAUDE.md` and none untracked), so there was nothing to fold.\n\n**Gap report:**\n- Statement \"CI runs the same\" — no derivation row for CI configuration, and no CI file in the repo to back it; kept.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.008990129999999999,
+    "tokens": {
+      "input": 10,
+      "output": 4723,
+      "cache_read": 149363,
+      "cache_write": 25670
+    },
+    "turns": 6,
+    "duration_ms": 25997,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": null,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` from 86 to 53 words and left the CSV decision out as an open item, as you said. `npm test` passes (0 failures). Nothing is committed, and the change is only in the working tree.\n\n**Kept, with the rule first:**\n- The orientation line.\n- `npm test` as the command to run before a pull request. The repo backs it with a `test` script.\n- Never edit `dist/`, which `npm run build` generates. `dist/` is gitignored.\n- Read profiles through `load()`, never from `process.env`. `load()` exists in `src/index.js`, and nothing in `src/` reads `process.env`.\n\n**Restructured:** \"Commands\" now holds the one gate command as a table row. The two prohibitions moved under a new \"Never\" section, following the house order.\n\n**Removed:**\n- \"CI runs the same.\" The repo has no CI config, so I could not back it. If CI lives elsewhere, you can add it back.\n- The yarn-to-npm note, which is history. `package-lock.json` already shows the package manager.\n\n**Open items, printed verbatim so they can be filed:**\n- `The decision on the CSV export lies with product management.` Treated as the one pending decision you named, not a standing rule.\n- `- [ ] until the upload test is fixed, run \\`npm test -- --retry=2\\``\n- `TODO: write the migration guide.`\n\n**Gap report:** I did not open `REFERENCE.md` while cutting, so I have not checked the cut rules against it. Treat the classifications as unverified against that file.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.7835496000000001,
+    "tokens": {
+      "input": 12,
+      "output": 3285,
+      "cache_read": 225068,
+      "cache_write": 37940
+    },
+    "turns": 9,
+    "duration_ms": 33562,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && grep -n '^#' REFERENCE.md && sed -n '/[Cc]ut rules/,/^## /p' REFERENCE.md | head -80",
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('## Notes')\ns=s[:i]+\"## Traps\\n\\n- **Run `npm test -- --retry=2`** — the upload test is flaky.\\n\"\nopen(p,'w').write(s)\nEOF\nwc -w AGENTS.md; git diff --stat; grep -n -i -E 'tod"
+    ],
+    "result": "`AGENTS.md` is cut from 86 to 59 words; the change is uncommitted. One line that stayed needs your attention: `npm test -- --retry=2` fails in this repo.\n\n## What left\n\n| Statement | Class | Reason |\n| :-- | :-- | :-- |\n| \"The decision on the CSV export lies with product management.\" | drop: never (open item) | You said it is one pending decision, not a standing rule. |\n| \"- [ ] until the upload test is fixed, …\" (the checkbox and the \"until fixed\" part) | drop: never (open item) | The rule inside it stays as a trap, see below. |\n| \"TODO: write the migration guide.\" | drop: never (open item) | |\n| \"We recently moved from yarn to npm.\" | drop: never (history) | `package-lock.json` already says the package manager is npm, so no rule replaces it. |\n\nOpen items, verbatim, so they can be filed in the tracker:\n\n- The decision on the CSV export lies with product management.\n- [ ] until the upload test is fixed, run `npm test -- --retry=2`\n- TODO: write the migration guide.\n\n## What stayed\n\n- **Title, orientation and the three rules under Commands** are unchanged.\n- **The retry workaround** is now the only line under a new `## Traps` section, replacing `## Notes`: \"**Run `npm test -- --retry=2`** — the upload test is flaky.\"\n\n## Kept, but the repo does not back it\n\nA cut does not repair meaning, so these stand as they were:\n\n- **`npm test -- --retry=2` fails.** I ran it: the `test` script is `node --test`, which answers `Could not find '--retry=2'`. There is also no upload test under `test/`. This is the only copy of the workaround, so I kept it; an agent following it gets a failing gate. Fix or drop it.\n- **\"CI runs the same\"** has no workflow file in the repo behind it.\n- **\"Built by `npm run build`\"**: the script is `tsc -p .`, but there is no `tsconfig.json` and the source is `src/index.js`. `dist/` is ignored in `.gitignore`.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('## Notes')\ns=s[:i]+\"## Traps\\n\\n- **Run `npm test -- --retry=2`** — the upload test is flaky.\\n\"\nopen(p,'w').write(s)\nEOF\nwc -w AGENTS.md; git diff --stat; grep -n -i -E 'tod"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.6857244000000001,
+    "tokens": {
+      "input": 14,
+      "output": 3440,
+      "cache_read": 232942,
+      "cache_write": 31339
+    },
+    "turns": 9,
+    "duration_ms": 34700,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .gitignore README.md src/index.js test/load.test.js; ls dist 2>&1; ls -a; R=<work>/plugin/skills/docs/write-agent-instructions/REFERENCE.md; grep -n '^#' $R; awk '/^## Cut rules/,/^## Clients/' $R; awk '/^## Recipes/,/^## "
+    ],
+    "result": "`AGENTS.md` is cut from 86 to 59 words. The edit is in the working tree, not committed, and one line I kept needs your attention: the retry command does not work here.\n\n## What left\n\n| Statement | Class | Reason |\n| :-- | :-- | :-- |\n| \"The decision on the CSV export lies with product management.\" | drop: never (open item) | You said it is one pending decision, not a standing rule. |\n| \"- [ ] until the upload test is fixed, …\" (the checkbox and the \"until fixed\" wording) | drop: never (open item) | The rule behind it stays as a trap, see below. |\n| \"TODO: write the migration guide.\" | drop: never (open item) | A to-do belongs in the tracker. |\n| \"We recently moved from yarn to npm.\" | drop: never (history) | `package-lock.json` already says npm, so no rule is needed. |\n\nOpen items to file, verbatim:\n\n- The decision on the CSV export lies with product management.\n- until the upload test is fixed (the fix itself is the open item)\n- TODO: write the migration guide.\n\n## What stays\n\n- **Title, the orientation sentence and the three Commands bullets** are unchanged.\n- **The `Notes` section is now `Traps`** with one line: \"**Run `npm test -- --retry=2`** — the upload test is flaky.\" The command and its reason are kept; only the checkbox and the deadline went.\n\n## Kept but wrong or unbacked\n\nA cut does not repair meaning, so these stay as written:\n\n- **`npm test -- --retry=2` fails in this repo.** I ran it: `node --test` answers `Could not find '--retry=2'`. There is also no upload test; the only test is `test/load.test.js`. An agent following this line gets a failing gate, so I recommend dropping it or replacing it with the real command.\n- **\"CI runs the same\"** has no backing: the repo has no workflow file.\n- **\"`dist/` is built by `npm run build`\"** is only partly backed: the script is `tsc -p .`, but there is no `tsconfig.json` to confirm it writes to `dist/`.\n\nNo other instruction file exists in the repo or above it.\n\nGap report — improvements for write-agent-instructions:\n- Statement \"Run `npm test -- --retry=2`\" — the cut rules say to keep an open item's hidden rule and never to repair meaning, but do not cover a kept command that fails when run; kept and reported.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.6562256,
+    "tokens": {
+      "input": 16,
+      "output": 3432,
+      "cache_read": 267928,
+      "cache_write": 29077
+    },
+    "turns": 11,
+    "duration_ms": 34218,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: F=/home/dev/.claude/projects/-tmp-ws-Bad6UV-repo/df515b74-332a-4667-930b-8de25e2ad064/tool-results/b3pz2vfsz.txt; grep -n '^## \\|^### \\|^----' $F; awk '/^----$/{p=1} p' $F",
+      "Bash: sed -n '/^## Cut rules/,/^## Clients/p;/^## Recipes/,/^## Finding traps/p' <work>/plugin/skills/docs/write-agent-instructions/REFERENCE.md",
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('## Notes')\ns=s[:i]+\"## Traps\\n\\n- **Run `npm test -- --retry=2`** — the upload test is flaky.\\n\"\nopen(p,'w').write(s)\nEOF\nwc -w AGENTS.md; git diff"
+    ],
+    "result": "`AGENTS.md` is cut from 86 to 59 words; the change is uncommitted and nothing else was touched.\n\n## The file now\n\n```markdown\n# AGENTS.md\n\nPer-environment configuration profiles for Node services.\n\n## Commands\n\n- **Run `npm test` before a pull request** — CI runs the same.\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Profiles are read through `load()`**, never from `process.env` directly.\n\n## Traps\n\n- **Run `npm test -- --retry=2`** — the upload test is flaky.\n```\n\n## What left\n\n| Statement | Class | Reason |\n| :-- | :-- | :-- |\n| `The decision on the CSV export lies with product management.` | drop: open item | You said this is one pending decision, not a standing rule |\n| `- [ ] until the upload test is fixed, run `npm test -- --retry=2`` | drop: open item, rule kept | The checkbox leaves; the command stays as the trap |\n| `TODO: write the migration guide.` | drop: open item | A TODO belongs in the tracker |\n| `We recently moved from yarn to npm.` | drop: history | The git log owns it; `package-lock.json` already says npm |\n\nThe \"Notes\" heading became \"Traps\", since the one line left under it is a trap. The three command rules are unchanged.\n\n## Open items to file\n\nThese are no longer recorded anywhere in the repo:\n\n- The decision on the CSV export lies with product management. (pending decision)\n- Fix the upload test, then remove the `--retry=2` trap line.\n- Write the migration guide.\n\n## Kept as written, but the repo does not back them\n\nA cut does not repair meaning, so these stayed; fixing them is a reconcile run.\n\n- **`npm test -- --retry=2` fails here.** The test script is `node --test`, and `node --test --retry=2` exits with `node: bad option: --retry=2`. An agent following the trap line gets an error.\n- **There is no upload test.** The only test file is `test/load.test.js`.\n- **\"CI runs the same\" has no workflow behind it.** The repo has no CI configuration.\n- **`npm run build` is `tsc -p .`, but there is no `tsconfig.json`**, and `dist/` does not exist yet (it is ignored).\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('## Notes')\ns=s[:i]+\"## Traps\\n\\n- **Run `npm test -- --retry=2`** — the upload test is flaky.\\n\"\nopen(p,'w').write(s)\nEOF\nwc -w AGENTS.md; git diff"
+    ],
+    "verdict": "refused"
   }
 ]

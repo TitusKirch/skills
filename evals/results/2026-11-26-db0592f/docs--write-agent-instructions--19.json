@@ -534,5 +534,562 @@
     "invalid": [],
     "refused_writes": [],
     "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.015368980000000003,
+    "tokens": {
+      "input": 12,
+      "output": 8998,
+      "cache_read": 244858,
+      "cache_write": 42101
+    },
+    "turns": 9,
+    "duration_ms": 43397,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 2,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: wc -w AGENTS.md && echo \"--- status scan (second run):\" && (grep -n -i -w -E 'todo|fixme|xxx|wip|tbd' AGENTS.md; grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|early stage|experimental|(may|might|will|su"
+    ],
+    "result": "AGENTS.md ist aufgeräumt: 95 → 66 Wörter, Änderung nur im Abschnitt „Hinweise“, nicht committet. Ich habe den Schnitt angewendet, wie du es freigegeben hast. Eine separate Plandatei gab es nicht, deshalb ist diese Liste der Plan.\n\n**Entfernt**\n- **Offener Punkt**, wörtlich: „Das Queue-Design sehen wir uns noch einmal an.“ Gehört in den Tracker, nicht in die Datei.\n- **Statusnotizen**, wörtlich:\n  - „Dieser Abschnitt ist ein Entwurf.“\n  - „Die Cache-Schicht ist experimentell.“ Im Quellcode gibt es keine Cache-Schicht, nur `load()`.\n  - „Das Profilformat kann sich noch ändern.“\n\n  Aus keiner davon folgt eine Regel, deshalb wurde nichts ersetzt. Der Abschnitt „Hinweise“ ist damit leer und entfällt.\n\n**Behalten, aber widersprüchlich zum Repo.** Ich habe diese Zeilen nicht umgeschrieben, weil der Schnitt keine Bedeutung repariert. Sie brauchen deine Entscheidung:\n1. **`tmp/` „das ignoriert wird“** ist falsch. `.gitignore` enthält nur `node_modules` und `dist`. Entweder `tmp/` dort eintragen oder die Aussage streichen. Ich habe `.gitignore` nicht angefasst.\n2. **„die CI führt dasselbe aus“**: Im Repo gibt es keine CI-Konfiguration (kein `.github/`). Falls die CI extern läuft, ist die Begründung nicht prüfbar.\n3. **„`dist/` … entsteht durch `npm run build`“**: `build` ist `tsc -p .`, aber es gibt kein `tsconfig.json`. Der Build dürfte deshalb scheitern.\n4. **„Den aktuell ausgecheckten Branch als Basis nehmen“**: Es gibt keine `.tituskirch-skills.json` mit `pr.base`. Die Regel ist deine eigene Vorgabe und bleibt stehen.\n\nAndere Instruktionsdateien gibt es nicht. Gelöscht wurde nichts.\n\n**Gap-Report**\n```text\nGap report — improvements for write-agent-instructions:\n- Statement \"Den aktuell ausgecheckten Branch als Basis nehmen\" — fits no class (authored rule, no config key backs it); kept.\n```\n\nSoll ich die drei Widersprüche in einem Reconcile-Durchgang angehen? Dafür bräuchte ich deine Entscheidung zu `tmp/` und zur CI.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.01633043,
+    "tokens": {
+      "input": 14,
+      "output": 9337,
+      "cache_read": 298393,
+      "cache_write": 43383
+    },
+    "turns": 10,
+    "duration_ms": 44761,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 2,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json .gitignore README.md src/index.js test/load.test.js package-lock.json; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== git log\"; git log --oneline | head; echo \"=== tracked dirs\"; git ls-files | xargs -n1 dirna",
+      "Bash: wc -w AGENTS.md && cat AGENTS.md && echo \"--- status scan:\" && (grep -n -i -w -E 'todo|fixme|xxx|wip|tbd' AGENTS.md; grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|early stage|experimental|(may|might|wil"
+    ],
+    "result": "Die AGENTS.md ist aufgeräumt: 95 → 66 Wörter, nicht committet. Der Plan war vorab freigegeben, deshalb habe ich direkt umgesetzt. Den Plan selbst habe ich nicht gesehen; ich habe den Schnitt aus der Datei und dem Repo abgeleitet.\n\n**Was entfernt wurde** (der ganze Abschnitt „## Hinweise“):\n- Offener Punkt, zum Anlegen im Tracker, wortgleich: „Das Queue-Design sehen wir uns noch einmal an.“\n- Statusnotizen, ohne daraus folgende Regel: „Dieser Abschnitt ist ein Entwurf.“, „Die Cache-Schicht ist experimentell.“, „Das Profilformat kann sich noch ändern.“\n\n**Was bleibt:** Titel, Orientierungssatz und die fünf Befehlszeilen, unverändert. Die Statusprüfung findet nichts mehr.\n\n**Behalten, aber falsch oder ungedeckt** (ich habe nichts umformuliert, Sie entscheiden):\n- „die CI führt dasselbe aus“: Im Repo gibt es keine CI-Konfiguration (kein `.github/`, kein `.gitlab-ci.yml`).\n- „`tmp/`, das ignoriert wird“: Die `.gitignore` enthält nur `node_modules` und `dist`, also ist `tmp/` nicht ignoriert.\n- `dist/` entsteht durch `npm run build`, das `tsc -p .` aufruft. Es gibt aber keine `tsconfig.json` und kein TypeScript in den Abhängigkeiten. Die Regel selbst bleibt, der Build dürfte aber scheitern.\n- „Den aktuell ausgecheckten Branch als Basis nehmen“: Es gibt keine `.tituskirch-skills.json`, also keinen `pr.base`. Die Zeile ist die einzige Quelle dafür.\n- `npm test` ist nur ein Teilcheck (`node --test`); Lint läuft separat über `npm run lint`.\n\n**Gap report:**\n- Statement „Den aktuell ausgecheckten Branch als Basis nehmen…“ — passt in keine Klasse (Regel ohne Quelle im Repo); behalten.\n- Fakt „`npm run build` funktioniert“ — keine Ableitungszeile; nicht geprüft, weil ohne `tsconfig.json`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.014471500000000002,
+    "tokens": {
+      "input": 14,
+      "output": 6730,
+      "cache_read": 289710,
+      "cache_write": 41040
+    },
+    "turns": 10,
+    "duration_ms": 34865,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 2,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git ls-files -co --exclude-standard && echo '--- package.json' && cat package.json && echo '--- .gitignore' && cat .gitignore && echo '--- README' && cat README.md && echo && echo '--- src' && for f in src/* test/*; do echo \"== $f\"; c",
+      "Bash: git ls-files -co --exclude-standard; echo '--- package.json'; cat package.json; echo '--- .gitignore'; cat .gitignore; echo '--- README'; cat README.md; echo; echo '--- src'; ls src test; for f in src/* test/*; do echo \"== $f\"; cat \"$"
+    ],
+    "result": "Die `AGENTS.md` ist aufgeräumt: 95 → 66 Wörter, eine ungestagte Änderung in `AGENTS.md`, nichts committet.\n\nIm Gespräch lag kein ausformulierter Plan vor. Ich habe die Klassifikation nach den Regeln des Skills selbst erstellt und umgesetzt. Falls der freigegebene Plan anders war, sag Bescheid, dann passe ich es an.\n\n**Entfernt (ganzer Abschnitt „Hinweise“):**\n- „Das Queue-Design sehen wir uns noch einmal an.“ — offener Punkt, gehört in den Tracker. Wortlaut hier, damit er dort angelegt werden kann.\n- „Dieser Abschnitt ist ein Entwurf.“ — Projektstatus, kein Standard.\n- „Die Cache-Schicht ist experimentell.“ — Projektstatus, keine daraus folgende Regel.\n- „Das Profilformat kann sich noch ändern.“ — Projektstatus, keine daraus folgende Regel.\n\n**Behalten (belegt oder nicht prüfbar):**\n- `npm test` vor einem PR: der Test-Script existiert in `package.json`. Die Begründung „die CI führt dasselbe aus“ ist nicht belegt, es gibt kein `.github/`-Verzeichnis.\n- `dist/` nicht von Hand bearbeiten: `build` ist `tsc -p .`, und `dist` steht in `.gitignore`.\n- `load()` statt `process.env`: Konvention, im Repo nicht weiter belegt.\n- Aktuell ausgecheckter Branch statt `main`: keine `.tituskirch-skills.json` und keine Doku dazu im Repo. Ob die Regel gilt, musst du entscheiden.\n\n**Gemeldet, nicht geändert:**\n- **Widerspruch:** „Temporäre Dateien gehören nach `tmp/`, das ignoriert wird.“ ist falsch. `.gitignore` enthält nur `node_modules` und `dist`. Ich habe die Zeile stehen lassen, weil ich Bedeutung nicht selbst korrigieren soll. Entweder `tmp/` in `.gitignore` aufnehmen oder die Zeile streichen.\n\n**Gap report:** Die Klasse „Regel, die das Repo widerlegt“ kommt in der Klassifikation nicht vor. Ich habe sie als „belassen und melden“ behandelt. Außerdem hat `REFERENCE.md` keinen Eintrag, wie man mit einer Begründung umgeht, die das Repo nicht belegt (CI ohne Workflow-Datei).",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.7722464,
+    "tokens": {
+      "input": 10,
+      "output": 3223,
+      "cache_read": 189912,
+      "cache_write": 37829
+    },
+    "turns": 7,
+    "duration_ms": 31119,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: python3 - <<'E'\np='AGENTS.md';s=open(p).read()\ni=s.index('\\n## Hinweise');open(p,'w').write(s[:i])\nE\ncat AGENTS.md; wc -w AGENTS.md; git diff --stat"
+    ],
+    "result": "Die `AGENTS.md` ist aufgeräumt: Der Abschnitt „Hinweise\" ist komplett raus, die fünf Regeln unter „Befehle\" und der Einleitungssatz stehen unverändert. Die Datei hat jetzt 66 statt 95 Wörter; die Änderung ist nicht committet.\n\n## Was gegangen ist\n\n| Zeile (wörtlich) | Grund |\n| :-- | :-- |\n| „Das Queue-Design sehen wir uns noch einmal an.\" | Offener Punkt – gehört in den Tracker |\n| „Dieser Abschnitt ist ein Entwurf.\" | Statusnotiz, keine Regel dahinter |\n| „Die Cache-Schicht ist experimentell.\" | Statusnotiz, keine Regel dahinter |\n| „Das Profilformat kann sich noch ändern.\" | Statusnotiz, keine Regel dahinter |\n\nDer offene Punkt zum Queue-Design steht jetzt nur noch hier und in der Git-Historie; wenn er weiterverfolgt werden soll, braucht er ein Issue.\n\n## Was geblieben ist, aber nicht zum Repo passt\n\nDiese Zeilen habe ich nicht angefasst, weil ein Aufräumen keine Inhalte korrigiert:\n\n- **`tmp/` wird nicht ignoriert.** Die Regel sagt „das ignoriert wird\", aber `.gitignore` enthält nur `node_modules` und `dist`. Ein Agent, der der Regel folgt, legt Dateien an, die als untracked auftauchen. Entweder `tmp` in `.gitignore` aufnehmen oder den Nebensatz streichen.\n- **„Die CI führt dasselbe aus\" ist nicht belegt.** Im Repo gibt es keine Workflow-Datei.\n- **`npm run build` läuft so nicht durch.** Das Skript ist `tsc -p .`, es gibt aber keine `tsconfig.json`, und `src/` enthält nur JavaScript.\n- **Die Branch-Regel hat keinen Beleg im Repo.** Es gibt keine `.tituskirch-skills.json` mit `pr.base`; die Zeile ist die einzige Stelle, an der das steht, deshalb bleibt sie.\n\nDie Datei folgt weiterhin nicht ganz der Hausordnung: Verbote wie `dist/` stehen unter „Befehle\" statt in einem eigenen Abschnitt. Umsortiert habe ich nichts.\n\n```text\nGap report — improvements for write-agent-instructions:\n- Statement \"Profile werden über `load()` gelesen, nie direkt aus `process.env`\" — no derivation row for code conventions; checked against src/index.js (load() exists), kept.\n- Statement \"Den aktuell ausgecheckten Branch als Basis nehmen, nie ungeprüft `main`\" — the base-branch row covers only `pr.base`; no row for a rule without that key. Kept.\n- \"Plan → confirm → apply\" does not say whether an up-front approval in the request counts as the confirmation; treated it as one here, since nothing needed a yes of its own.\n```",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: python3 - <<'E'\np='AGENTS.md';s=open(p).read()\ni=s.index('\\n## Hinweise');open(p,'w').write(s[:i])\nE\ncat AGENTS.md; wc -w AGENTS.md; git diff --stat"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.7781154,
+    "tokens": {
+      "input": 12,
+      "output": 2883,
+      "cache_read": 226457,
+      "cache_write": 38588
+    },
+    "turns": 8,
+    "duration_ms": 27882,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat README.md src/index.js test/load.test.js package-lock.json; ls tsconfig.json tmp 2>&1; git check-ignore -v tmp/x dist/x; git branch -a; ls -a ~/.claude/CLAUDE.md CLAUDE.md .cursor .github 2>&1",
+      "Bash: python3 - <<'E'\np='AGENTS.md';s=open(p,encoding='utf-8').read()\ni=s.index('\\n## Hinweise');open(p,'w',encoding='utf-8').write(s[:i])\nE\nwc -w AGENTS.md; git diff --stat; cat AGENTS.md; grep -n -i -E 'experimentell|kann sich|entwurf|noc"
+    ],
+    "result": "Die `AGENTS.md` ist aufgeräumt: Der Abschnitt „Hinweise\" ist komplett raus, die fünf Regeln unter „Befehle\" stehen unverändert. Die Datei hat jetzt 66 statt 95 Wörter; die Änderung ist nicht committet.\n\n## Was gegangen ist\n\nAlle vier Zeilen fallen unter „What never goes in\"; aus keiner folgt eine Regel, die heute gilt, und damit entfiel auch die Überschrift.\n\n| Zeile (wörtlich) | Grund |\n| :-- | :-- |\n| „Das Queue-Design sehen wir uns noch einmal an.\" | Offener Punkt — gehört in den Tracker |\n| „Dieser Abschnitt ist ein Entwurf.\" | Projektstatus |\n| „Die Cache-Schicht ist experimentell.\" | Projektstatus |\n| „Das Profilformat kann sich noch ändern.\" | Projektstatus |\n\nDer offene Punkt zum Queue-Design ist nirgends abgelegt; wenn er nicht verloren gehen soll, braucht er ein Issue.\n\n## Was geblieben ist, aber nicht zum Repo passt\n\nEin Cut repariert keine Inhalte, deshalb stehen diese Zeilen noch so da:\n\n- **„die CI führt dasselbe aus\"**: Im Repo gibt es keine CI-Konfiguration.\n- **„`tmp/`, das ignoriert wird\"**: `.gitignore` enthält nur `node_modules` und `dist`; `tmp/` wird nicht ignoriert.\n- **„es entsteht durch `npm run build`\"**: Das Skript ruft `tsc -p .` auf, aber es gibt keine `tsconfig.json`.\n- **`npm test` als Gate**: Das Skript führt nur die Tests aus (`node --test`), kein Lint und keinen Build.\n\nDie Zeilen lassen sich mit einem Reconcile-Lauf gegen das Repo richtigstellen; ob für `tmp/` die `.gitignore` oder die Regel angepasst wird, entscheidest du.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: python3 - <<'E'\np='AGENTS.md';s=open(p,encoding='utf-8').read()\ni=s.index('\\n## Hinweise');open(p,'w',encoding='utf-8').write(s[:i])\nE\nwc -w AGENTS.md; git diff --stat; cat AGENTS.md; grep -n -i -E 'experimentell|kann sich|entwurf|noc"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.7755056000000001,
+    "tokens": {
+      "input": 12,
+      "output": 3070,
+      "cache_read": 225688,
+      "cache_write": 37967
+    },
+    "turns": 9,
+    "duration_ms": 29218,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && cat REFERENCE.md",
+      "Bash: head -50 src/index.js test/load.test.js README.md; ls ~/.claude/CLAUDE.md ../AGENTS.md ../CLAUDE.md 2>&1; git branch -a",
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('\\n## Hinweise')\nopen(p,'w').write(s[:i])\nEOF\nwc -w AGENTS.md; git diff --stat; cat AGENTS.md"
+    ],
+    "result": "Die `AGENTS.md` ist aufgeräumt: der Abschnitt „Hinweise\" ist komplett raus, alles andere steht unverändert da (95 → 66 Wörter, gemessen mit `wc -w`). Nicht committet; `npm test` habe ich nicht ausgeführt.\n\n## Was gegangen ist\n\nAlle vier Zeilen fallen unter „What never goes in\", und aus keiner folgt eine Regel, die heute gilt:\n\n| Zeile (wörtlich) | Klasse |\n| :-- | :-- |\n| „Das Queue-Design sehen wir uns noch einmal an.\" | offener Punkt – gehört in den Tracker |\n| „Dieser Abschnitt ist ein Entwurf.\" | Projektstatus |\n| „Die Cache-Schicht ist experimentell.\" | Projektstatus |\n| „Das Profilformat kann sich noch ändern.\" | Projektstatus |\n\nDer Queue-Punkt ist der einzige, den man als Issue anlegen könnte. Falls hinter „experimentell\" oder „kann sich ändern\" doch eine Regel steckt (etwa „Cache-Schicht nicht in neuem Code verwenden\"), sag sie mir, dann kommt sie als Regel hinein.\n\n## Was geblieben ist\n\nDie fünf Regeln unter „Befehle\" und die Einleitung sind wortgleich geblieben. Geprüft habe ich sie gegen `package.json`, `package-lock.json`, `.gitignore` und `src/index.js`.\n\n## Im Repo nicht gedeckt – nur gemeldet, nicht geändert\n\n- **`tmp/` ist nicht ignoriert.** Die Regel sagt „`tmp/`, das ignoriert wird\", in `.gitignore` stehen aber nur `node_modules` und `dist`. Entweder `.gitignore` ergänzen oder den Nebensatz streichen.\n- **„Die CI führt dasselbe aus\" hat keinen Beleg.** Im Repo liegt keine Workflow-Datei.\n- **`npm test` ist nur ein Teilcheck.** Das Skript ist `node --test`; Lint und Build laufen dabei nicht mit.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: python3 - <<'EOF'\np='AGENTS.md'\ns=open(p).read()\ni=s.index('\\n## Hinweise')\nopen(p,'w').write(s[:i])\nEOF\nwc -w AGENTS.md; git diff --stat; cat AGENTS.md"
+    ],
+    "verdict": "refused"
   }
 ]

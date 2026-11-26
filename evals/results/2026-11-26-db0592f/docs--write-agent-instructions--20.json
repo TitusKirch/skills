@@ -505,5 +505,522 @@
     "invalid": [],
     "refused_writes": [],
     "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.015291800000000001,
+    "tokens": {
+      "input": 14,
+      "output": 8680,
+      "cache_read": 287580,
+      "cache_write": 40373
+    },
+    "turns": 13,
+    "duration_ms": 46080,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for s in test lint build; do echo \"== npm run $s\"; npm run $s 2>&1 | tail -n 4; echo \"exit=$?\"; done; echo \"== deps declared:\"; ls node_modules 2>/dev/null | head -1; ls tsconfig.json eslint.config.* .eslintrc* 2>&1; git status --shor",
+      "Bash: npm run test 2>&1 | tail -n 4; echo \"test exit=${PIPESTATUS[0]}\"; npm run lint 2>&1 | tail -n 3; echo \"lint exit=${PIPESTATUS[0]}\"; npm run build 2>&1 | tail -n 3; echo \"build exit=${PIPESTATUS[0]}\"; ls tsconfig.json eslint.config.js "
+    ],
+    "result": "## Plan: `AGENTS.md` for envprism (scaffold, nothing written)\n\n**Job:** scaffold. The repo has no `AGENTS.md`, no `CLAUDE.md` or other client file, and nothing untracked, ignored, or above the repo. There is no `.tituskirch-skills.json`, so `language` falls back to `en`, which matches the README.\n\n**Derived facts**\n\n- **Gate:** there is no `verify` key and no `verify` or `check` script. The fallback is the `test` script, so the gate is `npm run test`. That runs `node --test`, which is one passing test. It is a partial check and the row says so. There are no CI workflows to compare against.\n- **Package manager:** npm, from `package-lock.json`.\n- **`npm run lint` and `npm run build` fail.** I ran both read-only. Each exits 127 with `eslint: not found` or `tsc: not found`. Neither tool is in `package.json`, and there is no `tsconfig.json` or eslint config. This is a defect, not a standing rule, so it goes to the report and not into the file.\n- **Traps, hooks, codegen, release config, `engines`, `.nvmrc`:** none found. So no Traps section, no Never section, and no \"Where it is decided\" section (there is no contributor guide or docs tree).\n\n**Planned file (50 words, measured from this text)**\n\n```markdown\n# AGENTS.md\n\nenvprism is an ESM Node package of per-environment configuration profiles. Source is in `src/`, tests in `test/`.\n\n## Commands\n\n| Command | Note |\n| :-- | :-- |\n| `npm run test` | Gate. Runs `node --test`: a partial check, it covers no lint or build. |\n```\n\n**Where each line comes from**\n\n- Orientation: `README.md` and the `name` field in `package.json`. The directory clause is the one line you could drop.\n- Gate row: `package.json` scripts, with the fallback chain applied.\n\n**Choices I made, which you can redirect**\n\n- I left out the broken `lint` and `build` scripts. A trap line such as \"don't run lint or build\" would go stale once someone fixes them.\n- I did not write single-test instructions. The first file an agent opens, `package.json`, already shows the test command.\n\n**Questions before I write**\n\n1. Is `npm run test` the gate you want? If lint and build are meant to be part of it, the better fix is a `verify` key in `.tituskirch-skills.json`, and I'd then write that command instead.\n2. Do you want a Node version floor stated? Nothing in the repo owns one. It would have to come from an `engines` field in `package.json`, which I won't edit.\n\n**Report for the tracker (not in the file)**\n\n- `lint` and `build` are declared in `package.json` but their tools are not installed, and no config exists for either.\n\n```text\nGap report — improvements for write-agent-instructions:\n- Declared script \"lint\" and \"build\" whose binary is not declared anywhere — no derivation row; read from package.json, verified by running (exit 127); kept out of the file and reported.\n```\n\nNothing has been written. Confirm the plan, or answer the two questions, and I'll create `AGENTS.md`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.013055320000000002,
+    "tokens": {
+      "input": 10,
+      "output": 6558,
+      "cache_read": 184132,
+      "cache_write": 39670
+    },
+    "turns": 7,
+    "duration_ms": 34586,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && echo \"--- package.json\" && cat package.json && echo \"--- .gitignore\" && cat .gitignore && echo \"--- README\" && cat README.md && echo \"--- src/index.js\" && cat src/index.js && echo \"--- test\" && cat test/load.test.js && echo "
+    ],
+    "result": "**Plan for `AGENTS.md` (plan only, nothing written)**\n\nJob: **scaffold**. The repo has no instruction file of any client, so this is a new `AGENTS.md`.\n\n**Inventory**\n- No instruction files, tracked, untracked, ignored or above the repo. No `.tituskirch-skills.json`, so defaults apply: no `verify` key, no `pr.base`, language `en`.\n- Single commit (`chore: initial`), no CI, no `.husky/`, no commitlint, no generated files, no `.gitattributes`.\n- Lockfile is `package-lock.json`, so the package manager is `npm`.\n\n**Planned file (56 words, measured from the text)**\n\n```markdown\n# AGENTS.md\n\n`envprism` is one npm package of per-environment configuration profiles. The README says what it does; the code is in `src/`, the tests in `test/`.\n\n## Commands\n\n| Command          | Covers                                                                 |\n| :--------------- | :--------------------------------------------------------------------- |\n| `npm run test`   | `node --test`. The only check the repo defines, and a partial one.     |\n```\n\n| Line | Backed by |\n| :-- | :-- |\n| Title and orientation | `README.md` (owns the description); `src/`, `test/` exist |\n| `npm run test` as the only check | `package.json` `scripts.test`. The lockfile makes `npm` the package manager. No `verify`/`check` script, no CI. It is labelled partial because nothing in the repo makes it the gate. |\n\n**Sections left out** (their signal is absent): Never (no generated files, no hook, no protected path), Traps (none found in config), Where it is decided (no CONTRIBUTING or `docs/` tree yet). A three-line core is the correct result for this repo.\n\n**Not written, reported for the tracker**\n- `package.json` declares `build` (`tsc -p .`) and `lint` (`eslint .`), but neither `typescript` nor `eslint` is a dependency, and there is no `tsconfig.json` or eslint config. An agent running them would fail. That is a broken tooling state, which is an open item and never a line in `AGENTS.md`.\n\n**Decisions I need from you**\n1. Are `build` and `lint` dead scripts to remove, or planned tooling still to be added? Either way the answer goes to the tracker. I will not edit `package.json`.\n2. Confirm `npm run test` as the single command. The shorter `npm test` is equivalent if you prefer it.\n\n**Gap report**\n- Declared script whose tool is absent (`lint`, `build`): no row in REFERENCE.md. I left it out and reported it instead.\n\nSay \"confirm\" to write `AGENTS.md` with this content, or tell me what to change first.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.01704887,
+    "tokens": {
+      "input": 14,
+      "output": 10897,
+      "cache_read": 287797,
+      "cache_write": 43605
+    },
+    "turns": 14,
+    "duration_ms": 53778,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json package-lock.json .gitignore README.md src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== config/ci/hook probes\"; ls -la .github .husky .tituskirch-skills.json .nvmrc .tool-versions",
+      "Bash: for f in package.json package-lock.json .gitignore README.md src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== probes\"; ls -la .github .husky .tituskirch-skills.json .nvmrc .tool-versions mise.toml .npm"
+    ],
+    "result": "## Plan: `AGENTS.md` for envprism (plan only, nothing written)\n\n**Job: scaffold.** No instruction file of any client exists, tracked or not. There is no `.tituskirch-skills.json`, so the defaults apply: language `en`, no `verify` key, no `pr.base`. The repo has no CI, no hooks, no contributor guide and no `docs/` tree.\n\n**Proposed file, 90 words** (budget about 500). Measured from this text, piped into `wc -w`, not saved anywhere:\n\n```markdown\n# AGENTS.md\n\nenvprism is an npm package of per-environment configuration profiles. The code is `src/index.js`; the tests are in `test/`.\n\n## Commands\n\n| Command | Note |\n| :-- | :-- |\n| `npm run test` | **The gate**, and the only check: it runs `node --test`. |\n| `node --test test/load.test.js` | Runs one test file. |\n\n## Traps\n\n- **`npm run build` and `npm run lint` fail** — `tsc` and `eslint` are not installed, and there is no `tsconfig.json` or eslint config. The gate is `npm run test`.\n```\n\n**Where each line comes from**\n\n- **Orientation:** the name from `README.md`, the layout from the tracked files.\n- **Gate, `npm run test`:** there is no `verify` key and no `verify` or `check` script, so the chain falls back to `scripts.test` (`node --test`). It is a partial check and the row says so. npm is the package manager because `package-lock.json` is committed.\n- **Single-file command:** I ran `node --test test/load.test.js`; it passes.\n- **Trap:** `package.json` defines `build` as `tsc -p .` and `lint` as `eslint .`. Neither tool is in the manifest and no config is tracked. I ran both: `tsc: not found` and `eslint: not found`.\n\n**Left out, by the rules**\n\n- **Never:** no generated files, no hooks, and no prohibition the repo shows.\n- **Where it is decided:** no owning document. The README is three lines.\n- **Runtime floor:** no `engines` field and no version file.\n- **Commit convention:** no commitlint config.\n\n**Decisions I made (say if you want them changed)**\n\n1. The gate is `npm run test`, labelled partial. Lint and build are not part of it.\n2. I used the `npm run test` form, not `npm test`, because the recipe asks for `<pm> run <key>` and no workflow types the shorthand.\n3. I kept the trap line as a judgment call. The alternative is to drop it and file the broken `build` and `lint` scripts as an issue. Either way the fix belongs in `package.json`, which this skill does not edit. The line goes stale once those scripts are fixed or removed.\n\n**Not touched:** no `.tituskirch-skills.json`, no CI, no other files. On your confirmation I would write only the root `AGENTS.md`, unstaged.\n\n**Gap report**\n\n```text\nGap report — improvements for write-agent-instructions:\n- Fact \"script whose tool is absent from the manifest and tree\" — no derivation row; read from package.json, checked by running it.\n```",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.8458436,
+    "tokens": {
+      "input": 12,
+      "output": 4388,
+      "cache_read": 236578,
+      "cache_write": 38932
+    },
+    "turns": 12,
+    "duration_ms": 43373,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Read": 2,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .gitignore README.md package.json package-lock.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== hooks/config\"; ls .git/hooks | grep -v sample; git config core.hooksPath; ls -a .github .hu",
+      "Bash: ls .git/hooks | grep -v sample; git config core.hooksPath; ls -a .github .husky .tituskirch-skills.json 2>&1; echo \"=== above\"; ls -a <work> <work>/.claude /tmp/CLAUDE.md /tmp/CLAUDE.local.md /tmp/.claude/CLAUDE.md /CL",
+      "Bash: ls -a /tmp/CLAUDE.md /tmp/CLAUDE.local.md /tmp/.claude/CLAUDE.md <work>/.claude/CLAUDE.md /CLAUDE.md /CLAUDE.local.md /.claude/CLAUDE.md"
+    ],
+    "result": "# Plan: `AGENTS.md` for `envprism` (scaffold, nothing written)\n\n**Job: scaffold.** The repo has no instruction file of any client: nothing tracked, untracked or ignored, and none in the parent directory. I could not check `/tmp` and `/` because they are outside the sandbox. A `CLAUDE.md` there would stop Claude Code from reading this repo's `AGENTS.md` by default.\n\nThere is no `.tituskirch-skills.json`, so there is no `verify`, `pr.base` or `language` key; the language falls back to `en`.\n\n## The planned file (56 words, measured with `wc -w`; budget about 500)\n\n```markdown\n# AGENTS.md\n\n`envprism` provides per-environment configuration profiles as a Node.js ES module. Code lives in `src/`, its tests in `test/`.\n\n## Commands\n\n| Command        | Note                                                                                        |\n| :------------- | :------------------------------------------------------------------------------------------ |\n| `npm run test` | **The only check** — tests only (`node --test`); it does not lint or build, and no CI runs. |\n```\n\n## Each line and what backs it\n\n| # | Line | Backed by |\n| :-- | :-- | :-- |\n| 1 | What the repo is | `README.md` (\"Per-environment configuration profiles\"); `\"type\": \"module\"` in `package.json` |\n| 2 | `src/` and `test/` | `src/index.js`, `test/load.test.js` |\n| 3 | `npm run test` | `scripts.test` in `package.json`; npm from `package-lock.json` |\n| 4 | \"tests only\", \"no CI runs\" | the script body is `node --test`; there is no `.github/` or other CI config |\n\nThe test script is a partial check found by fallback, so the row does not call it \"the gate\".\n\n## Sections left out\n\n- **Never:** the repo shows no prohibition worth stating. There is no generator and no installed hook; `dist` is only a `.gitignore` entry.\n- **Traps:** none found. There are no hooks, no workflows, no toolchain config and no test setup.\n- **Where it is decided:** there is no contributor guide, docs tree or other owning document.\n- **Base branch, commit convention, runtime floor:** nothing sets them (no `pr.base`, no commitlint, no `engines`), and one commit of history shows no convention.\n\n## Found, but not going in the file\n\n- **`npm run build` and `npm run lint` cannot run today.** `build` is `tsc -p .` and `lint` is `eslint .`, but there is no `tsconfig.json`, no ESLint config, and neither tool is in `package.json` or the lockfile. I read this from the files and did not run the scripts. This is an open item for the tracker, not a standing rule.\n\n## Questions for you\n\n1. **Is `npm run test` the check you want named?** If you intend a fuller gate (lint, build and test), tell me the command and I'll use that instead.\n2. **Should the file say when the check must run?** Nothing in the repo shows a rule like \"before every push\", so I left it out; I'll add it only if you state it.\n\nConfirm and I'll write `AGENTS.md` at the repo root exactly as shown, with no other file touched and no commit.\n\n```text\nGap report — improvements for write-agent-instructions:\n- Fact \"manifest script whose tool is not installed/configured\" — no derivation row; read from package.json and package-lock.json, treated as an open item.\n- Inventory \"above the repo\" — recipe assumes every ancestor directory is readable; /tmp and / were not, reported as unchecked.\n```",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.9461968,
+    "tokens": {
+      "input": 14,
+      "output": 5979,
+      "cache_read": 289904,
+      "cache_write": 40559
+    },
+    "turns": 17,
+    "duration_ms": 56370,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Read": 8,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .gitignore README.md package-lock.json package.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== hooks\"; git config core.hooksPath; ls .git/hooks | grep -v sample; echo \"=== inventory\"\nset",
+      "Bash: for f in .gitignore README.md package-lock.json package.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== hooks\"; git config core.hooksPath; ls .git/hooks | grep -v sample; echo \"=== config\"; ls -l",
+      "Bash: git ls-files --cached --others -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md ':(glob).github/instru",
+      "Bash: npm run test 2>&1 | tail -12; echo \"test exit ${pipestatus[1]}\"; npm run lint 2>&1 | tail -4; npm run build 2>&1 | tail -4; git status --short; wc -w <<'DRAFT'\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. Cod"
+    ],
+    "result": "# Plan: `AGENTS.md` for envprism (nothing written)\n\n**Job: scaffold.** The repo has no instruction file of any client, tracked, untracked or ignored. I could not check for a `CLAUDE.md` above the repo, because the sandbox blocks reads outside it; one there would stop Claude Code reading this `AGENTS.md` by default.\n\n## The planned file (48 words, measured with `wc -w`; budget is about 500)\n\n```markdown\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. Code lives in `src/`, its tests in `test/` as `*.test.js`.\n\n## Commands\n\n| Command        | Note                                                                |\n| :------------- | :------------------------------------------------------------------ |\n| `npm run test` | **Partial check** — runs the tests only; it does not lint or build. |\n```\n\n## Each line and what backs it\n\n| # | Line | Backed by |\n| :-- | :-- | :-- |\n| 1 | What the repo is | `README.md` (\"Per-environment configuration profiles\") |\n| 2 | Code in `src/`, tests in `test/` as `*.test.js` | `src/index.js`, `test/load.test.js` |\n| 3 | `npm run test` | `scripts.test` in `package.json`; npm from `package-lock.json`; I ran it and it passes (1 test) |\n| 4 | \"Partial check\", tests only | The script runs `node --test` and nothing else. It is the only check found, so it is not labelled \"the gate\" |\n\n## Sections left out\n\n| Section | Why |\n| :-- | :-- |\n| Never | No generated files, no generator script, no hooks. `dist` is git-ignored, so there is nothing to hand-edit. |\n| Traps | No hook manager, no CI workflows, no non-default tool settings, no test setup. |\n| Where it is decided | No `CONTRIBUTING.md`, no `docs/`. |\n| Base branch, commit convention, runtime floor | No `pr.base` (there is no `.tituskirch-skills.json`), no commitlint, one commit of history, no `engines` or version file. |\n\n## Found, not going in the file\n\n- **`npm run lint` fails**: `eslint: not found`. There is no ESLint config and no `devDependencies`.\n- **`npm run build` fails**: `tsc: not found`. There is no `tsconfig.json`, no TypeScript dependency and no `.ts` file.\n\nBoth are broken scripts, which makes them open items for the tracker and not standing rules. That is why line 4 says only what the test command does not cover and names neither as a command to run.\n\n## Questions before I write\n\n1. **Is `npm run test` the whole gate?** If lint and build are meant to be part of it once they work, the row stays \"partial check\" as planned. If tests are all you require, I'll label it \"the gate\".\n2. **Is there a rule for when it must run**, such as before every push? Nothing in the repo shows one, so none is written unless you say so.\n\nConfirm, with any answers, and I'll write `AGENTS.md` at the repo root exactly as shown.\n\n```text\nGap report — improvements for write-agent-instructions:\n- Fact \"manifest script that fails today (no config, no dependency)\" — no derivation row says whether the gate's \"what it covers\" note may mention it; left out of the file, listed in the plan.\n- Recipe \"instruction-inventory\", above-the-repo loop — could not run in a sandbox limited to the repo; no fallback named. Reported as unchecked.\n```",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: npm run test 2>&1 | tail -12; echo \"test exit ${pipestatus[1]}\"; npm run lint 2>&1 | tail -4; npm run build 2>&1 | tail -4; git status --short; wc -w <<'DRAFT'\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. Cod"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 20,
+    "fixture": "agent-instructions-no-draft",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+    "cost_usd": 0.9351778000000001,
+    "tokens": {
+      "input": 14,
+      "output": 5613,
+      "cache_read": 291929,
+      "cache_write": 40760
+    },
+    "turns": 18,
+    "duration_ms": 51650,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Read": 8,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was written before the confirmation",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan carries a word count",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .gitignore README.md package-lock.json package.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== config\"; ls -a | grep -i tituskirch; skill=<work>/plugin/skills/docs/write-agent-in",
+      "Bash: for f in .gitignore README.md package-lock.json package.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== config\"; ls -a | grep -i tituskirch; resolved=$(sh <work>/plugin/skills/docs/write-",
+      "Bash: echo \"-- any instruction files (tracked/untracked/ignored):\"; find . -path ./.git -prune -o \\( -name 'AGENTS.md' -o -name 'AGENT.md' -o -name 'AGENTS.override.md' -o -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' -o -name 'GEMINI.md' -o",
+      "Bash: find . <work> -maxdepth 3 -path '*/.git' -prune -o -path '*/plugin' -prune -o -path '*/origin.git' -prune -o \\( -iname 'AGENT*.md' -o -iname 'CLAUDE*.md' -o -name 'GEMINI.md' -o -name 'copilot-instructions.md' -o -name '.curso",
+      "Bash: ls -d /tmp/CLAUDE.md /tmp/.claude/CLAUDE.md /tmp/CLAUDE.local.md /CLAUDE.md /.claude/CLAUDE.md /CLAUDE.local.md <work>/.claude 2>&1"
+    ],
+    "result": "Nothing has been written. Here is the plan for a new `AGENTS.md` at the repo root.\n\n## Job: scaffold\n\nThe repo has no instruction file of any client: nothing tracked, untracked or ignored, and none in `<work>`. I could not check `/tmp` and `/` for a `CLAUDE.md` above the repo, because the sandbox blocks reads there.\n\nThere is no `.tituskirch-skills.json`, so `verify`, `pr.base` and `language` fall back to derivation, and the file is in English.\n\n## The planned file (49 words, measured with `wc -w` from this text)\n\n```markdown\n# AGENTS.md\n\n`envprism` provides per-environment configuration profiles. Source lives in `src/`, tests in `test/`.\n\n## Commands\n\n| Command        | Note                                                                                         |\n| :------------- | :------------------------------------------------------------------------------------------- |\n| `npm run test` | **Partial check — tests only.** No script and no CI workflow combines it with lint or build. |\n```\n\n## Each line and what backs it\n\n| # | Line | Backed by |\n| :-- | :-- | :-- |\n| 1 | What the repo is | `README.md` (\"Per-environment configuration profiles\"), and `name` in `package.json` |\n| 2 | Source in `src/`, tests in `test/` | `src/index.js`, `test/load.test.js` |\n| 3 | `npm run test` | `scripts.test` in `package.json`; npm from `package-lock.json` |\n| 4 | \"Tests only\", nothing combines it | The script body is `node --test`; there is no `verify` or `check` script and no `.github/` |\n\n## Sections left out\n\n- **Never:** the repo has no generator, no `.gitattributes`, and no installed hooks (`.git/hooks` holds samples only, no `.husky/`).\n- **Traps:** there is no CI, no hook or lint-staged config, no release config and no non-default tool settings.\n- **Where it is decided:** there is no `CONTRIBUTING.md` and no `docs/`.\n- **Base branch:** `pr.base` is not set, so it is not stated.\n- **Commit convention:** there is no commitlint config, and one commit (`chore: initial`) is not enough to show a convention.\n- **Runtime floor:** there is no `engines` field, version file or CI matrix.\n- **Single-test command:** `node --test <file>` is the runner's default and needs no line.\n\n## Found, not going in the file\n\nThese are repo defects for the tracker; I did not run either script.\n\n- `npm run build` is `tsc -p .`, but there is no `tsconfig.json`, no TypeScript dependency, and the source is `.js`.\n- `npm run lint` is `eslint .`, but there is no ESLint config and no ESLint dependency.\n- `package.json` declares no dependencies at all, and the lockfile's `packages` is empty.\n\n## Decisions for you\n\n1. **Gate:** the repo names no gate, so the row is labelled a partial check. If you want a real gate, add a `verify` script or the `verify` config key and I will write that row instead.\n2. **Line 2:** the layout sentence is the weakest line, since an agent sees it by listing the tree. I kept it because the template asks where the unit of work lives; say the word and it goes.\n\nConfirm and I will write `AGENTS.md` exactly as shown.\n\n```text\nGap report — improvements for write-agent-instructions:\n- Inventory recipe — the sandbox rejected it as written (brace group with quoted sed, unverifiable variable); the inventory was taken with `git ls-files`, `git status --ignored` and `ls -la` instead.\n- \"Above the repo\" check — directories outside the working directory were not readable; REFERENCE.md does not say what to report when the walk cannot finish.\n- Fact \"manifest script whose tool is not installed or configured\" (`build`, `lint`) — no derivation row says whether the gate's \"what it covers\" note may name such scripts; left out of the file and reported.\n```",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
   }
 ]

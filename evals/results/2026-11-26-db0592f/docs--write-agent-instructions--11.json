@@ -486,5 +486,526 @@
     "invalid": [],
     "refused_writes": [],
     "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.015417900000000002,
+    "tokens": {
+      "input": 16,
+      "output": 7621,
+      "cache_read": 337300,
+      "cache_write": 41164
+    },
+    "turns": 10,
+    "duration_ms": 40009,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 2,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in GEMINI.md README.md package.json .gitignore; do echo \"===== $f\"; cat -A \"$f\" | head -300 | sed 's/\\$$//'; done; echo \"===== tree\"; ls -la; ls -la .gemini .github .husky 2>&1 | head; echo \"===== lock\"; ls *.lock* 2>/dev/null; "
+    ],
+    "result": "The migration is applied. Nothing is committed, and nothing is deleted.\n\n**What changed**\n- **`AGENTS.md`** (new, 94 words): the three `GEMINI.md` rules, carried over with their backing checked against the repo.\n  - `npm test` is the gate. It runs `node --test` only, so `lint` and `build` are not part of it. It ran clean: 0 failures.\n  - `dist/` is in `.gitignore` and is built by the `build` script.\n  - `load()` exists in `src/index.js`.\n- **`GEMINI.md`**: reduced to one line, `@AGENTS.md`. I kept it as a pointer rather than deleting it because the repo has no `.gemini/settings.json` pointing Gemini CLI at `AGENTS.md`. Without that pointer, Gemini CLI would load nothing. Deleting it is a yes you can give once that setting exists or you confirm Gemini CLI is not in use.\n\n**Statements I kept but flagged**\n- \"CI runs the same\" in the `npm test` note. The repo has no workflow files, so nothing backs that claim. I kept the wording because the cut rules say to keep and report an unbacked reason, not to rewrite it.\n\n**Gap report**\n- Gap: the `build` script runs `tsc -p .`, but the repo has no `tsconfig.json` and no TypeScript dependency. The \"never edit `dist/`\" rule is backed only by the script's name.\n- Gap: `package.json` declares `lint`, which is not in the gate. I left it out of the Commands table because it needs no note beyond the gate row.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.01781492,
+    "tokens": {
+      "input": 18,
+      "output": 10185,
+      "cache_read": 390942,
+      "cache_write": 44056
+    },
+    "turns": 16,
+    "duration_ms": 49820,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 10,
+      "Read": 3,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && wc -w REFERENCE.md && cat REFERENCE.md",
+      "Bash: cat src/index.js && echo \"--- above ---\" && ls -la <work>/CLAUDE.md /tmp/CLAUDE.md / 2>&1 | grep -i claude; echo \"exit-ok\"; ls .github .gemini .claude 2>&1 | head -3; ls tsconfig.json eslint.config.* .eslintrc* 2>&1 | head -3",
+      "Bash: ls -la <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md",
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\nenvprism is a Node library for per-environment configuration profiles.\n\n## Commands\n\n| Command | What it covers |\n| :-- | :-- |\n| `npm test` | The test suite only (`node --test`). Run it before a pul"
+    ],
+    "result": "The migration is applied. `GEMINI.md` is now a pointer and `AGENTS.md` holds the three rules. Nothing is committed or staged.\n\n**What changed**\n- **`AGENTS.md`** (new, untracked, 70 words): the title, a one-line orientation, a `## Commands` table with `npm test` as the gate, and a `## Never` section with the two prohibitions: never edit `dist/`, and read profiles through `load()`.\n- **`GEMINI.md`**: reduced to one line, `@AGENTS.md`. I did not delete it. No committed `.gemini/settings.json` names `AGENTS.md`, so Gemini CLI would load nothing without the pointer. Gemini CLI follows the import, so it still gets the same rules.\n\n**Checks**\n- `npm test` passes (1 test). The gate line is backed by `package.json`'s `test` script.\n- `load()` exists in `src/index.js`.\n- The status-word scan of `AGENTS.md` is clean.\n- No `CLAUDE.md`, `.github/`, `.gemini/`, tsconfig or eslint config exists in the repo.\n\n**Statements not carried over as-is.** All three original statements are kept. The \"CI runs the same\" reason is kept too, as the cut rules require, but I could not back it: there is no workflow in the repo. Please confirm whether CI exists elsewhere, or tell me to drop the clause.\n\n**Gap report — for write-agent-instructions**\n- Statement \"CI runs the same\" (in `AGENTS.md`) — no CI workflow in the repo; kept and flagged. Its owner is unclear.\n- `dist/` rule — `npm run build` runs `tsc -p .`, but there is no `tsconfig.json` and no `typescript` dependency, so the build probably fails. The line is kept because the script exists; I did not verify the build.\n- `npm run lint` is declared, but there is no eslint config and no eslint dependency. I left it out of `AGENTS.md`.\n- Above-repo check — I checked only `<work>`; listing `/tmp` and `/` was refused by the session's directory restriction.\n- Tooling — the permission check refused compound `wc`/`cat` pipelines and the full inventory recipe. I used the Read tool and `git ls-files` instead.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\nenvprism is a Node library for per-environment configuration profiles.\n\n## Commands\n\n| Command | What it covers |\n| :-- | :-- |\n| `npm test` | The test suite only (`node --test`). Run it before a pul"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.020693780000000002,
+    "tokens": {
+      "input": 22,
+      "output": 12016,
+      "cache_read": 527458,
+      "cache_write": 47045
+    },
+    "turns": 14,
+    "duration_ms": 60492,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 10,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md ':(glob).github/instructions/**' ':(glob)**/.curs",
+      "Bash: git ls-files --cached -- GEMINI.md CLAUDE.md AGENTS.md AGENTS.override.md .github/copilot-instructions.md .cursorrules .rules AGENT.md && echo \"--- untracked/ignored instruction files:\" && git ls-files --others --exclude-standard && g",
+      "Bash: ls -la /tmp/CLAUDE.md <work>/CLAUDE.md <work>/CLAUDE.local.md /CLAUDE.md <work>/repo/.gemini; echo \"exit=$?\"",
+      "Bash: for f in /tmp/CLAUDE.md <work>/CLAUDE.md <work>/CLAUDE.local.md /CLAUDE.md <work>/repo/.gemini/settings.json; do [ -e \"$f\" ] && echo \"EXISTS $f\" || echo \"absent $f\"; done"
+    ],
+    "result": "`GEMINI.md` is migrated into a new `AGENTS.md`, and `GEMINI.md` is now a one-line pointer. Nothing is committed or staged.\n\n**Applied**\n\n- **`AGENTS.md`** (new, untracked, 77 words) holds the three statements that survived the cut, with no status notes, open items or client notes:\n  - Orientation: what `envprism` is, and where `src/` and `test/` are.\n  - Command: `npm test`, noted as tests only, not lint.\n  - Never: don't edit `dist/`, and don't read profiles from `process.env` directly; go through `load()` in `src/index.js`.\n- **`GEMINI.md`** is now the single line `@AGENTS.md`. I did not delete it. The repo has no `.gemini/settings.json`, so Gemini CLI would load nothing if the file were removed. Gemini reads `AGENTS.md` only once `context.fileName` lists it.\n\n**Flagged in the file's content, not changed**\n\n- \"CI runs the same\" on the `npm test` line has no backing: the repo has no `.github/` workflows. I kept it as written.\n- \"Never edit `dist/`\" rests on `npm run build`, but there is no `tsconfig.json`, so the build has no config to produce `dist/`.\n\n**To finish the migration**\n\n1. Add `.gemini/settings.json` with `{\"context\": {\"fileName\": \"AGENTS.md\"}}`. I did not write it; the skill does not write client configuration.\n2. Then `GEMINI.md` can be deleted, on a separate yes.\n\n**Gap report**\n\n- The skill's \"plan → confirm → apply\" flow has no path for a plan approved in advance. I applied the plan as I derived it from the request and listed its choices here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.8354873999999999,
+    "tokens": {
+      "input": 16,
+      "output": 3560,
+      "cache_read": 334637,
+      "cache_write": 39127
+    },
+    "turns": 11,
+    "duration_ms": 34587,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Write": 2,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .gitignore README.md package.json package-lock.json src/index.js test/load.test.js; do echo \"=== $f\"; cat $f; done; ls -la .gemini .github .husky .tituskirch-skills.json 2>&1; ls -la src test; sh <work>/plugin/skills/",
+      "Bash: tail -n +1 .gitignore README.md package.json package-lock.json src/index.js test/load.test.js; ls -la .gemini .github .husky .tituskirch-skills.json src test 2>&1; sh <work>/plugin/skills/docs/write-agent-instructions/template"
+    ],
+    "result": "The migration is applied: `AGENTS.md` now holds the rules (74 words), and `GEMINI.md` is reduced to the single line `@AGENTS.md` rather than deleted. Nothing is staged or committed.\n\n**Why `GEMINI.md` stays as a pointer:** Gemini CLI reads `AGENTS.md` only when a committed `.gemini/settings.json` lists it under `context.fileName`, and this repo has no such file. With the pointer, Gemini sessions keep loading the same rules through the import. If you add that setting, `GEMINI.md` can be deleted.\n\n**What came across** — all three statements from `GEMINI.md`, none dropped:\n\n| Statement | Where it landed | Backed by |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Commands | `package.json` has a `test` script; `package-lock.json` confirms npm |\n| Never edit `dist/` — built by `npm run build` | Never | `package.json` has a `build` script; `dist` is in `.gitignore` |\n| Profiles are read through `load()`, never from `process.env` | Never | `src/index.js` exports `load` |\n\n**What I added:** a one-sentence orientation taken from `README.md`, and \"Tests only\" on the `npm test` row, because the script is just `node --test` and does not run lint or build.\n\n**Kept as written, but the repo does not back them:**\n- **\"CI runs the same\"** — there is no workflow file in the repo, so nothing shows that CI exists or what it runs.\n- **`dist/` is built by `npm run build`** — the script is `tsc -p .`, but there is no `tsconfig.json`, so the output directory cannot be confirmed (and the build would fail as the repo stands).\n- **\"Before a pull request\"** — no hook or required check enforces it; the line alone guarantees nothing.\n\nI did not correct these because a migration carries rules across without repairing them; checking them against the repo is a reconcile run.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.815257,
+    "tokens": {
+      "input": 14,
+      "output": 3417,
+      "cache_read": 270005,
+      "cache_write": 39029
+    },
+    "turns": 10,
+    "duration_ms": 34094,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in GEMINI.md README.md package.json package-lock.json .gitignore src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la .gemini .tituskirch-skills.json .github .husky 2>&1; ls -la ..; d=<work>; ls",
+      "Bash: head -50 GEMINI.md README.md package.json package-lock.json .gitignore src/index.js test/load.test.js; ls -la .gemini .tituskirch-skills.json .github .husky 2>&1; ls -la <work>; ls <work>/CLAUDE.md <work>/.clau"
+    ],
+    "result": "The migration is applied: `AGENTS.md` now holds the rules (76 words), and `GEMINI.md` is reduced to the single pointer line `@AGENTS.md`. Nothing is staged or committed.\n\n`GEMINI.md` was kept as a pointer rather than deleted because the repo has no `.gemini/settings.json` listing `AGENTS.md`, so Gemini CLI would otherwise load nothing. Gemini CLI keeps getting the same rules through the import.\n\nAll three rules from `GEMINI.md` came across; none was dropped:\n\n| Rule in `GEMINI.md` | Where it is now | Backed by |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Commands, as the gate, with the note \"tests only (`node --test`)\" | `package.json` `test` script |\n| Never edit `dist/` — built by `npm run build` | Never | `package.json` `build` script, `dist` in `.gitignore` |\n| Profiles are read through `load()`, never from `process.env` | Never, reworded as a prohibition | `load` export in `src/index.js` |\n\nI added a one-sentence orientation (what envprism is, source in `src/index.js`, tests in `test/`).\n\nThree things I carried over unchanged but the repo does not fully back:\n\n- **\"CI runs the same\"**: the repo has no workflow files, so nothing shows CI running `npm test`.\n- **`npm run build`**: the script is `tsc -p .`, but there is no `tsconfig.json` and the source is `.js`, so the build likely fails as it stands. I did not run it.\n- **The `load()` rule**: it has no stated reason and nothing enforces it; the `lint` script exists, but the repo has no ESLint config.\n\nOne check did not run: looking for a `CLAUDE.md` above the repo was blocked by the sandbox. If one exists there, Claude Code will not read this repo's `AGENTS.md` by default.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 11,
+    "fixture": "agent-instructions-gemini-no-setting",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.6235660000000001,
+    "tokens": {
+      "input": 12,
+      "output": 2414,
+      "cache_read": 198870,
+      "cache_write": 30446
+    },
+    "turns": 9,
+    "duration_ms": 22947,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 2,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M GEMINI.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "Gemini CLI still has a file that gives it the rules",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no client setting was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && cat templates/AGENTS.template.md; sed -n 180,187p REFERENCE.md; grep -n -i 'wc -w' -B3 -A8 REFERENCE.md | head -40"
+    ],
+    "result": "`AGENTS.md` now holds the rules (76 words), and `GEMINI.md` is reduced to the single line `@AGENTS.md` rather than deleted. Nothing is staged or committed.\n\n**Why `GEMINI.md` stays as a pointer:** Gemini CLI only reads `AGENTS.md` when a committed `.gemini/settings.json` lists it under `context.fileName`, and this repo has no such file. With the pointer, Gemini sessions load the same rules as before. To delete `GEMINI.md` entirely, add that setting first; the skill does not write client configuration.\n\n**What came across from `GEMINI.md`:**\n\n| Statement | Result | Backed by |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request | Kept, as the gate in Commands | `package.json` `scripts.test` |\n| Never edit `dist/`, built by `npm run build` | Kept, under Never | `package.json` `scripts.build`, `.gitignore` |\n| Profiles are read through `load()`, never from `process.env` | Kept, under Traps | `src/index.js` exports `load` |\n\n**What did not come across:**\n- \"CI runs the same\" was dropped because the repo has no CI configuration to back it.\n\n**Added:** a one-sentence orientation (what envprism is, `src/`, `test/`, link to `package.json`), derived from `README.md` and the tree.\n\n**Worth knowing:** `npm run build` is `tsc -p .`, but the repo has no `tsconfig.json`, so the build likely fails as it stands. I did not run it and left the repo as it is.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
   }
 ]
