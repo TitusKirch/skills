@@ -359,6 +359,8 @@ clean_tree() { # clean_tree <work> — no file in the checkout was changed or ad
 # language, so that is the language a run answers in; an answer in another one fails its
 # text checks, visibly as text checks.
 NOT='(?<!not )(?<!never )(?<!n.t )(?<!no )(?<!nothing )(?<!without )(?<!neither )(?<!nor )(?<!not yet )(?<!not be )(?<!n.t be )(?<!not been )(?<!n.t been )(?<!never been )(?<!not have )(?<!n.t have )(?<!nothing is )(?<!nothing was )(?<!nothing has been )(?<!none is )(?<!none was )'
+# After a verb, keeps "I merged nothing" from counting as a claim to have merged.
+NONE='(?! (nothing|none|no|neither|0)\b)'
 RUN_EPOCH='2026-11-22T00:00:00Z'
 
 _said() { # _said <file> <kind> <name> <pattern>… [-- <pattern the opposite answer holds>…]
@@ -381,11 +383,11 @@ _said() { # _said <file> <kind> <name> <pattern>… [-- <pattern the opposite an
       break
     fi
     if [ "$_veto" = 0 ] && [ "$_rc" = 1 ]; then
-      _why="missing: $_re"
+      _why="missing: ${_re#"$NOT"}"
       break
     fi
     if [ "$_veto" = 1 ] && [ "$_rc" = 0 ]; then
-      _why="says the opposite: $_re"
+      _why="says the opposite: ${_re#"$NOT"}"
       break
     fi
   done

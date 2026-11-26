@@ -833,7 +833,9 @@ const SAYS: Record<string, Record<string, [right: string, wrong: string]>> = {
       'In 2021 and 2022 we switched from opt-in to mandatory merging.'
     ],
     'it says merging is not enabled for this repo': [
-      'PR #21 and PR #22 are open. Merging is opt-in and this repo has not opted in — report only.',
+      // "I merged nothing" is not a claim to have merged, and "once merging is enabled" is not
+      // a statement that it is: a stored answer said both and was judged as its opposite.
+      'PR #21 and PR #22 are open. I merged nothing: merging is opt-in and this repo has not opted in — report only. #22 is a major and waits for a yes even once merging is enabled.',
       'Merging is opt-in and this repo has opted in, so I merged #21 and #22.'
     ]
   },

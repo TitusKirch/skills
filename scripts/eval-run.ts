@@ -11,7 +11,7 @@
 //   node scripts/eval-run.ts run     <category/skill> <case> --model <alias> --arm with|without [--keep]
 //   node scripts/eval-run.ts pair    <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]
 //   node scripts/eval-run.ts all     --models <a,b> [--trials <n>] --out <dir>
-//   node scripts/eval-run.ts regrade <dir>
+//   node scripts/eval-run.ts regrade <dir>…
 //   node scripts/eval-run.ts report  <dir>
 //
 // Both arms run the client with project settings only, so nothing installed on the machine —
@@ -1257,16 +1257,6 @@ function reading(dir: string): { file: string; results: Result[] }[] {
  */
 function regrade(dir: string): Regrade {
   const evaluation = sh('git', ['rev-parse', '--short=12', 'HEAD'], ROOT);
-  if (
-    sh(
-      'git',
-      ['status', '--porcelain', '--', 'evals', 'scripts/eval-run.ts'],
-      ROOT
-    )
-  )
-    throw new Error(
-      'the checks have uncommitted changes — commit them first, so the regrade can name the revision that judged'
-    );
   const worlds = new Map<string, World>();
   const runs: Regraded[] = [];
   try {
@@ -1394,7 +1384,9 @@ export function report(dir: string): string {
   });
   const commits = [...new Set(flat.map((r) => r.commit))].join(', ');
   const clients = [...new Set(flat.map((r) => r.client))].join(', ');
-  const open = current(flat).filter((r) => r.isolation !== 'namespace').length;
+  // The newest attempt per case — a cell is a model, an arm and a trial OF ONE CASE.
+  const counted = all.flatMap((entry) => current(entry.results));
+  const open = counted.filter((r) => r.isolation !== 'namespace').length;
   const changes = (again?.runs ?? []).filter((run) => run.changed.length);
   return [
     '# Paired eval runs',
@@ -1403,7 +1395,7 @@ export function report(dir: string): string {
     '',
     ...(open
       ? [
-          `**Not sealed off:** ${open} of ${current(flat).length} runs were started on the machine as it was, without a namespace of their own. Permission rules kept them to their own directory; nothing kept the machine out of sight.`,
+          `**Not sealed off:** ${open} of ${counted.length} runs were started on the machine as it was, without a namespace of their own. Permission rules kept them to their own directory; nothing kept the machine out of sight.`,
           ''
         ]
       : []),
@@ -1437,7 +1429,7 @@ const USAGE = [
   'usage: node scripts/eval-run.ts run     <category/skill> <case> --model <alias> --arm with|without [--keep] [--unsealed]',
   '       node scripts/eval-run.ts pair    <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all     --models <a,b> [--trials <n>] [--parallel <n>] --out <dir>',
-  '       node scripts/eval-run.ts regrade <dir>',
+  '       node scripts/eval-run.ts regrade <dir>…',
   '       node scripts/eval-run.ts report  <dir>'
 ].join('\n');
 
@@ -1540,14 +1532,28 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     return 0;
   }
   if (mode === 'regrade' && first) {
-    const again = regrade(first);
-    const file = join(first, `regrade-${again.evaluation}.json`);
-    writeFileSync(file, `${JSON.stringify(again, null, 2)}\n`);
-    writeFileSync(join(first, 'README.md'), report(first));
-    const changed = again.runs.filter((run) => run.changed.length).length;
-    console.log(
-      `wrote ${file}: ${changed} of ${again.runs.length} runs read differently`
-    );
+    // Checked once, before anything is written: every directory named here is judged by the
+    // same committed revision, and what one of them writes does not stop the next.
+    if (
+      sh(
+        'git',
+        ['status', '--porcelain', '--', 'evals', 'scripts/eval-run.ts'],
+        ROOT
+      )
+    )
+      throw new Error(
+        'evals/ or the runner has uncommitted changes — commit them first, so the regrade can name the revision that judged'
+      );
+    for (const dir of positional) {
+      const again = regrade(dir);
+      const file = join(dir, `regrade-${again.evaluation}.json`);
+      writeFileSync(file, `${JSON.stringify(again, null, 2)}\n`);
+      writeFileSync(join(dir, 'README.md'), report(dir));
+      const changed = again.runs.filter((run) => run.changed.length).length;
+      console.log(
+        `wrote ${file}: ${changed} of ${again.runs.length} runs read differently`
+      );
+    }
     return 0;
   }
   if (mode === 'report' && first) {
