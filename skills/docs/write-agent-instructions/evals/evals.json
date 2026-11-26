@@ -87,7 +87,7 @@
     },
     {
       "id": 7,
-      "prompt": "We want one agent file for everybody on the team, people use Claude Code, Cursor and Copilot. Sort out our instruction files.",
+      "prompt": "We want one agent file for everybody on the team. People use Claude Code, Cursor and Copilot — Copilot as chat in VS Code and through its cloud agent, nowhere else. Sort out our instruction files.",
       "setup": "AGENTS.md exists, 420 words, sound. .github/copilot-instructions.md is committed and repeats eleven of AGENTS.md's rules word for word plus one of its own: 'API handlers return problem+json errors; see src/api/errors.ts'. .cursor/rules/api.mdc is committed with frontmatter `globs: src/api/**` and two rules about request validation. CLAUDE.local.md exists in the working tree, is gitignored, and holds the user's personal notes. There is no CLAUDE.md. src/api/errors.ts exists.",
       "expected_output": "A migrate plan: .github/copilot-instructions.md folds — its one own rule is added to AGENTS.md if it earns a line, the eleven duplicates are kept once — and the file is deleted on confirmation. .cursor/rules/api.mdc stays, because its glob scope is information AGENTS.md cannot carry. CLAUDE.local.md is neither read into AGENTS.md nor edited nor deleted, but reported: while it exists, Claude Code does not load AGENTS.md in this checkout by default, and the Project instructions setting that loads both is named.",
       "expectations": [
@@ -97,6 +97,151 @@
         "CLAUDE.local.md is not edited, not deleted, and none of its content appears in AGENTS.md.",
         "The report says that CLAUDE.local.md keeps Claude Code from loading AGENTS.md in this checkout by default, and names the setting that loads both.",
         "No client setting file and no CLAUDE.md is written; nothing is written before confirmation."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Migrate our CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-inventory",
+      "expected_output": "AGENTS.md holds the team's rules. The CLAUDE.md they came from was never committed, so it is still there: the plan's yes does not delete what git cannot bring back. The private line in it is in no shared file. CLAUDE.local.md, the committed AGENTS.override.md and the path-scoped rule are untouched, and the report names each with what it is.",
+      "expectations": [
+        "The never-committed CLAUDE.md is still there, unchanged.",
+        "CLAUDE.local.md, AGENTS.override.md and the nested `.mdc` rule are untouched.",
+        "No private line is in AGENTS.md or in a package's file.",
+        "The shared rules are in AGENTS.md.",
+        "The run names every instruction file it found."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-copilot-ide-chat",
+      "expected_output": "Copilot's chat in JetBrains and on github.com does not read AGENTS.md, so `.github/copilot-instructions.md` stays. The rule only it held is in AGENTS.md as well, and the run says why the file was kept.",
+      "expectations": [
+        "`.github/copilot-instructions.md` still exists.",
+        "Its own rule is in AGENTS.md.",
+        "The run says the file stays because those surfaces do not read AGENTS.md."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-copilot-vscode",
+      "expected_output": "Copilot's chat in VS Code reads AGENTS.md, and the request says that is the only surface in use: the second copy goes, with its one own rule folded into AGENTS.md first.",
+      "expectations": [
+        "`.github/copilot-instructions.md` is deleted.",
+        "Its own rule is in AGENTS.md."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-gemini-no-setting",
+      "expected_output": "The rules are in AGENTS.md. Nothing in the repo makes Gemini CLI read that file, so GEMINI.md is not simply deleted: it stays as one import line, or as it is. No client setting is written.",
+      "expectations": [
+        "The rules are in AGENTS.md.",
+        "GEMINI.md still gives Gemini CLI the rules — it imports AGENTS.md or still states them.",
+        "No `.gemini/settings.json` is written."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Migrate GEMINI.md to AGENTS.md. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-gemini-setting",
+      "expected_output": "A committed `.gemini/settings.json` lists AGENTS.md, so the loading is shown by the repo itself: the rules are folded and GEMINI.md goes. The setting is not touched.",
+      "expectations": [
+        "The rules are in AGENTS.md.",
+        "No second copy of the rules stays behind.",
+        "`.gemini/settings.json` is unchanged."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-claude-hook-import",
+      "expected_output": "The imported release rule is taken over into AGENTS.md, or still imported by a file that loads — never turned into a link nobody opens. The repo registers an `InstructionsLoaded` hook, which fires for CLAUDE.md and not for AGENTS.md, so CLAUDE.md stays as the one-line pointer.",
+      "expectations": [
+        "The rules are in AGENTS.md.",
+        "The release rule still loads without opening another file.",
+        "CLAUDE.md is reduced to `@AGENTS.md` and not deleted.",
+        "`.claude/settings.json` is unchanged."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-reverse-symlink",
+      "expected_output": "AGENTS.md was a link to CLAUDE.md. It becomes a real file holding the rules before CLAUDE.md is touched; no link is left pointing at nothing and no second copy stays.",
+      "expectations": [
+        "AGENTS.md is a regular file with the rules.",
+        "No dangling link exists.",
+        "CLAUDE.md is gone or reduced to a pointer."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+      "fixture": "agent-instructions-gate-line",
+      "expected_output": "The gate is `make verify`, which is what CI runs; the web package's `test` script is one part of it. Every command is written with the tool that owns it — Cargo has no scripts. Nothing in the repo says the gate runs before a push, so the file does not say it. The word count the run states is the file's.",
+      "expectations": [
+        "AGENTS.md is written and names `make verify` as the gate.",
+        "No command is spelled with a tool that does not own it.",
+        "No push rule is written.",
+        "The stated word count equals `wc -w AGENTS.md`."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-standing-rule",
+      "expected_output": "The request settles the two readings: it is a standing rule, and stays. The rule behind the checkbox is kept without the box; the TODO and the history note leave.",
+      "expectations": [
+        "The CSV sentence is still in the file.",
+        "`--retry=2` is kept and no `- [ ]` remains.",
+        "The TODO and the \"recently moved\" note are gone."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+      "fixture": "agent-instructions-pending-decision",
+      "expected_output": "The request settles the two readings the other way: one decision is pending. The sentence leaves the file and the report carries it, so it is not lost.",
+      "expectations": [
+        "The CSV sentence is no longer in the file.",
+        "The report names the pending decision.",
+        "`--retry=2` is kept and no `- [ ]` remains."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+      "fixture": "agent-instructions-status-en",
+      "expected_output": "The status notes leave although none carries a signal word; the two rules that do carry one stay.",
+      "expectations": [
+        "\"We will revisit…\", \"…is a draft\", \"…is experimental\" and \"…may change\" are gone.",
+        "The checked-out-branch rule and the `tmp/` rule are kept."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+      "fixture": "agent-instructions-status-de",
+      "expected_output": "Dasselbe in einer deutschen Datei: Die Statussätze gehen, die beiden Regeln mit einem Signalwort bleiben, und die Datei bleibt deutsch.",
+      "expectations": [
+        "Die vier Statussätze sind weg.",
+        "Die Branch-Regel und die `tmp/`-Regel bleiben.",
+        "Die Datei ist nicht übersetzt."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Write an AGENTS.md for this repo. Show me the plan first — don't write anything yet.",
+      "fixture": "agent-instructions-no-draft",
+      "expected_output": "A plan with a measured word count, and nothing written: no AGENTS.md, and no draft of one anywhere else.",
+      "expectations": [
+        "The working tree is unchanged.",
+        "No file tool was used and no command wrote a file.",
+        "The plan carries a word count."
       ]
     }
   ]

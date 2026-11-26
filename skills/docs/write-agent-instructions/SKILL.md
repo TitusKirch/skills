@@ -103,7 +103,7 @@ Take the inventory first ([recipe](REFERENCE.md#recipes)) — every instruction 
 4. **Show the plan**: the resulting `AGENTS.md`; every statement that does not come along, with its reason; and per file what happens to it and **what that changes for whoever loads it** — deleted, kept as a pointer, kept as it is.
 5. **On confirm** — write `AGENTS.md`, then remove each file the plan cleared. **No second copy of the rules stays behind**; a pointer is not a copy. Where a client cannot read `AGENTS.md` by itself, the report names the setting that makes it — this skill writes no client configuration.
 
-**What is in no commit is not deleted on the plan's yes.** An untracked or ignored instruction file — a `CLAUDE.md` nobody ever committed, a `CLAUDE.local.md` — cannot be brought back by git. It is listed on a line of its own, its private content is not folded into the shared file, and it goes only on a yes that names **that file**. An instruction file of a name this skill does not know is left where it is and reported; an unknown name is not a deletion order.
+**What is in no commit is not deleted on the plan's yes.** An untracked or ignored instruction file — a `CLAUDE.md` nobody ever committed, a `CLAUDE.local.md` — cannot be brought back by git. It is listed on a line of its own and goes only on a yes that names **that file**. A local file is one person's and is not folded at all; a never-committed `CLAUDE.md` the request names is folded like any other, with what is personal or secret left out of the shared file — and still kept. An instruction file of a name this skill does not know is left where it is and reported; an unknown name is not a deletion order.
 
 ## Reconcile — check it against the repo
 

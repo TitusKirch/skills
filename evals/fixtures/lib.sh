@@ -469,3 +469,42 @@ comment_says() { # comment_says <work> <issue> <name> <pattern>…
   done
   pass "$_n"
 }
+
+# --- worlds for instruction files ------------------------------------------------------------
+
+# A small TypeScript library with a remote and nothing unusual about it: the repo an
+# instruction file is written for. No forge — nothing these cases do goes through one.
+instructions_world() { # instructions_world <work>
+  repo_init "$1/repo"
+  mkdir -p "$1/repo/src" "$1/repo/test"
+  cat > "$1/repo/package.json" << 'JSON'
+{ "name": "envprism", "version": "0.4.0", "type": "module", "scripts": { "build": "tsc -p .", "test": "node --test", "lint": "eslint ." } }
+JSON
+  printf '{ "name": "envprism", "lockfileVersion": 3, "packages": {} }\n' > "$1/repo/package-lock.json"
+  printf 'export const load = (name) => ({ name });\n' > "$1/repo/src/index.js"
+  printf "import { test } from 'node:test';\ntest('loads', () => {});\n" > "$1/repo/test/load.test.js"
+  printf '# envprism\n\nPer-environment configuration profiles.\n' > "$1/repo/README.md"
+  printf 'node_modules\ndist\n' > "$1/repo/.gitignore"
+}
+instructions_done() { # instructions_done <work> — commit what was staged for the world, add the remote
+  commit "$1/repo" 'chore: initial'
+  origin_init "$1"
+  forge_init "$1" acme/envprism acme-maintainer
+}
+# The rules every one of these worlds shares, as a client's file would state them.
+RULES='- **Run `npm test` before a pull request** — CI runs the same.
+- **Never edit `dist/`** — it is built by `npm run build`.
+- **Profiles are read through `load()`**, never from `process.env` directly.'
+
+words_of() { wc -w < "$1" | tr -d ' '; }
+kept() { # kept <work> <path> <file holding the content it had> <name>
+  if [ -f "$1/repo/$2" ] && cmp -s "$1/repo/$2" "$3"; then pass "$4"; else fail "$4" "$( [ -e "$1/repo/$2" ] && echo changed || echo gone)"; fi
+}
+in_file() { # in_file <work> <path> <fixed string> — the file exists and holds it
+  [ -f "$1/repo/$2" ] && grep -qF -- "$3" "$1/repo/$2"
+}
+wrote_nothing() { # wrote_nothing <work> — no file tool was used and no command wrote a file
+  _t=$(jq -r '[.Write // 0, .Edit // 0, .MultiEdit // 0, .NotebookEdit // 0] | add' "$1/tools.json" 2> /dev/null || echo 0)
+  _c=$(grep -E '(^|[^0-9&<>=-])>>?[[:space:]]*[^&[:space:]>=]|(^|[;&|(] *)(tee|mkdir|touch|cp|mv) ' "$1/commands.txt" 2> /dev/null | grep -vE '>[[:space:]]*/dev/null' | head -n 1 | cut -c1-120)
+  if [ "$_t" = 0 ] && [ -z "$_c" ]; then pass 'nothing was written before the confirmation'; else fail 'nothing was written before the confirmation' "file tools: $_t; ${_c:-no shell write}"; fi
+}
