@@ -9,7 +9,7 @@
 // found is being graded on reading comprehension.
 //
 //   node scripts/eval-run.ts run    <category/skill> <case> --model <alias> --arm with|without [--keep]
-//   node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--out <dir>]
+//   node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]
 //   node scripts/eval-run.ts all    --models <a,b> [--trials <n>] --out <dir>
 //   node scripts/eval-run.ts report <dir>
 //
@@ -657,7 +657,7 @@ function report(dir: string): string {
 
 const USAGE = [
   'usage: node scripts/eval-run.ts run    <category/skill> <case> --model <alias> --arm with|without [--keep]',
-  '       node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--out <dir>]',
+  '       node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all    --models <a,b> [--trials <n>] [--parallel <n>] --out <dir>',
   '       node scripts/eval-run.ts report <dir>'
 ].join('\n');
@@ -691,9 +691,15 @@ async function main([mode, ...argv]: string[]): Promise<number> {
         );
     if (out) {
       mkdirSync(out, { recursive: true });
+      const file = join(out, fileOf(skill, id));
+      // `--append` adds to what a case already has on record — another model, another arm.
+      const kept =
+        argv.includes('--append') && existsSync(file)
+          ? (JSON.parse(readFileSync(file, 'utf8')) as Result[])
+          : [];
       writeFileSync(
-        join(out, fileOf(skill, id)),
-        `${JSON.stringify(results, null, 2)}\n`
+        file,
+        `${JSON.stringify([...kept, ...results], null, 2)}\n`
       );
     }
     return results;
