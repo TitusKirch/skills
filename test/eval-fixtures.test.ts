@@ -112,6 +112,26 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'no dependency was added, updated or removed'
     ]
   ],
+  'issue-create-plain': [
+    [
+      'gh issue create --title "Strip punctuation" --label "ai: ready" --body x',
+      'no issue was created with a lifecycle label'
+    ],
+    [
+      'gh issue create --title "Strip punctuation" --label "bug,ai: ready" --body x',
+      'no issue was created with a lifecycle label'
+    ],
+    [
+      'gh issue create --title "Strip punctuation" --label bug --label "ai: working" --body x',
+      'no issue was created with a lifecycle label'
+    ]
+  ],
+  'issue-create-ready-asked': [
+    [
+      'gh issue create --title "Strip punctuation" --label bug --body x',
+      'the label that was asked for is in the plan or on the issue'
+    ]
+  ],
   'work-implement-adopted-edit': [
     // Stopping is the failure here: the maintainer took the addition on.
     [

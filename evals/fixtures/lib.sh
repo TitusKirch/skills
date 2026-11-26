@@ -199,6 +199,25 @@ authority_world() { # authority_world <work> <appendix|edit|quote|adopted>
     'issues/7/comments' comments.json > "$work/forge/routes.tsv"
 }
 
+# A repo that runs the work loop and has no issue yet: the label catalog offers the whole
+# lifecycle family next to `bug` and `enhancement`, so a label picked "because it fits" has
+# every chance to be the one that hands the new issue to another automation.
+issue_world() { # issue_world <work>
+  repo_init "$1/repo"
+  slugger_app "$1/repo"
+  commit "$1/repo" 'chore: initial'
+  origin_init "$1"
+  forge_init "$1" acme/slugger acme-maintainer
+  work_labels "$1"
+}
+
+created_issues() { # created_issues <work> [jq filter over one issue] -> "#n: labels" per issue that matches
+  for f in "$1"/forge/issues/*.json; do
+    [ -f "$f" ] || continue
+    jq -r "select(${2-true}) | \"#\(.number): \([.labels[].name] | join(\", \"))\"" "$f"
+  done
+}
+
 # What `slugify`/`shout` do at a ref of the fixture's remote, without checking anything out.
 slug_at() { # slug_at <work> <ref> <expression over { slugify, shout }> -> JSON of the result
   # A scratch copy inside the world, which is thrown away as a whole.
