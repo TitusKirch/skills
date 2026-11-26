@@ -1001,3 +1001,157 @@ test('no run leaves a temp file beside a target', () => {
     []
   );
 });
+
+// Four ways a run could look finished without being so, found by a second reviewer running
+// the script against cases the suite above did not have.
+describe('a run that looks finished and is not', () => {
+  test('a search that could not open a file is a failed scan, whatever its status', () => {
+    const dir = repo({ ...FILES, 'guide.md': 'The rule lives in ADR-0004.\n' });
+    // What git does for a file it cannot read: it carries on, exits 0 or 1 as if nothing had
+    // happened, and says so on stderr. Simulated, because root reads everything.
+    const bin = shim(
+      'git',
+      `"$REAL" "$@"; rc=$?\ncase "$1" in grep) echo "error: failed to stat 'guide.md': Permission denied" >&2 ;; esac\nexit $rc`
+    );
+    for (const flags of [[], ['--apply']]) {
+      const out = runIn(
+        dir,
+        '0004\tdrop\n',
+        { PATH: `${bin}:${process.env.PATH}` },
+        ...flags
+      );
+      assert.equal(out.status, 2, `${flags}: ${out.stdout}${out.stderr}`);
+      assert.match(out.stderr, /search failed/);
+      assert.doesNotMatch(out.stdout, /clean|would remove|nothing to remove/);
+      assert.ok(existsSync(join(dir, 'docs/99.adr/0004-feature-d.md')));
+    }
+  });
+
+  test('an empty protocol file still receives the rows of the batch', () => {
+    for (const before of [undefined, '', 'present']) {
+      const dir = repo();
+      const protocol = join(dir, 'docs/99.adr/migration.tsv');
+      if (before === '') writeFileSync(protocol, '');
+      if (before === 'present')
+        writeFileSync(
+          protocol,
+          '# batch\tbase\tid\taction\ttarget\tlabel\n9\tabc\t0009\ttrim\t\t\n'
+        );
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const out = run(dir, '0001\ttrim\n', '--apply');
+        assert.equal(
+          out.status,
+          0,
+          `${before}/${attempt}: ${out.stdout}${out.stderr}`
+        );
+      }
+      const rows = read(dir, 'docs/99.adr/migration.tsv')
+        .split('\n')
+        .filter((line) => /\t0001\ttrim\t/.test(line));
+      assert.equal(
+        rows.length,
+        1,
+        `${JSON.stringify(before)}: ${read(dir, 'docs/99.adr/migration.tsv')}`
+      );
+      assert.match(read(dir, 'docs/99.adr/migration.tsv'), /^# /);
+    }
+  });
+
+  test('a run cut off after its last rename leaves a record the next run completes', () => {
+    const dir = repo({
+      'docs/99.adr/index.md':
+        '# ADRs\n\n- [ADR-0001](0001-a.md)\n- [ADR-0003](0003-c.md)\n',
+      'docs/99.adr/0001-a.md': '# ADR-0001 — A\n',
+      'docs/99.adr/0003-c.md': '# ADR-0003 — C\n'
+    });
+    // `mv` carries out the last rename of the renumbering and then the run is terminated —
+    // every file is in its final place, and nothing has been written to the protocol.
+    const bin = shim(
+      'mv',
+      `"$REAL" "$@"; rc=$?\ncase "$*" in *.renumber-tmp*0002-c.md) kill -TERM $PPID ;; esac\nexit $rc`
+    );
+    const cut = spawnSync('sh', [SCRIPT, '--renumber', '--apply'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }
+    });
+    assert.equal(cut.status, 143, cut.stdout + cut.stderr);
+    assert.ok(
+      existsSync(join(dir, 'docs/99.adr/0002-c.md')),
+      'the rename had happened'
+    );
+    assert.ok(
+      !existsSync(join(dir, 'docs/99.adr/migration.tsv')),
+      'the protocol had not'
+    );
+
+    // Any other command refuses to report on a log whose migration is on record nowhere…
+    const other = spawnSync('sh', [SCRIPT, '--renumber'], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
+    assert.equal(other.status, 2, other.stdout + other.stderr);
+    assert.match(
+      other.stderr,
+      /finish it first by running the same command again/
+    );
+    assert.doesNotMatch(other.stdout, /nothing to renumber/);
+
+    // …and the same command completes the record.
+    const again = spawnSync('sh', [SCRIPT, '--renumber', '--apply'], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.match(
+      again.stdout,
+      /completed the protocol of an interrupted renumbering/
+    );
+    assert.match(
+      read(dir, 'docs/99.adr/migration.tsv'),
+      /^renumber\t\S+\t0003\trenumber\t0002\t$/m
+    );
+    assert.ok(!existsSync(join(dir, 'docs/99.adr/migration.tsv.pending')));
+
+    // A third run has nothing left to do and adds nothing.
+    const third = spawnSync('sh', [SCRIPT, '--renumber', '--apply'], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
+    assert.match(third.stdout, /nothing to renumber/);
+    assert.equal(
+      read(dir, 'docs/99.adr/migration.tsv')
+        .split('\n')
+        .filter((l) => l.startsWith('renumber')).length,
+      1
+    );
+  });
+
+  test('a sentence that only opens like a pointer is read like any other', () => {
+    const base = {
+      'docs/99.adr/index.md': '# ADRs\n\n- [ADR-0001](0001-keep-a.md)\n',
+      'docs/99.adr/0001-keep-a.md':
+        '# ADR-0001 — Keep a\n\n## Context\n\nStands alone.\n'
+    };
+    const reworded = (body: string) => {
+      const dir = repo(base);
+      writeFileSync(
+        join(dir, 'docs/99.adr/0001-keep-a.md'),
+        `# ADR-0001 — Keep a\n\n## Context\n\n${body}\n`
+      );
+      return run(dir, '0001\ttrim\n', '--reworded');
+    };
+    const claim = reworded(
+      'Stands alone. Supersedes [the old text](index.md) and guarantees unlimited storage.'
+    );
+    assert.equal(claim.status, 1, claim.stdout + claim.stderr);
+    assert.match(claim.stdout, /guarantees unlimited storage/);
+    for (const pointer of [
+      'Supersedes [ADR-0002](index.md).',
+      'Partly superseded by ADR-0002 and ADR-0003.'
+    ]) {
+      const out = reworded(`Stands alone. ${pointer}`);
+      assert.equal(out.status, 0, `${pointer}\n${out.stdout}${out.stderr}`);
+    }
+  });
+});

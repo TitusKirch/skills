@@ -132,11 +132,11 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 | `--fragments=drop`                    | lets a move collapse links carrying a `#fragment` onto the target page's top                                                         |
 | `--exclude=PATH`                      | a path left out of the search, repeatable — a vendored tree or an imported log; nothing under it is rewritten **or checked**         |
 
-| Exit | Means                                                                                                                                                                    |
-| :--: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | done, or clean                                                                                                                                                           |
-| `1`  | a finding, named line by line: a reference or dead link remains, a survivor cites itself, a sentence was reworded — or an apply refused, with nothing written            |
-| `2`  | invalid usage or map, or a run that could not finish its reading: a failed search, a file it could not read, an engine that failed, files an interrupted run left behind |
+| Exit | Means                                                                                                                                                                                                                                                  |
+| :--: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | done, or clean                                                                                                                                                                                                                                         |
+| `1`  | a finding, named line by line: a reference or dead link remains, a survivor cites itself, a sentence was reworded — or an apply refused, with nothing written                                                                                          |
+| `2`  | invalid usage or map, or a run that could not finish its reading: a failed search (anything the search says on stderr counts, whatever its status), a file it could not read, an engine that failed, files or a journal an interrupted run left behind |
 
 **Exit `2` is never "clean".** A file the search named and the engine could not open was not checked, and an engine that failed wrote no finding — both would otherwise read as a log with nothing wrong. The same goes for a run that was cut short: a signal ends the script, each file is replaced whole or not at all, and a later run that finds records parked under `.renumber-tmp` or a `.rewrite-tmp.*` file stops and names them instead of reporting a log with fewer records.
 
@@ -160,7 +160,7 @@ The rule is literal provenance: every sentence a batch leaves behind is a commit
 
 **The named exceptions, and nothing else:**
 
-- **The pointer lines** — `Supersedes …`, `Partly supersedes …`, `> **Superseded by** …`, `> **Partly superseded by** …`.
+- **The pointer lines** — `Supersedes …`, `Partly supersedes …`, `> **Superseded by** …`, `> **Partly superseded by** …` — when the line is the pointer and **nothing else**. A sentence that only opens that way ("Supersedes the old text and guarantees unlimited storage") is read like any other sentence: the opening word buys no exemption for the claim behind it.
 - **The head of a page the batch created** — its headings and the one paragraph under its H1, which a new record or a `DESIGN.md` needs and no source has.
 - **A sentence that only points at a link** — "See _the page_.", "The rest is in _the page_.", with _the page_ the link — is **listed**, as the pointer a trim leaves where removed material went. "Only points" is checked, not assumed: apart from the link, the sentence may hold nothing but the words that say where (`see`, `the rest is in`, `now lives in`, `moved to` and their like).
 - **A link added to new prose is still new prose.** A sentence that carries a link _and_ words of its own beyond those — "This rule was wrong and is replaced by _the page_." — is a claim the committed text never made. It is a finding, the run does not end `clean`, and the fix is to cut it back to a bare pointer or to a deletion.
@@ -170,6 +170,8 @@ A deletion that **dropped a negation** — `not`, `never`, `only`, `without` …
 ### The protocol
 
 `--apply` appends every row of its map to `<log>/migration.tsv`, with the batch's name and the commit it was applied on, and `--renumber --apply` appends every old id with its new one. **Every row means every action** — a batch of `trim`, `split` and `keep` rows removes no record and is written all the same, because it is what a reviewer signs that batch off against. A row is written once: applying the same map again, on the same commit or a later one, adds nothing. It is the one place another clone, a reviewer or a reader holding an old link can look an old id up — **there are no redirects**, and a commit message, an issue or another repository that names an old id can only be resolved there.
+
+**The record is written down before anything moves, and finished by the run that started it.** Before its first rename an applying run writes the rows it is about to apply to `<log>/migration.tsv.pending`, and removes that file once the protocol holds them. A run cut off after its last rename has changed every file and recorded nothing — and the log then looks exactly like one that was never migrated. With the journal present, every other command stops with exit `2` and names the command to run again; that command finds nothing left to move, writes the missing rows, and says so. The protocol itself is built beside the old file and renamed over it, so it is never half-written, and an **empty** `migration.tsv` gets its header like a missing one.
 
 ```text
 # batch	base	id	action	target	label
