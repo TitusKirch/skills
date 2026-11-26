@@ -95,7 +95,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Preserve the house style strictly** — centered hero in `<div align="center">`, section emojis, Versioning/License at the end. For kirchDev repos, treat `write-readme` as the style source of truth.
 - **Leave these untouched**: badges, links, the demo GIF, and the license/author line.
 - **Factual accuracy** — never rewrite or invent defaults, flags, or option values. Copy tables **verbatim**; only move them.
-- **Formatter check** — if the repo has an oxfmt/Prettier config, confirm `README.md` is excluded from the formatter (kirchDev excludes it in `lint-staged.config.js`, because oxfmt reflows the centered hero and `<details>` markup). If it is **not** excluded, run the formatter after editing so you don't leave a diff CI will reject.
+- **Formatter check** — read whether the repo's formatter covers `README.md`, never assume it does not: oxfmt and Prettier both format Markdown unless a path is excluded (the formatter's own ignore file or config, or the staged-files task). **Covered** → run the formatter on `README.md` after editing and keep what it produces, so the commit hook and CI see no diff; a centered hero or a `<details>` block the formatter would break is a reason to restructure that markup, or to ask for an exclusion — not to skip the formatter. **Excluded** → leave it unformatted, as the repo decided.
 - **Report visible-line delta** after the rebuild: before vs after (outside `<details>`), plus a short "what moved where" list.
 
 ## When not to / when to ease off

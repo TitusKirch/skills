@@ -20,7 +20,7 @@ A repo with no working forge/tracker just lands on `none` — no special-casing.
 
 **`forgeHost` is proposed whenever the host is not the forge's public one**, and only then: a self-hosted GitLab or a GitHub Enterprise remote gets the key written outright, while a `github.com` / `gitlab.com` remote leaves it out, because deriving it from the remote is already correct there and a key set to its own default is the drift this skill exists to prevent. Never write a URL or a path into it — the schema takes a bare hostname with an optional port.
 
-**Four keys live at the root, not in a section** — `forge`, `forgeHost`, `language` and `verify` — because each is a fact about the **repo** that several skills need. Put a shared fact in one skill's section and disabling that skill silently withdraws it from the others, so when a repo states its check command, write it as the root `verify`.
+**Six keys live at the root, not in a section** — `forge`, `forgeHost`, `language`, `verify`, `grillWith` and `trustedBots` — because each is a fact about the **repo** that several skills need: which forge and host, which language, which check command, which interview engine, and which bots' words count as instruction. Put a shared fact in one skill's section and disabling that skill silently withdraws it from the others, so when a repo states its check command, write it as the root `verify`.
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — usually omit the whole block; `scopes` defaults to `auto`. Add `scopeVocab` / `instructions` only on an explicit preference.

@@ -131,18 +131,23 @@ This repo nests skills at `skills/<category>/<name>/SKILL.md` (categories `repo/
 **Obtain it, cheapest first:**
 
 ```sh
-# 1. Already installed?
+# 1. Already installed? Say which version — the verdict depends on it.
 command -v skills-ref && skills-ref --version
 
-# 2. uv — run without a persistent install (the package lives in a subdirectory)
-uvx --from "git+https://github.com/agentskills/agentskills.git#subdirectory=skills-ref" \
-  skills-ref validate ./path/to/skill
+# 2. uv — a PINNED release, without a persistent install. The released wheel installs no
+#    `skills-ref` command, so the module is called.
+uv run --no-project --with 'skills-ref==0.1.1' python -m skills_ref.cli validate ./path/to/skill
 
-# 3. pip into a throwaway venv (per skills-ref's own README)
+# 3. pip into a throwaway venv — the same pin, the same module.
 python -m venv .venv && . .venv/bin/activate
-pip install "git+https://github.com/agentskills/agentskills.git#subdirectory=skills-ref"
-skills-ref validate ./path/to/skill
+pip install 'skills-ref==0.1.1'
+python -m skills_ref.cli validate ./path/to/skill
+
+# Whichever ran: the version that produced the verdict, for the report.
+python -c 'import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
 ```
+
+**Pin the validator, and report the version that ran.** `skills-ref`'s list of allowed frontmatter fields moves with the spec, so an install from the repository's main branch can change the verdict between two runs in which no skill changed. `0.1.1` is the release this repository's own conformance gate pins; a newer one is a deliberate choice, named in the report. A verdict without a validator version is not reproducible, and the report says which it was — or that the fallback ran instead.
 
 If the quick recipes fail, the **authoritative** install steps are in `skills-ref`'s own README (clone the repo, then `pip install -e .` or `uv sync` inside `skills-ref/`); fall back to those before declaring it unavailable.
 
@@ -262,7 +267,7 @@ For the `TitusKirch/skills` repo the contract is `skills/README.md` — its fron
 - **`description` written as _when to act_** — imperative, keyword-rich, trigger phrases (with other-language variants), key use case first. A description that reads as _what the skill is_ is a house/advisory finding.
 - **Naming** — folder = `name` = kebab-case; the **category** carries the grouping, so the name does not (`write-docs`, not `docs-write`). (Folder = `name` is _also_ the spec's rule, so a mismatch is a **spec** violation; the kebab-and-no-category-prefix convention is house.)
 - **Category placement** — the skill sits under the right `skills/<category>/` folder (`repo/`, `work/`, `docs/`, `meta/`).
-- **Generated artifacts in sync** — the six artifacts `pnpm skills:sync` produces are current (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
+- **Generated artifacts in sync** — every artifact `pnpm skills:sync` derives is current — the tables, the manifests, the mirrored blocks and the mirrored scripts; the generator, not a count written here, says which (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
 - **`skills.sh.json` YAML-safety** — an unquoted `summary`/`description` must not contain `": "` (colon-space) or `" #"` (space-hash), or the repo's own parser drops the skill. `gen-skills.ts` lints exactly this; surface it as tier 2.
 - **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`work-implement-queue` → `work-implement`, `work-review-queue` → `work-review`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
 

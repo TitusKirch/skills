@@ -36,7 +36,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 ### 3. Read the state → pick the action
 
 - **`reviewRequested`** → claim it (step 4) then review the pushed work (steps 5–7). The normal path.
-- **`reviewing` assigned to this runner** → a previous review leased it and crashed; **resume** — review is read-only and idempotent, so just re-run steps 5–7 (no re-claim needed). `reviewing` held by a **different** runner → in-flight elsewhere, not ours.
+- **`reviewing` assigned to this runner** → a previous review leased it and crashed; **resume** — review is read-only and idempotent, so take the issue lock as [step 4](#4-lock-the-issue--always--then-claim-it-when-reviewing-is-configured) says — the label and the assignment are already this runner's, the lock is not — and re-run steps 5–7. `reviewing` held by a **different** runner → in-flight elsewhere, not ours.
 - **`needs human` + a human verdict this session** → apply the human's call: "looks good" → `done`; feedback → `changes-requested` (record the feedback). This is the one place a human's word resolves an escalation.
 - **anything else** (`ready` / `working` / `changes-requested` / `done` / `blocked`) → not ours; nothing to do.
 

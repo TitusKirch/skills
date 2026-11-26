@@ -58,7 +58,7 @@ A section this table does not name is still binding when the run reaches what it
       "repo": false
     },
     "priorityLabels": ["urgent", "high", "medium", "low"],
-    "reviewRequested": { "maxRounds": 3 },
+    "review": { "maxRounds": 3 },
     "loop": { "mode": "auto", "wait": 120, "maxWait": 600 },
     "linear": {
       "team": "Engineering",
