@@ -13,7 +13,7 @@ Extends [ADR-0043](/adr/0043-refuse-a-grant-headed-by-an-exec-capable-command).
 
 ADR-0043 draws the allow-list's line at _runs a command_: `gh api` cannot reach a shell, so `Bash(gh api:*)` was a cleared prefix and five skills carried it. That line says nothing about what the request does. A prefix rule matches what comes first and the method comes after it, so `gh api repos/{owner}/{repo}/pulls/1/merge --method PUT` ran without a prompt under the grant written for a read — the merge every one of those skills promises to ask for. Stopping the prefix at an endpoint, as `pull-request` did with `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`.
 
-A rule with no `*` matches one command string and nothing else. Claude Code documents that and a native run confirms it: under `Bash(gh api user --jq .login)` that command ran, and `gh api user -X PATCH -f bio=x` asked.
+A rule with no `*` matches one command string and nothing else. Claude Code documents that and a native run confirms it: under `Bash(gh api user --jq .login)` that command ran, and `gh api user -X PATCH -f bio=x` asked. The run is kept in `test/native/pre-approvals/`, with the client version, the rules in force and a script that replays it.
 
 ## Decision
 

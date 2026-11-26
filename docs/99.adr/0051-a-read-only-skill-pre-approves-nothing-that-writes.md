@@ -17,7 +17,7 @@ For a skill that commits, keeps a cache or writes a page, that is one more route
 
 ## Decision
 
-**A skill that grants no way to write a file, the index or a ref grants no prefix on `git log`, `git diff`, `git show` or `git rev-list`.** It grants the exact command it drives where that command has one fixed form, and otherwise lets the read ask. Which skills are read-only is derived from their grants, and `test/allowed-tools.test.ts` names them, so a skill that gains or loses its only writing grant shows up as a diff.
+**A skill that grants no way to write a file, the index or a ref grants no prefix on `git log`, `git diff`, `git show` or `git rev-list`.** It grants the exact command it drives where that command has one fixed form, and otherwise lets the read ask. **And it reads the tree with `git --no-optional-locks status`**: a plain `git status` refreshes the index's stat cache, which is a write to `.git/index` that no diff shows. Which skills are read-only is derived from their grants, and `test/allowed-tools.test.ts` names them, so a skill that gains or loses its only writing grant shows up as a diff.
 
 ADR-0043's line stays where it is for every skill that writes.
 
@@ -29,4 +29,8 @@ ADR-0043's line stays where it is for every skill that writes.
 
 ## Consequences
 
-`maintain-repo`, `release` and `tldr` lose the prefix. `tldr` keeps `git diff --stat` as an exact rule; its `git log` asks, and so do the range and the commit window in `release` and the remote distance in `maintain-repo`. A new read-only skill cannot inherit the grant by copying one that writes.
+`maintain-repo`, `release` and `tldr` lose the prefix. `tldr` keeps `git diff --stat` as an exact rule; its `git log` asks, and so do the range and the commit window in `release`. `maintain-repo` keeps its two reads without a prompt as two exact commands — the distance to the remote and the list of the pass's commits, both spelled against `@{upstream}` so that the string is the same on every repo. A new read-only skill cannot inherit the grant by copying one that writes.
+
+**The promise covers what the skill pre-approves, not what a setting allows beside it.** A user or project setting that allows `git log` as a prefix stays in force while the skill runs — this repo's own `.claude/settings.json` does so for its maintainers — and no frontmatter takes it back.
+
+What the client decides is on record, not only modelled: `test/native/pre-approvals/record.json` holds the client version, the rules in force and one decision per command for the exact reads and for the writing variants next to them, and `replay.sh` beside it produces the record again.
