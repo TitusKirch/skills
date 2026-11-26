@@ -12,7 +12,7 @@ set -euo pipefail
 # excludes evals/: a linked skill must be as self-contained as a published one. Both
 # forms apply per destination: each one gets its own whole-folder link or link tree.
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 
 # shellcheck source=scripts/skills-lib.sh
 . "$REPO/scripts/skills-lib.sh"
@@ -33,29 +33,19 @@ for dest in "${SKILL_LINK_DESTS[@]}"; do
   esac
 done
 
-# Ownership is proven, never assumed from a name. A whole-folder link is ours when it
-# resolves to exactly this skill's folder; a per-entry link tree is ours when every
-# entry in it is a symlink resolving into exactly this skill's folder. Anything else at
-# the target — a user's own skill, another clone's link, a mixed tree — is somebody
-# else's install, and replacing it would make the client load a different skill.
-resolves_to() { # <link> <dir>: the link resolves to <dir> or into it
-  local resolved
-  resolved="$(readlink -f "$1" 2>/dev/null || true)"
-  case "$resolved" in "$2" | "$2"/*) return 0 ;; *) return 1 ;; esac
-}
-is_our_tree() { # <dir> <src>: only symlinks, all into <src>; an empty dir counts as ours
-  local dir="$1" src="$2" entry
-  [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
-  while IFS= read -r entry; do
-    [ -L "$entry" ] && resolves_to "$entry" "$src" || return 1
-  done < <(find "$dir" -mindepth 1 -maxdepth 1)
-  return 0
-}
-target_is_free_or_ours() { # <target> <src>
-  local target="$1" src="$2"
-  [ -e "$target" ] || [ -L "$target" ] || return 0      # nothing there yet
-  if [ -L "$target" ]; then resolves_to "$target" "$src"; return; fi
-  is_our_tree "$target" "$src"
+# Ownership is proven, never assumed from a name — see "whose entry is it?" in
+# scripts/skills-lib.sh. A target is free to write when nothing is there, when it is this
+# checkout's own link or link tree for exactly this skill, or when it is an empty
+# directory. Anything else — a user's own skill, another clone's link, a tree with one
+# foreign entry — is somebody else's install, and replacing it would make the client load
+# a different skill.
+target_is_free_or_ours() { # <target>
+  local target="$1"
+  [ -e "$target" ] || [ -L "$target" ] || return 0 # nothing there yet
+  if [ -L "$target" ]; then skill_link_is_ours "$target" "$REPO"; return; fi
+  [ -d "$target" ] || return 1
+  [ -z "$(find "$target" -mindepth 1 -maxdepth 1 -print -quit)" ] && return 0 # an empty dir
+  skill_tree_is_ours "$target" "$REPO"
 }
 
 # Link one skill: whole-folder when it has no dev artifacts, else entry by entry so
@@ -100,7 +90,7 @@ for dest in "${SKILL_LINK_DESTS[@]}"; do
   for skill_md in "${skill_mds[@]}"; do
     src="$(dirname "$REPO/$skill_md")"
     target="$dest/$(basename "$src")"
-    target_is_free_or_ours "$target" "$src" || conflicts+=("$target (wanted -> $src, has -> $(readlink -f "$target" 2>/dev/null || echo "$target"))")
+    target_is_free_or_ours "$target" || conflicts+=("$target (wanted -> $src, has -> $(readlink -f "$target" 2>/dev/null || echo "$target"))")
   done
 done
 if [ "${#conflicts[@]}" -gt 0 ]; then
@@ -110,9 +100,37 @@ if [ "${#conflicts[@]}" -gt 0 ]; then
   exit 1
 fi
 
+# What this checkout linked under a name that is no skill any more — a skill that was
+# renamed or removed — goes first: its link points at nothing now, and nothing else would
+# ever take it away.
+is_current_skill() { # <name>
+  local skill_md
+  for skill_md in "${skill_mds[@]}"; do
+    [ "$(basename "$(dirname "$skill_md")")" = "$1" ] && return 0
+  done
+  return 1
+}
+drop_former() { # <dest>
+  local entry name
+  [ -d "$1" ] || return 0
+  while IFS= read -r entry; do
+    name="$(basename "$entry")"
+    is_current_skill "$name" && continue
+    if skill_link_is_ours "$entry" "$REPO"; then
+      rm -f -- "$entry"
+    elif skill_tree_is_ours "$entry" "$REPO"; then
+      rm -r -- "$entry"
+    else
+      continue
+    fi
+    echo "removed $name (no longer a skill of this repo)"
+  done < <(find "$1" -mindepth 1 -maxdepth 1)
+}
+
 for dest in "${SKILL_LINK_DESTS[@]}"; do
   mkdir -p "$dest"
   echo "$dest:"
+  drop_former "$dest"
   for skill_md in "${skill_mds[@]}"; do
     src="$(dirname "$REPO/$skill_md")"
     name="$(basename "$src")"
