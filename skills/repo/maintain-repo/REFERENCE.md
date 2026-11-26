@@ -59,6 +59,8 @@ git log --oneline "$before..HEAD"
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 
+**Neither are `git rev-list` and `git log`**, though both only read here. Each takes `--output=<file>` and writes that file, `git log` with whatever a commit message holds, and a prefix rule cannot admit the two reads above without admitting that. This skill writes nothing, so it pre-approves nothing that can; the distance to the remote and the list of a step's commits cost one prompt each.
+
 ## Outcomes
 
 One word per step, the same in the plan and in the report:
