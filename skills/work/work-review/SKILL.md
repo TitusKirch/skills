@@ -68,7 +68,7 @@ You are the skeptic. Judge, in this order:
 
 ### 7. Verdict — one label move + a comment
 
-**A verdict belongs to the head it judged.** Immediately before writing it, re-read the PR's head SHA (or the shared branch's tip) and compare it with the full SHA steps 5–6 reviewed. Moved → write **no** verdict for it: the new head is unreviewed, so review it afresh, or, inside a drain, leave the issue in `reviewRequested` and report the move. An unreadable head is not the reviewed one.
+**A verdict belongs to the head it judged, and so does the un-draft.** Immediately before marking a pull request ready, and again immediately before writing the verdict, re-read the PR's head SHA (or the shared branch's tip) and compare it with the full SHA steps 5–6 reviewed. Every verdict comment names that SHA, an accept included. Moved → write **no** verdict for it: the new head is unreviewed, so review it afresh, or, inside a drain, leave the issue in `reviewRequested` and report the move. An unreadable head is not the reviewed one.
 
 Count the review rounds first — the number of times this issue has entered `reviewRequested` ([recipe](REFERENCE.md#round-count)) — and compare to `work.review.maxRounds`. A count that could not be read is **not** zero rounds: escalate to `needs human` rather than let the loop run uncapped. Then:
 

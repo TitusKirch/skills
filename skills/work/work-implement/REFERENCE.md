@@ -553,12 +553,12 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 
 Each loop's drain reconciles its own orphans **first**, before building its queue — drains run anyway, so no separate trigger is needed. There are **two**:
 
-**Implement reconcile** (this loop, `work-implement-queue` step 2) — reclaim **`working` orphans**: an issue leased `ready → working` but abandoned when a worker crashed **before its push**. **Check the issue lock first:** a `working` issue whose [issue lock](#the-single-flight-lock) is **live** has a worker in this checkout (a drain's or a direct run's), so it is **not** an orphan. Leave it alone, with no further checks. A probably orphaned issue lock leaves the issue alone and is reported ([the stale rule](#the-single-flight-lock)). A missing issue lock proves no live worker holds it **in this checkout** — but that is not proof the work is abandoned, only that _this_ clone is not doing it; a second clone's live worker holds _its own_ lock, invisible here. So the reconcile must **not** rest on the free lock alone (see the guard below); it checks for a **pushed artifact** (a PR / pushed commit for the issue) to tell a crash-before-push from a crash-after-push:
+**Implement reconcile** (this loop, `work-implement-queue` step 2) — reclaim **`working` orphans**: an issue leased `ready → working` but abandoned when a worker crashed **before its push**. **Check the issue lock first:** a `working` issue whose [issue lock](#the-single-flight-lock) is **live** has a worker in this checkout (a drain's or a direct run's), so it is **not** an orphan. Leave it alone, with no further checks. A probably orphaned issue lock leaves the issue alone and is reported ([the stale rule](#the-single-flight-lock)). A missing issue lock proves no live worker holds it **in this checkout** — but that is not proof the work is abandoned, only that _this_ clone is not doing it; a second clone's live worker holds _its own_ lock, invisible here. So the reconcile must **not** rest on the free lock alone (see the guard below); it checks for a **pushed artifact** — a pull request or commit [bound to this issue and new since the claim](#binding-the-pushed-artifact) — to tell a crash-before-push from a crash-after-push:
 
-| Pushed artifact? | Meaning                                           | Action                                                                                                         |
-| :--------------- | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------- |
-| **none**         | crashed **before** the push                       | flip back to `ready`, drop the assignee → re-worked fresh; `blocked` if it left an unrecoverable partial state |
-| **present**      | crashed **after** the push, before the label flip | advance to `reviewRequested` — the work is already reviewable; finish the interrupted hand-off, don't redo it  |
+| Pushed artifact? | Meaning                                           | Action                                                                                                                                                                               |
+| :--------------- | :------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **none**         | crashed **before** the push                       | flip back to the label it was claimed from (`ready`, or `changes-requested` for a re-work), drop the assignee → re-worked fresh; `blocked` if it left an unrecoverable partial state |
+| **present**      | crashed **after** the push, before the label flip | advance to `reviewRequested` — the work is already reviewable; finish the interrupted hand-off, don't redo it                                                                        |
 
 **The assignee guards the reclaim.** The destructive path is the **no-artifact → `ready`** row: redoing work a second clone's worker is _live_ on. So gate exactly that row on the **assignee** the [claim](#lease--race-rules) already set — where runners have **distinct identities** it is a signal sharper than any age number, needing no tuned threshold and written the moment work begins. The reconcile runs **while this runner holds the implement drain lock** (step 1 took it), which proves no _other_ drain is live **in this checkout**, and it has already set aside every issue whose issue lock is live, so no worker here, drain or direct, is on what remains. That says nothing about another **clone**, whose live worker holds _its own_ locks, invisible here. Judge each remaining `working`, no-artifact issue by its assignee:
 
@@ -570,7 +570,7 @@ The **present-artifact → `reviewRequested`** row needs no such guard: advancin
 
 Without this, a `working` orphan carries neither `ready` nor `reviewRequested`, so nothing would ever reclaim it — the hole that would contradict the [resume-instead-of-restart principle](#principle).
 
-**Review reconcile** (the `work-review-queue` loop) — two idempotent jobs. **(a)** For issues in `reviewRequested`, close out **out-of-band human actions on the PR**: merged → `done` (implicit acceptance), closed-unmerged → `blocked`. **(b)** When `labels.reviewing` is configured, reclaim **`reviewing` orphans** — a review leased `reviewRequested → reviewing` but abandoned when a reviewer crashed. **A `reviewing` orphan has no crash-before/after-push split** — a review pushes no artifact whose existence could be queried, so it **always returns to `reviewRequested`** (never advances to a verdict), the one thing that makes this reclaim simpler than the implement one:
+**Review reconcile** (the `work-review-queue` loop) — two idempotent jobs. **(a)** For issues in `reviewRequested`, close out **out-of-band human actions on the [bound](#binding-the-pushed-artifact) PR**: merged **by someone with authority** → `done` (that merge is the acceptance), closed-unmerged → `blocked`; a fork's pull request, a second candidate or a failed read moves nothing. **(b)** When `labels.reviewing` is configured, reclaim **`reviewing` orphans** — a review leased `reviewRequested → reviewing` but abandoned when a reviewer crashed. **A `reviewing` orphan has no crash-before/after-push split** — a review pushes no artifact whose existence could be queried, so it **always returns to `reviewRequested`** (never advances to a verdict), the one thing that makes this reclaim simpler than the implement one:
 
 | Orphan            | Meaning                         | Action                                                                |
 | :---------------- | :------------------------------ | :-------------------------------------------------------------------- |
@@ -583,21 +583,42 @@ A `reviewing` issue whose **review issue lock** is live is a review in progress 
 
 Both move the issue's **lifecycle only** — label and assignee (on `local`, the `state` field), plus on Linear whatever state the lifecycle step they perform carries (the pre-push reclaim's `states.ready`, say) — never branches, and are **idempotent**: nothing to reclaim is the normal result. Their limit is what they never **read**: neither sweep **inspects** a workflow state, so neither detects a drifted one, let alone repairs it. A state [a second writer moved](#the-board-has-a-second-writer) stays moved unless some lifecycle step happens to write over it.
 
+What counts as "a pushed artifact" is the next section's whole subject — the query is not a keyword search, and an artifact from an earlier round is not this round's.
+
+### Binding the pushed artifact
+
+Every question this loop asks about "the issue's pull request" or "the issue's commits" — the reconcile's crash split above, the [dependency gate](#when-an-edge-is-satisfied), the [feedback thread](#feedback-destination), the review's diff — is answered by **what the loop itself pushed for this issue in this round**, never by what a pull request says about itself. `Closes #<n>` is text anyone can put in any pull request, and GitHub records it as a closing link only for a pull request into the **default** branch: with `pr.base: dev` a merged, correctly worded PR leaves `closedByPullRequestsReferences` **empty**, which reads as "nothing was pushed".
+
+**A pull request is this issue's when all four hold**, checked before anything is read off it or written to it — a comment, a label, the un-draft, a merge:
+
+| It must be                  | Why                                                                                                                            |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| **in this repository**      | its head repository is the base repository. A fork's pull request is never the loop's artifact, whatever it is named or closes |
+| **on the issue's branch**   | its head is `ai/<ref>-…` or `ai/queue/<ref>-…`, the ref **delimited** — `ai/30-` is not `ai/304-`                              |
+| **against an allowed base** | `pr.base`, or the head of the one open `ai/queue-*` pull request under [`queueBranch`](#queue-branch)                          |
+| **the only one**            | none → no artifact. Two or more → **ambiguous**: stop this issue and report them all, never pick one                           |
+
 ```bash
-# GitHub — does this issue already have a pushed PR? (distinguishes crash-before vs crash-after-push)
-gh api graphql -f query='
-  query($owner:String!,$repo:String!,$n:Int!){
-    repository(owner:$owner,name:$repo){
-      issue(number:$n){
-        closedByPullRequestsReferences(first:10, includeClosedPrs:true){
-          nodes{ number state merged baseRefName }
-        }
-      }
-    }
-  }' -F owner=<owner> -F repo=<repo> -F n=<n>
+# GitHub — every pull request of THIS repo that mentions the issue, whatever its base. The
+# timeline is complete and paginated; a search or a list would be a prefix.
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+  --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
+              and .source.issue.repository.full_name == \"$repo\") | .source.issue.number" | sort -un
+
+# then each candidate against the four conditions
+gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
 ```
 
-For `branch:<name>` with no PR, "pushed artifact" = the issue's commits already on the remote branch (`git log origin/<branch> --grep "#<n>"`). **GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests`, reading `state` and `merged_at` off each entry, which is the same present/absent question one call further along. **Linear** — bind the attachment using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) before using it as evidence. Only its validated number, with the explicit bound repository, may be queried (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,baseRefName`). A binding error stops this issue’s reconcile; it is never “no pushed artifact” and must not reclaim or advance the lease. **`local`** — the issue file records no PR, so the artifact is found in git the same way: the PR whose head is the issue's branch where the repo has a forge, otherwise `git log` for the issue's commits (`trackers/local.md`).
+**A failed read is not "no candidate".** A 404, a rate limit or a 5xx on either call stops this issue's reconcile: it is never "no pushed artifact", and it neither reclaims nor advances the lease.
+
+**A commit is this issue's** — `branch:<name>`, where no pull request exists — when its message references the issue with the number **delimited**: `git log "origin/<branch>" -E --grep "(^|[^0-9A-Za-z])#<n>([^0-9]|\$)" --format='%H %cI'`. A bare `--grep '#30'` also returns the commits of #304.
+
+**New since the claim.** An artifact answers "did this round push?" only when it is newer than the round. For a **re-work**, the pull request's head — or the commit — must not be the head the last review judged, the SHA its `changes-requested` verdict names. An unchanged pull request from round 1 and a commit made before that verdict are **round 1's** artifact: a freshly claimed re-work with nothing newer is a crash **before** the push, and goes back to `changes-requested` rather than on to review. For a **first** round, a bound artifact is new by definition.
+
+**A merge is an acceptance only when someone with authority made it.** Where a rule reads "merged" as a human's verdict — the review reconcile's job (a), the dependency gate — read `mergedBy` and judge it by [author authority](#author-authority). A merge by anyone else is named in the report and decides nothing.
+
+**GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`, each entry held to the same four conditions: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by` for the rest. **Linear** — bind the attachment using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) before using it as evidence. Only its validated number, with the explicit bound repository, may be queried (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`), and the four conditions apply to what comes back. A binding error stops this issue’s reconcile; it is never “no pushed artifact” and must not reclaim or advance the lease. **`local`** — the issue file records no PR, so the artifact is found in git the same way: the pull request whose head is the issue's branch where the repo has a forge, otherwise the delimited `git log` above (`trackers/local.md`).
 
 ### Label vs body precedence
 
@@ -687,7 +708,7 @@ fi
 
 **`pr` mode with no pull request falls back to the issue, and says so in the run report.** Two ways that happens, and the routine one is not a misconfiguration: a `worktree` run that exits `blocked` at [verify](#running-the-repos-checks) never reached the push, so its PR does not exist yet — and the reason it blocked is exactly the output worth keeping. The other is a repo that sets `feedback: pr` on a `branch:<name>` loop, which opens no PR at all; there the fallback keeps the loop working and the run report names the mode as the thing to fix. Feedback is never dropped for want of a destination — the key routes it, it does not gate it.
 
-**Finding the thread.** On **GitHub** it is the PR for this issue — `gh pr list --head <branch>` for the branch this run pushed, or the `closedByPullRequestsReferences` query the [reconcile](#reconcile) already uses — written with `gh pr comment <pr>`. On **GitLab** it is the merge request — `glab mr list --source-branch <branch>`, or the `related_merge_requests` call the reconcile uses — written with `glab mr note <iid> --message <text>`; GitLab has no self-review refusal to work around, because it has no separate review verb here at all, so the note **is** the primitive rather than the fallback. On **Linear** the code PR is a **GitHub** PR: first apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), then read feedback or post with its numeric PR and explicit bound repository (`gh pr comment "$pr" --repo "$pr_repo" …`). Linear's **own** diff threads are not that thread — they belong to Linear-native diffs, which this loop never produces — so nothing here reaches for them; only a complete readable attachment set with no PR candidate is the no-pull-request case above. A foreign, ambiguous, malformed or unreadable PR attachment instead stops this issue and reports the binding failure on its selected immutable Linear id, never on the candidate PR.
+**Finding the thread.** On **GitHub** it is the PR for this issue — `gh pr list --head <branch>` for the branch this run pushed, or the [bound pull request](#binding-the-pushed-artifact) the reconcile already finds, and in either case only one of **this** repository — written with `gh pr comment <pr>`. On **GitLab** it is the merge request — `glab mr list --source-branch <branch>`, or the `related_merge_requests` call the reconcile uses — written with `glab mr note <iid> --message <text>`; GitLab has no self-review refusal to work around, because it has no separate review verb here at all, so the note **is** the primitive rather than the fallback. On **Linear** the code PR is a **GitHub** PR: first apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), then read feedback or post with its numeric PR and explicit bound repository (`gh pr comment "$pr" --repo "$pr_repo" …`). Linear's **own** diff threads are not that thread — they belong to Linear-native diffs, which this loop never produces — so nothing here reaches for them; only a complete readable attachment set with no PR candidate is the no-pull-request case above. A foreign, ambiguous, malformed or unreadable PR attachment instead stops this issue and reports the binding failure on its selected immutable Linear id, never on the candidate PR.
 
 **The PR _comment_ is the primitive; the formal review is an upgrade that is not always available.** `gh pr comment <pr>` succeeds on any pull request the caller can see, one's own included, and lands in the same thread — which is all `feedback: pr` promises. `gh pr review <pr> --request-changes` (and `--approve`) is the richer form — it renders as a review, carries inline comments, and counts toward branch protection — but GitHub **refuses it on a pull request the caller authored**:
 
@@ -1072,10 +1093,18 @@ The queue branch itself stays `ai/queue-<hash>` — a **hyphen**, not a slash �
 **The base is resolved per pull request, not once per drain.** With the mode on, immediately before opening each issue PR:
 
 ```sh
-# an open ai/queue-* PR into pr.base? then that branch is this PR's base
-q=$(gh pr list --state open --base "$base" --limit 1000 --json number,headRefName \
-  --jq '[.[] | select(.headRefName | startswith("ai/queue-"))] | .[0].headRefName // ""')
-[ -n "$q" ] && base="$q"
+# queue-base:begin
+# Every open ai/queue-* pull request of THIS repository into pr.base. A fork can push a branch
+# of that name; its pull request is not a queue. --limit 1000 reads past the first 30 rows.
+found=$(gh pr list --state open --base "$base" --limit 1000 --json headRefName,isCrossRepository \
+  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || found=
+case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
+1) base=$(printf '%s' "$found" | jq -r '.[0]') ;;   # exactly one — that branch is this PR's base
+0) : ;;                                             # none — pr.base, the PR the mode-off path opens
+'' | unreadable) echo unreadable ;;                 # a failed read is not "none"
+*) echo ambiguous ;;                                # more than one — pr.base, and named in the report
+esac
+# queue-base:end
 ```
 
 | Open `ai/queue-*` PRs into `pr.base` | The issue PR's base                                                                               |
@@ -1083,6 +1112,7 @@ q=$(gh pr list --state open --base "$base" --limit 1000 --json number,headRefNam
 | exactly one                          | that PR's head branch                                                                             |
 | none                                 | `pr.base` — exactly the PR the mode-off path would have opened                                    |
 | more than one                        | `pr.base`, **and named in the report** — resolving the ambiguity is the repo's job, not a drain's |
+| the list could not be read           | **stop before opening the PR** and report it — an unreadable list is not an empty one             |
 
 **Per issue, because the branch can appear mid-drain.** The repo's workflow cuts it in response to the **first** worker PR, so issue 1 legitimately opens against `pr.base` and issue 2 already finds the queue branch; the workflow then retargets issue 1. Resolving the base once at the drain's step 1 would send the whole run to `pr.base` and rely on the workflow to move every one of them.
 
@@ -1103,14 +1133,14 @@ q=$(gh pr list --state open --base "$base" --limit 1000 --json number,headRefNam
 
 ### Rebase conflicts
 
-`push → rebase → retry` answers the **race** — someone landed first, so rebase onto the new tip and try again. It does not answer the **conflict**, and a retry cannot: repeating a rebase that collided just collides again. This is the rule for the moment the rebase stops with conflicted files.
+`push → rebase → retry` answers the **race** — someone landed first, so rebase onto the new tip, **re-run the gate on the tree that produced** (step 4 below), and try again. It does not answer the **conflict**, and a retry cannot: repeating a rebase that collided just collides again. This is the rule for the moment the rebase stops with conflicted files.
 
 **Scope: any rebase onto a shared branch — `branch:<name>`, at either `parallel` setting.** The other side is not always a sibling worker; a second clone, a human, or a merged dependency PR lands on `<name>` between this run's last fetch and its push, so a **sequential** drain hits exactly the same stop. **`worktree` is out of scope** — there each issue branches off a clean `pr.base` and its conflicts surface at PR merge, beyond this run's reach.
 
 1. **Recover both intents from the issues, not from the diff.** Drive `resolving-merge-conflicts` ([optional call](#optional-skill-calls)); its substance is finding each side's **primary sources** instead of inferring intent from the hunks. **Hand those sources in** rather than letting the skill go looking: this side is the issue being worked, and under [serialized integration](#branch-strategy) the other side is a **sibling issue from the same drain**, whose number and body the run already holds — knowledge the skill cannot reach on its own and better than the commit-message archaeology it would otherwise do. Where the other side is **not** a sibling (a human's commit, a merged dependency PR), hand in what the run can name — the commit and its PR — and say that is all there was.
 2. **Resolve preserving both intents.** Where they are genuinely incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither side.
 3. **Where the intents do not carry, stop — set `blocked`**, comment the conflicted files and both sides on the issue, and leave the work unpushed. This is a deliberate deviation from the called skill's "always resolve": on a shared branch a silent mis-resolution of a sibling's change lands on `<name>` itself, and the review loop then sees a merged result rather than a question. Stopping is the cheaper mistake every time. With the skill absent, `blocked` is the whole behaviour.
-4. **Re-run the [checks](#running-the-repos-checks) after a resolution, before the push.** The resolved tree is **not** the tree step 7 passed — it now carries the other side's commits too — so that green says nothing about it. And a commit pushed straight to `<name>` opens no pull request, so a forge CI configured on pull requests never sees it. Red after a resolution is a `blocked`, not another retry. The review loop re-runs the gate against the pushed head regardless; this run's re-run is what keeps a broken tree off the shared branch in the first place.
+4. **Re-run the [checks](#running-the-repos-checks) after every rebase that changed the tree, before the push — a resolution is only the obvious case.** A rebase that applies **cleanly** produces a tree step 7 never saw just as surely: it now carries the other side's commits too, and two changes that are each green can break each other without touching the same line. So the green belongs to a tree, not to a run: note `git rev-parse 'HEAD^{tree}'` when the gate passes, compare it after the rebase, and where it differs that green says nothing. And a commit pushed straight to `<name>` opens no pull request, so a forge CI configured on pull requests never sees it. Red after a resolution is a `blocked`, not another retry. The review loop re-runs the gate against the pushed head regardless; this run's re-run is what keeps a broken tree off the shared branch in the first place.
 
 ## Dependency ordering
 
@@ -1159,13 +1189,17 @@ gh api graphql -f query='
 
 An edge **A → B** is satisfied only when A's work is **on the base B will be built on** — never merely because A carries `labels.done`, which means [AI-accepted, not shipped](#terminal-done):
 
-| A's state                                                               | Satisfied?                                                                |
-| :---------------------------------------------------------------------- | :------------------------------------------------------------------------ |
-| **closed**, or its PR **merged into `pr.base`**                         | **yes**, under either strategy                                            |
-| **worked earlier in this run**                                          | **`branch:<name>` only** — the branch accumulates; under `worktree` never |
-| anything else (open, `working`, `reviewRequested`, `done`-but-unmerged) | **no** — B is **deferred**                                                |
+| A's state                                                                                                                 | Satisfied?                                                                           |
+| :------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------- |
+| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                | **yes**, under either strategy                                                       |
+| `branch:<name>`: A is past its push (`reviewRequested`, `reviewing` or `done`) **and its commits are on `origin/<name>`** | **yes** — the landing point is on the branch, and it outlasts the drain that made it |
+| **worked earlier in this run**                                                                                            | **`branch:<name>` only** — the branch accumulates; under `worktree` never            |
+| **closed** with neither of the above                                                                                      | **no** — a closed issue proves nobody will work it, not that its work exists         |
+| anything else (open and unpushed, `working`, `changes-requested`, `done` under `worktree` but unmerged)                   | **no** — B is **deferred**                                                           |
 
-**The merged-PR check is the one that usually answers.** With a non-default `pr.base` (e.g. `dev`) GitHub's `Closes #<n>` never fires, so an accepted issue stays **open** indefinitely — reading "closed" alone would defer every dependent forever. Ask the forge for the prerequisite's PRs with the same `closedByPullRequestsReferences` query the [reconcile](#reconcile) runs, and count the edge satisfied when one is `merged` with `baseRefName` = `pr.base`. On **Linear**, first bind the prerequisite’s immutable issue id, team/repo scope and attached PR using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). Query only the validated PR number in the explicit bound repository; only a confirmed merge into the required base satisfies the edge. Foreign or unverifiable scope, attachment or association evidence defers the dependent without querying a foreign PR or mutating the prerequisite.
+**The landing point is read from the target, never from the tracker's own idea of "finished".** With a non-default `pr.base` (e.g. `dev`) GitHub's `Closes #<n>` never fires, so an accepted issue stays **open** indefinitely — and under `branch:<name>` there is no pull request at all, so an accepted issue is open, unmerged and done all at once. Reading "closed" or "merged" alone would defer every dependent of such an issue forever, drain after drain. So ask the question the edge is about — is A's work on the base B will be built on? — with the two lookups of [binding the pushed artifact](#binding-the-pushed-artifact): the bound pull request and who merged it, or, on a shared branch, the issue's delimited commits on `origin/<name>`. On **Linear**, first bind the prerequisite’s immutable issue id, team/repo scope and attached PR using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). Query only the validated PR number in the explicit bound repository; only a confirmed merge into the required base satisfies the edge. Foreign or unverifiable scope, attachment or association evidence defers the dependent without querying a foreign PR or mutating the prerequisite.
+
+**A prerequisite closed without landing does not release its dependent.** Closed as not planned, closed as a duplicate, or closed by hand with nothing pushed: B was written on the assumption that A's work exists, and it does not. B is deferred like any other, and the report says **why** — "prerequisite #A is closed and nothing of it is on `<base>`" — because this one never clears by itself: a human removes the relation or reopens A.
 
 **Deferred is not `blocked`.** `blocked` is a verdict about the work — checks unfixable, a human call needed — and it is a lifecycle label a human must clear. Deferred is a statement about the clock: nothing is wrong, the prerequisite simply has not landed yet. So a deferred issue is **not leased, not labelled and not commented on** — it is named in the run's report and becomes selectable on a later run, by itself, once its prerequisite lands.
 
@@ -1183,7 +1217,7 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 
 ### Cross-set prerequisites
 
-A prerequisite that is **not** in the candidate set is judged by exactly the test above — [when an edge is satisfied](#when-an-edge-is-satisfied) — with the same two outcomes: **satisfied** (closed, or merged into `pr.base`) → ignore the edge; **unsatisfied** (open and unlanded, whatever its lifecycle label) → **defer the dependent**, unleased and unlabelled, named in the report.
+A prerequisite that is **not** in the candidate set is judged by exactly the test above — [when an edge is satisfied](#when-an-edge-is-satisfied) — with the same two outcomes: **satisfied** (its work is on the base — merged into `pr.base`, or on `origin/<name>` under `branch:<name>`) → ignore the edge; **unsatisfied** (unlanded, whatever its lifecycle label and whether it is open or closed) → **defer the dependent**, unleased and unlabelled, named in the report.
 
 **Under `worktree` every prerequisite is effectively cross-set**, because being in the candidate set is what a shared branch's accumulation makes meaningful and a worktree run has no accumulation. That is the whole of the worktree gate: it needs the satisfaction test and nothing else from this section.
 

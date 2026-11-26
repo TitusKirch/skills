@@ -34,11 +34,12 @@ Drain the repo's queue of issues **awaiting review** — every issue in `reviewR
 
 **In a preview, both sweeps report what they would do and write nothing** — no `done`, no `blocked`, no comment, no reclaimed lease. Before building the queue, two idempotent sweeps:
 
-**(a) Out-of-band human actions on the PR** — for every issue in `reviewRequested`, check whether a human acted on its PR out-of-band:
+**(a) Out-of-band human actions on the PR** — for every issue in `reviewRequested`, check whether a human acted on **its** PR out-of-band. "Its" is settled first: the pull request **bound** to the issue — this repository, the issue's branch, an allowed base, exactly one (**Binding the pushed artifact** in `work-implement`'s REFERENCE). A fork's pull request that says `Fixes #<n>` is not it and moves no label; two candidates are an ambiguity to report, not a choice.
 
-- **PR merged** → set `done` — a human merge is implicit acceptance.
+- **PR merged by someone with authority** → set `done` — that merge is the acceptance. Merged by anyone else → leave the issue and name the merge in the report.
 - **PR closed, unmerged** → set `blocked` + comment at the configured feedback destination (`work.feedback`; a closed PR still takes a comment) — a human closed it without merging.
 - **PR open / no PR** → leave it — it is a normal review candidate (the drain will review it).
+- **The lookup failed** → leave it and say so; an unreadable pull request is neither merged nor closed.
 
 **(b) Stale review leases** — when `work.labels.reviewing` is configured, reclaim **`reviewing` orphans**: an issue leased `reviewRequested → reviewing` but abandoned when a reviewer crashed. **One whose review issue lock is live is never reclaimed** — a reviewer here, a direct one included, is on it. A review pushes **no artifact**, so there is no crash-before/after-push split — the orphan **always returns to `reviewRequested`** (dropping the assignee). Gate it on the **same assignee/age guard the implement reconcile uses**: a `reviewing` issue assigned to a **different** runner — or, under one shared bot identity, to this runner — is presumed **live** and left alone unless the weaker age fallback clears it; only an **unassigned** one (or, with distinct per-runner identities, this runner's own crashed lease) is flipped back to `reviewRequested`. Full rules: **Reconcile** in `work-implement`'s REFERENCE. With `labels.reviewing` off this sweep is inert.
 

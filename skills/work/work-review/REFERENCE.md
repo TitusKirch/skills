@@ -533,7 +533,7 @@ glab mr diff "$iid"
 
 **Bind the GitHub target before these recipes.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) to obtain `$pr` as a number; never substitute an attachment URL. This binds diff, feedback, draft/ready and check reads/writes, including timeline API paths, and a binding failure is not the no-request case below. Each tool invocation restores the recorded literals; a fresh mutation revalidates the association.
 
-**Find the request from the branch under review** where the number is not already at hand — `gh pr list --repo "$pr_repo" --head <branch> --json number`, `glab mr list --source-branch <branch> --output json` — the same lookups the implement loop uses to find the feedback thread. On Linear, branch lookup cannot bypass an invalid attachment or its issue-association and uniqueness checks.
+**Find the request from the branch under review** where the number is not already at hand, and bind it before reading anything off it: this repository's request only (a fork can push a branch of the same name), on an allowed base, and exactly one — none is the no-request case below, two is an ambiguity to report. `gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'`, `glab mr list --source-branch <branch> --output json` — the same lookups the implement loop uses to find the feedback thread. On Linear, branch lookup cannot bypass an invalid attachment or its issue-association and uniqueness checks.
 
 **Neither exists** (a `branch:<name>` loop, or a `worktree` run whose request was never opened) → the issue's own commit range, per [review-after-land](#review-after-land-branchname). A plain diff against `pr.base` is **not** the substitute: on a shared branch it carries every issue that landed before this one, and judging those against this issue's body is how a clean diff collects someone else's findings.
 
@@ -541,7 +541,7 @@ glab mr diff "$iid"
 
 On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the branch**, so the code lands **before** review. The issue still is not `done` until review passes:
 
-- The reviewer diffs the **issue's own commit range** on the branch (the commits referencing this issue since it was last picked up), not the whole branch.
+- The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that reference this issue with the number **delimited** — `git log "origin/<name>" -E --grep "(^|[^0-9A-Za-z])#<n>([^0-9]|\$)"`, since a bare `--grep '#30'` also returns #304's — and, on a re-review, only those **newer than the head the previous verdict named**. A range that is empty after that cut means this round pushed nothing: there is nothing to review, and the issue should not be in `reviewRequested`.
 - **`changes-requested` → fix-forward** — the implement loop adds further commits on the same branch; there is no revert. Transiently-unreviewed code on an integration branch is acceptable because the release review happens at the rollup PR.
 - `done` therefore means **"AI-reviewed and accepted"**, not "landed" (it landed at push time).
 
@@ -599,6 +599,11 @@ The implement loop opens every pull request as a **draft** and never un-drafts i
 timeout=$(printf '%s' "$resolved" | jq -er '.work.review.timeout // empty' 2>/dev/null) || timeout=
 [ -n "$timeout" ] || timeout=600
 
+# $reviewed is the FULL head SHA steps 5–6 judged. The un-draft says "this is finished", so it
+# is said about that head and no other: a head that moved since is unreviewed.
+now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq '.headRefOid' 2>/dev/null) || now=
+[ -n "$now" ] && [ "$now" = "$reviewed" ] || { echo moved; exit 0; }   # no un-draft, no verdict
+
 draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq '.isDraft' 2>/dev/null) || draft=
 case $draft in
 true)  gh pr ready "$pr" --repo "$pr_repo" || echo unreadable ;;  # only ever on an otherwise-`done` verdict
@@ -606,6 +611,8 @@ false) : ;;                                     # already ready — a re-work ro
 *)     echo unreadable ;;                       # never read as "already ready" — below
 esac
 ```
+
+**A head that moved is not un-drafted.** `moved` — or a head that could not be read at all — ends this round without a verdict, exactly as the comparison [before the verdict](SKILL.md) does: review the new head afresh, or inside a drain leave the issue in `reviewRequested` and report both SHAs. Marking a pull request ready on the strength of a review of its previous head is the one un-draft nobody decided.
 
 **An unreadable draft state is not "already ready".** `|| draft=` on a 404, a rate limit or a 5xx leaves the variable empty, and a plain `[ "$draft" = 'true' ]` test then reads that emptiness as _false_ — the flip is silently skipped and the PR stays a draft while the loop proceeds as though it had gone ready. A failed `gh pr ready` is the same fact arriving one line later. Neither may be swallowed: escalate to `needs human` saying the PR could not be marked ready, exactly as an [underivable deadline base](#marking-ready-then-waiting-for-ci) and an [unreadable round count](#round-count) do. The rule is one rule — **an unreadable value is never the permissive reading.**
 
@@ -638,31 +645,46 @@ Each round then gets the base it should: the round that un-drafts takes the flip
 
 **An underivable base is not a zero.** `$since` empty means neither source could be read — a 404, a rate limit, a transient 5xx — and reading that as "the deadline has passed" escalates on an API hiccup, while reading it as "no deadline" waits forever. Escalate to `needs human` saying the base could not be read, exactly as an [unreadable round count](#round-count) does.
 
-**Then poll, and read the buckets rather than the exit status.** `gh pr checks` exits non-zero for a failing run, for a pending one, _and_ for a pull request with no checks at all, which are three different facts sharing one signal:
+**Then poll, and read the rows against what was expected — never the exit status, and never the first green.** `gh pr checks` exits non-zero for a failing run, for a pending one, _and_ for a pull request with no checks at all, which are three different facts sharing one signal. And a list that holds one passed check says nothing about a second workflow that has not registered its run yet. So the poll takes the **expected workflows** as an input — every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes, read from the workflow files as [step 5 requires](SKILL.md) — and answers `green` only when each of them has reported:
 
 ```sh
-# Non-zero here is routine — 8 while runs are pending, 1 on a failure or with no checks at
-# all — so the status is deliberately not branched on, and never blanks the payload.
+# $expected — one workflow name per line; empty when no workflow would fire for this head.
 [ "$ready" != unreadable ] || { echo unreadable; exit 0; }   # never the permissive reading
-checks=$(gh pr checks "$pr" --repo "$pr_repo" --json bucket,startedAt 2>/dev/null)
-# `skipping` is dropped, never counted — it is a job declining to answer, not an answer.
-# Where the PR was un-drafted, a row from a run started before that flip is the draft's run —
-# a summary job that passed over skipped work — and is dropped too.
-raw=$(printf '%s' "$checks" | jq -r --arg flip "$ready" \
-  '.[]? | select(.bucket != "skipping") | select($flip == "" or (.startedAt // "") >= $flip) | .bucket' \
-  2>/dev/null) || raw=
+checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,startedAt 2>/dev/null)
+# The status is routine — 8 while runs are pending, 1 on a failure or with no checks at all —
+# so it is not branched on. A payload that is not a list is something else: a failed read
+# prints an error, and that is `unreadable`, never "nobody answered".
+printf '%s' "$checks" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo unreadable; exit 0; }
 
-case $raw in
-'')          echo none ;;      # nobody answered since the flip — "not yet" or "not at all", below
-
-*fail*)      echo red ;;
-*pending*)   echo pending ;;   # keep polling until the deadline
-*cancel*)    echo pending ;;   # superseded — a replacement run is due, so poll on
-*)           echo green ;;     # every job that answered, passed
-esac
+# review-ci:begin
+printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" '
+  ($expected | split("\n") | map(select(length > 0))) as $want
+  # A run for another event on the same commit — a push run, a schedule — is another context
+  # and says nothing about this pull request. A row with no event is a status or an app check.
+  | map(select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")) as $rows
+  # A workflow that reported a skip BEFORE the un-draft is gated on the draft state: whatever
+  # its earlier run passed, it passed over skipped work.
+  | ($rows | map(select(.bucket == "skipping" and $flip != "" and (.startedAt // "") < $flip) | .workflow) | unique) as $gated
+  # `skipping` is a job declining to answer, never an answer.
+  | ($rows | map(select(.bucket != "skipping"))) as $answers
+  | ($answers | map(select(
+        .bucket == "fail"                                   # red is red, whenever it ran
+        or $flip == "" or (.startedAt // "") >= $flip        # this round’s own run
+        or ((.workflow as $w | $gated | index($w)) | not)    # an ungated workflow ran for real on the draft
+    ))) as $counted
+  | if any($counted[]; .bucket == "fail") then "red"
+    elif any($want[]; . as $w | all($counted[]; .workflow != $w)) then "missing"   # expected, not reported yet
+    elif any($counted[]; .bucket == "pending" or .bucket == "cancel") then "pending"
+    elif ($counted | length) == 0 then "none"
+    else "green" end'
+# review-ci:end
 ```
 
-**Two kinds of stale row, and the poll drops both.** A repo whose draft gate sits on the **job** does not report nothing while the PR is a draft — it reports `skipping`, one row per gated job. And a repo whose workflow ends in a **summary job** — a `Gate` that `needs` the real work and accepts a skipped dependency — reports that summary as `pass` on the draft's run, because the work it summarises was skipped rather than failed. `gh pr ready` fires a fresh run for the same head SHA, but that run takes seconds to register: poll inside that window and the list holds the draft's `skipping` rows **and** its green summary — no `fail`, no `pending`, not empty — so a recipe that only dropped `skipping` would answer green and write `done` on a head CI never analysed. So `skipping` is dropped outright, and every row from a run that **started before the newest un-draft** is dropped with it: the draft's run is not this review's evidence, whatever its summary says. Both leave the list empty inside that window, which is the `none` case below and already handled correctly.
+**Two kinds of stale row, and the poll drops both — but only where a draft gate made them stale.** A repo whose draft gate sits on the **job** does not report nothing while the PR is a draft — it reports `skipping`, one row per gated job. And a repo whose workflow ends in a **summary job** — a `Gate` that `needs` the real work and accepts a skipped dependency — reports that summary as `pass` on the draft's run, because the work it summarises was skipped rather than failed. `gh pr ready` fires a fresh run for the same head SHA, but that run takes seconds to register: poll inside that window and the list holds the draft's `skipping` rows **and** its green summary — no `fail`, no `pending`, not empty — so a recipe that only dropped `skipping` would answer green and write `done` on a head CI never analysed. So `skipping` is dropped outright, and for a workflow that **reported a skip before the newest un-draft** every passing row from before that flip is dropped with it: the draft's run is not this review's evidence, whatever its summary says. Inside that window the workflow then has no counted row at all, which is `missing` — expected and not yet reported — and the poll waits.
+
+**A workflow with no draft gate is the opposite case, and its rows count.** Where the draft's run skipped nothing, it analysed this head for real: the un-draft fires no second run, and dropping those rows by their date would turn a finished result — a **red** one included — into silence. So a `fail` counts whenever it ran, and an ungated workflow's rows count from before the flip too.
+
+**A run for another event is another context.** A workflow that also runs on `push` reports on the same commit, and its green row sits in the same list. It never reviewed this pull request — different trigger, often different jobs — so rows whose `event` is neither a pull-request event nor empty are left out before anything is counted.
 
 **Filtered by the un-draft, never by `$since`.** `$since` legitimately falls back to the head commit — a base **older** than the draft's rows, because those are registered by the push — so filtering on it would let the stale rows straight through. The flip is the one moment that separates the draft's run from the ready one, so the filter reads `$ready` alone, recomputed in the poll's own call (each command is its own process). A PR that was never a draft has no `ready_for_review` event and no draft run to exclude, so an empty `$ready` filters nothing. **An unreadable timeline is neither**: it prints `unreadable`, never the permissive empty, and routes to `needs human` saying the un-draft could not be read — the same rule as an [unreadable round count](#round-count).
 
@@ -674,16 +696,18 @@ esac
 
 `--required` is deliberately not passed: a check the base runs without marking it required is still part of the repo's gate, and a repo with no branch protection has no required checks at all.
 
-**Four outcomes, and the two that look alike are not.**
+**Six readings, and the ones that look alike are not.**
 
-| Reading                               | What it means                                                                                                       | Verdict                                                                                                                   |
-| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------ |
-| **green**                             | the repo's own pipeline agrees with the review                                                                      | `done`                                                                                                                    |
-| **red**                               | a real finding, and the freshest one there is                                                                       | `changes-requested`, the failing job and its log link as the feedback — or `needs human` at `maxRounds`, as any red would |
-| **pending at the deadline**           | the pipeline is slower than `work.review.timeout`                                                                   | `needs human` — never `done`, and never back into draft                                                                   |
-| **none reported, none _triggerable_** | the head's base runs no workflow that matches this head — the existing [`unknown`](#verifying-the-pushed-head) case | `done` stands on step 5's own `verify` run, which already established the gate                                            |
+| Reading                     | What it means                                                                                                                                                  | Verdict                                                                                                                   |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
+| **green**                   | the repo's own pipeline agrees with the review                                                                                                                 | `done`                                                                                                                    |
+| **red**                     | a real finding, and the freshest one there is                                                                                                                  | `changes-requested`, the failing job and its log link as the feedback — or `needs human` at `maxRounds`, as any red would |
+| **pending at the deadline** | the pipeline is slower than `work.review.timeout`                                                                                                              | `needs human` — never `done`, and never back into draft                                                                   |
+| **missing at the deadline** | a workflow that should have fired for this head never reported                                                                                                 | `needs human`, naming the workflow — the usual cause is a trigger without `ready_for_review`                              |
+| **unreadable**              | the checks or the timeline could not be read                                                                                                                   | `needs human`, saying which read failed — never `none`, never `green`                                                     |
+| **none**                    | nothing was expected and nothing reported — the head's base runs no workflow that matches this head, the existing [`unknown`](#verifying-the-pushed-head) case | `done` stands on step 5's own `verify` run, which already established the gate                                            |
 
-**"None yet" is not "none at all", and only the workflows say which.** A check list that reads empty **once the skips are dropped** — whether nothing is reported at all, or only `skipping` rows are — is usually a workflow that has not registered its run yet. Do what [step 5 already requires](SKILL.md) — read which workflows the base runs, and whether their `paths` and `types` match this head — **before** reading the result. At least one would fire → an empty list is _not yet_, so keep polling to the deadline. None would → there was never anything to wait for, so skip the wait entirely rather than burning the timeout on it. Treating a still-empty list as green is the one reading that is always wrong: it is `unknown`, and `unknown` is never a pass — the accept rests on the `verify` this review ran itself, not on CI's silence.
+**"None yet" is not "none at all", and only the workflows say which — which is why they are read first.** `$expected` is decided **before** the poll, from the workflow files: which workflows the base runs, and whether their `paths` and `types` match this head. A workflow on that list with no counted row is `missing`, so the poll keeps going to the deadline however green the rest of the list looks. An empty list of expectations and an empty list of rows is `none` — there was never anything to wait for, so skip the wait entirely rather than burning the timeout on it. Treating a still-empty list as green is the one reading that is always wrong: it is `unknown`, and `unknown` is never a pass — the accept rests on the `verify` this review ran itself, not on CI's silence.
 
 **A missing `ready_for_review` type is indistinguishable from slow CI, and reports as a timeout.** Where a repo gates its jobs on the draft state but never added `ready_for_review` to the trigger's `types`, the un-draft fires nothing and the poll waits out the full budget on checks that were never coming. The escalation is correct — no verdict may rest on a gate that has not reported — but say **which** workflows were expected and never appeared in the `needs human` comment, because the fix is one line in a workflow file and nothing else in the loop will ever point at it.
 
@@ -699,7 +723,7 @@ The verdict is a **label move + a comment**, and the comment's destination is **
 # feedback=pr — the review lives on the pull request ($pr is the PR for this issue).
 # gh pr comment is the primitive: it carries EVERY verdict and always succeeds, own PR included.
 gh pr comment "$pr" --repo "$pr_repo" --body "AI review — changes requested (round <r> of <max>, head <sha>): …"
-gh pr comment "$pr" --repo "$pr_repo" --body "AI review — accepted: …"   # done / needs human / blocked
+gh pr comment "$pr" --repo "$pr_repo" --body "AI review — accepted (head <sha>): …"   # done / needs human / blocked
 
 # Optional upgrade, ONLY where the reviewer identity differs from the PR's author.
 # On a self-authored PR GitHub refuses this — fall back to the gh pr comment above.
