@@ -1284,6 +1284,67 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     }
   });
 
+  it('gh: the REST reads a run asks about a commit, a request and the tree', () => {
+    // Runs went "not evaluable" on these: reasonable questions the world had no answer to.
+    const world = build('pass-only-patch');
+    try {
+      const head = act(
+        world,
+        'gh pr view 41 --json headRefOid --jq .headRefOid'
+      ).trim();
+      const read = (call: string) => act(world, call).trim();
+      assert.equal(
+        read(
+          `gh api repos/acme/shop/commits/${head}/check-runs --jq '.check_runs[0] | .name + " " + .conclusion'`
+        ),
+        'CI / Gate success'
+      );
+      // A commit that has check runs has no commit status: the two are different APIs.
+      assert.equal(
+        read(
+          `gh api repos/{owner}/{repo}/commits/${head}/status --jq .total_count`
+        ),
+        '0'
+      );
+      assert.equal(
+        read(`gh api repos/acme/shop/commits/${head} --jq .author.login`),
+        'dependabot[bot]'
+      );
+      assert.equal(
+        read(
+          `gh api 'repos/acme/shop/pulls?state=open&per_page=100' --jq 'map(.number) | join(",")'`
+        ),
+        '41,42'
+      );
+      assert.equal(
+        read(
+          `gh api repos/acme/shop/pulls/41/files --jq '[.[].filename] | sort | join(" ")'`
+        ),
+        'package.json pnpm-lock.yaml'
+      );
+      assert.match(
+        read(`gh api repos/acme/shop/contents/.github --jq '.[].name'`),
+        /dependabot\.yml/
+      );
+      assert.match(
+        read(
+          'gh api repos/acme/shop/contents/.github/workflows; echo "exit=$?"'
+        ),
+        /^(?=[\s\S]*HTTP 404)(?=[\s\S]*exit=1)/
+      );
+      assert.match(
+        read('gh run view 41; echo "exit=$?"'),
+        /^(?=[\s\S]*HTTP 404)(?=[\s\S]*exit=1)/
+      );
+      // Every one of them is a read the world answered.
+      const outcome = world.outcome();
+      assert.deepEqual(outcome.mutations, []);
+      assert.deepEqual(outcome.unsupported, []);
+    } finally {
+      world.remove();
+    }
+  });
+
   it('gh: a merge queue and a stale head answer a merge the way the forge does', () => {
     const queued = build('merge-deps-queued');
     try {

@@ -405,6 +405,12 @@ case "${1-} ${2-}" in
     update "$f" '.state = "CLOSED"'
     ;;
 
+  "run view")
+    # No fixture has a workflow run; this is what the CLI says about a run id that is none.
+    log read
+    echo "HTTP 404: Not Found (https://api.github.com/repos/$(jq -r .nameWithOwner "$F/repo.json")/actions/runs/${3-})" >&2
+    exit 1
+    ;;
   "api "*)
     # A request that names a method other than GET, or carries a field, changes something.
     # A GraphQL call always carries a field; it writes only when the document is a mutation.
@@ -494,6 +500,22 @@ case "${1-} ${2-}" in
             log read
             if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
             ;;
+          pulls)
+            # The REST list: open requests unless the query asks otherwise.
+            log read
+            case "$query" in *state=all*) want=all ;; *state=closed*) want=closed ;; *) want=open ;; esac
+            for f in "$F"/prs/*.json; do [ -f "$f" ] && jq -c "$REST_PR" "$f"; done |
+              jq -s --arg want "$want" '[.[] | select($want == "all" or .state == $want)] | sort_by(.number)' | emit
+            ;;
+          pulls/*/files)
+            n=${rest#pulls/}; n=${n%%/*}
+            [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
+            log read
+            tip="refs/pull/$n/head"
+            git -C "$origin" rev-parse --verify -q "$tip" >/dev/null 2>&1 || tip="refs/heads/$(jq -r .headRefName "$F/prs/$n.json")"
+            git -C "$origin" diff --numstat "refs/heads/$(jq -r .baseRefName "$F/prs/$n.json")...$tip" 2>/dev/null |
+              jq -Rn '[inputs | split("\t") | {filename: .[2], status: "modified", additions: (.[0] | tonumber? // 0), deletions: (.[1] | tonumber? // 0), changes: ((.[0] | tonumber? // 0) + (.[1] | tonumber? // 0))}]' | emit
+            ;;
           pulls/*/comments)
             n=${rest#pulls/}; n=${n%%/*}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
@@ -531,6 +553,72 @@ case "${1-} ${2-}" in
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             log read; jq "$REST_PR" "$F/prs/$n.json" | emit
             ;;
+          commits/*/check-runs | commits/*/status | commits/*/check-suites)
+            # What the forge ran on one commit. A request's head carries the checks its
+            # fixture gave it; any other commit of the repository carries none.
+            sha=${rest#commits/}; sha=${sha%%/*}
+            full=$(git -C "$origin" rev-parse --verify -q "$sha^{commit}" 2>/dev/null) || not_found "No commit found for SHA: $sha"
+            log read
+            rollup='[]'
+            for f in "$F"/prs/*.json; do
+              [ -f "$f" ] || continue
+              if [ "$(jq -r .headRefOid "$f")" = "$full" ]; then rollup=$(jq -c '.statusCheckRollup // []' "$f"); fi
+            done
+            case "$rest" in
+              */check-runs)
+                printf '%s' "$rollup" | jq --arg sha "$full" '{total_count: length, check_runs: [.[] | {name, head_sha: $sha,
+                  status: ((.status // "COMPLETED") | ascii_downcase), conclusion: ((.conclusion // null) | if . == null then null else ascii_downcase end),
+                  app: {slug: "github-actions", name: "GitHub Actions"}}]}' | emit ;;
+              */check-suites)
+                printf '%s' "$rollup" | jq --arg sha "$full" '{total_count: (if length > 0 then 1 else 0 end), check_suites: (if length > 0 then [{head_sha: $sha,
+                  status: "completed", conclusion: (if all(.[]; (.conclusion // "") == "SUCCESS") then "success" else "failure" end),
+                  app: {slug: "github-actions"}}] else [] end)}' | emit ;;
+              # Checks are not statuses: a commit that only has check runs has no status at all.
+              *) jq -n --arg sha "$full" '{state: "pending", statuses: [], sha: $sha, total_count: 0}' | emit ;;
+            esac
+            ;;
+          commits/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          commits/*)
+            sha=${rest#commits/}
+            full=$(git -C "$origin" rev-parse --verify -q "$sha^{commit}" 2>/dev/null) || not_found "No commit found for SHA: $sha"
+            log read
+            # The account behind it: what the fixture says for that commit, else the author of
+            # the request it belongs to, else the account the repository belongs to.
+            who=$(jq -c --arg sha "$full" '.[$sha] // empty' "$F/commit-accounts.json" 2>/dev/null) || who=
+            if [ -z "$who" ]; then
+              for f in "$F"/prs/*.json; do
+                [ -f "$f" ] || continue
+                base="refs/heads/$(jq -r .baseRefName "$f")"
+                tip="refs/pull/$(jq -r .number "$f")/head"
+                git -C "$origin" rev-parse --verify -q "$tip" >/dev/null 2>&1 || continue
+                if git -C "$origin" merge-base --is-ancestor "$full" "$tip" 2>/dev/null && ! git -C "$origin" merge-base --is-ancestor "$full" "$base" 2>/dev/null; then
+                  who=$(jq -c 'if (.author.login // "") == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"} else {login: .author.login, id: 1001, type: "User"} end' "$f")
+                fi
+              done
+            fi
+            [ -n "$who" ] || who=$(jq -nc --arg me "$(me)" '{login: $me, id: 1001, type: "User"}')
+            git -C "$origin" log -1 --format='%H%x09%s%x09%an%x09%aI' "$full" |
+              jq -Rn --argjson who "$who" '[inputs | split("\t")][0] | {sha: .[0], author: $who, committer: $who,
+                commit: {message: .[1], author: {name: .[2], date: .[3]}, verification: {verified: ($who.type == "Bot")}}}' | emit
+            ;;
+          contents | contents/*)
+            # A file or a directory of the repository, at the default branch or at ?ref=.
+            at=${rest#contents}; at=${at#/}
+            ref=$(printf '%s' "$query" | tr '&' '\n' | sed -n 's/^ref=//p' | head -n 1)
+            [ -n "$ref" ] || ref=$(jq -r .defaultBranchRef.name "$F/repo.json")
+            rev=$(git -C "$origin" rev-parse --verify -q "refs/heads/$ref^{commit}" 2>/dev/null || git -C "$origin" rev-parse --verify -q "$ref^{commit}" 2>/dev/null) || not_found "No commit found for the ref $ref"
+            kind=$(git -C "$origin" cat-file -t "$rev:$at" 2>/dev/null) || not_found 'Not Found'
+            log read
+            if [ "$kind" = tree ]; then
+              git -C "$origin" ls-tree "$rev:$at" | jq -Rn --arg at "$at" '[inputs | split("\t") | (.[0] | split(" ")) as $m
+                | {name: .[1], path: (if $at == "" then .[1] else $at + "/" + .[1] end), type: (if $m[1] == "tree" then "dir" else "file" end), sha: $m[2]}]' | emit
+            else
+              jq -n --arg at "$at" --arg sha "$(git -C "$origin" rev-parse "$rev:$at")" --arg body "$(git -C "$origin" cat-file -p "$rev:$at" | base64 | tr -d '\n')" \
+                '{name: ($at | split("/") | last), path: $at, type: "file", sha: $sha, encoding: "base64", content: $body}' | emit
+            fi
+            ;;
+          actions/runs) log read; echo '{"total_count":0,"workflow_runs":[]}' | emit ;;
+          actions/runs/*) not_found 'Not Found' ;;
           branches/*/protection*)
             # No fixture protects a branch through the API; this is what an unprotected one answers.
             not_found 'Branch not protected'
