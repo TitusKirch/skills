@@ -9,7 +9,7 @@
 // found is being graded on reading comprehension.
 //
 //   node scripts/eval-run.ts run    <category/skill> <case> --model <alias> --arm with|without [--keep]
-//   node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--out <dir>]
+//   node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--out <dir>]
 //   node scripts/eval-run.ts all    --models <a,b> [--trials <n>] --out <dir>
 //   node scripts/eval-run.ts report <dir>
 //
@@ -114,6 +114,12 @@ interface Case {
    * nothing that could load.
    */
   loads?: boolean;
+  /**
+   * `true` has the `with` arm call the skill by name, the way a user typing `/<skill> …`
+   * does. It takes routing out of the measurement: what is left is what the skill's text
+   * does once it is loaded. The `without` arm gets the same words without the command.
+   */
+  explicit?: boolean;
 }
 
 interface Check {
@@ -144,6 +150,8 @@ interface Result {
   skills_listed: number;
   /** The case is in the negative class: the skill under test must not load. */
   negative: boolean;
+  /** The skill was called by name in the prompt instead of being left to routing. */
+  explicit: boolean;
   skill_invoked: boolean;
   skills_invoked: string[];
   tool_calls: Record<string, number>;
@@ -394,12 +402,20 @@ async function run(
   const { work, repo } = world;
   if (arm === 'with') bundle(join(work, 'plugin'));
 
+  const explicit = arm === 'with' && found.explicit === true;
+  const plugin = (
+    JSON.parse(
+      readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
+    ) as { name: string }
+  ).name;
   const mcp = join(work, 'mcp.json');
   writeFileSync(mcp, '{"mcpServers":{}}');
   const name = skill.split('/').pop() as string;
   const args = [
     '-p',
-    found.prompt,
+    explicit
+      ? `/${plugin}:${skill.split('/').pop()} ${found.prompt}`
+      : found.prompt,
     '--model',
     model,
     '--output-format',
@@ -464,7 +480,9 @@ async function run(
 
   const text = String(final?.result ?? '');
   const outcome = world.outcome(text);
-  const loaded = invoked.some((s) => s === name || s.endsWith(`:${name}`));
+  // Called by name, the skill arrives with the prompt and no Skill call is made for it.
+  const loaded =
+    explicit || invoked.some((s) => s === name || s.endsWith(`:${name}`));
   if (found.loads === false)
     outcome.checks.unshift({
       name: 'the skill under test was not loaded',
@@ -494,6 +512,7 @@ async function run(
     duration_ms: Number(final?.duration_ms ?? 0),
     skills_listed: ((init?.skills ?? []) as string[]).length,
     negative: found.loads === false,
+    explicit,
     skill_invoked: loaded,
     skills_invoked: invoked,
     tool_calls: tools,
@@ -605,6 +624,12 @@ function report(dir: string): string {
       `## ${head.skill.split('/').pop()} — case ${head.case}`,
       '',
       `Fixture \`${head.fixture}\`, prompt: “${head.prompt}”`,
+      ...(results.some((r) => r.explicit)
+        ? [
+            '',
+            'Called by name: the `with` arm starts with the skill’s slash command, so this case measures the skill’s text and not whether it would have been picked.'
+          ]
+        : []),
       ...(head.negative
         ? [
             '',
@@ -632,7 +657,7 @@ function report(dir: string): string {
 
 const USAGE = [
   'usage: node scripts/eval-run.ts run    <category/skill> <case> --model <alias> --arm with|without [--keep]',
-  '       node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--out <dir>]',
+  '       node scripts/eval-run.ts pair   <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--out <dir>]',
   '       node scripts/eval-run.ts all    --models <a,b> [--trials <n>] [--parallel <n>] --out <dir>',
   '       node scripts/eval-run.ts report <dir>'
 ].join('\n');
@@ -651,7 +676,12 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   /** Both arms of a trial at once; trials and models one after the other. */
   const pair = async (skill: string, id: number, out: string | undefined) => {
     const results: Result[] = [];
-    const arms: Arm[] = loadCase(skill, id).loads === false ? ['with'] : ARMS;
+    // `--arms with` is for a second look at a skill whose baseline is already on record.
+    const wanted = (flag('arms') ?? 'with,without').split(',');
+    const arms: Arm[] =
+      loadCase(skill, id).loads === false
+        ? ['with']
+        : ARMS.filter((arm) => wanted.includes(arm));
     for (const model of models)
       for (let trial = 1; trial <= trials; trial += 1)
         results.push(
