@@ -72,3 +72,40 @@ describe('the local gate stays the same gate', () => {
     assert.equal(config.mergeDeps?.verify ?? config.verify, 'pnpm verify');
   });
 });
+
+// The reusable workflow runs `check` unless its caller names another script. This repo's
+// gate is `verify`; a caller that lost the line would still be green, on half the gate.
+describe('CI runs the gate, not the default of the workflow it calls', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+  /** The `with:` inputs of the job that calls the reusable check, as key → value. */
+  const inputs = (text: string): Record<string, string> => {
+    const block = /^ {4}with:\n((?: {6}.*\n|\s*\n)+)/m.exec(text)?.[1] ?? '';
+    return Object.fromEntries(
+      block
+        .split('\n')
+        .map((line) => /^ {6}([\w-]+):\s*(.+?)\s*$/.exec(line))
+        .filter((match): match is RegExpExecArray => match !== null)
+        .map((match) => [
+          match[1] as string,
+          (match[2] as string).replace(/^['"]|['"]$/g, '')
+        ])
+    );
+  };
+
+  test('the caller passes `verify` as the gate script', () => {
+    assert.equal(inputs(workflow)['gate-script'], 'verify');
+    assert.ok(
+      'verify' in scripts,
+      'package.json lost the script CI is told to run'
+    );
+  });
+
+  test('a caller without the line would be caught', () => {
+    const without = workflow.replace(/^ {6}gate-script:.*\n/m, '');
+    assert.notEqual(without, workflow);
+    assert.equal(inputs(without)['gate-script'], undefined);
+  });
+});
