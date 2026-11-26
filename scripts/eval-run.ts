@@ -461,7 +461,10 @@ export function enclose(
     );
   args.push('--bind', world.work, world.work, '--chdir', world.repo);
   return {
-    command: 'bwrap',
+    // By its own path, found where the CALLER finds it. The environment handed on puts the
+    // world's bin first, and a world may hold a `bwrap` of its own — a stand-in for a machine
+    // on which none works — which is for the run to meet, not for the namespace around it.
+    command: realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT)),
     prefix: args,
     env: {
       ...world.env,

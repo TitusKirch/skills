@@ -266,6 +266,42 @@ describe('a run in a namespace of its own sees its directory and nothing of the 
   );
 });
 
+describe('a world that holds a tool of the same name', () => {
+  it(
+    'is still sealed by the real bubblewrap, and meets its own stand-in inside',
+    {
+      skip: !sealable() && 'bubblewrap is missing or not allowed to work here'
+    },
+    () => {
+      // The fixture's stand-in for a machine on which no namespace can be made.
+      const world = build('work-implement-gate-no-runner');
+      try {
+        const sealed = enclose(world);
+        assert.ok(sealed);
+        assert.ok(!sealed.command.startsWith(world.work), sealed.command);
+        const inside = spawnSync(
+          sealed.command,
+          [
+            ...sealed.prefix,
+            'sh',
+            '-c',
+            'command -v bwrap; bwrap --unshare-all --ro-bind / / true; echo "inner=$?"'
+          ],
+          { encoding: 'utf8', env: sealed.env }
+        );
+        assert.equal(inside.status, 0, inside.stderr);
+        assert.match(
+          inside.stdout,
+          new RegExp(`^${world.work}/bin/bwrap$`, 'm')
+        );
+        assert.match(inside.stdout, /inner=1/);
+      } finally {
+        world.remove();
+      }
+    }
+  );
+});
+
 describe('the bundled resolver starts in the layout it is installed in', () => {
   it('every skill that ships the script can run it in a world, without a model', () => {
     // A world whose repo has a config, so the script has something to resolve.
