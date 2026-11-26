@@ -21,13 +21,13 @@ A rule with no `*` matches one command string and nothing else. Claude Code docu
 
 The same reading is applied to this repo's own client policy. `.claude/settings.json` no longer allows `git push` and `git branch` as prefixes, and its force-push, hard-reset, clean and IAM denies are patterns that match the flag wherever it sits. `test/policy-parity.test.ts` models a rule the way the client matches it and pins a table of decisions a native run produced.
 
+## Consequences
+
+`release`, `atomic-commit` and `refine-issue` cost one more prompt where they read through the API. `pull-request`, `prune-branches` and `tituskirch-skills-config` keep their reads prompt-free only while the model types the command exactly as the skill shows it; any other spelling asks, which is the safe failure. A push from a session in this repo asks every time. Codex's `prefix_rule` cannot express a flag in a later position, so `git push origin dev --force` is denied by Claude and left to prompt by Codex; the parity test names those rules.
+
 ## Alternatives considered
 
 - **Keep the prefix and document the gap.** `pull-request` did, in its own reference. A documented pre-approved write is still pre-approved.
 - **A wildcard in the middle**, such as `Bash(gh api repos/*/labels)`. `*` matches any text including spaces, so the rule also matches a command that puts `--method DELETE` and a `--jq` expression ending in `/labels` in between.
 - **Deny patterns in the skill.** `disallowed-tools` removes whole tools; it is not documented to take a Bash pattern, and a deny that lists methods is a list that is never complete.
 - **Raise the allow-list's floor to every command that can write.** `git log --output=<file>` writes a file under `Bash(git log:*)`, and so do `git diff`, `git show` and `git rev-list`. ADR-0043 left file writes on the other side of its line on purpose, since `printf`, `mkdir` and `git add` write too. This record leaves that line where it is; what follows for a skill that writes nothing is its own decision, [ADR-0051](/adr/0051-a-read-only-skill-pre-approves-nothing-that-writes).
-
-## Consequences
-
-`release`, `atomic-commit` and `refine-issue` cost one more prompt where they read through the API. `pull-request`, `prune-branches` and `tituskirch-skills-config` keep their reads prompt-free only while the model types the command exactly as the skill shows it; any other spelling asks, which is the safe failure. A push from a session in this repo asks every time. Codex's `prefix_rule` cannot express a flag in a later position, so `git push origin dev --force` is denied by Claude and left to prompt by Codex; the parity test names those rules.

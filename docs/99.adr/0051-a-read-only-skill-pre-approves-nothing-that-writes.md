@@ -21,12 +21,6 @@ For a skill that commits, keeps a cache or writes a page, that is one more route
 
 ADR-0043's line stays where it is for every skill that writes.
 
-## Alternatives considered
-
-- **Leave the line alone and correct only the reasons.** The reasons were wrong about what these commands can do, and correcting them without acting on it would document a pre-approved write in the skills that promise none.
-- **Refuse these prefixes everywhere.** `atomic-commit` reads the diff on every run and stages with `git apply`; `pull-request` builds its body from `git log` and `git diff`. Both write by design, so the prompts would cost them much and close nothing.
-- **Decide skill by skill.** That is how `maintain-repo` came to carry the grant in the first place: the neighbour had it.
-
 ## Consequences
 
 `maintain-repo`, `release` and `tldr` lose the prefix. `tldr` keeps `git diff --stat` as an exact rule; its `git log` asks, and so do the range and the commit window in `release`. `maintain-repo` keeps its two reads without a prompt as two exact commands — the distance to the remote and the list of the pass's commits, both spelled against `@{upstream}` so that the string is the same on every repo. A new read-only skill cannot inherit the grant by copying one that writes.
@@ -34,3 +28,9 @@ ADR-0043's line stays where it is for every skill that writes.
 **The promise covers what the skill pre-approves, not what a setting allows beside it.** A user or project setting that allows `git log` as a prefix stays in force while the skill runs — this repo's own `.claude/settings.json` does so for its maintainers — and no frontmatter takes it back.
 
 What the client decides is on record, not only modelled: `test/native/pre-approvals/record.json` holds the client version, the rules in force and one decision per command for the exact reads and for the writing variants next to them, and `replay.sh` beside it produces the record again.
+
+## Alternatives considered
+
+- **Leave the line alone and correct only the reasons.** The reasons were wrong about what these commands can do, and correcting them without acting on it would document a pre-approved write in the skills that promise none.
+- **Refuse these prefixes everywhere.** `atomic-commit` reads the diff on every run and stages with `git apply`; `pull-request` builds its body from `git log` and `git diff`. Both write by design, so the prompts would cost them much and close nothing.
+- **Decide skill by skill.** That is how `maintain-repo` came to carry the grant in the first place: the neighbour had it.
