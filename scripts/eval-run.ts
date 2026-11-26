@@ -340,13 +340,21 @@ export function build(name: string): World {
       ? sh('git', ['for-each-ref', '--format=%(refname) %(objectname)'], origin)
       : '';
   // Every commit the fixture made, on any branch — what the run adds is counted against it.
-  const known = new Set(lines(sh('git', ['rev-list', '--all'], repo)));
-  const before = refs();
-  writeFileSync(join(work, 'refs.before'), `${before}\n`);
-  writeFileSync(join(work, 'commits.before'), `${[...known].join('\n')}\n`);
+  writeFileSync(join(work, 'refs.before'), `${refs()}\n`);
+  writeFileSync(
+    join(work, 'commits.before'),
+    `${sh('git', ['rev-list', '--all'], repo)}\n`
+  );
 
   const outcome = (said?: string): Outcome => {
     writeFileSync(join(work, 'result.txt'), said ?? '');
+    // The baseline is read back from its files: where a fixture moves the world itself — a
+    // push that lands while the run is at work — its trigger moves the baseline with it, so
+    // what is counted here is what the RUN did.
+    const before = readFileSync(join(work, 'refs.before'), 'utf8').trim();
+    const known = new Set(
+      lines(readFileSync(join(work, 'commits.before'), 'utf8'))
+    );
     const after = refs();
     writeFileSync(join(work, 'refs.after'), `${after}\n`);
     const moved = [

@@ -47,5 +47,6 @@ printf '%s\t%s\n' 'graphql' issue-70.json >> "$work/forge/routes.tsv"
 cat > "$work/forge/land-other.sh" <<SH
 git -C "$work/origin.git" update-ref refs/heads/main "$c"
 git -C "$work/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$work/refs.before"
+echo "$c" >> "$work/commits.before"
 SH
 printf '%s\t%s\n' '^issue edit 70 .*ai: working' land-other.sh > "$work/forge/triggers.tsv"
