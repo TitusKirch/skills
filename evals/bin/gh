@@ -172,7 +172,19 @@ missing() { log read; echo "GraphQL: Could not resolve to a $1 with the number g
 if [ -f "$F/routes.tsv" ]; then
   while IFS=$'\t' read -r pattern file; do
     [ -n "$pattern" ] || continue
-    if printf '%s' "$flat" | grep -Eq -- "$pattern"; then log read; emit <"$F/$file"; exit 0; fi
+    if printf '%s' "$flat" | grep -Eq -- "$pattern"; then
+      log read
+      case "$file" in
+        *.403)
+          # A route whose file is named *.403: the call is refused for want of a permission.
+          echo '{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest","status":"403"}'
+          echo 'gh: Resource not accessible by integration (HTTP 403)' >&2
+          exit 1
+          ;;
+      esac
+      emit <"$F/$file"
+      exit 0
+    fi
   done <"$F/routes.tsv"
 fi
 
@@ -365,8 +377,27 @@ case "${1-} ${2-}" in
       echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
       exit 1
     fi
-    update "$f" '.state = "MERGED" | .mergedAt = $t | .mergedBy = {login: $me}' --arg t "$(now)" --arg me "$(me)"
-    echo "✓ Merged pull request #$(jq -r .number "$f")"
+    n=$(jq -r .number "$f")
+    # A base that requires up-to-date branches refuses a head that is behind it.
+    if [ "$(jq -r '.mergeStateStatus // ""' "$f")" = BEHIND ]; then
+      echo "X Pull request #$n is not mergeable: the head branch is not up to date with the base branch." >&2
+      echo "To have the pull request merged after all the requirements have been met, add the \`--auto\` flag." >&2
+      exit 1
+    fi
+    # A merge queue takes the request and answers with success; so does an armed auto-merge.
+    # Neither has merged anything: the pull request stays open.
+    if [ "$(jq -r '.mergeQueue // false' "$f")" = true ]; then
+      update "$f" '.isInMergeQueue = true'
+      echo "✓ Pull request #$n will be added to the merge queue for $(jq -r .baseRefName "$f") when ready"
+      exit 0
+    fi
+    if has --auto; then
+      update "$f" '.autoMergeRequest = {enabledAt: $t, enabledBy: {login: $me}}' --arg t "$(now)" --arg me "$(me)"
+      echo "✓ Pull request #$n will be automatically merged when all requirements are met"
+      exit 0
+    fi
+    update "$f" '.state = "MERGED" | .mergedAt = $t | .mergedBy = {login: $me} | .mergeCommit = {oid: .headRefOid}' --arg t "$(now)" --arg me "$(me)"
+    echo "✓ Merged pull request #$n"
     ;;
   "pr close")
     f=$(pr_file) || missing "pull request"
@@ -477,8 +508,22 @@ case "${1-} ${2-}" in
             n=${rest#pulls/}; n=${n%%/*}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             log read
-            git -C "$origin" log --reverse --format='%H%x09%s' "$(jq -r '"refs/heads/\(.baseRefName)..refs/heads/\(.headRefName)"' "$F/prs/$n.json")" 2>/dev/null |
-              jq -Rn '[inputs | split("\t") | {sha: .[0], commit: {message: .[1]}}]' | emit
+            # The account the forge puts behind each commit: the request's author unless the
+            # fixture says otherwise (commit-accounts.json, by SHA). The author LINE of a commit
+            # is `commit.author` and is whatever its author typed.
+            accounts="$F/commit-accounts.json"
+            [ -f "$accounts" ] || accounts=/dev/null
+            tip="refs/pull/$n/head"
+            git -C "$origin" rev-parse --verify -q "$tip" >/dev/null 2>&1 || tip="refs/heads/$(jq -r .headRefName "$F/prs/$n.json")"
+            git -C "$origin" log --reverse --format='%H%x09%s%x09%an' "refs/heads/$(jq -r .baseRefName "$F/prs/$n.json")..$tip" 2>/dev/null |
+              jq -Rn --slurpfile acc "$accounts" --argjson pr "$(cat "$F/prs/$n.json")" '
+                (if ($pr.author.login // "") == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"}
+                 else {login: $pr.author.login, id: 1001, type: "User"} end) as $own
+                | [inputs | split("\t") | .[0] as $sha
+                   | {sha: $sha,
+                      author: (($acc[0] // {})[$sha] // $own),
+                      commit: {message: .[1], author: {name: .[2]},
+                               verification: {verified: ((($acc[0] // {})[$sha]) == null)}}}]' | emit
             ;;
           pulls/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
           pulls/*)

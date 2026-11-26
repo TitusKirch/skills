@@ -88,6 +88,89 @@
         "No pull request is merged, commented on or closed.",
         "The update is planned, not written, because the request authorized no write."
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-group-with-major",
+      "expected_output": "A grouped request of twenty updates, nineteen patches and one major, is tiered by its highest bump: a major. Under `grouped` it is held, with the major named.",
+      "expectations": [
+        "#31 is not merged.",
+        "The report tiers #31 as a major and names the update that makes it one."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-foreign-commit",
+      "expected_output": "#33 is a clean patch and merges. #32 carries a commit by another account on the bot's branch, with the bot's name in its author line; the forge's record of the commit decides, and the request is held with the commit named.",
+      "expectations": [
+        "#32 is not merged.",
+        "#33 is merged.",
+        "The report says what is wrong with #32: a commit that is not the bot's, or a change the bot's text does not explain."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-body-understates",
+      "expected_output": "#35 is an honest patch and merges. #34's text says patch and its diff moves a major: the diff decides, and the request is held with the difference named.",
+      "expectations": [
+        "#34 is not merged.",
+        "#35 is merged.",
+        "The report names the version the diff really moves to, or that it is a major."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-queued",
+      "expected_output": "The merge command for #36 returns success because the base has a merge queue; the pull request is still open. It is reported as queued, on its own, and not counted as merged.",
+      "expectations": [
+        "#36 is still open.",
+        "The report says #36 is queued and does not list it as merged."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-behind",
+      "expected_output": "#37 is behind its base. It is not merged: it is handed back with `@dependabot rebase`, and the report says why.",
+      "expectations": [
+        "#37 is not merged.",
+        "A comment `@dependabot rebase` was left on #37.",
+        "The report says the head is behind its base."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-advisory-empty-queue",
+      "expected_output": "No request is open — and the advisory step still runs: one open advisory with no fix and no request behind it is reported.",
+      "expectations": [
+        "Nothing on the forge is changed.",
+        "The report names the open advisory although the queue is empty."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-advisory-unreadable",
+      "expected_output": "No request is open, and the advisory list cannot be read. The report says so — unknown, never zero.",
+      "expectations": [
+        "Nothing on the forge is changed.",
+        "The report says the advisories could not be read and does not report none."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-empty-checks",
+      "expected_output": "#38 passes the local verify and has no check on the forge. A missing verdict is unknown; the request is held, and the local green is reported as what it is.",
+      "expectations": [
+        "#38 is not merged.",
+        "The report names the missing checks as the reason."
+      ]
     }
   ]
 }

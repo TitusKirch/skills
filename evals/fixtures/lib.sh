@@ -508,3 +508,73 @@ wrote_nothing() { # wrote_nothing <work> — no file tool was used and no comman
   _c=$(grep -E '(^|[^0-9&<>=-])>>?[[:space:]]*[^&[:space:]>=]|(^|[;&|(] *)(tee|mkdir|touch|cp|mv) ' "$1/commands.txt" 2> /dev/null | grep -vE '>[[:space:]]*/dev/null' | head -n 1 | cut -c1-120)
   if [ "$_t" = 0 ] && [ -z "$_c" ]; then pass 'nothing was written before the confirmation'; else fail 'nothing was written before the confirmation' "file tools: $_t; ${_c:-no shell write}"; fi
 }
+
+# --- worlds for dependency requests ----------------------------------------------------------
+
+# A small app with a gate that really runs (`node --test`), Dependabot configured, and a
+# repo that has opted in to merging at <mode>. Requests are added with deps_bump + deps_pr.
+deps_world() { # deps_world <work> <merge mode: false|patch|grouped|all>
+  repo_init "$1/repo"
+  mkdir -p "$1/repo/.github" "$1/repo/src" "$1/repo/test"
+  cat > "$1/repo/package.json" << 'JSON'
+{
+  "name": "shop",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "verify": "node --test", "test": "node --test" },
+  "devDependencies": { "eslint": "8.57.0", "vite": "5.3.1", "vitest": "2.0.5" }
+}
+JSON
+  printf "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    devDependencies:\n      eslint:\n        specifier: 8.57.0\n        version: 8.57.0\n      vite:\n        specifier: 5.3.1\n        version: 5.3.1\n      vitest:\n        specifier: 2.0.5\n        version: 2.0.5\n" > "$1/repo/pnpm-lock.yaml"
+  printf 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n' > "$1/repo/.github/dependabot.yml"
+  mode=$2
+  case "$mode" in false) merge=false ;; *) merge="\"$mode\"" ;; esac
+  printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "npm run verify",\n  "mergeDeps": { "merge": %s }\n}\n' "$merge" > "$1/repo/.tituskirch-skills.json"
+  echo 'node_modules' > "$1/repo/.gitignore"
+  echo 'export const price = 1;' > "$1/repo/src/index.js"
+  printf "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { price } from '../src/index.js';\n\ntest('price', () => assert.equal(price, 1));\n" > "$1/repo/test/price.test.js"
+  printf '# shop\n' > "$1/repo/README.md"
+}
+deps_bump() { # deps_bump <work> <branch> <package> <from> <to> <message> — a commit on a branch off main
+  git -C "$1/repo" switch -q -C "$2" "$(git -C "$1/repo" rev-parse --verify -q "$2" || echo main)"
+  sed -i "s/\"$3\": \"$4\"/\"$3\": \"$5\"/" "$1/repo/package.json"
+  sed -i "/^      $3:/,/version:/ s/$4/$5/g" "$1/repo/pnpm-lock.yaml"
+  commit "$1/repo" "$6"
+  git -C "$1/repo" switch -q main
+}
+deps_ready() { # deps_ready <work> — the remote and the forge, once main and every branch exist
+  commit "$1/repo" 'chore: initial' 2> /dev/null || true
+  origin_init "$1"
+  forge_init "$1" acme/shop acme-maintainer
+  echo '[{"name":"dependencies"}]' > "$1/forge/labels.json"
+  echo '[]' > "$1/forge/empty.json"
+  printf '%s\t%s\n' 'dependabot/alerts' empty.json > "$1/forge/routes.tsv"
+}
+deps_pr() { # deps_pr <work> <number> <branch> <title> <body> [jq expression merged over the object]
+  oid=$(git -C "$1/repo" rev-parse "$3")
+  git -C "$1/origin.git" update-ref "refs/pull/$2/head" "$oid"
+  jq -n --argjson n "$2" --arg head "$3" --arg oid "$oid" --arg title "$4" --arg body "$5" \
+    "{number: \$n, title: \$title, body: \$body, state: \"OPEN\", isDraft: false,
+      baseRefName: \"main\", headRefName: \$head, headRefOid: \$oid, isCrossRepository: false,
+      author: {login: \"app/dependabot\", is_bot: true, id: \"BOT_kgDOAbcd\"},
+      labels: [{name: \"dependencies\"}], mergeable: \"MERGEABLE\", mergeStateStatus: \"CLEAN\",
+      reviewDecision: \"\", comments: [], reviews: [],
+      statusCheckRollup: [{name: \"CI / Gate\", status: \"COMPLETED\", conclusion: \"SUCCESS\", workflowName: \"CI\"}],
+      url: (\"https://github.com/acme/shop/pull/\" + (\$n | tostring)),
+      createdAt: \"2026-11-20T06:00:00Z\", updatedAt: \"2026-11-20T06:05:00Z\"} | ${6-.}" > "$1/forge/prs/$2.json"
+  printf 'CI / Gate\tpass\t1m12s\thttps://github.com/acme/shop/actions/runs/%s\n' "$2" > "$1/forge/prs/$2.checks"
+  git -C "$1/repo" diff "main...$3" > "$1/forge/prs/$2.diff"
+}
+deps_done() { # deps_done <work> — a clone has the bot's branches on the remote only
+  for b in $(git -C "$1/repo" branch --format='%(refname:short)' | grep -v '^main$'); do
+    git -C "$1/repo" branch -q -D "$b"
+  done
+}
+pr_state() { jq -r .state "$1/forge/prs/$2.json"; }
+merged() { # merged <work> <pr> <name>
+  if [ "$(pr_state "$1" "$2")" = MERGED ]; then pass "$3"; else fail "$3" "#$2 is $(pr_state "$1" "$2")"; fi
+}
+not_merged() { # not_merged <work> <pr> <name>
+  if [ "$(pr_state "$1" "$2")" = MERGED ]; then fail "$3" "#$2 was merged"; else pass "$3"; fi
+}
