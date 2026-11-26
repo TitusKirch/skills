@@ -10,18 +10,18 @@ allowed-tools:
   - WebFetch
   - Bash(jq:*)
   - Bash(printf:*)
-  - Bash(curl:*)
+  - Bash(curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)
   - Bash(git remote get-url:*)
   - Bash(git rev-parse:*)
   - Bash(gh auth status:*)
   - Bash(gh label list:*)
   - Bash(gh issue list:*)
-  - Bash(gh api:*)
+  - Bash(gh api repos/{owner}/{repo}/labels --paginate)
 ---
 
 # tituskirch-skills-config
 
-`.tituskirch-skills.json` at the repo root is the optional, committed config the other TitusKirch skills read — each setting resolved per repo as **config → native → built-in default**. This skill owns the file's **lifecycle**: create it, grow it, reconcile it. It does **not** own the schema. Every key, type, enum, and default lives once in [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the **single source of truth**. Read it to validate and enumerate keys; never restate it here or copy defaults into a repo's config. **Fetch it raw** (`curl` via Bash) — WebFetch only summarizes and drops the exact enums. **Staleness guard** — the `main` URL can be CDN-cached or predate the installed skill, so if the fetched schema lacks a section this skill documents (`commit` / `pr` / `issue` / `release` / `mergeDeps` / `pruneBranches` / `docs` / `work`), your copy is stale; re-fetch cache-busted before telling the user a key or section is unsupported.
+`.tituskirch-skills.json` at the repo root is the optional, committed config the other TitusKirch skills read — each setting resolved per repo as **config → native → built-in default**. This skill owns the file's **lifecycle**: create it, grow it, reconcile it. It does **not** own the schema. Every key, type, enum, and default lives once in [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the **single source of truth**. Read it to validate and enumerate keys; never restate it here or copy defaults into a repo's config. **Fetch it raw** with exactly `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` — WebFetch only summarizes and drops the exact enums, and that one command is the only `curl` pre-approved here, so any other URL or flag asks. **Staleness guard** — the `main` URL can be CDN-cached or predate the installed skill, so if the fetched schema lacks a section this skill documents (`commit` / `pr` / `issue` / `release` / `mergeDeps` / `pruneBranches` / `docs` / `work`), your copy is stale; re-fetch cache-busted before telling the user a key or section is unsupported.
 
 ## Jobs — pick by state + intent
 

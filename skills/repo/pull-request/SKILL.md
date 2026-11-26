@@ -25,10 +25,10 @@ allowed-tools:
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
   - Bash(gh repo view:*)
-  - Bash(gh api user:*)
+  - Bash(gh api user --jq .login)
   - Bash(glab mr list:*)
   - Bash(glab repo view:*)
-  - Bash(glab api user:*)
+  - Bash(glab api user --jq .username)
 ---
 
 # pull-request

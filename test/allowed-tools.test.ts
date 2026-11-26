@@ -95,10 +95,12 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
  * scoped form from being a fiction.
  *
  * *Runs a command* is the line, and writing a file is deliberately on the other side of it.
- * `curl -o <path>` writes anywhere, which is the two-step shape that put `git config` in
- * EXEC_CAPABLE_SUBCOMMANDS below — but the step it arms is one *something else* has to
- * fire, and by that reading `printf`, `mkdir`, `cat`, `git add` and `git apply` are all
- * exec routes too, along with Write and Edit. A model that catches `curl` catches nearly
+ * `curl -o <path>` writes anywhere, and so do `git log`, `git diff`, `git show` and
+ * `git rev-list` through `--output=<file>` — `git log` with the text of a commit message.
+ * That is the two-step shape that put `git config` in EXEC_CAPABLE_SUBCOMMANDS below — but
+ * the step it arms is one *something else* has to fire, and by that reading `printf`,
+ * `mkdir`, `cat`, `git add` and `git apply` are all exec routes too, along with Write and
+ * Edit. A model that catches `curl` catches nearly
  * every grant here, so this list keeps the narrower one and the floor is documented rather
  * than widened. Raising it is an ADR's decision, not an entry.
  */
@@ -201,21 +203,22 @@ const EXEC_CLEARED: Record<string, string> = {
     'writes a commit object from a tree; takes no command as an argument',
   'git describe': 'prints the nearest tag; takes no command as an argument',
   'git diff':
-    'prints a diff; the exec routes on `git` are global options (`-c`, `--exec-path`) that sit before the subcommand, where this prefix cannot reach them',
+    'prints a diff; the exec routes on `git` are global options (`-c`, `--exec-path`) that sit before the subcommand, where this prefix cannot reach them. `--output=<file>` writes the diff to a file — a write, not an exec route, as under `git log`',
   'git for-each-ref':
     'prints refs through a format string, which is interpolated and never executed',
   'git fsck': 'checks object connectivity; takes no command as an argument',
   'git log':
-    'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ',
+    'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ. `--output=<file>` writes them to a file instead — a write, not an exec route, so this list does not rule it out and a skill that writes nothing leaves the grant off',
   'git ls-files': 'reads the index and prints paths; writes nothing',
   'git merge-base': 'prints a common ancestor; takes no command as an argument',
   'git reflog': 'prints the ref log; takes no command as an argument',
   'git remote':
     'lists and edits remote entries; takes no command as an argument, and the URL it stores is fetched by a command that asks',
-  'git rev-list': 'prints revisions; takes no command as an argument',
+  'git rev-list':
+    'prints revisions; takes no command as an argument. `--output=<file>` creates that file — a write, not an exec route, as under `git log`',
   'git rev-parse': 'prints revisions and repository paths; writes nothing',
   'git show':
-    'prints objects; like `git log` it needs an explicit `--ext-diff` to reach even a configured external differ',
+    'prints objects; like `git log` it needs an explicit `--ext-diff` to reach even a configured external differ, and like `git log` its `--output=<file>` is a write rather than an exec route',
   'git status':
     'prints the working-tree state; takes no command as an argument',
   'git symbolic-ref':
@@ -225,7 +228,7 @@ const EXEC_CLEARED: Record<string, string> = {
   'git worktree':
     'adds, lists and removes linked worktrees; takes no command as an argument',
   'gh api':
-    "sends one API request; `gh`'s exec routes are top-level (`gh <alias>`, `gh extension exec`), which a subcommand prefix cannot reach",
+    "sends one API request; `gh`'s exec routes are top-level (`gh <alias>`, `gh extension exec`), which a subcommand prefix cannot reach. What the request *does* is a separate gate — SENDS_A_REQUEST below — because a prefix here covers every method",
   'gh auth': 'reads and stores credentials; same top-level-only exec routes',
   'gh issue': 'works on issues; same top-level-only exec routes',
   'gh label': 'works on labels; same top-level-only exec routes',
@@ -439,8 +442,37 @@ const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
   }
 };
 
-/** The command prefix inside a scoped rule: `Bash(git diff:*)` → `git diff`. */
-const prefixOf = (tool: string) => /^Bash\((.+):\*\)$/.exec(tool)?.[1] ?? '';
+/**
+ * The command inside a scoped rule: `Bash(git diff:*)` → `git diff`, and an exact rule
+ * `Bash(gh api user --jq .login)` → the whole command it names.
+ */
+const prefixOf = (tool: string) =>
+  /^Bash\((.+?)(?::\*)?\)$/.exec(tool)?.[1] ?? '';
+
+/** A rule with no wildcard matches one command string and nothing else. */
+const isExact = (tool: string) => /^Bash\([^*]+\)$/.test(tool);
+
+/**
+ * Commands that carry a request to somewhere else, where the *arguments* decide whether it
+ * reads or writes. `gh api repos/{owner}/{repo}/pulls/1/merge --method PUT` merges a pull
+ * request and `curl -X DELETE <url>` deletes whatever answers — so a prefix rule on any of
+ * these pre-approves the write along with the read it was written for, and a prefix at an
+ * endpoint (`Bash(gh api user:*)`) does not help, because the method comes after it.
+ *
+ * That is a different question from EXEC_CAPABLE's. Nothing here runs a command; what it
+ * reaches is the forge, which is where the skills promise that a write asks.
+ */
+const SENDS_A_REQUEST = ['gh api', 'glab api', 'curl', 'wget'];
+
+const sendsARequest = (tool: string) =>
+  SENDS_A_REQUEST.find((entry) => startsWith(prefixOf(tool), entry));
+
+/**
+ * Prefix rules on a request command that survive anyway, each with why no exact command
+ * could stand in for it. Empty, and meant to stay that way: an entry is a pre-approved
+ * write surface someone decided to keep, so it costs a written reason.
+ */
+const UNANCHORED_REQUESTS: Record<string, string> = {};
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */
 const tokens = (prefix: string) => prefix.split(/\s+/).filter(Boolean);
@@ -746,16 +778,82 @@ describe('the scoped form is what a new skill inherits', () => {
         );
   });
 
-  test('a scoped Bash rule carries the `:*` prefix form the permission rules use', () => {
+  test('a scoped Bash rule is a `:*` prefix or one exact command, never a wildcard in between', () => {
     for (const skill of skills())
       for (const tool of allowedTools(skill)) {
         if (!tool.startsWith('Bash(')) continue;
-        assert.match(
-          tool,
-          /^Bash\([^()]+:\*\)$/,
-          `${skill}: "${tool}" should read \`Bash(<command prefix>:*)\`, the form .claude/settings.json rules use`
+        assert.ok(
+          /^Bash\([^()*]+:\*\)$/.test(tool) || /^Bash\([^()*]+\)$/.test(tool),
+          `${skill}: "${tool}" should read \`Bash(<command prefix>:*)\` or, with no \`*\` at all, name one exact command — a \`*\` anywhere else matches arguments nobody read`
         );
       }
+  });
+});
+
+describe('a request to the forge is pre-approved as one exact command', () => {
+  // A prefix rule cannot tell `gh api <path>` from `gh api <path> --method DELETE`: the
+  // method follows the prefix, and a permission rule matches what comes first. So the
+  // read a skill needs is granted as the whole command, which matches that string and
+  // nothing else, and a call whose arguments vary per repo is left to ask.
+
+  test('no skill grants a prefix on a command that sends a request', () => {
+    for (const [skill, tool] of scopedRules()) {
+      const sends = sendsARequest(tool);
+      if (!sends || isExact(tool)) continue;
+      assert.ok(
+        UNANCHORED_REQUESTS[`${skill} ${tool}`],
+        `${skill}: "${tool}" pre-approves every \`${sends}\` request under that prefix, writes included — the method and the body come after it. Grant the one exact command the skill drives, or drop the rule and let the call ask`
+      );
+    }
+  });
+
+  test('and every named exception is a prefix that skill still grants', () => {
+    for (const [key, reason] of Object.entries(UNANCHORED_REQUESTS)) {
+      const [skill, tool] = [
+        key.slice(0, key.indexOf(' ')),
+        key.slice(key.indexOf(' ') + 1)
+      ];
+      assert.ok(
+        allowedTools(skill).includes(tool) && !isExact(tool),
+        `UNANCHORED_REQUESTS lists "${key}", which that skill no longer grants as a prefix — drop the entry`
+      );
+      assert.ok(
+        reason.trim().length >= 40,
+        `${key}: say why no exact command could stand in for the prefix`
+      );
+    }
+  });
+
+  test('the reader tells a prefix from an exact command', () => {
+    // Without this the check above could pass because it stopped recognising either form.
+    for (const rule of [
+      'Bash(gh api:*)',
+      'Bash(gh api user:*)',
+      'Bash(glab api:*)',
+      'Bash(curl:*)'
+    ]) {
+      assert.ok(sendsARequest(rule), `${rule} sends a request`);
+      assert.ok(!isExact(rule), `${rule} is a prefix`);
+    }
+    assert.ok(isExact('Bash(gh api user --jq .login)'));
+    assert.ok(sendsARequest('Bash(gh api user --jq .login)'));
+    assert.equal(sendsARequest('Bash(gh pr list:*)'), undefined);
+    assert.equal(sendsARequest('Bash(git log:*)'), undefined);
+  });
+
+  test('an exact rule is a command the skill shows, character for character', () => {
+    // An exact rule that differs from the recipe by one flag pre-approves nothing: the
+    // call the skill actually types asks, and the grant sits there claiming otherwise.
+    for (const [skill, tool] of scopedRules()) {
+      if (!isExact(tool)) continue;
+      const command = prefixOf(tool);
+      assert.ok(
+        prosePaths(skill).some((file) =>
+          body(readFileSync(file, 'utf8')).includes(command)
+        ),
+        `${skill}: "${tool}" names a command its SKILL.md, REFERENCE.md and branch files never show in exactly that form`
+      );
+    }
   });
 });
 
@@ -918,6 +1016,10 @@ describe('a grant is no broader than the calls the skill drives', () => {
   test('every scoped rule is one the skill is shown driving', () => {
     for (const [skill, tool] of scopedRules()) {
       if (UNDEMONSTRATED[`${skill} ${tool}`]) continue;
+      // An exact rule is held to the stricter check below: the command has to appear in
+      // the prose character for character, which a token comparison cannot establish
+      // across quoted arguments.
+      if (isExact(tool)) continue;
       const prefix = tokens(prefixOf(tool));
       assert.ok(
         calls(skill).some((c) => drives(c, prefix)),

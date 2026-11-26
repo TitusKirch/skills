@@ -17,7 +17,6 @@ allowed-tools:
   - Bash(gh pr view:*)
   - Bash(gh pr checks:*)
   - Bash(gh repo view:*)
-  - Bash(gh api:*)
 ---
 
 # release
