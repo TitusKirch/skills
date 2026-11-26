@@ -79,7 +79,7 @@ src/lib/queue.ts:42  restatement
 
 - **Delete the comment, never the code.** Whole-line comments take their line; a trailing comment is stripped from the end of the line, leaving the code and no trailing whitespace. A block comment goes only when **all** of it is redundant — otherwise it stays whole.
 - **Leave the surrounding shape alone** — collapse a blank line only where the removal left two, and never reflow, rename, reorder or "fix while I'm here". A prune diff that touches code is a failed prune.
-- **Run the repo's own formatter and lint check afterwards** — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check (`pnpm check`, `composer lint`, whatever it declares) — so the run does not leave a diff CI will reject. Red → say so and leave the tree as it is. [Config](REFERENCE.md#config).
+- **Run the repo's own formatter and lint check afterwards** — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check (`pnpm check`, `composer lint`, whatever it declares) — so the run does not leave a diff CI will reject. Run it **inside a runner**, never natively — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). Red → say so and leave the tree as it is. **Unavailable → say "gate unavailable" with the reason**: the edits are in the tree and unverified. [Config](REFERENCE.md#config).
 - **Stop at the dirty tree.** Committing is `atomic-commit`'s job, a pull request is `pull-request`'s. Name them; do not do them.
 
 ### 6. Report

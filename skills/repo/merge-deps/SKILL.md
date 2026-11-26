@@ -62,7 +62,7 @@ Per selected request, gather facts. **Never merge on a heuristic.**
 
 **No `mergeDeps.verify` configured _and_ the base's checks don't cover the change → hold and report.** The skill has no basis to call it safe, and says so rather than merging.
 
-**Verification must not inherit operator authority.** A detached worktree supplies source, not a sandbox. Run installation and checks only inside the OS-enforced runner specified in [Running the repo's checks](REFERENCE.md#running-the-repos-checks), with no operator credentials and scratch-only writes. If that boundary or its dependency inputs are unavailable, hold the request as unverified; never fall back to native execution.
+**Verification must not inherit operator authority.** A detached worktree supplies source, not a sandbox. Run installation and checks only inside an OS-enforced runner — [`templates/verify-run.sh`](templates/verify-run.sh) with `--commit <head>`, or one that yields the same record ([Running the repo's checks](REFERENCE.md#running-the-repos-checks)) — with no operator credentials and scratch-only writes. Its verdict is one of three: green, red, or **unavailable**. Unavailable — no boundary, a missing or mismatching dependency input, another toolchain inside — holds the request as **unverified (gate unavailable)** with the reason; never fall back to native execution.
 
 ### 4. Merge — directly, with the forge's own CLI
 

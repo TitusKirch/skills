@@ -78,6 +78,7 @@ export interface Paths {
   forgeBlock: string;
   resolver: string;
   worklock: string;
+  verifyRun: string;
 }
 
 export function paths(root: string): Paths {
@@ -95,7 +96,8 @@ export function paths(root: string): Paths {
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
-    worklock: join(root, 'scripts', 'worklock.sh')
+    worklock: join(root, 'scripts', 'worklock.sh'),
+    verifyRun: join(root, 'scripts', 'verify-run.sh')
   };
 }
 
@@ -468,6 +470,9 @@ const RESOLVER_PATH = 'templates/resolve-config.sh';
 // The work loops' lock follows the same rule for the same reason: it is a file a skill
 // executes, so every skill that names it ships its own copy.
 const WORKLOCK_PATH = 'templates/worklock.sh';
+// …and so does the verification runner: the verify block names it, so every skill that
+// carries the block ships the script the block tells its reader to run.
+const VERIFY_RUN_PATH = 'templates/verify-run.sh';
 // Split one canonical source into ordered sections. All contracts share the same
 // marker validation; only verify composes its base and install sections.
 function sections(file: string, names: string[]): string[] {
@@ -569,7 +574,12 @@ function syncContracts(
       name: 'resolve-config.sh',
       body: readText(p.resolver)
     },
-    { mention: WORKLOCK_PATH, name: 'worklock.sh', body: readText(p.worklock) }
+    { mention: WORKLOCK_PATH, name: 'worklock.sh', body: readText(p.worklock) },
+    {
+      mention: VERIFY_RUN_PATH,
+      name: 'verify-run.sh',
+      body: readText(p.verifyRun)
+    }
   ];
   const mirrored = contracts(p);
 

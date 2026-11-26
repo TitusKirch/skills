@@ -89,7 +89,7 @@ Run the advisory check **every time** — even on a `patch` run, even when nothi
 
 Check coverage against the inventory: Turbo/Nx task success does not prove an omitted nested build was checked. Add the affected member/build checks when the root gate omits them; report missing coverage. For Java and local skills, follow their ecosystem verification rules.
 
-Run the repo's own check command — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check/test/build. Green → report. **Red → say so plainly and leave the tree as it is**; do not revert packages one by one unless asked. A failed verify after a bump is information, and the diff is the evidence.
+Run the repo's own check command — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check/test/build — **inside a runner**, never natively: [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). A package update is exactly the change whose install hooks and tests should not run with the operator's credentials. Green → report. **Unavailable → say "gate unavailable" with the reason**: the update is in the tree and **unverified**, which is not green and not red. **Red → say so plainly and leave the tree as it is**; do not revert packages one by one unless asked. A failed verify after a bump is information, and the diff is the evidence.
 
 ### 7. Report
 

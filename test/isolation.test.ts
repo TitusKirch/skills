@@ -345,6 +345,34 @@ describe('the generated config block is self-contained', () => {
     assert.deepEqual(orphans, [], 'shipped resolver that nothing points at');
   });
 
+  test('the verification runner ships to exactly the skills that carry the verify block, byte for byte', () => {
+    // The block tells its reader to run the script, so the two travel together: a carrier
+    // without the script has an instruction with nothing behind it.
+    const named = skillsWithTag('templates/verify-run.sh').toSorted();
+    assert.deepEqual(
+      named,
+      [...VERIFY_CARRIERS.base, ...VERIFY_CARRIERS.isolated].toSorted()
+    );
+    const canonical = readFileSync(
+      join(ROOT, 'scripts', 'verify-run.sh'),
+      'utf8'
+    );
+    for (const path of allSkills()) {
+      const copy = join(ROOT, 'skills', path, 'templates', 'verify-run.sh');
+      if (named.includes(path))
+        assert.equal(
+          readFileSync(copy, 'utf8'),
+          canonical,
+          `${path} drifted from scripts/verify-run.sh`
+        );
+      else
+        assert.ok(
+          !existsSync(copy),
+          `${path} ships a verification runner nothing in it names`
+        );
+    }
+  });
+
   test('the lock script ships to exactly the four work-loop skills, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units and their two queues.

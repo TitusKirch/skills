@@ -68,7 +68,7 @@ For each issue, up to `work.cap`, spawn a **fresh worker** that runs `work-revie
 
 **Heartbeat the lock each iteration.** The lock is held for the whole batch, which no single shell process spans, so the drain **re-stamps** the review lock's `refreshed` timestamp once per iteration (one cheap command) — that is what keeps a **live** drain from being misread as a crashed one by the **heartbeat-timestamp** stale rule (**The single-flight lock** in `work-review`'s REFERENCE). The lock is released **explicitly** at step 6, not by a shell-lifetime trap.
 
-Each worker returns a verdict — `done`, `changes-requested`, `needs human`, or `blocked` — or an error. Any verdict → **continue**; only a **hard error** (git broken, tracker down) stops the drain, releases the lock, and reports.
+Each worker returns a verdict — `done`, `changes-requested`, `needs human`, or `blocked` — or `gate unavailable`, or an error. Any verdict → **continue**. **`gate unavailable` stops the drain**: the checks could not be run as required on this machine, no verdict was written, the issue is back on `reviewRequested`, and every further issue would meet the same runner — release the lock and report the missing capability. A **hard error** (git broken, tracker down) stops the drain the same way.
 
 ### 6. Report & release
 

@@ -1,0 +1,460 @@
+// The verification runner a skill ships: scripts/verify-run.sh.
+//
+// The verify block asks for an OS-enforced runner before any install or check, and used to
+// leave building one to each run. One run improvised a sandbox in which `node` resolved to
+// another version than the session's; another reported "tests not isolated" and pushed all
+// the same. The template is the answer to both, so what is tested here is what those runs got
+// wrong: which source it ran on, which toolchain, and that "could not run" never reads as a
+// verdict about the change.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const SCRIPT = join(ROOT, 'scripts', 'verify-run.sh');
+const NODE = dirname(dirname(process.execPath));
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const usable =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
+    stdio: 'ignore'
+  }).status === 0 &&
+  spawnSync('sh', ['-c', 'command -v prlimit timeout'], { stdio: 'ignore' })
+    .status === 0;
+const skip =
+  !usable &&
+  'bubblewrap, prlimit or timeout is missing or not allowed to work here';
+
+/** A repository with one commit: a gate script, an ignore rule, a lockfile. */
+function repo(files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(join(tmpdir(), 'verify-run-'));
+  dirs.push(dir);
+  const all = {
+    'gate.js': 'console.log("gate ran on " + process.version);\n',
+    '.gitignore': 'ignored.txt\nnode_modules\n',
+    'pnpm-lock.yaml': 'lockfileVersion: 9\n',
+    ...files
+  };
+  for (const [path, body] of Object.entries(all)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+  }
+  const git = (...args: string[]) =>
+    spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 't');
+  git('config', 'user.email', 't@example.invalid');
+  git('add', '-A');
+  git('commit', '-qm', 'init');
+  return dir;
+}
+
+function run(dir: string, args: string[], env: Record<string, string> = {}) {
+  const out = spawnSync('sh', [SCRIPT, ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+    timeout: 120_000
+  });
+  const line = out.stdout.trim().split('\n').at(-1) ?? '';
+  let record: Record<string, any> = {};
+  try {
+    record = JSON.parse(line) as Record<string, any>;
+  } catch {
+    record = {};
+  }
+  // What the command printed, without the record's own line — which quotes the command.
+  const stdout = out.stdout.slice(0, out.stdout.lastIndexOf(line));
+  return { status: out.status, stdout, stderr: out.stderr, record };
+}
+
+const head = (dir: string) =>
+  spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: dir,
+    encoding: 'utf8'
+  }).stdout.trim();
+
+describe('green, red and "could not run" are three different answers', () => {
+  it(
+    'green: the command ran on the commit and the toolchain it names',
+    { skip },
+    () => {
+      const dir = repo();
+      const out = run(dir, [
+        '--tool',
+        NODE,
+        '--expect',
+        `node=${process.version}`,
+        '--',
+        'node',
+        'gate.js'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, new RegExp(`gate ran on ${process.version}`));
+      assert.equal(out.record.verdict, 'green');
+      assert.deepEqual(out.record.source, {
+        kind: 'commit',
+        commit: head(dir)
+      });
+      assert.deepEqual(out.record.toolchain, [
+        { tool: 'node', expected: process.version, resolved: process.version }
+      ]);
+      assert.equal(out.record.exit, 0);
+      assert.equal(out.record.limits.wall_s, 900);
+    }
+  );
+
+  it(
+    'red: a failing command is a failure of the change, with its own status',
+    { skip },
+    () => {
+      const out = run(repo(), [
+        '--tool',
+        NODE,
+        '--',
+        'node',
+        '-e',
+        'process.exit(3)'
+      ]);
+      assert.equal(out.status, 1);
+      assert.equal(out.record.verdict, 'red');
+      assert.equal(out.record.exit, 3);
+    }
+  );
+
+  it(
+    'another runtime than the expected one stops before the command, and is not red',
+    { skip },
+    () => {
+      const dir = repo({
+        'gate.js': 'require("fs").writeFileSync("ran", "1");\n'
+      });
+      const out = run(dir, [
+        '--tool',
+        NODE,
+        '--expect',
+        'node=v0.',
+        '--',
+        'node',
+        'gate.js'
+      ]);
+      assert.equal(out.status, 3);
+      assert.equal(out.record.verdict, 'unavailable');
+      assert.match(
+        out.record.reason,
+        /wrong toolchain: node resolves to v\d+\S* inside the runner, expected v0\./
+      );
+      assert.equal(out.record.exit, null);
+      assert.doesNotMatch(out.stdout, /gate ran/);
+    }
+  );
+
+  it('a tool that does not resolve at all is the same stop', { skip }, () => {
+    const out = run(repo(), ['--expect', 'no-such-tool=1', '--', 'true']);
+    assert.equal(out.status, 3);
+    assert.match(out.record.reason, /no-such-tool resolves to nothing/);
+  });
+
+  it(
+    'a command that does not finish hits the wall clock and is unknown, not red',
+    { skip },
+    () => {
+      const out = run(repo(), ['--timeout', '2', '--', 'sleep', '30']);
+      assert.equal(out.status, 3);
+      assert.match(out.record.reason, /limit was hit/);
+    }
+  );
+
+  it('without a way to make the boundary there is no verdict at all', () => {
+    // Everything the script needs except bubblewrap.
+    const bin = mkdtempSync(join(tmpdir(), 'verify-run-bin-'));
+    dirs.push(bin);
+    for (const tool of [
+      'sh',
+      'git',
+      'tar',
+      'sha256sum',
+      'sed',
+      'tr',
+      'cut',
+      'head',
+      'mktemp',
+      'cat',
+      'prlimit',
+      'timeout',
+      'awk',
+      'grep',
+      'sort',
+      'cmp',
+      'readlink',
+      'rm',
+      'mkdir'
+    ]) {
+      const real = spawnSync('sh', ['-c', `command -v ${tool}`], {
+        encoding: 'utf8'
+      }).stdout.trim();
+      if (real) symlinkSync(real, join(bin, tool));
+    }
+    const out = run(repo(), ['--', 'true'], { PATH: bin });
+    assert.equal(out.status, 3, out.stderr);
+    assert.equal(out.record.verdict, 'unavailable');
+    assert.match(out.record.reason, /no OS-enforced runner: bubblewrap/);
+  });
+
+  it('a call it cannot read is a usage error, before anything runs', () => {
+    assert.equal(run(repo(), ['--']).status, 2);
+    assert.equal(run(repo(), ['--timeout', 'soon', '--', 'true']).status, 2);
+    assert.equal(
+      run(repo(), ['--deps', 'node_modules', '--', 'true']).status,
+      2
+    );
+  });
+});
+
+describe('the boundary', () => {
+  it(
+    'nothing of the caller is inside: no network, no home, no way to write the source',
+    { skip },
+    () => {
+      const dir = repo();
+      const outside = mkdtempSync(join(tmpdir(), 'verify-run-outside-'));
+      dirs.push(outside);
+      writeFileSync(join(outside, 'marker'), 'x');
+      const out = run(
+        dir,
+        [
+          '--tool',
+          NODE,
+          '--',
+          'sh',
+          '-c',
+          [
+            `test -e ${join(outside, 'marker')} && echo MARKER`,
+            `test -e ${join(dir, '.git')} && echo GIT-DIR`,
+            `test -e ${join(ROOT, 'package.json')} && echo REPO`,
+            'echo x > /source/y 2>/dev/null && echo SOURCE-WRITABLE',
+            'echo x > new.txt && echo scratch-ok',
+            `node -e "require('net').connect(53, '1.1.1.1').on('connect', () => { console.log('NETWORK'); process.exit(0); }).on('error', () => process.exit(0)); setTimeout(() => process.exit(0), 1500);"`,
+            'echo "env:$(env | cut -d= -f1 | sort | tr "\\n" " ")"'
+          ].join('; ')
+        ],
+        { SECRET_TOKEN: 'do-not-pass', SSH_AUTH_SOCK: '/tmp/agent.sock' }
+      );
+      assert.equal(out.status, 0, out.stderr);
+      assert.doesNotMatch(
+        out.stdout,
+        /MARKER|GIT-DIR|REPO|SOURCE-WRITABLE|NETWORK/
+      );
+      assert.match(out.stdout, /scratch-ok/);
+      assert.match(out.stdout, /env:CI HOME LANG OLDPWD PATH PWD TMPDIR \n/);
+      // What the command wrote stayed in the scratch that is gone.
+      assert.ok(!existsSync(join(dir, 'new.txt')));
+    }
+  );
+
+  it(
+    'a filter the checkout configures is not run to make the snapshot',
+    { skip },
+    () => {
+      const dir = repo({ '.gitattributes': '*.js filter=marker\n' });
+      const ran = join(dir, 'filter-ran');
+      spawnSync(
+        'git',
+        ['config', 'filter.marker.smudge', `sh -c 'touch ${ran}; cat'`],
+        { cwd: dir }
+      );
+      spawnSync('git', ['config', 'filter.marker.required', 'true'], {
+        cwd: dir
+      });
+      const out = run(dir, ['--tool', NODE, '--', 'node', 'gate.js']);
+      assert.equal(out.status, 0, out.stderr);
+      assert.ok(
+        !existsSync(ran),
+        'the smudge filter ran while the snapshot was written'
+      );
+    }
+  );
+
+  it(
+    'the command cannot forge what the runner reports about it',
+    { skip },
+    () => {
+      const out = run(repo(), [
+        '--tool',
+        NODE,
+        '--expect',
+        `node=${process.version}`,
+        '--',
+        'sh',
+        '-c',
+        'printf "node\\tv0.\\tv0.0.0\\n" >&3; echo forged >&4; exit 0'
+      ]);
+      // Both descriptors are closed before the command starts: its writes fail, the record holds.
+      assert.equal(out.record.toolchain.length, 1);
+      assert.equal(out.record.toolchain[0].resolved, process.version);
+    }
+  );
+});
+
+describe('the source', () => {
+  it(
+    '--tree is the working tree as it stands: the uncommitted change and the untracked file, not the ignored one',
+    { skip },
+    () => {
+      const dir = repo();
+      writeFileSync(join(dir, 'gate.js'), 'console.log("changed gate");\n');
+      writeFileSync(join(dir, 'untracked.txt'), 'new\n');
+      writeFileSync(join(dir, 'ignored.txt'), 'no\n');
+      const out = run(dir, [
+        '--tree',
+        '--tool',
+        NODE,
+        '--',
+        'sh',
+        '-c',
+        'node gate.js; ls'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, /changed gate/);
+      assert.match(out.stdout, /untracked\.txt/);
+      assert.doesNotMatch(out.stdout, /ignored\.txt/);
+      assert.equal(out.record.source.kind, 'tree');
+      assert.equal(out.record.source.head, head(dir));
+      assert.match(out.record.source.content, /^sha256:[0-9a-f]{64}$/);
+
+      // The identity follows the content: another change is another source.
+      writeFileSync(join(dir, 'untracked.txt'), 'newer\n');
+      const again = run(dir, ['--tree', '--', 'true']);
+      assert.notEqual(again.record.source.content, out.record.source.content);
+    }
+  );
+
+  it(
+    '--commit is that commit, whatever the working tree holds now',
+    { skip },
+    () => {
+      const dir = repo();
+      writeFileSync(join(dir, 'gate.js'), 'process.exit(1);\n');
+      const out = run(dir, [
+        '--commit',
+        'HEAD',
+        '--tool',
+        NODE,
+        '--',
+        'node',
+        'gate.js'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, /gate ran on/);
+    }
+  );
+
+  it(
+    'dependencies come along read-only, and only for the lockfile they were installed from',
+    { skip },
+    () => {
+      const dir = repo();
+      mkdirSync(join(dir, 'node_modules', 'dep'), { recursive: true });
+      writeFileSync(
+        join(dir, 'node_modules', 'dep', 'index.js'),
+        'module.exports = "dep-ok";\n'
+      );
+      const args = [
+        '--deps',
+        'node_modules',
+        '--lock',
+        'pnpm-lock.yaml',
+        '--tool',
+        NODE
+      ];
+      const out = run(dir, [
+        ...args,
+        '--',
+        'sh',
+        '-c',
+        'node -e "console.log(require(\'dep\'))"; echo x > node_modules/dep/new 2>/dev/null && echo DEPS-WRITABLE; true'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, /dep-ok/);
+      assert.doesNotMatch(out.stdout, /DEPS-WRITABLE/);
+
+      // The working tree's lockfile moved on: what is installed there is not this commit's.
+      writeFileSync(
+        join(dir, 'pnpm-lock.yaml'),
+        'lockfileVersion: 9\n# changed\n'
+      );
+      const stale = run(dir, [...args, '--', 'true']);
+      assert.equal(stale.status, 3);
+      assert.match(stale.record.reason, /do not match the selected lockfile/);
+
+      // …and with --tree the changed lockfile IS the source's, so they match again.
+      assert.equal(run(dir, ['--tree', ...args, '--', 'true']).status, 0);
+
+      rmSync(join(dir, 'node_modules'), { recursive: true });
+      const missing = run(dir, ['--tree', ...args, '--', 'true']);
+      assert.equal(missing.status, 3);
+      assert.match(missing.record.reason, /missing dependency input/);
+    }
+  );
+});
+
+describe('other inputs', () => {
+  it(
+    '--input exposes a directory read-only at its own path, and a missing one is no verdict',
+    { skip },
+    () => {
+      const store = mkdtempSync(join(tmpdir(), 'verify-run-store-'));
+      dirs.push(store);
+      writeFileSync(join(store, 'pkg.tgz'), 'artifact');
+      const out = run(repo(), [
+        '--input',
+        store,
+        '--',
+        'sh',
+        '-c',
+        `cat ${join(store, 'pkg.tgz')}; echo x > ${join(store, 'new')} 2>/dev/null && echo STORE-WRITABLE; true`
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, /artifact/);
+      assert.doesNotMatch(out.stdout, /STORE-WRITABLE/);
+      const missing = run(repo(), [
+        '--input',
+        join(store, 'nope'),
+        '--',
+        'true'
+      ]);
+      assert.equal(missing.status, 3);
+      assert.match(missing.record.reason, /missing input/);
+    }
+  );
+});
+
+describe('the script itself', () => {
+  it('parses under the shells a skill may meet', () => {
+    for (const shell of ['sh', 'dash', 'bash', 'busybox']) {
+      const found = spawnSync('sh', ['-c', `command -v ${shell}`], {
+        encoding: 'utf8'
+      }).stdout.trim();
+      if (!found) continue;
+      const args = shell === 'busybox' ? ['sh', '-n', SCRIPT] : ['-n', SCRIPT];
+      const out = spawnSync(found, args, { encoding: 'utf8' });
+      assert.equal(out.status, 0, `${shell}: ${out.stderr}`);
+    }
+    chmodSync(SCRIPT, 0o755);
+  });
+});
