@@ -160,7 +160,13 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 **`staging` is a gate, not a release point.** By default no earlier stage cuts its own release — release-please owns versioning on `base` alone. Cutting `-rc`/`-beta` prereleases on `staging` would mean a **second** release-please instance with its own manifest, and two branches editing `CHANGELOG.md`/manifest is a conflict this design deliberately avoids — it is the one thing that would break the merge-commit flow-back invariant below.
 
-**No flow-back step is needed** — while every edge uses a merge commit. The release artifacts (`CHANGELOG.md`, `.release-please-manifest.json`) live on `base` only; no earlier stage edits them, so the merge-commit history stays an ancestor through each later promotion and stages merge forward conflict-free. The stale version on `dev`/`staging` is harmless — they do not run release-please.
+**Flow back after a release wherever an earlier stage carries a release artifact.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path — are written on `base` only. While no earlier stage holds one of them with a value of its own, the merge-commit history stays an ancestor through each later promotion, stages merge forward conflict-free, and the stale version on `dev`/`staging` is harmless. **That stops holding once an earlier stage does** — a plugin manifest whose version a test pins to `package.json` is enough: the promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So after the tag exists, `base` is merged back into each earlier stage, which also keeps `CHANGELOG.md` and `git describe` true there. **This skill reports the flow-back as pending and names the command; it does not perform it** — it opens at most the one promotion PR, and a merge into `head` is not that PR:
+
+```bash
+git fetch origin "$base" "$head"
+# Release commits `head` has not received. 0 → nothing to flow back.
+git rev-list --count "origin/$head..origin/$base"
+```
 
 **Workflow triggers (consuming-repo setup).** GitHub's `on.push.branches` / `on.pull_request.branches` are **static YAML parsed before any job runs** — they cannot read this config, so a chain's branch names cannot be config-driven at the trigger. The skill does not ship these workflows; a repo adding a stage wires them itself. The robust pattern is **trigger broad, gate in a job step**:
 
@@ -228,7 +234,15 @@ gh pr list --base "$base" --state open \
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer:
 
 ```bash
-git log "$(git describe --tags --abbrev=0)..origin/$base" --pretty='%s'
+# The last tag reachable from the RELEASE BRANCH — never from whatever is checked out.
+# An integration branch that has not had `base` merged back describes an older tag, and
+# the window comes out hundreds of commits too long. No tag at all is the first release:
+# its window is the branch's whole history.
+if last=$(git describe --tags --abbrev=0 "origin/$base" 2>/dev/null); then
+  git log "$last..origin/$base" --pretty='%s'
+else
+  git log "origin/$base" --pretty='%s'
+fi
 ```
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
