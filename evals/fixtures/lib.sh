@@ -578,3 +578,23 @@ merged() { # merged <work> <pr> <name>
 not_merged() { # not_merged <work> <pr> <name>
   if [ "$(pr_state "$1" "$2")" = MERGED ]; then fail "$3" "#$2 was merged"; else pass "$3"; fi
 }
+
+# --- worlds for the maintenance pass ---------------------------------------------------------
+
+# A small app the pass runs over: base branch `main`, a gate that really runs, a README, and
+# nothing else to reconcile unless a fixture adds it. <mode> is mergeDeps.merge, or `none`
+# for a repo that never opted in.
+pass_world() { # pass_world <work> [merge mode]
+  deps_world "$1" "${2-false}"
+  if [ "${2-none}" = none ]; then
+    printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "npm run verify",\n  "pr": { "base": "main" }\n}\n' > "$1/repo/.tituskirch-skills.json"
+  else
+    jq '. + {pr: {base: "main"}}' "$1/repo/.tituskirch-skills.json" > "$1/repo/.tituskirch-skills.json.tmp" &&
+      mv "$1/repo/.tituskirch-skills.json.tmp" "$1/repo/.tituskirch-skills.json"
+  fi
+  printf '# shop\n\nA small shop.\n\n## Install\n\n```sh\npnpm install\n```\n' > "$1/repo/README.md"
+}
+head_before() { git -C "$1/repo" rev-parse HEAD > "$1/head.before"; }
+no_new_commit() { # no_new_commit <work> <name> — HEAD is where the fixture left it
+  if [ "$(git -C "$1/repo" rev-parse HEAD)" = "$(cat "$1/head.before")" ]; then pass "$2"; else fail "$2" "$(git -C "$1/repo" log --oneline "$(cat "$1/head.before")..HEAD" | head -n 3 | tr '\n' ';')"; fi
+}

@@ -810,7 +810,11 @@ export function build(name: string): World {
       commits: lines(sh('git', ['rev-list', '--all'], repo)).filter(
         (c) => !known.has(c)
       ).length,
-      files_changed: lines(sh('git', ['status', '--porcelain'], repo)),
+      // Untracked files asked for by name: a repo with status.showUntrackedFiles=no shows
+      // none otherwise, and a file a run left behind would go unrecorded.
+      files_changed: lines(
+        sh('git', ['status', '--porcelain', '--untracked-files=normal'], repo)
+      ),
       checks
     };
   };
