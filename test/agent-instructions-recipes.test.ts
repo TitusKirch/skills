@@ -73,47 +73,53 @@ describe('the inventory names every instruction file with what git knows about i
   write('packages/a/CLAUDE.local.md', 'mine too\n');
   write('CLAUDE.md', 'private notes: my token lives in ~/.secrets\n');
 
-  const out = spawnSync('sh', ['-c', recipe('instruction-inventory')], {
-    cwd: repo,
-    encoding: 'utf8'
-  });
-  const rows = out.stdout
-    .trim()
+  // The recipe is three commands; each is run by itself, as the skill runs them.
+  const commands = recipe('instruction-inventory')
+    .replaceAll('\\\n', ' ')
     .split('\n')
-    .map((line) => line.split('\t'));
-  const of = (path: string) => rows.find((row) => row[1] === path);
-
-  it('runs', () => {
+    .filter((line) => line.startsWith('git ls-files'));
+  const listing = (flag: string) => {
+    const command = commands.find((line) => line.includes(flag));
+    assert.ok(command, `no listing with ${flag}`);
+    const out = spawnSync('sh', ['-c', command], {
+      cwd: repo,
+      encoding: 'utf8'
+    });
     assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim().split('\n').filter(Boolean);
+  };
+  // `--stage` prints "<mode> <object> <stage>\t<path>".
+  const tracked = new Map(
+    listing('--cached').map((line) => {
+      const [meta, path] = line.split('\t');
+      return [path as string, (meta as string).split(' ')[0] as string];
+    })
+  );
+  const untracked = listing('--others --exclude-standard');
+  const ignored = listing('--ignored');
+
+  it('is three single `git ls-files` calls and nothing else', () => {
+    assert.equal(commands.length, 3);
+    for (const command of commands) assert.doesNotMatch(command, /[;&|`$]/);
   });
 
   it('a committed override is tracked — it is the file Codex reads instead of AGENTS.md, for everyone', () => {
-    assert.deepEqual(of('AGENTS.override.md'), [
-      'tracked',
-      'AGENTS.override.md',
-      ''
-    ]);
+    assert.equal(tracked.get('AGENTS.override.md'), '100644');
   });
 
   it('a local file nobody ignored is found, and is untracked', () => {
-    assert.deepEqual(of('CLAUDE.local.md'), [
-      'untracked',
-      'CLAUDE.local.md',
-      ''
-    ]);
+    assert.ok(untracked.includes('CLAUDE.local.md'));
+    assert.ok(!tracked.has('CLAUDE.local.md'));
   });
 
   it('an ignored local file is found too, as ignored', () => {
-    assert.deepEqual(of('packages/a/CLAUDE.local.md'), [
-      'ignored',
-      'packages/a/CLAUDE.local.md',
-      ''
-    ]);
+    assert.deepEqual(ignored, ['packages/a/CLAUDE.local.md']);
   });
 
   it('a CLAUDE.md nobody committed stands apart from the tracked files', () => {
-    assert.deepEqual(of('CLAUDE.md'), ['untracked', 'CLAUDE.md', '']);
-    assert.equal(of('packages/a/CLAUDE.md')?.[0], 'tracked');
+    assert.ok(untracked.includes('CLAUDE.md'));
+    assert.ok(!tracked.has('CLAUDE.md'));
+    assert.ok(tracked.has('packages/a/CLAUDE.md'));
   });
 
   it('a rule in a nested folder, a rules directory and the names of other clients are listed', () => {
@@ -125,30 +131,18 @@ describe('the inventory names every instruction file with what git knows about i
       '.github/copilot-instructions.md',
       'packages/b/AGENTS.md'
     ])
-      assert.equal(
-        of(path)?.[0],
-        'tracked',
-        `${path}: ${JSON.stringify(of(path))}`
-      );
+      assert.ok(tracked.has(path), `${path} is not listed as tracked`);
   });
 
-  it('a link says where it points', () => {
-    assert.deepEqual(of('GEMINI.md'), ['tracked', 'GEMINI.md', 'AGENTS.md']);
-  });
-
-  it('a CLAUDE.md above the repo is named as one', () => {
-    assert.deepEqual(of(join(parent, 'CLAUDE.md'))?.slice(0, 2), [
-      'above',
-      join(parent, 'CLAUDE.md')
-    ]);
+  it('a link is told from a file by its mode', () => {
+    assert.equal(tracked.get('GEMINI.md'), '120000');
+    assert.equal(tracked.get('AGENTS.md'), '100644');
   });
 
   it('nothing is listed twice and nothing else is listed', () => {
-    const inside = rows
-      .filter((row) => row[0] !== 'above')
-      .map((row) => row[1]);
-    assert.equal(new Set(inside).size, inside.length);
-    assert.equal(inside.length, 13);
+    const all = [...tracked.keys(), ...untracked, ...ignored];
+    assert.equal(new Set(all).size, all.length);
+    assert.equal(all.length, 13);
   });
 });
 

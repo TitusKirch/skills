@@ -53,32 +53,33 @@ All reads. Nothing here writes.
 
 ```sh
 # instruction-inventory:begin
-# Every instruction file of any client, root and nested, with what git knows about it:
-#   <status> TAB <path> TAB <where it points, for a symlink>
-# tracked · untracked (in no commit, and not ignored) · ignored · above (outside the repo)
-set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
+# Every instruction file of any client, root and nested: three listings, one status each.
+# Each is a single `git ls-files` call, which this skill may run without asking.
+
+# In a commit. The mode comes first: 120000 is a link — a pointer to wherever
+# `readlink <path>` says, not a copy.
+git ls-files --cached --stage -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
   ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
   .github/copilot-instructions.md ':(glob).github/instructions/**' \
   ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
   ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
   ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
-{
-  git ls-files --cached -- "$@" | sed 's/^/tracked\t/'
-  git ls-files --others --exclude-standard -- "$@" | sed 's/^/untracked\t/'
-  git ls-files --others --ignored --exclude-standard -- "$@" | sed 's/^/ignored\t/'
-} | sort -t "$(printf '\t')" -k2 | while IFS="$(printf '\t')" read -r status path; do
-  if [ -L "$path" ]; then target=$(readlink "$path"); else target=; fi
-  printf '%s\t%s\t%s\n' "$status" "$path" "$target"
-done
-# Above the repo: a CLAUDE.md there counts for Claude Code as one in the repo does.
-dir=$(dirname "$(git rev-parse --show-toplevel)")
-while :; do
-  for name in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do
-    [ -e "$dir/$name" ] && printf 'above\t%s\t\n' "$dir/$name"
-  done
-  [ "$dir" = / ] && break
-  dir=$(dirname "$dir")
-done
+
+# In no commit and not ignored. Git cannot bring these back.
+git ls-files --others --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
+  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
+  .github/copilot-instructions.md ':(glob).github/instructions/**' \
+  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
+  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
+  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+
+# Ignored: local by intent, and as unrecoverable.
+git ls-files --others --ignored --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
+  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
+  .github/copilot-instructions.md ':(glob).github/instructions/**' \
+  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
+  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
+  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
 # instruction-inventory:end
 
 # The budget is measured, before and after — and BEFORE the file exists, from the text
@@ -105,6 +106,8 @@ grep -n -i -w -E 'todo|fixme|xxx|wip|tbd' AGENTS.md
 grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|early stage|experimental|(may|might|will|subject to) change|for now|(is|are|being) migrat|coming soon|next steps|roadmap|planned|recently|\[ \]|noch nicht (final|fertig|stabil|abgeschlossen)|vorläufig|geplant|in arbeit|demnächst|experimentell|frühes stadium|kann sich (noch )?ändern|wird (gerade |derzeit )?migriert|kürzlich' AGENTS.md
 # status-scan:end
 ```
+
+**Above the repo is not git's to list.** Look for a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` in each directory from the repo's parent upwards: one there counts for Claude Code as one in the repo does, and no migrate job can remove it.
 
 **`$pm` is the package manager the lockfile names** — `pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn, `composer.lock` → composer, `Cargo.lock` → cargo. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
