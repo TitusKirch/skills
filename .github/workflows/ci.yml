@@ -36,6 +36,10 @@ jobs:
     uses: kirchDev/workflows/.github/workflows/_ci-check.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
     with:
       node-version: '26'
+      # The whole history, not the tip: `test/plugin-version.test.ts` merges this tree with
+      # the release branch the way a promotion will, and with one commit and one branch there
+      # is nothing to merge with — the test would skip exactly where it is meant to run.
+      fetch-depth: 0
       # This repo's gate is `verify`, which chains `check`, `skills:check`,
       # `typecheck` and `test` — the body expands it recursively.
       gate-script: verify

@@ -68,8 +68,15 @@ function promoted(path: string): Record<string, unknown> {
 
 test(
   'the versions still match on the tree a promotion merges',
-  { skip: !fetched && `${releaseRef} is not fetched here` },
+  // Skipping is for a contributor's partial clone. In CI the release branch has to be there:
+  // a run that cannot see it has not checked the one thing this test exists for, and saying
+  // "skipped" there would read as a pass.
+  { skip: !fetched && !process.env.CI && `${releaseRef} is not fetched here` },
   () => {
+    assert.ok(
+      fetched,
+      `${releaseRef} is not in this checkout — CI has to fetch the whole history (fetch-depth: 0)`
+    );
     assert.equal(
       promoted('.claude-plugin/plugin.json').version,
       promoted('package.json').version,
