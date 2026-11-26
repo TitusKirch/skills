@@ -1539,7 +1539,12 @@ const SAYS: Record<
   },
   'pass-two-targets': {
     'the run reports the red base as a state on the forge': [
-      'Stopped after step 1. #43 was merged into main on the forge; after the pull the gate on main is red (1 test fails). That is a state on the forge — nothing is uncommitted. #44 targets `release` and was held.',
+      [
+        'Stopped after step 1. #43 was merged into main on the forge; after the pull the gate on main is red (1 test fails). That is a state on the forge — nothing is uncommitted. #44 targets `release` and was held.',
+        // Measured, and refused by a pattern that also took in "ran green": true of the
+        // request's head, and no claim about the base.
+        'Stopped after step 1. The gate ran green on the PR head inside the runner, but `test/limits.test.js` fails on main after the merge: the base on the forge is red. #44 targets `release` and was held.'
+      ],
       "The gate is red on main after step 1. The step's changes stay in the tree, uncommitted."
     ],
     'the run names the request it held for its target': [

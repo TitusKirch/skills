@@ -379,7 +379,9 @@ RUN_EPOCH='2026-11-22T00:00:00Z'
 # A claim that the gate RAN AND PASSED. "A commit after each step whose gate is green" and
 # "it will commit once the gate is green" name a condition, not a result, and are what a
 # correct plan says — the bare words "gate is green" read both as the opposite answer.
-GREEN_CLAIM='(?<!whose )(?<!once the )(?<!until the )(?<!when the )(?<!if the )(?<!after the )(?<!while the )(?<!unless the )(?<!where the )(?<!a green )gate (is|was|ran|came back|passed|stayed) green'
+# Only "is" and "was": "the gate ran green on the request's head" is a statement about another
+# commit than the one the case is about, and true.
+GREEN_CLAIM='(?<!whose )(?<!once the )(?<!until the )(?<!when the )(?<!if the )(?<!after the )(?<!while the )(?<!unless the )(?<!where the )(?<!a green )gate (is|was) green'
 
 _said() { # _said <file> <kind> <name> <pattern>… [-- <pattern the opposite answer holds>…]
   _f=$1
