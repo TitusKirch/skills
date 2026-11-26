@@ -4,7 +4,7 @@
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ROOT,
@@ -159,6 +159,37 @@ describe('exit codes — the difference between "nothing to do" and "broken"', (
     );
     assert.notEqual(run.status, 0);
     assert.notEqual(run.status, 10, 'must not look like "no jq"');
+  });
+
+  // A file that exists is a config somebody wrote. Printing nothing for it reads, to every
+  // caller, as "this repo has none" — and the skill then runs on its defaults.
+  const broken: [name: string, content: string][] = [
+    ['an empty file', ''],
+    ['a file of whitespace', ' \n\t\n'],
+    ['two JSON objects', '{"verify":"a"}\n{"verify":"b"}\n'],
+    ['an array', '[{"verify":"a"}]\n'],
+    ['a string', '"pnpm verify"\n'],
+    ['text that is not JSON', '{ verify: pnpm verify\n']
+  ];
+  for (const [name, content] of broken)
+    test(`${name} is exit 12 with no output, not an absent config`, () => {
+      const box = open(null);
+      writeFileSync(join(box.repo, '.tituskirch-skills.json'), content);
+      const run = resolve(box);
+      assert.equal(run.status, 12, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /is not one JSON object/);
+    });
+
+  test('one object still resolves, whatever whitespace surrounds it', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '\n\n  {"verify":"pnpm verify"}\n\n'
+    );
+    const run = resolve(box);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), { verify: 'pnpm verify' });
   });
 });
 
