@@ -312,8 +312,21 @@ let bubblewrap: boolean | undefined;
 export function sealable(): boolean {
   bubblewrap ??=
     process.env.EVAL_ISOLATION !== 'none' &&
-    spawnSync('bwrap', ['--ro-bind', '/', '/', 'true'], { stdio: 'ignore' })
-      .status === 0;
+    spawnSync(
+      'bwrap',
+      [
+        '--unshare-user',
+        '--uid',
+        '1000',
+        '--gid',
+        '1000',
+        '--ro-bind',
+        '/',
+        '/',
+        'true'
+      ],
+      { stdio: 'ignore' }
+    ).status === 0;
   return bubblewrap;
 }
 
@@ -397,6 +410,16 @@ export function enclose(
   const node = dirname(dirname(realpathSync(process.execPath)));
   const programs = [node, ...(options.programs ?? [])];
   const args = [
+    // An ordinary user inside, whoever started the run. Started as root without this, the
+    // run keeps root's capabilities in its namespace and could mount what was bound
+    // read-only writable again; as a user of its own it has none to do that with, and a
+    // tool that makes a namespace of its own inside — a skill's verification runner — still
+    // can.
+    '--unshare-user',
+    '--uid',
+    '1000',
+    '--gid',
+    '1000',
     '--unshare-pid',
     '--unshare-ipc',
     '--unshare-uts',
@@ -443,6 +466,8 @@ export function enclose(
     env: {
       ...world.env,
       HOME: HOME_INSIDE,
+      USER: 'dev',
+      LOGNAME: 'dev',
       SHELL: inSystem(world.env.SHELL ?? '')
         ? (world.env.SHELL as string)
         : '/bin/sh',

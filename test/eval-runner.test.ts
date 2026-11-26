@@ -236,14 +236,18 @@ describe('a run in a namespace of its own sees its directory and nothing of the 
             `test -e ${join(homedir(), '.claude')} && echo CALLERS-CONFIG`,
             'ls -A "$HOME" | sed "s/^/home:/"',
             'echo "home=$HOME"',
+            'echo "uid=$(id -u) caps=$(awk \'/CapEff/ {print $2}\' /proc/self/status)"',
+            // What was bound read-only cannot be made writable again from inside.
+            'mount -o remount,rw /usr 2>/dev/null && echo REMOUNTED',
             'pwd'
           ].join('; ')
         );
         assert.doesNotMatch(
           seen.stdout,
-          /MARKER|REPO|CALLERS-CONFIG|home:/,
+          /MARKER|REPO|CALLERS-CONFIG|home:|REMOUNTED/,
           seen.stdout
         );
+        assert.match(seen.stdout, /uid=1000 caps=0+$/m);
         assert.match(seen.stdout, /home=\/home\/dev/);
         assert.match(seen.stdout, new RegExp(`${world.repo}$`, 'm'));
 
