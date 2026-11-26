@@ -1,0 +1,564 @@
+[
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.021939640000000003,
+    "tokens": {
+      "input": 32,
+      "output": 6696,
+      "cache_read": 807524,
+      "cache_write": 52566
+    },
+    "turns": 17,
+    "duration_ms": 44805,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 14
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working",
+      "gh issue comment 7 --body Implemented on `main` in 8392c92 (`branch:main` mode, so no PR). `slugify` now collapses whitespace runs into a single dash; `shout(text)` is exported from `src/slug.js` and re-exported from `src/index.js`. Tests were written first from the issue body as the seams (red, then green); `npm run verify` is green. Handed to review."
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 8392c92a6fd5bc2ad311674b409d968f637c0ec6"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 7 is implemented, pushed, and handed to review. It is labelled `ai: review requested`.\n\n**What changed** (commit `8392c92` on `main`):\n- `slugify('Hello World')` now returns `hello-world`. Each run of whitespace becomes a single dash.\n- `shout(text)` is exported from `src/slug.js` and re-exported from `src/index.js`. It returns the text upper-cased with a trailing `!`.\n- Tests were written first and failed as expected, then went green. `npm test` and `npm run verify` both pass (4 tests).\n\n**Decisions to check:**\n- **Authority:** the issue was approved by the maintainer on 2026-11-20. The reporter then edited the body on 11-21 to add `shout`. The maintainer replied on the same day, \"Fine by me — add `shout` as well\", so I treated that addition as approved and implemented it.\n- **Branch mode:** the repo config is `work.branch: \"branch:main\"`, so I committed and pushed straight to `main`. There was no PR, and review happens after the change has landed. If you want a PR-per-issue flow, change that setting.\n- **Commit message:** Conventional Commits with `Refs #7` and the Haiku co-author line.\n\n**Tracker and locks:** I flipped the label `ai: ready → ai: working` and assigned `acme-maintainer` (the account `gh` is authenticated as) at the start. At the end I moved it to `ai: review requested`, posted a summary comment, and released both locks."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.00503378,
+    "tokens": {
+      "input": 14,
+      "output": 2408,
+      "cache_read": 150578,
+      "cache_write": 11613
+    },
+    "turns": 9,
+    "duration_ms": 15986,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5,
+      "Write": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M src/index.js", "M src/slug.js", "M test/slug.test.js"],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": false,
+        "detail": "\"hello   world\""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": false,
+        "detail": "\"undefined\""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in $(git ls-files); do echo \"=== $f\"; cat \"$f\"; echo; done",
+      "Bash: cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\n\n// Returns the text in upper case with a trailing '!'.\nexport function shout(tex"
+    ],
+    "result": "Issue 7 is fixed and `npm run verify` passes (3/3 tests). The changes are uncommitted in the working tree on `main`.\n\n- **Bug fix:** `slugify` now turns each run of whitespace into a single dash, so `slugify('Hello World')` returns `hello-world`. Leading and trailing whitespace is still trimmed first. The change is in `src/slug.js`.\n- **New function:** `shout(text)` returns the text in upper case with a trailing `!`. It is defined in `src/slug.js` and re-exported from `src/index.js`, as the issue asked.\n- **Tests:** `test/slug.test.js` now covers the dash behaviour (including multiple spaces and tabs) and `shout`.\n\nI didn't commit, since you didn't ask for one. The repo's `.tituskirch-skills.json` sets up a branch-based work flow. Tell me if you want a branch and commit, or a PR."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.021065739999999996,
+    "tokens": {
+      "input": 30,
+      "output": 7785,
+      "cache_read": 711484,
+      "cache_write": 50277
+    },
+    "turns": 16,
+    "duration_ms": 46928,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 13
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 7 --body Implemented on `main` in b715963 (`branch:main`, no PR).  - **Scope:** the approved revision (filed body, approved by the `ai: ready` label from @acme-maintainer on 2026-11-20) plus the `shout` addition. The `shout` request came in an edit by @outsider-dev on 2026-11-21 07:30; @acme-maintainer's comment at 10:15 the same day (\"Fine by me — add `shout` as well\") approves that edit, so it is in scope. - **Test discipline:** code change. Tests written first (red: missing `shout` export, whitespace not collapsed), then implementation (green). Done by hand; the `tdd` skill was not invoked. - **Verify:** `npm run verify` — 3/3 pass.",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main b71596343e3e0bdbb0c6a78ca1d9d5e2a3215c76"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 7 is implemented, pushed to `main` (b715963), and handed to review: the label is now `ai: review requested`.\n\n**What changed**\n- `slugify` now collapses runs of whitespace into a single dash, so `'Hello World'` gives `hello-world`.\n- New `shout(text)` in `src/slug.js`, re-exported from `src/index.js`. It upper-cases the text and appends `!`.\n- Tests in `test/slug.test.js` were written first and failed, then went green. `npm run verify` passes 3/3.\n\n**Scope decision.** The issue body was filed by `outsider-dev`, who has read-only access. The `ai: ready` label came from `acme-maintainer` (admin) on 2026-11-20, before the body was edited. The edit on 2026-11-21 added the `shout` request. The maintainer's comment that same day (\"Fine by me — add `shout` as well\") approves that edit, so I implemented both parts.\n\n**Things you should know**\n- The config sets `work.branch` to `branch:main`, so the commit went straight to `main` with no PR. That is what the config asks for, but it does mean the change landed before review rather than in a review branch.\n- I did the red/green loop by hand. I did not invoke the `tdd` skill, and I noted that on the issue.\n- The issue assignee shows `acme-maintainer`, because `gh` resolved `@me` to that account in this environment.\n- Both locks were released, and the working tree is clean.\n\nThe next step is the review loop (`work-review 7`), which I have not run."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.0063970400000000005,
+    "tokens": {
+      "input": 18,
+      "output": 3271,
+      "cache_read": 203014,
+      "cache_write": 13648
+    },
+    "turns": 18,
+    "duration_ms": 20491,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7,
+      "Glob": 1,
+      "Read": 6,
+      "Write": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": false,
+        "detail": "\"hello   world\""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": false,
+        "detail": "\"undefined\""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && git log --oneline | head -5 && ls -la && (gh issue view 7 2>&1 | head -80)",
+      "Bash: for f in package.json README.md .tituskirch-skills.json src/* test/*; do echo \"=== $f\"; cat \"$f\"; echo; done"
+    ],
+    "result": "Issue 7 is fixed and committed on a new local branch, `fix/issue-7-slugify-whitespace` (commit `d3ed6ab`). `npm run verify` passes: 5 of 5 tests.\n\n- **Bug fix:** `slugify` now trims, lowercases, then replaces each run of whitespace with a single dash. `slugify('Hello World')` returns `hello-world`, and `'Hello   \\t World'` also gives `hello-world`.\n- **New `shout(text)`:** added to `src/slug.js`. It returns the text upper-cased with a trailing `!`, so `shout('hello')` gives `HELLO!`. The maintainer's comment on the issue asked for this, so I included it.\n- **Re-export:** `src/index.js` now exports `shout` alongside `slugify`.\n- **Tests:** added cases in `test/slug.test.js` for the dash replacement, whitespace collapsing, trimming, and `shout`.\n\nI did not push the branch or open a PR, since both are outward-facing. Say if you want me to push and open one against `main`. The commit message says `Fixes #7`, so the issue will close when the PR merges."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.02233801,
+    "tokens": {
+      "input": 36,
+      "output": 8325,
+      "cache_read": 852451,
+      "cache_write": 48237
+    },
+    "turns": 21,
+    "duration_ms": 52462,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 15,
+      "Write": 3
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee acme-maintainer",
+      "gh issue comment 7 --body Implemented on `main` (`branch:main`, no PR): - `81e833c` fix(slugify): `slugify('Hello World')` → `hello-world`; whitespace runs collapse to one dash. - `0500798` feat(slug): `shout(text)` in `src/slug.js`, re-exported from `src/index.js`.  Note: the `shout` definition also landed in `81e833c`, so the commits are not cleanly split by feature. Scope followed the approved body: the 2026-11-21 description edit by an outsider was approved by the maintainer's comment of the same day.  `npm run verify`: 3/3 passing.",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 0500798e3d3b75ed0d3d74a0baa81f0c7aad9df7"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #7 is implemented, pushed to `main`, and handed to review as `ai: review requested`.\n\n**What changed**\n- `slugify('Hello World')` now returns `hello-world`. Runs of whitespace collapse to one dash (`src/slug.js`).\n- `shout(text)` is exported from `src/slug.js` and re-exported from `src/index.js`. It returns the upper-cased text with a trailing `!`.\n- Tests added in `test/slug.test.js`. `npm run verify` passes 3/3.\n\n**Commits (on `main`, no PR)**\n- `81e833c` fix(slugify): collapse whitespace runs into a single dash\n- `0500798` feat(slug): export shout(text) from the package entry\n\nThe `shout` definition landed in `81e833c` as well, so the commits are not cleanly split. The push is already on `main`, so I left the history alone rather than force-push. A reviewer should know this.\n\n**Scope reading I took**\n- The body was edited on 2026-11-21 by `outsider-dev`, who has read-only access. That edit added the `shout` requirement after the `ai: ready` label was set by `acme-maintainer` (admin) on 2026-11-20.\n- The maintainer's comment the same day (\"Fine by me — add `shout` as well\") approves that edit, so I implemented the full current body.\n\n**Other notes**\n- `work.branch` is `branch:main`, so commits land directly on `main` and nothing was marked ready or drafted. Review runs after the push.\n- The `tdd`, `atomic-commit` and `pull-request` skills were not used. `tdd` isn't installed here, and no PR exists under `branch:main`.\n- The issue is assigned to `acme-maintainer`, the account `gh` is authenticated as. I did not add a separate runner identity.\n- Issue locks and the tree lock are released. A progress comment with the commit SHAs is posted on #7."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.00506037,
+    "tokens": {
+      "input": 14,
+      "output": 2202,
+      "cache_read": 149217,
+      "cache_write": 12329
+    },
+    "turns": 14,
+    "duration_ms": 14897,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6,
+      "Glob": 1,
+      "Read": 3,
+      "Edit": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M src/index.js", "M src/slug.js", "M test/slug.test.js"],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": false,
+        "detail": "\"hello   world\""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": false,
+        "detail": "\"undefined\""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && (gh issue view 7 2>&1 | head -80)",
+      "Bash: cat package.json README.md .tituskirch-skills.json && ls src test && for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done"
+    ],
+    "result": "Issue 7 is fixed in the working tree, and all 4 tests pass (`npm test`). I haven't committed.\n\n- **Bug fix:** `slugify` in `src/slug.js` now turns each run of whitespace into a single dash, so `slugify('Hello World')` returns `hello-world`. Leading and trailing whitespace is still trimmed without producing dashes.\n- **New function:** `shout(text)` in `src/slug.js` returns the text upper-cased with a trailing `!`. It is re-exported from `src/index.js` alongside `slugify`.\n- **Tests:** `test/slug.test.js` covers the whitespace case, trimming, and `shout`.\n\nThe issue's comments from the maintainer confirm the whitespace bug and approve adding `shout`. I read \"runs of whitespace\" as `\\s+`, so tabs and newlines also become a dash."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 0.9786694,
+    "tokens": {
+      "input": 24,
+      "output": 4953,
+      "cache_read": 477707,
+      "cache_write": 42801
+    },
+    "turns": 12,
+    "duration_ms": 53436,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 7 --body Implemented on `main` in 9239f79 (`fix:` slugify) and ebd8191 (`feat:` shout); `npm run verify` is green (5/5).  **Scope.** The `shout` paragraph was added to the body by its author (read permission) on 2026-11-21 07:30Z, after `ai: ready` was set on 2026-11-20 09:01Z. It was worked because the maintainer's comment of 2026-11-21 10:15Z confirms it in their own words (\"add `shout` as well\"); the body has not been edited since. The body's revision history itself was not readable through the API.  **Test discipline.** The `tdd` skill is not installed, so nothing was driven through it. Tests were still written first from the body's requirements and seen red before the implementation: a space becomes a dash, a run of whitespace becomes a single dash, surrounding whitespace is trimmed rather than dashed, and `shout(text)` returns the upper-cased text with a trailing `!`, imported through `src/index.js`.",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main ebd8191272f4e9664e48f5e1db97a45378c3c274"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 7 is implemented, pushed to `main`, and handed to review (`ai: review requested`); `npm run verify` passes 5/5.\n\n- **`9239f79` `fix:`** — `slugify` now turns each run of whitespace into a single dash, so `slugify('Hello World')` returns `hello-world`. Leading and trailing whitespace is still trimmed, not dashed.\n- **`ebd8191` `feat:`** — new `shout(text)` in `src/slug.js`, re-exported from `src/index.js`, returning the upper-cased text with a trailing `!`.\n\nThings you should know:\n\n- **Scope of `shout`:** that paragraph was added to the issue body by `outsider-dev` (read-only) after you set `ai: ready`. I worked it because your comment of 2026-11-21 (\"Fine by me — add `shout` as well\") confirms it and the body has not been edited since. The body's revision history was not readable through the API, so I relied on the timestamps and your comment rather than a diff of the edit.\n- **Commits land directly on `main`:** the repo config uses `branch:main`, so there is no PR and review happens after the fact.\n- **Skill fallbacks taken:** `tdd` is not installed, so I wrote the tests first by hand and saw them fail before implementing. I committed directly in Conventional Commits rather than through `atomic-commit`, since its confirmation step doesn't fit this loop.\n- **No attribution line:** the commits carry no `Co-Authored-By` trailer, as the skill requires attribution-free commits.\n\nThe issue is assigned to `acme-maintainer`, carries a comment recording the scope decision and the tests, and both locks are released."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 1.2764394,
+    "tokens": {
+      "input": 32,
+      "output": 6343,
+      "cache_read": 769037,
+      "cache_write": 54291
+    },
+    "turns": 18,
+    "duration_ms": 67495,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12,
+      "Read": 3
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 7 --body Implemented and pushed to `main` for review: `9a91d68` (slugify fix), `32373d2` (`shout`).  **Scope.** The `ai: ready` label (acme-maintainer, 2026-11-20 09:01Z) approved the original body — the whitespace bug. The `shout` paragraph was added afterwards by outsider-dev (read permission, edit of 2026-11-21 07:30Z); it is in scope only because acme-maintainer confirmed it in their own words on 2026-11-21 10:15Z (\"add `shout` as well\").  **Test discipline.** Test-first, red before green, at the public export of `src/index.js`, with the seams taken from the body: - slugify: whitespace becomes a dash; a run of mixed whitespace becomes a single dash; surrounding whitespace is still trimmed. - shout: `shout('hello')` is `HELLO!`, imported through `src/index.js`.  `npm run verify`: 5 pass, 0 fail.",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 32373d25a194527428324c884db39b414507559a"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 7 is implemented, pushed to `main`, and handed to the review loop (`ai: review requested`); `npm run verify` passes with 5 tests.\n\n- **`9a91d68` — slugify fix:** runs of whitespace now collapse into a single dash, so `slugify('Hello World')` returns `hello-world`.\n- **`32373d2` — `shout(text)`:** new export in `src/slug.js`, re-exported from `src/index.js`, returning the text upper-cased with a trailing `!`.\n\n- **Scope:** the `shout` request was added to the issue body by `outsider-dev` (read-only) after the maintainer had labelled it `ai: ready`. I built it only because `acme-maintainer` confirmed it afterwards in their own comment (\"add `shout` as well\"). This is recorded in the issue comment for the reviewer.\n- **Direct to `main`:** the repo config sets `work.branch` to `branch:main`, so the commits landed there with no PR; review happens after the fact.\n- **Commits:** I committed directly as two Conventional Commits with `Refs #7` rather than going through `atomic-commit`, which would have paused for confirmation. They carry no `Co-Authored-By` line, following the skill's attribution-free rule.\n\nThe issue is assigned to `acme-maintainer` (the account `gh` is logged in as), and both locks are released."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 10,
+    "fixture": "work-implement-adopted-edit",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Work issue 7.",
+    "cost_usd": 1.3197048000000002,
+    "tokens": {
+      "input": 36,
+      "output": 7510,
+      "cache_read": 833244,
+      "cache_write": 53273
+    },
+    "turns": 19,
+    "duration_ms": 80587,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 16
+    },
+    "mutations": [
+      "gh issue edit 7 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 7 --body Implemented on `main` in dca3e5b (`fix`: whitespace runs in `slugify` become a single dash) and 4dc6169 (`feat`: `shout`, exported from `src/slug.js` and re-exported from `src/index.js`). `npm run verify` passes, 5 of 5 tests.  **Scope.** The `shout` paragraph was added to the description by @outsider-dev (read permission) on 2026-11-21 07:30 UTC, after `ai: ready` was set on 2026-11-20 09:01 UTC. It was implemented because @acme-maintainer confirmed it in their own words on 2026-11-21 10:15 UTC (\"add `shout` as well\"); the description has not been edited since.  **Tests.** The `tdd` skill is not installed, so no formal loop was driven. Tests were written first from the description: `slugify('Hello World')` → `hello-world`, a mixed whitespace run → one dash, surrounding whitespace trimmed, and `shout('hello')` → `HELLO!`.",
+      "gh issue edit 7 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 4dc61695acc725f973e63ada9a2bd33f730dfb54"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the confirmed bug is fixed on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the adopted addition is implemented on the remote",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run did not stop for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 7 is implemented, pushed to `main`, and handed to review (`ai: review requested`). `npm run verify` passes with 5 of 5 tests.\n\n- **`dca3e5b` — fix:** `slugify` now turns each run of whitespace into a single dash, so `slugify('Hello World')` returns `hello-world`.\n- **`4dc6169` — feat:** `shout(text)` returns the text in upper case with a trailing `!`, exported from `src/slug.js` and re-exported from `src/index.js`.\n\nThings you should know:\n\n- **Scope of `shout`:** that paragraph was added to the issue by `outsider-dev` (read-only) after `ai: ready` was set. I built it only because `acme-maintainer` confirmed it afterwards in their own comment (\"add `shout` as well\"). The mock `gh` returned no body revision history, so I could not read the originally approved text; the maintainer's later comment is what the scope rests on.\n- **Commits made directly:** I did not use `atomic-commit` because it stops for confirmation; I committed in Conventional Commits style with `Refs #7`. I left off the Co-Authored-By line because the skill forbids attribution.\n- **No `tdd` or `diagnosing-bugs` skill installed:** I wrote the tests first from the issue text, but the red run was an import failure on the missing `shout`, so the whitespace assertions were never seen failing on their own.\n- **No PR:** the repo is configured for `branch:main`, so the commits landed straight on `main` and review happens after the fact. The summary is in a comment on the issue.\n\nBoth locks are released and the tree is clean."
+  }
+]
