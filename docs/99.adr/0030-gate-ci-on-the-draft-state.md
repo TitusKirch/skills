@@ -7,6 +7,8 @@ date: '2026-08-03'
 
 # ADR-0030 — Gate CI on the draft state
 
+> **Partly superseded by** [ADR-0054](/adr/0054-check-a-direct-push-to-dev-after-it-lands): the draft gate on pull requests stands; that CI runs on pull requests only, and that nothing about `dev` is checked, does not.
+
 ## Context
 
 CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-gotchas) in `AGENTS.md`.

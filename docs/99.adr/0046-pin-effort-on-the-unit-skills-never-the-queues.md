@@ -7,6 +7,8 @@ date: '2026-11-23'
 
 # ADR-0046 — Put any effort pin on the unit skills, never the queues
 
+> **Partly superseded by** [ADR-0055](/adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it): where a frontmatter pin would go, and that the queues carry none, stands; the premise that the spawn call takes no effort does not.
+
 ## Context
 
 [ADR-0027](/adr/0027-leave-reasoning-effort-to-the-caller) leaves reasoning effort to the caller. Whether a `SKILL.md` `effort` pin could set what the work-loop workers run at had to be established first, and the answer differs by skill.

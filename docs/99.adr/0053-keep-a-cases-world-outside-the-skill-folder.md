@@ -32,14 +32,14 @@ So an installation may carry a skill's `evals.json` — a list of prompts and ex
 
 `skills:link` keeps leaving `evals/` behind, as before; that it also could is no longer what keeps a manifest out of an installation.
 
-## Alternatives considered
-
-- **Keep the trees in the skill and exclude them at install time.** The copying installer has no exclusion to configure, and a rule that depends on which program installed the skill is the rule ADR-0008 already had.
-- **Move `evals.json` out as well.** It is where the standard's method and its tooling look for a skill's cases, and it carries nothing an installation trips over.
-- **Rename every manifest to `*.fixture` and seed it back.** It still ships the tree, and it needs a seeding step that knows every manifest name of every ecosystem.
-
 ## Consequences
 
 A case's `files` are paths from the repo root, not from the skill folder. A skill's cases and the trees they are staged from are no longer in one directory — the price ADR-0008 named when it rejected a central tree, and paid here only for what an installation must not carry.
 
 "Self-contained" keeps the meaning ADR-0008 gave it — what ships is self-contained — and now the folder itself is what ships: nothing in it relies on an installer leaving something out.
+
+## Alternatives considered
+
+- **Keep the trees in the skill and exclude them at install time.** The copying installer has no exclusion to configure, and a rule that depends on which program installed the skill is the rule ADR-0008 already had.
+- **Move `evals.json` out as well.** It is where the standard's method and its tooling look for a skill's cases, and it carries nothing an installation trips over.
+- **Rename every manifest to `*.fixture` and seed it back.** It still ships the tree, and it needs a seeding step that knows every manifest name of every ecosystem.
