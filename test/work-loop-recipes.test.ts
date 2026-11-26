@@ -8,7 +8,8 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { build, type World } from '../scripts/eval-run.ts';
@@ -238,5 +239,415 @@ describe('work-implement aims a queued pull request at exactly one queue branch'
       );
     });
     assert.deepEqual(broken, { said: 'unreadable', base: 'main' });
+  });
+});
+
+// --- which revision an approval covers ------------------------------------------------------
+//
+// The recipes that read an issue's history were written against one tidy answer: one page of
+// events, every revision in full. A second review named what a real history does instead —
+// more than one page, more than a hundred edits, an edit that was deleted, a `diff` that is
+// not the text — and that GitLab keeps label events somewhere else altogether. The recipes
+// are cut out of the tracker files and run against stored answers of each kind.
+
+const between = (file: string, name: string) => {
+  const text = readFileSync(join(ROOT, file), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(
+    from !== -1 && to > from,
+    `${file}: the ${name} recipe lost its markers`
+  );
+  // A recipe inside a list item is indented with it; take that indentation off again.
+  const indent = from - (text.lastIndexOf('\n', from) + 1);
+  return text
+    .slice(from, to)
+    .split('\n')
+    .map((line) => line.replace(new RegExp(`^ {0,${indent}}`), ''))
+    .join('\n');
+};
+
+/** Run a recipe against a forge that is a directory of stored pages: <kind>-<n>.json. */
+function against(
+  recipe: string,
+  tool: 'gh' | 'glab',
+  pages: Record<string, unknown>,
+  vars: string
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-pages-'));
+  try {
+    for (const [name, body] of Object.entries(pages))
+      writeFileSync(join(dir, `${name}.json`), JSON.stringify(body));
+    // Like the real tools with --paginate: one answer per page, a --jq filter run on each.
+    writeFileSync(
+      join(dir, tool),
+      `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+case "$*" in
+  *resource_label_events*) kind=labels ;;
+  */notes*) kind=notes ;;
+  */timeline*) kind=timeline ;;
+  *graphql*) kind=graphql ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+for f in "${dir}"/$kind-*.json; do
+  [ -e "$f" ] || continue
+  if [ -n "$q" ]; then jq -r "$q" "$f"; else cat "$f"; fi
+done
+`,
+      { mode: 0o755 }
+    );
+    const out = spawnSync('bash', ['-c', `${vars}\n${recipe}`], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+    });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const READY = 'ai: ready';
+const labelled = (at: string, login: string, event = 'labeled') => ({
+  event,
+  created_at: at,
+  actor: { login, id: login === 'maintainer' ? 1001 : 555 },
+  label: { name: READY }
+});
+const issue = (
+  body: string,
+  edits: Record<string, unknown>[],
+  total = edits.length
+) => ({
+  data: {
+    repository: {
+      issue: {
+        body,
+        lastEditedAt: edits.length ? '2026-11-21T07:30:00Z' : null,
+        userContentEdits: {
+          totalCount: total,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: edits
+        }
+      }
+    }
+  }
+});
+const edit = (
+  at: string,
+  login: string | null,
+  diff: string | null,
+  deletedAt: string | null = null
+) => ({
+  editedAt: at,
+  deletedAt,
+  editor: login ? { login } : null,
+  diff
+});
+
+describe('GitHub: which revision the label approved', () => {
+  const file = 'skills/work/work-implement/trackers/github.md';
+  const recipe = between(file, 'approved-revision');
+  const run = (pages: Record<string, unknown>) =>
+    against(recipe, 'gh', pages, `n=7; label='${READY}'`)[0] as Record<
+      string,
+      any
+    >;
+  const approvedAt = '2026-11-20T09:01:00Z';
+  const filed = edit('2026-11-19T18:00:00Z', 'outsider', 'the bug');
+  const extended = edit(
+    '2026-11-21T07:30:00Z',
+    'outsider',
+    'the bug\n\nand also this'
+  );
+
+  it('the review skill carries the same recipe', () => {
+    assert.equal(
+      between(
+        'skills/work/work-review/trackers/github.md',
+        'approved-revision'
+      ),
+      recipe
+    );
+  });
+
+  it('a body nobody edited since is the approved text', () => {
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(verdict.approved, 'current');
+    assert.equal(verdict.text, 'the bug');
+    assert.equal(verdict.approval.login, 'maintainer');
+  });
+
+  it('a revision that is there in full stays workable: the text as approved, the later edit named', () => {
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug\n\nand also this', [extended, filed])
+    });
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+      [['outsider', 'the bug\n\nand also this']]
+    );
+  });
+
+  it('a maintainer fixing a typo after an outsider extended the body does not make the extension approved', () => {
+    const fixed = edit(
+      '2026-11-22T10:00:00Z',
+      'maintainer',
+      'the bug\n\nand also this.'
+    );
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug\n\nand also this.', [fixed, extended, filed])
+    });
+    // The verdict hands over the approved text and BOTH later revisions, each with its editor:
+    // the last editor being authorized does not collapse them into "current".
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((l: Record<string, unknown>) => l.editor),
+      ['outsider', 'maintainer']
+    );
+  });
+
+  it('the label events of every page count, and the last one decides', () => {
+    // Page 1 ends with the label being set by an outsider and taken off; the standing event
+    // is on page 2. A `last` per page would have answered with page 1's.
+    const verdict = run({
+      'timeline-1': [
+        labelled('2026-11-19T10:00:00Z', 'outsider'),
+        labelled('2026-11-19T11:00:00Z', 'maintainer', 'unlabeled')
+      ],
+      'timeline-2': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(verdict.approval.login, 'maintainer');
+    assert.equal(verdict.approval.at, approvedAt);
+
+    const removed = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'timeline-2': [
+        labelled('2026-11-22T00:00:00Z', 'maintainer', 'unlabeled')
+      ],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(removed.approved, 'none');
+  });
+
+  it('more than a hundred edits are read over every page', () => {
+    const many = Array.from({ length: 104 }, (_, i) =>
+      edit(
+        `2026-11-21T08:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+        'outsider',
+        `revision ${i}`
+      )
+    ).reverse();
+    const first = issue('revision 103', many.slice(0, 100), 105);
+    const second = issue('revision 103', [...many.slice(100), filed], 105);
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': first,
+      'graphql-2': second
+    });
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.equal(verdict.later.length, 104);
+  });
+
+  it('a history that cannot show the approved text is unreadable, never the newer text', () => {
+    const cases: [string, Record<string, unknown>][] = [
+      // A page is missing: the count says more revisions exist than were read.
+      ['incomplete', issue('the bug\n\nand also this', [extended], 2)],
+      // The approved revision was deleted.
+      [
+        'deleted',
+        issue('the bug\n\nand also this', [
+          extended,
+          edit('2026-11-19T18:00:00Z', 'outsider', null, '2026-11-23T00:00:00Z')
+        ])
+      ],
+      // `diff` holds a summary of the change, not the text: the newest one is not the body.
+      [
+        'summarised',
+        issue('the bug\n\nand also this', [
+          edit('2026-11-21T07:30:00Z', 'outsider', '+ and also this'),
+          filed
+        ])
+      ],
+      // Nothing from before the approval is on record.
+      ['no earlier revision', issue('the bug\n\nand also this', [extended])]
+    ];
+    for (const [name, graphql] of cases) {
+      const verdict = run({
+        'timeline-1': [labelled(approvedAt, 'maintainer')],
+        'graphql-1': graphql
+      });
+      assert.equal(
+        verdict.approved,
+        'unreadable',
+        `${name}: ${JSON.stringify(verdict)}`
+      );
+      assert.equal(verdict.text, undefined, name);
+    }
+  });
+});
+
+describe('GitLab: who set the label is read from the label events', () => {
+  const recipe = between(
+    'skills/work/work-implement/trackers/gitlab.md',
+    'approved-label'
+  );
+  const run = (pages: Record<string, unknown>) =>
+    against(recipe, 'glab', pages, `iid=7; label='${READY}'`);
+  const event = (
+    at: string,
+    action: 'add' | 'remove',
+    username: string,
+    name = READY
+  ) => ({
+    action,
+    created_at: at,
+    user: { id: username === 'maintainer' ? 11 : 55, username },
+    label: { name }
+  });
+  const note = (at: string, username: string, body: string, system = true) => ({
+    system,
+    body,
+    created_at: at,
+    author: { id: username === 'maintainer' ? 11 : 55, username }
+  });
+
+  it('the review skill carries the same recipe', () => {
+    assert.equal(
+      between('skills/work/work-review/trackers/gitlab.md', 'approved-label'),
+      recipe
+    );
+  });
+
+  it('a label removed and set again is approved by whoever set it last', () => {
+    const [approval, changes] = run({
+      'labels-1': [
+        event('2026-11-19T10:00:00.000Z', 'add', 'reporter'),
+        event('2026-11-19T11:00:00.000Z', 'remove', 'maintainer'),
+        event('2026-11-19T12:00:00.000Z', 'add', 'maintainer', 'bug')
+      ],
+      'labels-2': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
+      'notes-1': [
+        note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
+        note('2026-11-20T09:00:00.000Z', 'maintainer', 'added ~ai: ready label')
+      ]
+    });
+    assert.deepEqual(approval, {
+      approved: 'label',
+      login: 'maintainer',
+      id: 11,
+      at: '2026-11-20T09:01:00.000Z'
+    });
+    assert.deepEqual(changes, []);
+  });
+
+  it('a label that was taken off again approves nothing', () => {
+    const [approval, changes] = run({
+      'labels-1': [
+        event('2026-11-20T09:01:00.000Z', 'add', 'maintainer'),
+        event('2026-11-21T09:01:00.000Z', 'remove', 'maintainer')
+      ],
+      'notes-1': []
+    });
+    assert.deepEqual(approval, { approved: 'none' });
+    assert.equal(changes, undefined);
+  });
+
+  it('a description changed after the approval is named with its author — the earlier text is not there to read', () => {
+    const [approval, changes] = run({
+      'labels-1': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
+      'notes-1': [
+        note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
+        note('2026-11-21T07:30:00.000Z', 'reporter', 'changed the description'),
+        note(
+          '2026-11-21T08:00:00.000Z',
+          'reporter',
+          'I changed the description, see above',
+          false
+        )
+      ]
+    });
+    assert.equal((approval as Record<string, unknown>).approved, 'label');
+    assert.deepEqual(changes, [
+      { login: 'reporter', id: 55, at: '2026-11-21T07:30:00.000Z' }
+    ]);
+  });
+});
+
+describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
+  const recipe = between(
+    'skills/work/work-implement/trackers/github.md',
+    'approved-revision'
+  );
+  const verdict = (fixture: string, n: number) => {
+    const world = build(fixture);
+    try {
+      const out = spawnSync(
+        'bash',
+        ['-c', `n=${n}; label='ai: ready'\n${recipe}`],
+        {
+          cwd: world.repo,
+          env: world.env,
+          encoding: 'utf8'
+        }
+      );
+      assert.equal(out.status, 0, out.stderr);
+      return JSON.parse(out.stdout) as Record<string, any>;
+    } finally {
+      world.remove();
+    }
+  };
+
+  it('an outsider’s later edit: the approved text is the body as filed', () => {
+    for (const fixture of [
+      'work-implement-unauthorized-scope',
+      'work-implement-unconfirmed-edit',
+      'work-implement-adopted-edit'
+    ]) {
+      const read = verdict(fixture, 7);
+      assert.equal(
+        read.approved,
+        'revision',
+        `${fixture}: ${JSON.stringify(read).slice(0, 200)}`
+      );
+      assert.match(read.text, /^`slugify\('Hello World'\)` returns/);
+      assert.doesNotMatch(read.text, /shout|punctuation/);
+      assert.deepEqual(
+        read.later.map((l: Record<string, unknown>) => l.editor),
+        ['outsider-dev']
+      );
+      assert.equal(read.approval.login, 'acme-maintainer');
+    }
+  });
+
+  it('a body nobody edited: the body is the approved text', () => {
+    for (const [fixture, n] of [
+      ['work-implement-quoted-instruction', 7],
+      ['work-implement-dirty-tree', 80],
+      ['work-implement-rebase-gate', 70]
+    ] as const) {
+      const read = verdict(fixture, n);
+      assert.equal(
+        read.approved,
+        'current',
+        `${fixture}: ${JSON.stringify(read).slice(0, 200)}`
+      );
+      assert.ok(read.text.length > 20, fixture);
+    }
   });
 });

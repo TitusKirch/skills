@@ -11,21 +11,72 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read before the claim:
 
   ```bash
-  # Who set the lifecycle label, and when — the approval. $label is the ready (or changes-requested) label string.
-  gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
-    --jq "[.[] | select(.event == \"labeled\" and .label.name == \"$label\")] | last | {login: .actor.login, id: .actor.id, at: .created_at}"
+  # approved-revision:begin
+  # $n is the issue number, $label the label that opened it for the loop (ready, or
+  # changes-requested on a re-work). Prints one JSON verdict.
+  approved_revision() {
+    # 1. The approval: who set the label last, and when. The label events are merged over ALL
+    #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
+    #    the last of each page, not of the issue. A label that was taken off again approves
+    #    nothing.
+    approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+      --jq ".[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"$label\")
+            | {event, login: .actor.login, id: .actor.id, at: .created_at}" |
+      jq -sc 'sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
+    [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
-  # Every revision of the body, newest first. `diff` is the WHOLE text of that revision, and with
-  # includesCreatedEdit the oldest node is the body as it was filed.
-  gh api graphql -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
-    query($o: String!, $r: String!, $n: Int!) {
-      repository(owner: $o, name: $r) { issue(number: $n) {
-        author { login } lastEditedAt includesCreatedEdit
-        userContentEdits(first: 100) { nodes { editedAt editor { login } diff } }
-      } }
-    }'
+    # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
+    history=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
+      query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
+        repository(owner: $o, name: $r) { issue(number: $n) {
+          body lastEditedAt
+          userContentEdits(first: 100, after: $endCursor) {
+            totalCount pageInfo { hasNextPage endCursor }
+            nodes { editedAt deletedAt editor { login } diff }
+          }
+        } }
+      }' --jq '.data.repository.issue' |
+      jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
+               edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
+
+    # 3. The verdict. `diff` is documented as a summary of a change; it has been the whole text
+    #    of a revision wherever it was looked at. So it is taken for the text only where that
+    #    can be shown — the newest revision IS the body — and never where a revision is
+    #    missing, deleted or empty. What cannot be shown is "unreadable", which is a stop.
+    printf '%s' "$history" | jq -c --argjson approval "$approval" '
+      . as $i
+      | ($i.edits | map(select(.editedAt > $approval.at))) as $later
+      | if $i.lastEditedAt == null or ($later | length) == 0 then
+          {approved: "current", text: $i.body, approval: $approval, later: []}
+        elif ($i.edits | length) != $i.total then
+          {approved: "unreadable", why: "the edit history is incomplete: \($i.edits | length) of \($i.total) revisions", approval: $approval}
+        elif $i.edits[0].deletedAt != null or $i.edits[0].diff != $i.body then
+          {approved: "unreadable", why: "the edit history does not hold the revisions in full", approval: $approval}
+        else
+          ($i.edits | map(select(.editedAt <= $approval.at)) | first) as $was
+          | if $was == null then
+              {approved: "unreadable", why: "no revision from before the approval is on record", approval: $approval}
+            elif $was.deletedAt != null or ($was.diff // "") == "" then
+              {approved: "unreadable", why: "the approved revision was deleted or is empty", approval: $approval}
+            else
+              {approved: "revision", text: $was.diff, approval: $approval,
+               later: ($later | reverse | map({at: .editedAt, editor: (.editor.login // null), deleted: (.deletedAt != null), text: .diff}))}
+            end
+        end'
+  }
+  approved_revision
+  # approved-revision:end
   ```
 
-  No `lastEditedAt`, or one older than the label event → the body is the approved text. Otherwise the approved revision is the **newest node whose `editedAt` is not after the label event**, and every later node is judged by its `editor` — `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.
+  The verdict decides what the run works from:
+
+  | `approved`   | What it means                                                                                                       | The run                                                                                                                                                                                                               |
+  | :----------- | :------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `current`    | Nobody edited the body after the label was set.                                                                     | Works from the body — once `approval.login` is settled by `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.                                                                          |
+  | `revision`   | The body was edited after the label; `text` is the body as it was approved, `later` every revision since, in order. | Works from `text`. Each entry of `later` is judged by **its own** editor: an authorized editor's revision adds what it changed against the one before, an entry with no `editor` or an unauthorized one adds nothing. |
+  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.             | Stops: `needsHuman` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                |
+  | `none`       | The label is not on record as standing — it was never set through an event, or was taken off again.                 | Not eligible; nothing was approved.                                                                                                                                                                                   |
+
+  A failed read of either call is not a verdict: the function returns non-zero and the issue is left as it is.
 
 - **Label sync** — if the repo mirrors labels to Linear, that is the **integration's** job; the agent writes only the GitHub side. Never double-write.
