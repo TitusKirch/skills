@@ -147,7 +147,94 @@ export interface Group {
 // markdown and pads the generated tables, so a reflow must not read as a change while a
 // reworded sentence still does. Defined once — three copies of this is where the
 // artifacts would start disagreeing about what counts as drift.
-const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
+// …for prose. Inside a fenced code block a line break is the end of a command: two shell
+// lines run together are one broken command, and collapsing every newline made that read as
+// "in sync". So a fence's lines are kept as lines, each without its trailing blanks.
+const norm = (text: string) => {
+  const out: string[] = [];
+  let fence = '';
+  let prose: string[] = [];
+  const flush = () => {
+    const joined = prose.join(' ').replace(/\s+/g, ' ').trim();
+    if (joined) out.push(joined);
+    prose = [];
+  };
+  for (const line of text.split('\n')) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (!fence && mark) {
+      flush();
+      fence = mark;
+      out.push(line.trim());
+    } else if (fence) {
+      out.push(line.trimEnd());
+      if (
+        mark &&
+        mark[0] === fence[0] &&
+        mark.length >= fence.length &&
+        line.trim() === mark
+      )
+        fence = '';
+    } else prose.push(line);
+  }
+  flush();
+  return out.join('\n');
+};
+
+/**
+ * Where a mirrored block starts and ends in a document — or `null` where the document
+ * carries none.
+ *
+ * A boundary is a line that holds the tag and nothing else. Looked for as a substring, a
+ * sentence that merely mentioned the opening tag was taken for the block's start, and a
+ * sync deleted everything from there to the closing tag. So the tag may stand in a document
+ * exactly once, on a line of its own, opening before closing; anything else is refused
+ * before a single file is written.
+ */
+export function boundaries(
+  text: string,
+  open: string | RegExp,
+  end: string,
+  where: string
+): { from: number; to: number } | null {
+  const name = typeof open === 'string' ? open : end.replace('</', '<');
+  const lines = text.split('\n');
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    offsets.push(offset);
+    offset += line.length + 1;
+  }
+  const isOpen = (line: string) =>
+    typeof open === 'string'
+      ? line.trim() === open
+      : new RegExp(`^${open.source}$`).test(line.trim());
+  const opens = lines.flatMap((line, at) => (isOpen(line) ? [at] : []));
+  const ends = lines.flatMap((line, at) => (line.trim() === end ? [at] : []));
+  const mentions = (needle: string | RegExp) =>
+    typeof needle === 'string'
+      ? text.split(needle).length - 1
+      : (text.match(new RegExp(needle.source, 'g')) ?? []).length;
+  if (mentions(open) === 0 && mentions(end) === 0) return null;
+  const refuse = (why: string): never => {
+    throw new Error(`${where}: ${why} — nothing was written`);
+  };
+  if (mentions(open) !== opens.length || mentions(end) !== ends.length)
+    refuse(
+      `${name} or ${end} stands inside a line of text; a tag is a block boundary wherever it stands, so name the block without its angle brackets`
+    );
+  if (opens.length !== 1 || ends.length !== 1)
+    refuse(
+      `${opens.length} × ${name} and ${ends.length} × ${end} — a block has one opening and one closing line`
+    );
+  if ((ends[0] as number) < (opens[0] as number))
+    refuse(`${end} stands before ${name}`);
+  return {
+    from: offsets[opens[0] as number] as number,
+    to:
+      (offsets[ends[0] as number] as number) +
+      (lines[ends[0] as number] as string).length
+  };
+}
 
 export function parseFrontmatter(raw: string): Record<string, string> {
   const match = raw.match(/^---\n([\s\S]*?)\n---/);
@@ -312,35 +399,61 @@ export function renderTable(groups: Group[]): string {
 // CATEGORIES, and one that is not compared keeps its old wording forever.
 export function parseTable(block: string): string[] {
   const tokens: string[] = [];
-  let awaitingDescription = false;
-  for (const line of block.split('\n')) {
+  // Comments are not content, on one line or over several: take them out first.
+  const visible = block.replace(/<!--[\s\S]*?-->/g, (comment) =>
+    // The block's own markers and note stay where they are for the caller; only what
+    // stands between a heading and its table matters here, and a comment there is dropped.
+    comment.replace(/[^\n]/g, '')
+  );
+  let paragraph: string[] | null = null;
+  const close = () => {
+    if (paragraph?.length) tokens.push(`d\t${prose(paragraph.join(' '))}`);
+    paragraph = null;
+  };
+  for (const line of visible.split('\n')) {
     const heading = line.match(/^###\s+(.*?)\s*$/);
     if (heading) {
+      close();
       tokens.push(`h\t${heading[1]}`);
-      awaitingDescription = true;
+      paragraph = [];
       continue;
     }
     const row = line.match(
       /^\|\s*\[`([^`]+)`\]\(([^)]+)\)\s*\|\s*(.*?)\s*\|\s*$/
     );
     if (row) {
+      close();
       tokens.push(`r\t${row[1]}\t${row[2]}\t${row[3]}`);
       continue;
     }
     const text = line.trim();
-    if (text.startsWith('|')) awaitingDescription = false;
-    else if (awaitingDescription && text && !text.startsWith('<!--')) {
-      tokens.push(`d\t${text}`);
-      awaitingDescription = false;
-    }
+    if (text.startsWith('|')) close();
+    // Everything visible between the heading and the table is the description — a second
+    // sentence somebody added by hand is a change, not something to read past.
+    else if (paragraph && text) paragraph.push(text);
   }
+  close();
   return tokens;
 }
+
+/**
+ * A description as it is compared: whitespace collapsed, and emphasis written one way. The
+ * formatter turns `*word*` into `_word_`; compared literally, a description with emphasis
+ * in its source set `skills:sync` and the formatter against each other for ever.
+ */
+const prose = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(
+      /(?<![\w\\*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])/g,
+      '_$1_'
+    );
 
 export function expectedTableTokens(groups: Group[]): string[] {
   return groups.flatMap((group) => [
     `h\t${group.title}`,
-    `d\t${group.description}`,
+    `d\t${prose(group.description)}`,
     ...group.skills.map(
       (s) => `r\t${s.name}\tskills/${s.path}/SKILL.md\t${s.summary}`
     )
@@ -583,6 +696,11 @@ function syncContracts(
   ];
   const mirrored = contracts(p);
 
+  // Nothing is written until every document has been read and every boundary found: a
+  // block whose boundaries are missing, doubled or out of order is refused, and a refusal
+  // must not leave half the tree rewritten.
+  const writes: (() => void)[] = [];
+
   for (const skill of skills) {
     const dir = join(p.skills, skill.path);
     const ships = new Set<string>();
@@ -591,38 +709,37 @@ function syncContracts(
       const file = join(dir, name);
       const original = documents.read(file);
       if (original === undefined) continue;
+      const where = `skills/${skill.path}/${name}`;
       let current = original;
-      const opening = current.match(CONFIG_OPEN_RE);
-      const end = current.indexOf(CONFIG_END);
-      if (opening && end !== -1) {
-        const from = opening.index as number;
-        assertPlacement(current, from, `skills/${skill.path}/${name}`);
+      const config = boundaries(current, CONFIG_OPEN_RE, CONFIG_END, where);
+      if (config) {
+        assertPlacement(current, config.from, where);
         const next =
-          current.slice(0, from) +
+          current.slice(0, config.from) +
           expectedConfig +
-          current.slice(end + CONFIG_END.length);
-        if (norm(next) !== norm(current))
-          stale.push(`skills/${skill.path}/${name} config block`);
+          current.slice(config.to);
+        if (norm(next) !== norm(current)) stale.push(`${where} config block`);
         current = next;
       }
 
       for (const contract of mirrored) {
         for (const v of contract.variants) {
-          const from = current.indexOf(v.open);
-          const to = current.indexOf(v.end);
-          if (from === -1 || to === -1) continue;
+          const at = boundaries(current, v.open, v.end, where);
+          if (!at) continue;
           const next =
-            current.slice(0, from) +
+            current.slice(0, at.from) +
             `${v.open}\n\n${v.body}\n\n${v.end}` +
-            current.slice(to + v.end.length);
+            current.slice(at.to);
           if (norm(next) !== norm(current))
-            stale.push(`skills/${skill.path}/${name} ${contract.label} block`);
+            stale.push(`${where} ${contract.label} block`);
           current = next;
         }
       }
 
-      if (!check && norm(current) !== norm(original))
-        writeFileSync(file, current);
+      if (norm(current) !== norm(original)) {
+        const text = current;
+        writes.push(() => writeFileSync(file, text));
+      }
       // A newly mirrored block may introduce the mention in this run.
       for (const script of shipped)
         if (current.includes(script.mention)) ships.add(script.name);
@@ -633,19 +750,20 @@ function syncContracts(
       if (!ships.has(script.name)) {
         if (existsSync(target)) {
           stale.push(`skills/${skill.path}/templates/${script.name} (orphan)`);
-          if (!check) rmSync(target);
+          writes.push(() => rmSync(target));
         }
         continue;
       }
       if (documents.read(target) !== script.body) {
         stale.push(`skills/${skill.path}/templates/${script.name}`);
-        if (!check) {
+        writes.push(() => {
           mkdirSync(join(dir, 'templates'), { recursive: true });
           writeFileSync(target, script.body);
-        }
+        });
       }
     }
   }
+  if (!check) for (const write of writes) write();
   return stale;
 }
 
@@ -664,9 +782,13 @@ export function lintFrontmatter(skills: Skill[]): string[] {
 
     for (const field of ['summary', 'description'] as const) {
       const value = skill.frontmatter[field];
-      // A YAML block scalar (`>-`, `|`) is valid YAML that this line parser reads as the
-      // indicator alone, so the catalogue would carry `>-` where a client reads the text.
-      if (value && /^[>|][+-]?$/.test(value.trim())) {
+      // A YAML block scalar is valid YAML that this line parser reads as the indicator alone,
+      // so the catalogue would carry `>-` where a client reads the text. Every form of the
+      // header counts: `>`, `|`, a chomping sign, an indentation digit, either order (`>2-`).
+      if (
+        value &&
+        /^[>|](?:[+-]?[1-9]?|[1-9]?[+-]?)(?:\s+#.*)?$/.test(value.trim())
+      ) {
         problems.push(
           `${skill.path}: \`${field}\` is a YAML block scalar (${value.trim()}) — write it on one line, the house form the generator reads`
         );

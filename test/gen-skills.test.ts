@@ -31,6 +31,7 @@ import {
   renderTable,
   parseTable,
   expectedTableTokens,
+  boundaries,
   type Skill
 } from '../scripts/gen-skills.ts';
 
@@ -584,7 +585,18 @@ describe('names every install path flattens into one directory', () => {
 
 describe('a folded description', () => {
   test('is refused at the gate rather than read as its indicator', () => {
-    for (const indicator of ['>-', '>', '|', '|-']) {
+    // Every form of the header: a chomping sign, an indentation digit, either order.
+    for (const indicator of [
+      '>-',
+      '>',
+      '|',
+      '|-',
+      '>2-',
+      '|2',
+      '>-2',
+      '|+',
+      '>1'
+    ]) {
       const problems = lintFrontmatter([
         skill({ frontmatter: { description: indicator } })
       ]);
@@ -598,6 +610,186 @@ describe('a folded description', () => {
       parseFrontmatter('---\ndescription: Read a specific file.\n---\n')
         .description,
       'Read a specific file.'
+    );
+  });
+});
+
+// Three ways the generator called something "in sync" that was not, or wrote where it
+// should have refused — each reproduced by a second review at the command line.
+describe('a mirrored block is compared and found the way it is written', () => {
+  const beta = (root: string) =>
+    join(root, 'skills', 'repo', 'beta', 'SKILL.md');
+  /** The fixture tree synced once, so that the only drift is the one a test stages. */
+  const synced = () => {
+    const box = open();
+    assert.equal(main([], box.root).code, 0);
+    assert.equal(main(['--check'], box.root).code, 0);
+    return box.root;
+  };
+
+  test('two lines of a code block run together are drift', () => {
+    // The canonical block gets a fence of two commands, and the tree is synced to it.
+    const box = open();
+    const source = join(box.root, 'scripts', 'config-block.md');
+    writeFileSync(
+      source,
+      `${readFileSync(source, 'utf8').trimEnd()}\n\n\`\`\`sh\nresolved=$(sh resolve.sh)\necho "$resolved"\n\`\`\`\n`
+    );
+    assert.equal(main([], box.root).code, 0);
+    const file = join(box.root, 'skills', 'repo', 'alpha', 'SKILL.md');
+    const before = readFileSync(file, 'utf8');
+    assert.match(before, /resolved=\$\(sh resolve\.sh\)\necho/);
+    // The line break between the two commands goes; every word is still there.
+    const merged = before.replace(
+      'resolved=$(sh resolve.sh)\necho',
+      'resolved=$(sh resolve.sh) echo'
+    );
+    writeFileSync(file, merged);
+
+    const run = main(['--check'], box.root);
+    assert.equal(run.code, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /alpha\/SKILL\.md config block/);
+    assert.equal(readFileSync(file, 'utf8'), merged, '--check wrote');
+    // The same words re-wrapped as prose are no drift: only a fence keeps its lines.
+    writeFileSync(
+      file,
+      before.replace(
+        'Fixture config body, naming',
+        'Fixture config body,\nnaming'
+      )
+    );
+    assert.equal(main(['--check'], box.root).code, 0);
+  });
+
+  test('a sentence that mentions an opening tag does not become the start of the block', () => {
+    const root = synced();
+    const file = beta(root);
+    const before = readFileSync(file, 'utf8');
+    const mentioned = before.replace(
+      '<skills-authority>',
+      "The block below is mirrored; it opens with <skills-authority> and must not be edited.\n\nThis paragraph is the skill's own and has to survive.\n\n<skills-authority>"
+    );
+    writeFileSync(file, mentioned);
+
+    // A refusal is a throw; uncaught at the process boundary it is exit 1.
+    assert.throws(
+      () => main([], root),
+      /stands inside a line of text.*nothing was written/s
+    );
+    assert.equal(readFileSync(file, 'utf8'), mentioned);
+  });
+
+  test('a block opened twice, closed twice or closed first is refused before anything is written', () => {
+    for (const [name, damage] of [
+      [
+        'opened twice',
+        (text: string) =>
+          text.replace(
+            '<skills-authority>',
+            '<skills-authority>\n\n<skills-authority>'
+          )
+      ],
+      [
+        'never closed',
+        (text: string) => text.replace('</skills-authority>', '')
+      ],
+      [
+        'closed first',
+        (text: string) =>
+          text.replace(
+            '<skills-authority>',
+            '</skills-authority>\n\n<skills-authority>'
+          )
+      ]
+    ] as const) {
+      const root = synced();
+      // An earlier document of the same run is stale too: it must not be rewritten either.
+      const alpha = join(root, 'skills', 'repo', 'alpha', 'SKILL.md');
+      const stale = readFileSync(alpha, 'utf8').replace(
+        '</skills-config>',
+        'a stale line\n\n</skills-config>'
+      );
+      writeFileSync(alpha, stale);
+      const damaged = damage(readFileSync(beta(root), 'utf8'));
+      writeFileSync(beta(root), damaged);
+
+      assert.throws(() => main([], root), /nothing was written/, name);
+      assert.equal(readFileSync(beta(root), 'utf8'), damaged, name);
+      assert.equal(
+        readFileSync(alpha, 'utf8'),
+        stale,
+        `${name}: an earlier file was rewritten`
+      );
+    }
+  });
+
+  test('a document without the block carries none, and a tag on its own lines is found', () => {
+    assert.equal(
+      boundaries('# Title\n\ntext\n', '<skills-x>', '</skills-x>', 'f'),
+      null
+    );
+    const text = 'a\n<skills-x>\nbody\n</skills-x>\nz\n';
+    const at = boundaries(text, '<skills-x>', '</skills-x>', 'f');
+    assert.ok(at);
+    assert.equal(text.slice(at.from, at.to), '<skills-x>\nbody\n</skills-x>');
+  });
+});
+
+describe("a category's description is compared as the paragraph it is", () => {
+  const groups = () => byCategory(discoverSkills(paths(open().root)));
+  const withDescription = (text: string) => {
+    const all = groups();
+    const first = all[0];
+    assert.ok(first);
+    return {
+      all,
+      rendered: renderTable(all),
+      description: first.description,
+      text
+    };
+  };
+
+  test('wrapped over several lines it is the same description', () => {
+    const { all, rendered, description } = withDescription('');
+    const words = description.split(' ');
+    const wrapped = `${words.slice(0, 3).join(' ')}\n${words.slice(3).join(' ')}`;
+    assert.deepEqual(
+      parseTable(rendered.replace(description, wrapped)),
+      expectedTableTokens(all)
+    );
+  });
+
+  test('a second visible sentence under the heading is drift', () => {
+    const { all, rendered, description } = withDescription('');
+    const extra = rendered.replace(
+      description,
+      `${description}\nA sentence somebody added by hand.`
+    );
+    assert.notDeepEqual(parseTable(extra), expectedTableTokens(all));
+  });
+
+  test('a comment is not content, on one line or over several', () => {
+    const { all, rendered, description } = withDescription('');
+    for (const comment of ['<!-- a note -->', '<!--\na note\nover lines\n-->'])
+      assert.deepEqual(
+        parseTable(rendered.replace(description, `${comment}\n${description}`)),
+        expectedTableTokens(all),
+        comment
+      );
+  });
+
+  test('emphasis the formatter rewrites is the same description', () => {
+    const all = groups();
+    const first = all[0];
+    assert.ok(first);
+    // What the source says, and what the formatter makes of it once it is in the README.
+    first.description = 'Commits and *whole* upkeep passes.';
+    const formatted = renderTable(all).replace('*whole*', '_whole_');
+    assert.deepEqual(parseTable(formatted), expectedTableTokens(all));
+    // …and a changed word is still a change.
+    assert.notDeepEqual(
+      parseTable(formatted.replace('_whole_', '_partial_')),
+      expectedTableTokens(all)
     );
   });
 });
