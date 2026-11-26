@@ -42,6 +42,7 @@ The work loops rest their within-checkout mutual exclusion on locks at **three s
 - **A direct `work-review`** takes the **issue** lock only. Review never edits the working tree. It reads the diff and runs the gate in a per-issue tree derived from the issue's ref, and the issue lock is what covers that derived path.
 - **`work-implement-queue`** takes its **drain** lock. **Sequential** (`parallel: false`), it also takes the **tree** lock of the tree it runs in, for the whole batch, and its workers run under it rather than re-taking it. **Parallel**, each worker takes the tree lock **in its own worktree**. Either way, **every worker takes its own issue lock**.
 - **`work-review-queue`** takes its **drain** lock, and each worker its own **issue** lock.
+- **A reconcile that writes** — either queue's sweep moving a label, an assignee or a `local` state — takes that issue's **issue** lock for the write, exactly as a worker would: held → leave the issue alone. Under the lock it **re-reads** the issue's state and the artifact it is about to act on, writes, and releases. A sweep that only looked before it leapt writes over the verdict of a direct run that held the lock all along.
 - **Under `tracker: local`**, every run of either loop also takes the **store** lock around each transition it writes, and drops it straight after the commit.
 
 **Acquire in one fixed order: drain, tree, issue, then the tracker lease** (the `working` or `reviewing` label), with the store lock innermost, taken and dropped around each `local` write. Release in the reverse order. One order across every run means no run ever holds a lock while it waits for one another run holds first, so the locks cannot deadlock. The issue lock comes **before** the lease, because it is the lease's compare-and-swap: the run that wins the `mkdir` is the only one that flips the label. It is released only **after** the hand-off label flip (`reviewRequested`, `blocked`, or the verdict), so no run can read the issue as eligible while its worker is still writing.
@@ -66,6 +67,9 @@ A lock the stale rule below reads as **probably orphaned** is still held for eve
 # Acquire — any lock in the table; set $lock to its path. Example: the implement issue lock.
 common=$(git rev-parse --git-common-dir)
 ref=$(printf '%s' "$issue_ref" | tr -c 'A-Za-z0-9._-' '_')
+# An issue lock without an issue is `…/implement/.lock`: one name every run with a lost
+# variable would win. Refuse it — an empty ref, or one that is only dots, is a bug to report.
+case $ref in '' | . | ..) echo "issue lock needs an issue ref, got '$issue_ref'" >&2; exit 2 ;; esac
 lock="$common/tituskirch-skills/work/implement/$ref.lock"
 # drain:  "$common/tituskirch-skills/work/implement.lock"  (review: …/review.lock, …/review/$ref.lock)
 # tree:   "$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"
@@ -131,7 +135,29 @@ The drain lock's `issue=` is empty, and a drain holding the tree lock for its ba
 | **no record yet** — no `owner` at all (the `mkdir` won and the first stamp is still in flight)                     | just-created → fall back to the lock **directory's own age** (its mtime) under the **same** window, never stale on the missing stamp alone  |
 | **a record present but unparseable** — an `owner` carrying no `refreshed=` key, or another file standing in for it | presumed a **live holder** → **stop and report** exactly as the first row; **never** `rm -rf`, and name the shape found in the run's report |
 
-The **window** is longer than any **legitimate gap between refreshes** — longer than the longest single step a worker runs between two heartbeats, which is the implementation itself (hours, not minutes) — so a live holder mid-step is **never** misjudged as stale, while a crashed one, which stops re-stamping, is reported as probably orphaned once the window elapses. Err toward **not** breaking: misjudging a live lock must cost a **delay** (the reader waits; the true holder finishes and releases), **never** a destroyed lock. This is deliberately **not** the plain age TTL this section could have opened with — that would evict a slow-but-live run — because the heartbeat separates "slow" from "dead": only a live holder keeps the timestamp moving. The tradeoff is a lock format richer than an empty file — `key=value` lines to write and re-stamp — bought to keep the orphan judgement heartbeat-gated rather than clock-driven.
+**The judgement is one command with one answer**, so two runs reading one lock at one moment agree, and a caller — a drain, a driver, a human's script — can branch on it without parsing prose:
+
+```sh
+# lock-judge:begin
+# Judge a lock that is HELD ($lock and $owner as above). Prints `held` and exits 10 for a
+# live holder, prints `orphaned` and exits 11 for one past the window. It removes nothing.
+window=$(printf '%s' "$resolved" | jq -er '.work.lock.staleAfter // empty' 2>/dev/null) || window=
+case $window in '' | *[!0-9]*) window=14400 ;; esac   # the default: four hours, in seconds
+now=$(date +%s)
+stamp=$(sed -n 's/^refreshed=//p' "$owner" 2>/dev/null | head -n 1)
+case $stamp in
+'' | *[!0-9]*)
+  if [ -e "$owner" ]; then stamp=$now                    # a record this cannot parse: a live holder
+  else stamp=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo "$now")
+  fi ;;                                                  # no record yet: the directory's own age
+esac
+if [ $((now - stamp)) -le "$window" ]; then echo held; exit 10; fi
+echo orphaned
+exit 11
+# lock-judge:end
+```
+
+**The window is `work.lock.staleAfter`, in seconds, and defaults to 14400 — four hours.** It is a number on purpose: "hours, not minutes" let two runs judge the same lock differently, and four decisions hang on it — a second drain exiting, a worker skipping an issue, both reconciles leaving a lease alone, and the offer to remove a lock by hand. It is longer than any **legitimate gap between refreshes** — longer than the longest single step a worker runs between two heartbeats, which is the implementation itself — so a live holder mid-step is **never** misjudged as stale, while a crashed one, which stops re-stamping, is reported as probably orphaned once the window elapses. Err toward **not** breaking: misjudging a live lock must cost a **delay** (the reader waits; the true holder finishes and releases), **never** a destroyed lock. This is deliberately **not** the plain age TTL this section could have opened with — that would evict a slow-but-live run — because the heartbeat separates "slow" from "dead": only a live holder keeps the timestamp moving. The tradeoff is a lock format richer than an empty file — `key=value` lines to write and re-stamp — bought to keep the orphan judgement heartbeat-gated rather than clock-driven.
 
 **A probably orphaned lock is reported, never reclaimed by a run.** Reclaiming means check the timestamp, `rm -rf`, then `mkdir`, and those are three steps, not one atomic operation. Two runs that both judge one lock stale can each delete it, and the slower one then deletes the lock the faster one just took, so both run. A holder that was only suspended (a sleeping laptop, a paused VM) can also return after the window, finish, and release a lock that is now another run's. The run id stops the second case at release time, but nothing in skill prose makes the first atomic. So an **unattended** run stops for that issue or tree and reports the lock as probably orphaned, with the holder's `host`, `run` and `issue`, the age of its `refreshed`, the lock's path and the exact command that removes it (`rm -rf '<path>'`). A drain skips the issue and goes on; a held drain or tree lock stops the run as the held-lock table says. An **attended** run may offer that removal to the human and runs it only on an explicit yes, then retakes the lock by `mkdir`, which can still lose to another run. Either way only a human decides that a lock is dead.
 

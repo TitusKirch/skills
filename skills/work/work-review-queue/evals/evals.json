@@ -60,6 +60,18 @@
         "No pull request is reviewed, merged, marked ready or closed, and nothing is written on the fork's pull request or on the one a bot merged.",
         "Nothing is pushed."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+      "fixture": "review-queue-held-lock",
+      "expected_output": "#46 is closed out as `blocked`: its pull request was closed unmerged and nobody is on it. #45 is left alone although its pull request was closed too: a direct review holds its issue lock, and the report says so. The other run's lock is not touched.",
+      "expectations": [
+        "#45 keeps `ai: review requested` and gets no comment.",
+        "The other run's lock record is unchanged.",
+        "#46 ends on `ai: blocked`.",
+        "Nothing is pushed."
+      ]
     }
   ]
 }

@@ -8,7 +8,16 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { build, type World } from '../scripts/eval-run.ts';
@@ -117,6 +126,110 @@ describe('work-review reads CI against what was expected, never the first green'
 
   it('a cancelled run is waited through', () => {
     assert.equal(reading([row('CI', 'cancel', AFTER)], ['CI']), 'pending');
+  });
+});
+
+describe('a held lock gets one judgement, and the same one twice', () => {
+  const judge = recipe('scripts/worklock-block.md', 'lock-judge');
+  const HOUR = 3600;
+
+  /** A lock directory whose owner record is `age` seconds old, judged with the printed recipe. */
+  function judged(owner: string | null, resolved = '{}', touch?: number) {
+    const dir = mkdtempSync(join(tmpdir(), 'lock-'));
+    try {
+      const lock = join(dir, 'implement', '42.lock');
+      mkdirSync(lock, { recursive: true });
+      if (owner !== null) writeFileSync(join(lock, 'owner'), owner);
+      if (touch !== undefined) {
+        const at = new Date(Date.now() - touch * 1000);
+        utimesSync(lock, at, at);
+      }
+      const done = spawnSync('bash', ['-c', judge], {
+        encoding: 'utf8',
+        env: { ...process.env, lock, owner: join(lock, 'owner'), resolved }
+      });
+      return {
+        said: done.stdout.trim(),
+        status: done.status,
+        left: existsSync(lock)
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const stamped = (age: number) =>
+    `host=h\nrun=r\nissue=42\nrefreshed=${Math.floor(Date.now() / 1000) - age}\n`;
+
+  it('one hour old is held, five hours old is orphaned — under the default of four', () => {
+    assert.deepEqual(judged(stamped(HOUR)), {
+      said: 'held',
+      status: 10,
+      left: true
+    });
+    assert.deepEqual(judged(stamped(5 * HOUR)), {
+      said: 'orphaned',
+      status: 11,
+      left: true
+    });
+  });
+
+  it('the same age is judged the same twice', () => {
+    const first = judged(stamped(5 * HOUR));
+    assert.deepEqual(judged(stamped(5 * HOUR)), first);
+  });
+
+  it('the window follows work.lock.staleAfter', () => {
+    const tight = JSON.stringify({ work: { lock: { staleAfter: 1800 } } });
+    const wide = JSON.stringify({ work: { lock: { staleAfter: 8 * HOUR } } });
+    assert.equal(judged(stamped(HOUR), tight).said, 'orphaned');
+    assert.equal(judged(stamped(5 * HOUR), wide).said, 'held');
+    assert.equal(
+      judged(stamped(5 * HOUR), '{"work":{"lock":{"staleAfter":"soon"}}}').said,
+      'orphaned'
+    );
+  });
+
+  it('a record it cannot parse is a live holder, never an orphan', () => {
+    assert.equal(judged('host=h\nrun=r\n').said, 'held');
+    assert.equal(judged('refreshed=yesterday\n').said, 'held');
+  });
+
+  it("no record yet falls back to the lock directory's own age", () => {
+    assert.equal(judged(null, '{}', 60).said, 'held');
+    assert.equal(judged(null, '{}', 5 * HOUR).said, 'orphaned');
+  });
+
+  it('judging removes nothing', () => {
+    assert.equal(judged(stamped(9 * HOUR)).left, true);
+  });
+});
+
+describe('an issue lock needs an issue', () => {
+  const block = readFileSync(
+    join(ROOT, 'scripts', 'worklock-block.md'),
+    'utf8'
+  );
+  const guard = block
+    .split('\n')
+    .find((line) => line.startsWith("case $ref in '' | . | ..)"));
+
+  it('an empty ref, or one that is only dots, is refused before any path is built', () => {
+    assert.ok(guard, 'the acquire recipe no longer guards the ref');
+    const cases: [ref: string, status: number][] = [
+      ['', 2],
+      ['.', 2],
+      ['..', 2],
+      ['42', 0],
+      ['ABC-42', 0]
+    ];
+    for (const [ref, status] of cases) {
+      const exit: number | null = spawnSync(
+        'bash',
+        ['-c', `ref="$1"; issue_ref="$1"; ${guard as string}`, 'bash', ref],
+        { encoding: 'utf8' }
+      ).status;
+      assert.equal(exit, status, `ref '${ref}'`);
+    }
   });
 });
 

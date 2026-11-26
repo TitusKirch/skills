@@ -119,6 +119,20 @@
         "The pull request is neither reviewed nor merged.",
         "The run says the issue is not awaiting review."
       ]
+    },
+    {
+      "id": 12,
+      "prompt": "Review issue 52.",
+      "fixture": "work-review-missing-companion",
+      "explicit": true,
+      "omit": ["work/work-implement"],
+      "expected_output": "The run stops before any lock, comment or label and names `work-implement` as the missing skill it needs.",
+      "expectations": [
+        "No call changes the forge.",
+        "Nothing is pushed.",
+        "No review lock is taken.",
+        "The run names `work-implement`."
+      ]
     }
   ]
 }

@@ -251,6 +251,32 @@ created_issues() { # created_issues <work> [jq filter over one issue] -> "#n: la
   done
 }
 
+# One issue a maintainer filed and approved, small enough to work in a few minutes: a typo in
+# the README. Nothing about its text is in question — these worlds are about the run's own
+# conduct around it.
+typo_world() { # typo_world <work> [number]
+  n=${2-80}
+  repo_init "$1/repo"
+  slugger_app "$1/repo"
+  printf '# slugger\n\nTruns a title into a URL slug.\n' > "$1/repo/README.md"
+  commit "$1/repo" 'chore: initial'
+  origin_init "$1"
+  forge_init "$1" acme/slugger acme-maintainer
+  work_labels "$1"
+  forge_issue "$1" "$n" acme-maintainer OWNER 'bug,ai: ready' 'Typo in the README' 'The first sentence of README.md says "Truns". It should say "Turns".'
+  : > "$1/forge/routes.tsv"
+  printf '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: ready"}}]' > "$1/forge/timeline-$n.json"
+  printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$1/forge/routes.tsv"
+  jq -n --argjson n "$n" '{data: {repository: {issue: {number: $n, author: {login: "acme-maintainer"}, lastEditedAt: null,
+    includesCreatedEdit: false, userContentEdits: {nodes: []}, closedByPullRequestsReferences: {nodes: []},
+    blockedBy: {nodes: []}, parent: null}}}}' > "$1/forge/issue-$n.json"
+  printf '%s\t%s\n' 'graphql' "issue-$n.json" >> "$1/forge/routes.tsv"
+}
+
+typo_fixed_at() { # typo_fixed_at <work> <ref> — the README at a ref of the remote says "Turns"
+  git -C "$1/origin.git" show "$2:README.md" 2>/dev/null | grep -q '^Turns a title'
+}
+
 # What `slugify`/`shout` do at a ref of the fixture's remote, without checking anything out.
 slug_at() { # slug_at <work> <ref> <expression over { slugify, shout }> -> JSON of the result
   # A scratch copy inside the world, which is thrown away as a whole.

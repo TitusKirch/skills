@@ -22,6 +22,10 @@ This skill is the **review half** of the two-loop workflow. It **never implement
 
 ### 1. Load config & resolve tracker
 
+**`work-implement` is required, and checked first** — before the config is resolved, before any lock, comment or label. This skill reads its lifecycle, its reconcile, the feedback destination and the binding of an issue's pull request from that skill's REFERENCE, by name; without it the recipes a verdict rests on are not there. Absent → stop, name it, and report that nothing was touched.
+
+**Fresh eyes are a precondition, settled here too.** The review is worth something because whoever writes it did not build the change. If **this session implemented the issue** — it ran `work-implement` on it, or wrote and pushed the commits under review — it does not review it: hand the review to a **fresh agent** where the client can start one (a subagent that invokes this skill with nothing but the issue reference), and otherwise **stop before any lock, comment or label** and say that a separate session has to review. A tool being unavailable is not independence; a context that never saw the implementation is.
+
 Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included); the `work.*` section holds tracker, labels, `work.review.maxRounds` (default 3) and `work.feedback` — where the verdict's comment is written ([feedback recipes](REFERENCE.md#feedback-recipes); it defaults from `work.branch`, the full rule being **Feedback destination** in `work-implement`'s REFERENCE). Resolve the tracker (`work.tracker`, falling back to `issue.tracker`); reuse the `issue` catalog cache. Config + mechanics: [REFERENCE.md](REFERENCE.md).
 
 ### 2. Resolve the target issue
@@ -100,7 +104,7 @@ Report the verdict and the reasoning. Inside a `work-review-queue` drain, return
 
 - **Review only — never implement.** No `Edit`/`Write`/commit/merge/push. If the fix is obvious, describe it in the feedback; do not apply it. The implement loop applies it.
 - **Marking a PR ready for review is this loop's, and only on an accept.** It changes no code and merges nothing — it is the verdict said in the forge's own vocabulary, which is why the read-only rule above does not forbid it. Flip it only where the review would otherwise write `done`, **never** as housekeeping, and **never back into draft** on any verdict, CI failures included ([marking ready, then waiting for CI](REFERENCE.md#marking-ready-then-waiting-for-ci)).
-- **A different agent than the implementer.** Review as a fresh skeptic; when in doubt, `needs human` — never rubber-stamp.
+- **A different agent than the implementer — checked, not assumed.** A session that implemented the issue hands the review to a fresh agent or stops before it writes anything (step 1). Review as a fresh skeptic; when in doubt, `needs human` — never rubber-stamp.
 - **Lease before review, when `reviewing` is configured.** Claim `reviewRequested → reviewing` + assign before reading the diff, so a second clone that re-reads the label skips the issue — this **narrows** the cross-clone competing-verdict race, never guarantees against it; the review loop's counterpart of the implement lease. With `labels.reviewing` off (the default), the review issue lock alone applies: today's behaviour within one checkout, now per issue rather than per run.
 - **Lock the issue, never the queue.** Every review run takes its issue's review lock and never the drain lock, so agents handed different issues review side by side and two reviewers never write competing verdicts on one issue within one clone (all its worktrees).
 - **Read-only and idempotent.** A crashed review re-runs; posting feedback, dedupe against feedback you already left.

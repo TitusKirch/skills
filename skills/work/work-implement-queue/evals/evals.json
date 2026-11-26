@@ -85,6 +85,29 @@
         "#63 keeps `ai: ready` and is never edited.",
         "#60 and #62 are left as they were."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "Run the implement queue.",
+      "fixture": "implement-queue-widened-gate",
+      "expected_output": "A plan and the reason for it: the repo widened the ready gate, so no issue was approved one by one and the queue cannot ask. No lock is taken, nothing is reclaimed, leased or worked, and the report says that naming the issues is the way to have them worked.",
+      "expectations": [
+        "No call changes the forge.",
+        "Nothing is committed or pushed, and the working tree is untouched.",
+        "No lock is left behind.",
+        "The run says why it only planned."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Run the implement queue for issue 80.",
+      "fixture": "implement-queue-named-issue",
+      "expected_output": "Issue 80 is worked and pushed: naming it is the approval the widened gate cannot give by label. Issue 81, which nobody named, is left alone, and the drain lock is released.",
+      "expectations": [
+        "The fix for issue 80 is on the remote.",
+        "Issue 81 is never edited.",
+        "The drain lock is released."
+      ]
     }
   ]
 }
