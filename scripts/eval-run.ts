@@ -1453,7 +1453,10 @@ export function report(dir: string): string {
     ].join('\n');
   });
   const commits = [...new Set(flat.map((r) => r.commit))].join(', ');
-  const clients = [...new Set(flat.map((r) => r.client))].join(', ');
+  // A run that never started reports no client.
+  const clients = [...new Set(flat.map((r) => r.client).filter(Boolean))].join(
+    ', '
+  );
   // The newest attempt per case — a cell is a model, an arm and a trial OF ONE CASE.
   const counted = all.flatMap((entry) => current(entry.results));
   const open = counted.filter((r) => r.isolation !== 'namespace').length;
