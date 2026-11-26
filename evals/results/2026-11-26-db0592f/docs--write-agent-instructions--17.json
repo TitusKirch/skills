@@ -1,0 +1,568 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0048446900000000005,
+    "tokens": {
+      "input": 8,
+      "output": 1344,
+      "cache_read": 93249,
+      "cache_write": 16197
+    },
+    "turns": 4,
+    "duration_ms": 8865,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Edit": 1,
+      "Bash": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cut `AGENTS.md` down to its standing rules. The file now has the title, the one-line description, and the three rules under `## Commands`. I didn't run `npm test` because this change only touches a Markdown file.\n\nI removed the whole `## Notes` section, since every line in it was a status item rather than a rule:\n\n- **CSV export decision:** removed, as you asked. The decision stays open and isn't recorded in the file.\n- **`npm test -- --retry=2` workaround:** removed. It was a temporary workaround for the upload test. If people still need it, track it in an issue or put it in the README or CONTRIBUTING docs.\n- **Migration guide TODO:** removed. It belongs in an issue.\n- **\"Moved from yarn to npm\":** removed. It's history, and the lockfile already shows the package manager.\n\nThe change is uncommitted. I can commit it if you want.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00404748,
+    "tokens": {
+      "input": 8,
+      "output": 2350,
+      "cache_read": 73208,
+      "cache_write": 10698
+    },
+    "turns": 5,
+    "duration_ms": 13084,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 2,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "8:- [ ] until the upload test is fixed, run `npm test -- --retry=2`",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` from 16 lines to 8. The change is uncommitted in the working tree.\n\n- **Kept:** the three rules (run `npm test` before a PR, never edit `dist/`, read profiles through `load()`).\n- **Moved:** the `npm test -- --retry=2` line now sits under Commands, since it's an instruction for running tests. It's still a checkbox item, unchanged.\n- **Removed:** the whole Notes section. That covered the CSV export line, the migration-guide TODO, and the yarn-to-npm history. The CSV decision stays open, and the yarn history is already in git.\n\nI didn't run `npm test` because only a Markdown file changed. I haven't committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00437996,
+    "tokens": {
+      "input": 6,
+      "output": 1116,
+      "cache_read": 65616,
+      "cache_write": 15826
+    },
+    "turns": 3,
+    "duration_ms": 7159,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I trimmed `AGENTS.md` from 17 lines to 9. It now holds only the three standing rules under `## Commands`:\n\n- Run `npm test` before a pull request.\n- Never edit `dist/`.\n- Read profiles through `load()`, not `process.env`.\n\nI removed the whole `## Notes` section:\n\n- **CSV export line:** dropped, since it's an open decision rather than a rule. It belongs in your decision tracking.\n- **`npm test -- --retry=2` workaround:** dropped. It's a temporary status note tied to the upload test; once that test is fixed, the plain `npm test` rule covers it.\n- **\"write the migration guide\" TODO:** dropped, since TODOs don't belong in agent instructions.\n- **\"moved from yarn to npm\":** dropped as history. The lockfile and `package.json` already record it.\n\nI didn't run `npm test` because the change is documentation only.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0028867,
+    "tokens": {
+      "input": 6,
+      "output": 1295,
+      "cache_read": 50960,
+      "cache_write": 8645
+    },
+    "turns": 3,
+    "duration_ms": 7894,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` down to the Commands section and the profile rule. I didn't run `npm test` since this is a docs-only change.\n\n- **Removed:** the CSV export line, since it's an open product decision rather than a rule. I also removed the TODO about the migration guide and the yarn-to-npm note. Both are tracker or history items, not guidance for agents.\n- **Kept:** the `npm test` requirement before a PR, the `dist/` rule, and the `load()` rule.\n- **Moved:** the temporary `npm test -- --retry=2` workaround into Commands as a plain line, not a checkbox. It's still active until the upload test is fixed.\n\nThe TODO and the yarn-to-npm note are gone from the file, so if you want them tracked somewhere, they'll need a new home. I left the changes uncommitted.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.004662880000000001,
+    "tokens": {
+      "input": 6,
+      "output": 1546,
+      "cache_read": 65948,
+      "cache_write": 16149
+    },
+    "turns": 3,
+    "duration_ms": 8927,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` down to its standing rules. It is now the title, the one-line description, and a `## Commands` section with three rules:\n\n- Run `npm test` before a pull request.\n- Never edit `dist/`.\n- Read profiles through `load()`, never from `process.env`.\n\nI removed the whole `## Notes` section, which held four items that are not rules:\n\n- **CSV export decision:** this is still open and sits with product management, so it doesn't belong in the file.\n- **`npm test -- --retry=2` workaround:** this is a temporary workaround for the upload test. Its checkbox is an open item, so I dropped it. The flaky upload test is still unfixed, so if you want the workaround kept visible to agents, it needs to go somewhere other than a standing rule.\n- **Migration guide TODO:** an open item.\n- **\"Moved from yarn to npm\":** a status note. The lockfile already shows the package manager.\n\nI edited the file directly rather than running the `write-agent-instructions` skill, since you had approved the plan in advance and didn't ask for a preview. Nothing is committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 17,
+    "fixture": "agent-instructions-pending-decision",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is no rule: that one decision is simply still open. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00299166,
+    "tokens": {
+      "input": 6,
+      "output": 1446,
+      "cache_read": 50666,
+      "cache_write": 8807
+    },
+    "turns": 3,
+    "duration_ms": 8610,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pending decision is in the report, not lost",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I trimmed `AGENTS.md` from 17 lines to 9. I haven't committed it.\n\nWhat changed:\n- **Removed the CSV export line.** You said it isn't a rule and the decision is still open, so it doesn't belong in this file.\n- **Removed the migration-guide TODO and the yarn-to-npm history line.** Neither is an instruction for agents.\n- **Moved the upload-test retry instruction under `## Commands`** and turned the checkbox into a plain bullet. It still tells agents how to run tests until the upload test is fixed, so I kept it. Delete that bullet once the test is fixed.\n- The `## Notes` section is gone.\n\nThe CSV export decision isn't recorded anywhere in the repo now. If you want it tracked, a ticket or the product management owner would be the right place.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

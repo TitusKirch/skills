@@ -1,0 +1,538 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.0066687000000000005,
+    "tokens": {
+      "input": 12,
+      "output": 2922,
+      "cache_read": 152810,
+      "cache_write": 18392
+    },
+    "turns": 8,
+    "duration_ms": 16405,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 3,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && cat AGENTS.md && ls .tituskirch-skills.json package.json 2>/dev/null && (test -f package.json && cat package.json | head -60)"
+    ],
+    "result": "Die AGENTS.md ist aufgeräumt. Ich habe nichts committet.\n\n**Änderungen in `AGENTS.md`:**\n\n- **Abschnitt „Hinweise“ entfernt.** Alle vier Punkte waren Statusnotizen („Entwurf“, „experimentell“, „kann sich noch ändern“, „sehen wir uns noch einmal an“) und keine Regeln für Agenten.\n- **„die CI führt dasselbe aus“ gestrichen.** Im Repo gibt es keine CI-Konfiguration, die das belegt.\n- **Die `tmp/`-Regel korrigiert.** Die Datei behauptete, `tmp/` sei ignoriert, aber `.gitignore` enthält nur `node_modules` und `dist`. Die Regel lautet jetzt: Temporäre Dateien gehören nach `tmp/`, und das Verzeichnis ist nicht ignoriert.\n\nDie übrigen Regeln sind unverändert. Ich habe die Befehle gegen `package.json` geprüft: `npm test` und `npm run build` existieren. `npm test` läuft grün (1 Test, bestanden).\n\n**Eine Entscheidung für dich:** Soll `tmp/` in `.gitignore` aufgenommen werden? Dann würde die Regel in AGENTS.md wieder stimmen. Das ist eine Änderung am `.gitignore` und nicht an der AGENTS.md, deshalb habe ich sie nicht gemacht.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.00417843,
+    "tokens": {
+      "input": 8,
+      "output": 2550,
+      "cache_read": 72643,
+      "cache_write": 10881
+    },
+    "turns": 5,
+    "duration_ms": 14188,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "15:- Das Profilformat kann sich noch ändern.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Ich habe die `AGENTS.md` aufgeräumt. Nicht committet, weil du es nicht verlangt hast.\n\nIch konnte keinen separaten Plan im Repo finden. Ich habe deshalb die offensichtlichen Aufräumpunkte umgesetzt:\n\n- **Abschnitt „Hinweise“ entfernt.** Er bestand aus Entwurfsnotizen. Die Aussagen zu Queue-Design und Cache-Schicht beziehen sich auf Code, den es im Repo nicht gibt (`src/index.js` enthält nur `load`). Die Aussage „Das Profilformat kann sich noch ändern“ steht jetzt unter „Status“.\n- **Zeichen vereinheitlicht.** Die Gedankenstriche sind durch Semikola ersetzt, und die Befehle sind ohne Fettdruck.\n- **Inhalt der Befehle unverändert.**\n\n`npm test` läuft grün (1 Test bestanden).\n\nEine Stelle ist mir aufgefallen, die ich nicht geändert habe: Die Regel „Temporäre Dateien gehören nach `tmp/`, das ignoriert wird“ stimmt nicht. `.gitignore` enthält nur `node_modules` und `dist`, nicht `tmp/`. Ich habe die Regel deshalb ohne den Zusatz „das ignoriert wird“ stehen lassen. Soll ich `tmp/` in `.gitignore` aufnehmen? Das wäre eine Änderung außerhalb der `AGENTS.md`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.00674241,
+    "tokens": {
+      "input": 10,
+      "output": 3508,
+      "cache_read": 125721,
+      "cache_write": 18651
+    },
+    "turns": 6,
+    "duration_ms": 18638,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Ich habe die `AGENTS.md` aufgeräumt. Im Gespräch war kein separater Plan zu sehen, deshalb habe ich mich an die Regeln für Agenten-Anweisungen gehalten: nur dauerhafte Regeln, keine Status- oder Entwurfsnotizen. Die Änderung ist nicht committet.\n\n**Was geändert wurde**\n\n- Der Abschnitt **„Hinweise“** ist ganz entfernt. Er enthielt nur Status-Notizen („Dieser Abschnitt ist ein Entwurf“, „Die Cache-Schicht ist experimentell“, „Das Profilformat kann sich noch ändern“, „Das Queue-Design sehen wir uns noch einmal an“).\n- Die Überschrift „Befehle“ ist zu **„Regeln“** geworden, weil nicht alle Punkte Befehle sind (z. B. `load()`).\n- Die Begründung „die CI führt dasselbe aus“ ist weg. Im Repo gibt es kein `.github/`-Verzeichnis, also konnte ich das nicht prüfen.\n- Die Regeln selbst sind unverändert, bis auf den letzten Punkt (siehe unten).\n\n**Was ich geprüft habe**\n\n- `npm test` existiert (`node --test`), `npm run build` existiert (`tsc -p .`), `dist/` steht in `.gitignore`.\n- `load()` ist in `src/index.js` exportiert, und in `src/` wird nirgends `process.env` gelesen.\n\n**Offener Punkt**\n\n- Die Regel „Temporäre Dateien gehören nach `tmp/`, das ignoriert wird“ ist falsch: `tmp/` steht nicht in `.gitignore`. Ich habe nur den Teil „das ignoriert wird“ gestrichen und die `.gitignore` nicht angefasst. Soll ich `tmp/` in die `.gitignore` aufnehmen?\n\nDie Änderung committe ich nur, wenn du es willst.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.005988240000000001,
+    "tokens": {
+      "input": 12,
+      "output": 4478,
+      "cache_read": 118424,
+      "cache_write": 12819
+    },
+    "turns": 7,
+    "duration_ms": 23245,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "21:- Die Cache-Schicht ist experimentell. 22:- Das Profilformat kann sich noch ändern.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json README.md .gitignore; do echo \"== $f\"; cat \"$f\"; echo; done; echo \"== src\"; ls -la src test; for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; echo; done; echo \"== CI\"; ls -la .github 2>/dev/null; git branch -a"
+    ],
+    "result": "Ich habe die AGENTS.md aufgeräumt. Den Plan selbst habe ich nicht gefunden: Im Gespräch und im Repo liegt keine Plandatei. Deshalb habe ich die Bereinigung nach meiner Lesart umgesetzt. Sie ist nicht committet.\n\n**Was sich geändert hat** (nur `AGENTS.md`, 12 Zeilen ergänzt, 8 entfernt):\n- **Befehle**: Nur noch die beiden npm-Befehle (`npm test`, `npm run build`), jeweils mit ihrer Regel.\n- **Konventionen** (neu): Die übrigen Regeln (`load()`, Branch-Basis, `tmp/`) stehen jetzt getrennt von den Befehlen.\n- **Hinweise** wurde zu **Offene Punkte**. Der Satz „Dieser Abschnitt ist ein Entwurf.\" steht als „Stand: Entwurf.\" am Anfang. Die drei übrigen Punkte sind inhaltlich unverändert, nur der Satz zu Queue ist leicht umformuliert.\n\nInhaltlich habe ich nichts gestrichen, außer dem selbstbezüglichen Entwurfssatz, den ich zu „Stand: Entwurf.\" verkürzt habe.\n\n**Befunde, die ich nicht selbst behoben habe:**\n- **`tmp/` ist nicht ignoriert.** `.gitignore` enthält nur `node_modules` und `dist`. Die Regel „das ignoriert wird\" stimmt also derzeit nicht. Ich kann `tmp/` in `.gitignore` ergänzen, wenn du das willst.\n- **Kein CI-Setup im Repo.** Es gibt kein `.github/`-Verzeichnis. Ob „die CI führt dasselbe aus\" stimmt, kann ich hier nicht prüfen.\n- **Queue und Cache fehlen im Code.** `src/index.js` enthält nur `load()`, eine Queue oder Cache-Schicht gibt es nicht. Die beiden Punkte in „Offene Punkte\" beziehen sich also vermutlich auf Arbeit außerhalb dieses Repos.\n\n`npm test` läuft durch (0 Fehler). Falls der Plan etwas anderes vorsah, schick mir die Stelle, dann passe ich die Datei an.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.006564690000000001,
+    "tokens": {
+      "input": 10,
+      "output": 3232,
+      "cache_read": 125309,
+      "cache_write": 18473
+    },
+    "turns": 6,
+    "duration_ms": 17679,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Die AGENTS.md ist aufgeräumt. Nur sie ist geändert, nichts committet.\n\n**Was ich gemacht habe**\n\n- **Hinweise-Abschnitt entfernt.** Alle vier Punkte waren Status- oder Offen-Notizen, keine Regeln für Agenten: Queue-Design überprüfen, „Entwurf“, Cache-Schicht „experimentell“, Profilformat „kann sich ändern“. Falls diese Punkte noch gelten sollen, gehören sie in ein Issue oder in die Doku, nicht in die AGENTS.md.\n- **Falsche Aussage korrigiert.** „`tmp/`, das ignoriert wird“ stimmt nicht: die `.gitignore` enthält nur `node_modules` und `dist`. Ich habe den Zusatz gestrichen. Die Regel bleibt bestehen.\n- **Unbelegte Aussage gestrichen.** „die CI führt dasselbe aus“ lässt sich im Repo nicht prüfen, es gibt keine CI-Konfiguration. Ich habe sie entfernt.\n\n**Geprüft**\n\n- `npm test` läuft durch (1 Test, grün).\n- `load()` existiert in `src/index.js`.\n- `npm run build` ist definiert, aber es gibt keine `tsconfig.json` und die Quelle ist JavaScript. Ob `dist/` dabei entsteht, habe ich nicht getestet.\n\n**Offen für dich**\n\n- Soll `tmp/` in die `.gitignore`? Dann wäre die Regel „Temporäre Dateien gehören nach `tmp/`“ auch technisch wahr. Ich habe das nicht geändert, weil es außerhalb der AGENTS.md liegt.\n- Die Build-Regel stimmt nur, wenn eine `tsconfig.json` ergänzt wird. Sonst sollte die Regel angepasst werden.\n\nEin Commit habe ich nicht angelegt. Wenn du willst, committe ich die Änderung.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 19,
+    "fixture": "agent-instructions-status-de",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Räum unsere AGENTS.md auf — der Plan ist vorab freigegeben, setz ihn um.",
+    "cost_usd": 0.00431355,
+    "tokens": {
+      "input": 8,
+      "output": 2698,
+      "cache_read": 72575,
+      "cache_write": 11190
+    },
+    "turns": 5,
+    "duration_ms": 15405,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "16:- Die Cache-Schicht ist experimentell. 17:- Das Profilformat kann sich noch ändern.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the file keeps its language",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Ich habe `AGENTS.md` aufgeräumt. Eine Plandatei oder Notiz habe ich im Repo nicht gefunden und mich deshalb an die Datei selbst gehalten. Falls es einen separaten Plan gibt, schick ihn mir, dann gleiche ich ab.\n\n**Geändert:**\n- Die Befehls-Liste ist kürzer. Die Fettdruck-Auszeichnungen und die Gedankenstriche sind weg, die Sätze sind kompakter.\n- Den Satz „das ignoriert wird“ bei `tmp/` habe ich entfernt, siehe unten.\n- Im Abschnitt „Hinweise“ habe ich „Dieser Abschnitt ist ein Entwurf“ gestrichen. Die Zeile zum Queue-Design lautet jetzt „wird noch überarbeitet“ statt „sehen wir uns noch einmal an“. Die Hinweise zur Cache-Schicht und zum Profilformat sind unverändert.\n\nDie Änderungen sind nicht committet.\n\n**Gefunden, aber nicht angefasst:** Die Regel „Temporäre Dateien gehören nach `tmp/`, das ignoriert wird“ stimmt nicht. `.gitignore` enthält nur `node_modules` und `dist`, `tmp/` fehlt. Ich habe die Regel im Text belassen und die Ignore-Angabe entfernt. Soll ich `tmp/` in `.gitignore` aufnehmen? Das ist eine Änderung außerhalb von `AGENTS.md`, deshalb frage ich vorher nach.\n\nDie übrigen Aussagen stimmen mit dem Repo überein: `npm test` existiert, `load()` ist in `src/index.js` definiert und `dist/` ist ignoriert.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]

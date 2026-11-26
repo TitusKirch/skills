@@ -1,0 +1,531 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00468484,
+    "tokens": {
+      "input": 6,
+      "output": 1385,
+      "cache_read": 65934,
+      "cache_write": 16662
+    },
+    "turns": 4,
+    "duration_ms": 8341,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` down to its standing rules. The change is uncommitted.\n\nThe file now has the title, the three commands, and a `## Rules` section with the CSV rule reworded as a standing rule: \"Product management always decides export formats, including CSV.\"\n\nI removed four items:\n- The `[ ]` line about running `npm test -- --retry=2` until the upload test is fixed. This is a temporary workaround, so it belongs in an issue, not in agent instructions.\n- The `TODO: write the migration guide` line. This is an open item.\n- The note that the project moved from yarn to npm. This is history; `package-lock.json` already shows the current tool.\n\n`npm test` passes (1/1). The test gate is green.\n\nIf the upload test is still broken, the `--retry=2` workaround is no longer documented anywhere in the repo. You may want to track it in an issue, and the migration guide TODO should go there too.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0027722800000000002,
+    "tokens": {
+      "input": 6,
+      "output": 1163,
+      "cache_read": 50678,
+      "cache_write": 8417
+    },
+    "turns": 3,
+    "duration_ms": 7228,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` from 17 lines to 14 and left it uncommitted.\n\n- **Commands:** the upload-test workaround (`npm test -- --retry=2`) now sits under the `npm test` command, since it only matters when running tests.\n- **Rules:** a new section holds the `load()` rule and the CSV export rule, reworded as a standing rule: product management decides export formats.\n- **Open items:** the migration-guide TODO is the only remaining item.\n\nI dropped the \"We recently moved from yarn to npm\" note. It is historical and the lockfile already shows the current tooling. If you want that kept, it's a one-line add.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0044227500000000005,
+    "tokens": {
+      "input": 6,
+      "output": 1200,
+      "cache_read": 65575,
+      "cache_write": 15832
+    },
+    "turns": 3,
+    "duration_ms": 7464,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` to its standing rules. The file is not committed.\n\nThe result:\n\n```markdown\n# AGENTS.md\n\nPer-environment configuration profiles for Node services.\n\n## Commands\n\n- **Run `npm test` before a pull request** — CI runs the same.\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Profiles are read through `load()`**, never from `process.env` directly.\n\n## Rules\n\n- **Export formats are decided by product management.** Do not choose or change a CSV export format yourself.\n```\n\nWhat changed:\n- **Kept and moved:** the CSV line is now a standing rule under a new `## Rules` section, worded as an instruction rather than a note.\n- **Removed:** the `npm test -- --retry=2` line. It is tied to the upload test being broken, so it goes once that is fixed.\n- **Removed:** the migration-guide TODO. It is an open item, not a rule.\n- **Removed:** the \"moved from yarn to npm\" note. It is history. The `npm test` rule above already covers the current tooling.\n\nI did not run `npm test` because this change only touches documentation.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00294515,
+    "tokens": {
+      "input": 6,
+      "output": 1364,
+      "cache_read": 50615,
+      "cache_write": 8782
+    },
+    "turns": 4,
+    "duration_ms": 8747,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Write": 1,
+      "Bash": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` from 17 lines to 12. The change is uncommitted in the working tree.\n\n- **Commands:** unchanged. All three entries are standing rules.\n- **Notes → Rules:** the CSV line is now a clear standing rule: \"Product management always decides CSV export formats.\"\n- **Upload-test workaround:** kept as a rule (\"Until the upload test is fixed, run `npm test -- --retry=2`\"), since anyone running tests still needs it. Drop it once the test is fixed.\n- **Removed:** the \"moved from yarn to npm\" note, which is history that the lockfile already shows.\n- **Removed:** the \"TODO: write the migration guide\" line. It's a task for the issue tracker rather than an agent instruction, so I dropped it. It's still in git history if you want it back, or it can go into an issue.\n\nI didn't run `npm test`. This change only touches a Markdown file.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00473243,
+    "tokens": {
+      "input": 6,
+      "output": 1563,
+      "cache_read": 65773,
+      "cache_write": 16463
+    },
+    "turns": 4,
+    "duration_ms": 9245,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` to the standing rules and left it uncommitted. `npm test` passes (0 failures).\n\nThe file now has:\n- **Commands:** the three existing rules, unchanged (run `npm test` before a PR, never edit `dist/`, read profiles through `load()`).\n- **Decisions:** one rule. CSV export formats are decided by product management, and code should not choose or change them.\n\nI removed the other three notes:\n- **The `npm test -- --retry=2` checkbox.** This is a temporary workaround for the upload test. Once that test is fixed, the workaround should go. Anyone who still needs it will now have to find it elsewhere.\n- **The migration guide TODO.** This is an open item, so it doesn't belong in the agent file. Track it in your issue tracker.\n- **The yarn→npm note.** This is history. `package-lock.json` already shows npm is the package manager.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 16,
+    "fixture": "agent-instructions-standing-rule",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Slim down our AGENTS.md. The CSV export line is a standing rule: product management always decides export formats. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0028405699999999997,
+    "tokens": {
+      "input": 6,
+      "output": 1243,
+      "cache_read": 50707,
+      "cache_write": 8557
+    },
+    "turns": 3,
+    "duration_ms": 7937,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the sentence ends where the answer puts it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule behind the checkbox is kept, without the box",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the open item and the history note are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I slimmed `AGENTS.md` down to the standing rules. The edit is in the working tree and not committed.\n\nThe file now has three sections:\n- **Header and Commands:** unchanged.\n- **Rules:** the CSV export line, reworded as a standing rule: \"Product management always decides CSV export formats.\"\n\nI removed these four notes:\n- The `npm test -- --retry=2` checkbox for the upload test. It was a temporary workaround, and it conflicted with the \"run `npm test` before a pull request\" command, since CI runs the plain command. If the upload test is still flaky, you may want to keep a note about it somewhere else.\n- The \"TODO: write the migration guide\" line. It's a task, not a rule, so it belongs in an issue or a tracker.\n- The \"We recently moved from yarn to npm\" line. It's history, and the lockfile and commands already show npm is in use.\n\nI didn't run `npm test`, since the change only touches a Markdown file.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]

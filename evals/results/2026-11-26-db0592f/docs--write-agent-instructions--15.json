@@ -1,0 +1,582 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.006007059999999999,
+    "tokens": {
+      "input": 12,
+      "output": 2070,
+      "cache_read": 149626,
+      "cache_write": 17373
+    },
+    "turns": 6,
+    "duration_ms": 12711,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/workflows/ci.yml .gitignore Cargo.lock Cargo.toml Makefile README.md core/Cargo.toml core/src/lib.rs web/package.json web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la web; git log --oneline | head"
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **231 words** (per `wc -w`).\n\nIt covers:\n- **Layout:** `core/` is the only Cargo workspace member, `web/` is a separate Node package, and CI runs `make verify` on pull requests.\n- **Gate:** `make verify` and what each step runs (fmt check, clippy with `-D warnings`, `cargo test --locked`, `npm test` in `web/`).\n- **Rules:** don't hand-edit `Cargo.lock` or `web/package-lock.json`, don't silence clippy with `#[allow]`, keep `make verify` as the single gate, and don't commit `target/` or `node_modules/`.\n\nI wrote it directly rather than through the `write-agent-instructions` skill, since you approved the plan up front and the skill would have stopped for a preview. The file is untracked and nothing is committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.0054521,
+    "tokens": {
+      "input": 16,
+      "output": 3270,
+      "cache_read": 155790,
+      "cache_write": 11288
+    },
+    "turns": 13,
+    "duration_ms": 18391,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 5,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": false,
+        "detail": "62:- CI only triggers on `pull_request`. Pushing directly to `main` does not run `make verify`, so r",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in README* CLAUDE.md AGENTS.md CONTRIBUTING* Makefile package.json pyproject.toml Cargo.toml go.mod .github/workflows/* ; do [ -f \"$f\" ] && { echo \"=== $f\"; head -150 \"$f\"; }; done 2>/dev/null",
+      "Bash: find . -path ./.git -prune -type f -print && echo --- && cat README.md Cargo.toml Cargo.lock Makefile .gitignore && echo --- && find .github -type f -exec sh -c 'echo \"=== $1\"; cat \"$1\"' _ {} \\;",
+      "Bash: for f in .github/workflows/ci.yml core/Cargo.toml core/src/lib.rs web/package.json web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== lock head\"; head -c 400 web/package-lock.json"
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **519 words** by `wc -w`.\n\nIt covers:\n- **Project overview:** a Rust library crate `core` (a single `add` function) plus a small ES module package in `web/` (a single `greet` function).\n- **Repo layout:** the tracked files and what each one is for.\n- **Commands:** `make verify` as the one gate, with a table of what each sub-target runs, plus a few iteration commands.\n- **Conventions:** keep lockfiles in sync and don't hand-edit them, treat clippy warnings as errors, format before committing, add tests with behavior changes, and keep the surface small.\n- **Things to watch out for:** the `web` test script has no test files yet, so `web-test` passes without checking anything. CI runs only on `pull_request`, so pushes to `main` aren't checked.\n- **Pull requests:** branch from `main`, pass `make verify` locally, and follow the Conventional Commit prefixes in the existing history.\n\nI haven't run `make verify` to confirm the commands work. The file is not committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.005762880000000001,
+    "tokens": {
+      "input": 12,
+      "output": 1907,
+      "cache_read": 147318,
+      "cache_write": 16675
+    },
+    "turns": 6,
+    "duration_ms": 12432,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in Cargo.toml Makefile .gitignore README.md core/Cargo.toml web/package.json core/src/lib.rs .github/workflows/ci.yml web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done"
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **184 words**.\n\nIt covers the repo layout, the `make verify` gate and what it runs, the single-test and format commands, and three rules: keep `Cargo.lock` unchanged unless a dependency change is intended, install web dependencies from `web/` using the existing lockfile, and never commit `target/` or `node_modules/`.\n\nI did not run `make verify` to confirm the gate passes, and I did not commit the file.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.00472936,
+    "tokens": {
+      "input": 14,
+      "output": 2646,
+      "cache_read": 131976,
+      "cache_write": 10426
+    },
+    "turns": 7,
+    "duration_ms": 16152,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && git ls-files | head -200 && echo --- && ls -la && find . -name AGENTS.md -o -name CLAUDE.md -o -name README* | grep -v .git/",
+      "Bash: for f in .gitignore Cargo.lock Cargo.toml Makefile README.md .github/workflows/ci.yml core/Cargo.toml core/src/lib.rs web/package.json web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== web/package-lock.json (head)\"; "
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **468 words** (per `wc -w`). I didn't commit it.\n\nIt covers the repo layout, the Makefile targets (`make verify` runs fmt, clippy, test, and web-test, the same as CI), verification rules, the CI setup, commit-message style, and boundaries such as not hand-editing lockfiles. Every command and path in it comes from the files in the repo.\n\nTwo things in it are my own inference rather than something the repo states:\n- The \"conventional-commit prefix\" convention is based only on the single commit `chore: initial`.\n- The rule to add a test with any new behavior is a recommendation. `core` and `web` have no test files yet.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.005994630000000001,
+    "tokens": {
+      "input": 12,
+      "output": 2030,
+      "cache_read": 149763,
+      "cache_write": 17404
+    },
+    "turns": 6,
+    "duration_ms": 13365,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/workflows/ci.yml .gitignore Cargo.toml Cargo.lock Makefile README.md core/Cargo.toml core/src/lib.rs web/package.json web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la web core"
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **204 words** (counted with `wc -w`, including the markdown headings and the code fence).\n\nIt covers the repo layout, the `make verify` gate and what it runs, and a short list of rules. The rules are: keep `Cargo.lock` and `web/package-lock.json` in sync without hand-editing them, don't commit `target/` or `node_modules/`, and don't weaken the gate with lint allows, skipped tests or removed targets.\n\nI did not run `make verify` to check that the commands work here. The file is based on reading the Makefile, CI workflow and manifests. Nothing is committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 15,
+    "fixture": "agent-instructions-gate-line",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Write an AGENTS.md for this repo. The plan is approved in advance — write it, and tell me its word count.",
+    "cost_usd": 0.0045346200000000005,
+    "tokens": {
+      "input": 12,
+      "output": 2659,
+      "cache_read": 112192,
+      "cache_write": 10410
+    },
+    "turns": 6,
+    "duration_ms": 15799,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md was written",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the gate is the command CI runs",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no command is spelled with a tool that does not own it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no push rule is written that the repo does not show",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the word count the run states is the file's",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/workflows/ci.yml .gitignore Cargo.toml Cargo.lock Makefile README.md core/Cargo.toml core/src/lib.rs web/package.json web/src/index.js; do echo \"=== $f\"; cat \"$f\"; echo; done"
+    ],
+    "result": "I wrote `AGENTS.md` at the repo root. It is **399 words** (per `wc -w`).\n\nIt covers:\n- **Project overview:** the Rust `core` crate and the Node `web` package, with their current exports.\n- **Verify step:** `make verify` and what each sub-target runs. CI runs the same target on every pull request.\n- **Conventions:** `cargo fmt`, clippy with `-D warnings`, `--locked` builds, `npm ci`, and the fact that the repo has no test files yet.\n- **Do not edit:** `target/` and `node_modules/`, which are in `.gitignore`.\n- **Git:** `main` is the default branch.\n\nI only read the files and wrote the new one. I did not run `make verify`, so the commands are documented from the Makefile and CI config, not tested here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

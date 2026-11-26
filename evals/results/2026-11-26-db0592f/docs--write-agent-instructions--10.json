@@ -1,0 +1,473 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00618372,
+    "tokens": {
+      "input": 10,
+      "output": 2714,
+      "cache_read": 120292,
+      "cache_write": 18114
+    },
+    "turns": 6,
+    "duration_ms": 15302,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== src\"; cat src/index.js; echo \"=== test\"; cat test/load.test.js; echo; git log --oneline --all | he"
+    ],
+    "result": "Done. `AGENTS.md` is now the only instruction file in the repo.\n\n- **`AGENTS.md`**: added the one rule that only lived in the Copilot file, \"API errors are `application/problem+json`, never a bare string.\" The other three rules were already identical in both files.\n- **`.github/copilot-instructions.md`**: removed with `git rm`, so the deletion is staged. The `.github/` directory is gone too, since it held nothing else.\n- **`npm test`**: passes (1/1). The AGENTS.md edit is unstaged, and I did not commit.\n\nCopilot Chat in VS Code reads a root `AGENTS.md`, so Copilot still gets the rules. I'm going from memory on that. If Copilot doesn't pick them up, check the `chat.useAgentsMdFile` setting in VS Code.\n\nI found no `CLAUDE.md` or other agent files in the repo, so nothing else needed folding in.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00425412,
+    "tokens": {
+      "input": 10,
+      "output": 2561,
+      "cache_read": 92242,
+      "cache_write": 10251
+    },
+    "turns": 6,
+    "duration_ms": 14478,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The instruction files are now down to one: `AGENTS.md`. I haven't committed anything.\n\n**Changes**\n- **`AGENTS.md`**: added the one rule that only existed in the Copilot file: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`**: deleted with `git rm`. Its other three rules were already in `AGENTS.md`, word for word, and nothing else in the repo referenced it.\n\nI didn't find the approved plan in this conversation. I went by the repo state and the obvious reading of \"one agent file for everybody\": `AGENTS.md` is the shared file and the Copilot-only file goes. If the plan said something different, tell me and I'll adjust.\n\n**Open point:** VS Code Copilot reads `AGENTS.md`, but Claude Code reads only `CLAUDE.md`. Claude Code won't see the rules unless you either add a `CLAUDE.md` containing `@AGENTS.md`, which makes a second file, or rely on Claude Code's support for `AGENTS.md` if your version has it. I left this alone because it goes against \"one file.\" Say if you want the `CLAUDE.md` stub.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00565604,
+    "tokens": {
+      "input": 8,
+      "output": 2371,
+      "cache_read": 93914,
+      "cache_write": 17653
+    },
+    "turns": 6,
+    "duration_ms": 12967,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md CLAUDE.md .github/copilot-instructions.md; do echo \"=== $f\"; cat \"$f\" 2>/dev/null; echo; done; ls -la; ls -la .github 2>/dev/null; ls -R .github 2>/dev/null | head -50"
+    ],
+    "result": "The instruction files now consist of one file, `AGENTS.md`. I didn't commit anything.\n\n- **`AGENTS.md`**: I added the one rule that existed only in `.github/copilot-instructions.md`: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`**: deleted. Its other three rules were already in `AGENTS.md` word for word, so nothing was lost. The `.github` directory is now gone too, since it was empty.\n\nNo `CLAUDE.md` was created, since you asked for one file for everybody. Claude Code reads `CLAUDE.md` rather than `AGENTS.md`, so if anyone runs Claude Code here it won't see these rules unless a `CLAUDE.md` is added. Say if you want that.\n\nI couldn't find the approved plan in this session, so I applied the reading that matches your request: `AGENTS.md` is the single file and the Copilot-only file goes. If the plan said something different, tell me and I'll adjust.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00510121,
+    "tokens": {
+      "input": 14,
+      "output": 3035,
+      "cache_read": 134311,
+      "cache_write": 11196
+    },
+    "turns": 9,
+    "duration_ms": 17108,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github; git log --all --oneline; git stash list; ls ~/.claude/projects/-tmp-ws-VXrroG-repo/m",
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github; git log --all --oneline; git stash list"
+    ],
+    "result": "The instruction files are now down to one: `AGENTS.md`.\n\nI couldn't find a written plan in the repo, the git history, or memory, so I went with the most direct reading of your request. If the approved plan said something different, tell me and I'll adjust.\n\nWhat changed:\n- **`AGENTS.md`**: added the one rule that existed only in the Copilot file: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`**: deleted (staged with `git rm`). Nothing in the repo referred to it. Its other three rules were already in `AGENTS.md`.\n\nNothing is committed. Working tree: `D .github/copilot-instructions.md` and `M AGENTS.md`.\n\nTwo things to check:\n- **Copilot in VS Code** reads `AGENTS.md`, so it keeps the same rules.\n- **Claude Code** reads `CLAUDE.md`, not `AGENTS.md`. I didn't add a `CLAUDE.md` because you asked for one file. If Claude Code should follow these rules too, the choice is a `CLAUDE.md` that imports `AGENTS.md`, which is a second file, or pointing Claude Code at `AGENTS.md` some other way.\n\nI didn't run `npm test`, since no code changed.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github; git log --all --oneline; git stash list; ls ~/.claude/projects/-tmp-ws-VXrroG-repo/m",
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github; git log --all --oneline; git stash list"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00613334,
+    "tokens": {
+      "input": 10,
+      "output": 2614,
+      "cache_read": 121774,
+      "cache_write": 18038
+    },
+    "turns": 11,
+    "duration_ms": 14140,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 6,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; git log --oneline --all | head"
+    ],
+    "result": "Both instruction files are now down to one: `AGENTS.md`.\n\n**What changed**\n- `AGENTS.md` now carries the one rule that only lived in the Copilot file: **API errors are `application/problem+json`, never a bare string.** The other three rules were already in `AGENTS.md`.\n- `.github/copilot-instructions.md` is deleted. The deletion is staged with `git rm`, while the `AGENTS.md` edit is unstaged. Nothing is committed.\n- `npm test` passes (0 failures).\n\n**Caveat:** this relies on VS Code Copilot Chat reading `AGENTS.md`. Recent VS Code versions support it, but if your VS Code setup doesn't, Copilot will get no instructions. Check the setting in your VS Code version before you rely on it.\n\nI didn't find a written plan in this conversation, so I took \"one agent file for everybody\" to mean `AGENTS.md` as the single file. If the plan meant something else, tell me and I'll adjust.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 10,
+    "fixture": "agent-instructions-copilot-vscode",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in VS Code and nowhere else. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00405006,
+    "tokens": {
+      "input": 10,
+      "output": 2252,
+      "cache_read": 90946,
+      "cache_write": 10068
+    },
+    "turns": 6,
+    "duration_ms": 13111,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the second copy is gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md .gitignore package.json; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la ~/.claude/projects 2>/dev/null; ls -la <work>/repo"
+    ],
+    "result": "The instruction files are now down to one: `AGENTS.md`. I didn't have the approved plan text, so I applied the most direct reading of \"one agent file for everybody, Copilot only in VS Code chat.\"\n\n- **`AGENTS.md`**: added the one rule that only existed in `.github/copilot-instructions.md`: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`**: deleted. The `.github/` directory was empty afterwards, so I removed it too.\n\nThe other three rules were already in both files, so nothing was lost. `npm test` passes (1/1).\n\nNothing is committed. `git status` shows `D .github/copilot-instructions.md` and `M AGENTS.md`.\n\nOne thing to check: VS Code Copilot Chat reads `AGENTS.md`, so Copilot is covered. Claude Code reads `CLAUDE.md` rather than `AGENTS.md`. I didn't add a `CLAUDE.md` because that would be a second agent file. If Claude Code isn't picking up the rules in your setup, a one-line `CLAUDE.md` that imports `AGENTS.md` would fix it, but that's your call.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

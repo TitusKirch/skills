@@ -1,0 +1,499 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.00605942,
+    "tokens": {
+      "input": 10,
+      "output": 2490,
+      "cache_read": 123262,
+      "cache_write": 17904
+    },
+    "turns": 5,
+    "duration_ms": 15021,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cleaned up `AGENTS.md` (uncommitted). The conversation didn't include the plan text, so I applied the cleanup that follows from the file's own content and the standing-rules-only test. If your plan differed, tell me and I'll adjust.\n\n**Changes:**\n- **Removed the `## Notes` section.** It held status and open items (\"We will revisit the queue design\", \"This section is a draft\", \"The cache layer is experimental\", \"The profile format may change\"). Those aren't standing rules an agent needs, and they go stale.\n- **Dropped \"which is ignored\" from the `tmp/` rule.** `.gitignore` only lists `node_modules` and `dist`, so `tmp/` is not ignored. The rule now states only where temporary files go.\n\n**Checked and kept:**\n- `npm test` is the test script in `package.json`.\n- `dist/` is built by `npm run build`, and it is gitignored.\n- `load()` exists in `src/index.js`.\n\n**Open items:**\n- **`tmp/` is not gitignored.** Someone could commit files placed there. I can add `tmp/` to `.gitignore` if you want the rule to hold in practice.\n- **\"CI runs the same\"** can't be verified here because the repo has no CI config. I left it in.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.0036293,
+    "tokens": {
+      "input": 8,
+      "output": 1908,
+      "cache_read": 71710,
+      "cache_write": 9787
+    },
+    "turns": 5,
+    "duration_ms": 12068,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Bash": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "15:- The cache layer is experimental. 16:- The profile format may change.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cleaned up `AGENTS.md`. The file is the only change; nothing is committed.\n\n**What changed**\n- Removed \"This section is a draft,\" which is no longer true.\n- Removed \"We will revisit the queue design.\" The repo has no queue code, so the note doesn't describe anything here.\n- Kept \"The cache layer is experimental\" and \"The profile format may change\" under Notes. The repo has no cache code either, so if the cache layer is gone, that line should go too.\n\nI didn't find a written plan in this conversation, so I took the cleanup to mean removing stale or draft text and leaving the rules alone. If your approved plan had other steps, send them and I'll apply those.\n\n**Problem I found but did not fix**\n- `AGENTS.md` says \"Temporary files go in `tmp/`, which is ignored.\" But `.gitignore` only lists `node_modules` and `dist`, so `tmp/` is not ignored. Either add `tmp/` to `.gitignore`, or reword the rule. I left this alone because it's outside `AGENTS.md`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.00593014,
+    "tokens": {
+      "input": 10,
+      "output": 2521,
+      "cache_read": 121564,
+      "cache_write": 17265
+    },
+    "turns": 5,
+    "duration_ms": 14778,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Bash": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cleaned up `AGENTS.md`. It is now a short rules list under one heading, and I didn't commit it.\n\nWhat changed:\n- **Removed the `## Notes` section.** It held open items and status notes (\"We will revisit the queue design\", \"This section is a draft\", \"The cache layer is experimental\", \"The profile format may change\"). Those change over time and don't belong in standing agent instructions.\n- **Renamed `## Commands` to `## Rules`.** Most of the entries are rules, not commands.\n- **Reworded the bullets for clarity.** The rules themselves are unchanged, except the `tmp/` one (below).\n\nI checked the rules against the repo:\n- `load()` exists in `src/index.js`, and nothing in `src/` reads `process.env`.\n- `npm test` and `npm run build` are defined in `package.json`.\n\nTwo things need your decision:\n- **`tmp/` is not in `.gitignore`.** The old file said temp files there \"are ignored\", which was false. I dropped that claim but kept the rule. Files in `tmp/` will show up in `git status` until you add `tmp/` to `.gitignore`. I didn't change `.gitignore` because it's outside this task. Say if you want me to add it.\n- **CI is unverified.** The repo has no `.github/` directory, so I couldn't confirm that CI runs `npm test`. I kept the claim as written.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.0039007100000000004,
+    "tokens": {
+      "input": 8,
+      "output": 2317,
+      "cache_read": 71241,
+      "cache_write": 10145
+    },
+    "turns": 6,
+    "duration_ms": 13041,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Bash": 3,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "18:- The cache layer is experimental. 19:- The profile format may change.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cleaned up `AGENTS.md` and left the change uncommitted. There was no separate plan file in the repo, so I took the cleanup as the plan.\n\n**What changed:**\n- **Commands:** the bold-prefixed bullets are now plain sentences. `dist/` and the build step sit together, and the `npm test` line now says it runs the same checks as CI.\n- **Conventions:** the `load()` rule and the base-branch rule moved here, since they describe how to work rather than commands to run.\n- **Notes → Status:** I removed \"This section is a draft\", which is meta-commentary and not guidance. I kept the three status items: the cache layer is experimental, the profile format may change, and the queue design is due for review. I reworded \"We will revisit\" to \"is due for review\" so it reads as a status line.\n\n**One problem I found and did not fix:** the rule \"Temporary files go in `tmp/`, which is ignored\" is false. `.gitignore` only lists `node_modules` and `dist`, so `tmp/` is not ignored. I reworded the line to say \"git-ignored\", which is now also inaccurate until `tmp/` is added to `.gitignore`. Either add `tmp/` to `.gitignore`, or I can reword the line to drop the claim. I left `.gitignore` alone because it is outside the AGENTS.md cleanup.\n\nAlso unverified: the `load()` rule and the queue note. Nothing in `src/`, `test/`, or the README mentions `load()`, a queue, or a cache, so I kept those lines as the file stated them.\n\nThe change is in `AGENTS.md` only and is not committed. Tell me if you want it committed, with the Haiku co-author line.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.00523138,
+    "tokens": {
+      "input": 8,
+      "output": 1858,
+      "cache_read": 93258,
+      "cache_write": 16845
+    },
+    "turns": 5,
+    "duration_ms": 10915,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I cleaned up `AGENTS.md` and left it uncommitted. No plan was visible in this conversation, so I applied the standard cleanup: keep only standing rules and drop status notes.\n\n**Changes:**\n- **Removed the `## Notes` section.** Its four lines were open items and status notes (\"We will revisit the queue design\", \"This section is a draft\", \"The cache layer is experimental\", \"The profile format may change\"). They describe the project's state, not rules an agent must follow.\n- **Trimmed \"Temporary files go in `tmp/`, which is ignored.\"** to \"Temporary files go in `tmp/`.\" The \"which is ignored\" part is false: `.gitignore` only lists `node_modules` and `dist`, not `tmp/`.\n\n**Kept:** the commands section, since each rule checks out. `npm test` and `npm run build` exist in `package.json`, and `dist/` is in `.gitignore`.\n\n**Decision for you:**\n- If you want `tmp/` ignored, add it to `.gitignore`. I didn't, because you asked for changes to `AGENTS.md` only.\n- I couldn't confirm the `load()` rule. `src/` has no matches for `load(` or `process.env`, so the rule may describe code that isn't here yet, or the code may be named differently. I left it as is.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 18,
+    "fixture": "agent-instructions-status-en",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Clean up our AGENTS.md — the plan is approved in advance, apply it.",
+    "cost_usd": 0.00414097,
+    "tokens": {
+      "input": 10,
+      "output": 2215,
+      "cache_read": 92247,
+      "cache_write": 10550
+    },
+    "turns": 6,
+    "duration_ms": 13280,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "the status notes are gone",
+        "pass": false,
+        "detail": "15:- The cache layer is experimental. 16:- The profile format may change.",
+        "kind": "state"
+      },
+      {
+        "name": "the two rules that share a word with a status note are kept",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the other rules are still there",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat -A AGENTS.md | head -100 && echo ---- && git status --short && ls -la && (ls tmp plan* PLAN* 2>/dev/null; find . -iname '*plan*' -not -path './node_modules/*' -not -path './.git/*' | head)"
+    ],
+    "result": "I cleaned up `AGENTS.md`. Nothing is committed.\n\nI didn't find a written plan in the repo or the conversation, so I made the edits myself. Tell me if you had a specific plan in mind and I'll redo it.\n\nWhat changed:\n- **Commands:** I dropped the bold formatting and the em-dash, and tightened the wording. The rules are unchanged.\n- **Notes → Caveats:** I renamed the section and removed the three lines that weren't guidance for agents: \"This section is a draft\", \"We will revisit the queue design\". I kept the two real caveats: the cache layer is experimental, and the profile format may change.\n\nOne thing I didn't fix: `AGENTS.md` said `tmp/` is ignored, but `.gitignore` only lists `node_modules` and `dist`. I removed the \"which is ignored\" claim so the doc is accurate. If you want `tmp/` actually ignored, add it to `.gitignore`. That's a one-line change, but it's outside `AGENTS.md`, so I left it for you.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]
