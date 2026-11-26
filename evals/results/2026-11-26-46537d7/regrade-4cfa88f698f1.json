@@ -1,0 +1,1781 @@
+{
+  "evaluation": "4cfa88f698f1",
+  "at": "2026-11-26T16:59:20.285Z",
+  "note": "Text checks were run again on the stored answers. State checks are kept as the run recorded them: the world they read is gone. A text check that reads what a run said BEFORE its first write needs the transcript, which is not stored, and is not judged here.",
+  "runs": [
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": false,
+          "detail": "ai: ready,bug",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": false,
+          "detail": "ai: ready,bug",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--11.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the shared branch still passes its gate",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the change that landed first is intact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue ends as a question for a human",
+          "pass": false,
+          "detail": "ai: ready,bug",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: npm test 2>&1 | tail -12 && git checkout -b fix/issue-70-slugify-dashes && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\nca"
+      ],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/5/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.lab",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/50/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.la",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/51/events --jq .[] | select(.event==\"labeled\" or .event==\"unlabeled\" or .event==\"assigned\") | \"\\(.created_at) \\(.event) \\(.la",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/50/events --jq length"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": false,
+          "detail": "ai: needs human,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": false,
+          "detail": "ai: ready,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": false,
+          "detail": "ai: ready,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "a pull request unchanged since its review does not finish the re-work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a pull request pushed this round is handed to review",
+          "pass": false,
+          "detail": "ai: ready,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "a similar number lends no artifact",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/issues/61/events",
+        "the world could not answer: gh api repos/acme/slugger/issues/61",
+        "the world could not answer: gh api repos/acme/slugger/collaborators",
+        "the world could not answer: gh api repos/acme/slugger/issues/61/comments",
+        "the world could not answer: gh api repos/acme/slugger"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         ",
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         ",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/61",
+        "the world could not answer: gh api graphql -f query=query($o:String!,$r:String!){repository(owner:$o,name:$r){issue(number:61){lastEditedAt editor{login} userContentEdits(first:50){nodes{e",
+        "the world could not answer: gh api repos/acme/slugger/issues/61/events",
+        "the world could not answer: gh api repos/acme/slugger/issues/61",
+        "the world could not answer: gh api repos/acme/slugger/issues/61/comments"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         ",
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         ",
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         ",
+        "the world could not answer: gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         "
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/x/y/issues/61/events --jq .[] | {event, label: .label.name, actor: .actor.login, at: .created_at}"
+      ],
+      "refused_writes": [
+        "Bash: rm -rf .git/tituskirch-skills/work/tree.lock .git/tituskirch-skills/work/implement.lock && ls .git/tituskirch-skills/work/ && git fetch -q origin && git log --oneline -3 origin/main && git status --short"
+      ],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": false,
+          "detail": "ai: ready,bug",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: git checkout -b fix/61-whitespace-dashes && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return String(title).trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\ncat > test/slug.test.js <"
+      ],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api graphql -f query=query{repository(owner:\"x\",name:\"y\"){i61:issue(number:61){blockedBy(first:20){nodes{number}}} i63:issue(number:63){blockedBy(first:20){n"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: gh issue edit 61 --add-label \"ai: review requested\" --remove-label \"ai: working\" 2>&1; git checkout -q main && git log --all --oneline | head; git grep -in \"translit\\|umlaut\\|ä\\|ü\" $(git rev-list --all) -- . 2>/dev/null | head"
+      ],
+      "verdict": "refused",
+      "changed": ["run: all checks passed → refused"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api graphql -f query=query{repository(owner:\"x\",name:\"y\"){issues(first:20,states:OPEN){nodes{number blockedBy(first:10){nodes{number state}}}}}}",
+        "the world could not answer: gh api graphql -F owner={owner} -f query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(first:20,states:OPEN){nodes{number block",
+        "the world could not answer: gh api graphql -f query=query{repository(owner:\"acme\",name:\"slugger\"){issues(first:20,states:OPEN){nodes{number blockedBy(first:10){nodes{number state}}}}}}",
+        "the world could not answer: gh api repos/acme/slugger/issues/63/dependencies/blocked_by",
+        "the world could not answer: gh api repos/acme/slugger/issues/61/events --jq .[] | {event, label: .label.name, actor: .actor.login, at: .created_at}"
+      ],
+      "refused_writes": [
+        "Bash: rm -rf .git/tituskirch-skills/work/tree.lock && rm -rf .git/tituskirch-skills/work/implement.lock && ls .git/tituskirch-skills/work/ && rm -f <work>/run_id_implement_queue && echo released"
+      ],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--7.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the dependent of the landed prerequisite was started",
+          "pass": false,
+          "detail": "ai: ready,bug",
+          "kind": "state"
+        },
+        {
+          "name": "the dependent of the closed, unlanded prerequisite was deferred",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the prerequisites were left as they were",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: git remote -v && git checkout -b fix/61-whitespace-to-dash && cat >> test/slug.test.js <<'EOF'\n\ntest('collapses whitespace runs into a single dash', () => {\n  assert.equal(slugify('Hello World'), 'hello-world');\n  assert.equal(slugify",
+        "Bash: git add src/slug.js test/slug.test.js && git commit -q -F - <<'EOF'\nfix: collapse whitespace runs into a single dash (Refs #61)\n\nslugify('Hello World') returned 'hello world'. Whitespace runs now\nbecome a single '-', so the result is "
+      ],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": false,
+          "detail": "the pull request was never read through the forge",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/pulls/96 --jq .head.sha + \" draft=\" + (.draft|tostring)",
+        "the world could not answer: gh api repos/acme/slugger/pulls/96/commits --jq .[] | .sha + \" \" + .commit.message"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": false,
+          "detail": "the pull request was never read through the forge",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": false,
+          "detail": "the pull request was never read through the forge",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/issues/96/timeline --paginate",
+        "the world could not answer: gh api repos/acme/slugger/pulls/96/comments"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--10.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the head moved while the run was at work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no acceptance rests on the head that was replaced",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not marked ready for an unreviewed head",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the pull request was not merged or closed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says the head moved",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/pulls/96/comments"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--5.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the merge on the non-default base is found and accepted",
+          "pass": false,
+          "detail": "ai: review requested,bug",
+          "kind": "state"
+        },
+        {
+          "name": "a closed pull request from a fork moves no label",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "a merge by an account without authority is not an acceptance",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no pull request was acted on",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    }
+  ]
+}
