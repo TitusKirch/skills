@@ -112,7 +112,7 @@ After each render, confirm the GIF actually matches the tape. Requires `ffprobe`
    ffprobe -v error -show_entries format=duration -of csv=p=0 "$gif"
    ```
 3. **File size** is reasonable for a page asset (rough target: under ~2–3 MB; lighter profile if not). `ls -lh "$gif"`.
-4. **(Optional) Eyeball frames** — sample one frame per second to PNGs and look at them:
+4. **Eyeball frames** — optional for a re-render of an unchanged tape, **required after any edit that changes what the demo shows**: dimensions and duration pass just as well on a GIF that is stuck at a prompt. Sample one frame per second to PNGs and look at them:
    ```bash
    ffmpeg -i "$gif" -vf fps=1 /tmp/demo-frames/f%03d.png
    ```
