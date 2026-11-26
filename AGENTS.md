@@ -25,7 +25,7 @@ Files named here are the source of truth — read them, don't trust a summary.
 
 ## Tooling traps
 
-- **pnpm only** (`packageManagerStrict`); every pnpm setting lives in `pnpm-workspace.yaml` — an `.npmrc` setting other than auth/registry is silently ignored.
+- **pnpm only** — `packageManager` in `package.json` pins it; every pnpm setting lives in `pnpm-workspace.yaml` — an `.npmrc` setting other than auth/registry is silently ignored.
 - **A release-age gate** (`minimumReleaseAge`) withholds fresh releases, and `taze` reports them as "up to date". `oxlint`/`oxfmt` are pinned exactly and need `taze … -l`; never `latest`.
 - **oxfmt formats Markdown, JSON and YAML too.**
 - **`scripts/toolchain-versions.json` owns the OpenCode pin**; read it, don't copy the literal.

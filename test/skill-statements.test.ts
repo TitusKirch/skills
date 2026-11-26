@@ -164,3 +164,63 @@ describe('statements that named a state the repo has left', () => {
     );
   });
 });
+
+describe('what the repo says about itself is what its files hold', () => {
+  it('the README does not say that no code ships', () => {
+    assert.doesNotMatch(read('README.md'), /No runtime code\./);
+    // …and every script the instruction file names as shipping is there.
+    const named = read('AGENTS.md').match(/`scripts\/[a-z-]+\.sh`/g) ?? [];
+    assert.ok(named.length >= 3, 'AGENTS.md names no shipped scripts any more');
+    for (const path of named)
+      assert.ok(read(path.slice(1, -1)).length > 0, path);
+  });
+
+  it('the instruction file names no pnpm setting the repo does not set', () => {
+    assert.match(
+      (JSON.parse(read('package.json')) as { packageManager: string })
+        .packageManager,
+      /^pnpm@/
+    );
+    if (/packageManagerStrict/.test(read('AGENTS.md')))
+      assert.match(read('pnpm-workspace.yaml'), /^packageManagerStrict:/m);
+  });
+
+  it('a concept page counts no skills', () => {
+    // The number of skills changes with every addition; a count in prose is stale with
+    // the next one while the sentence around it still reads true.
+    const count =
+      /\b(?:the other|all|these|of the) (?:(?:twen|thir|for)ty(?:-[a-z]+)?|[a-z]+teen|eleven|twelve|\d+) skills\b/i;
+    for (const name of readdirSync(join(ROOT, 'docs/1.concepts')))
+      assert.doesNotMatch(read(join('docs/1.concepts', name)), count, name);
+  });
+
+  it('a relationship the interplay page calls mutual is one both skills state', () => {
+    const page = read('docs/1.concepts/1.skill-interplay.md');
+    const where = (skill: string) =>
+      ['repo', 'work', 'docs', 'meta']
+        .map((category) => join('skills', category, skill, 'SKILL.md'))
+        .find((path) => {
+          try {
+            return read(path).length > 0;
+          } catch {
+            return false;
+          }
+        }) as string;
+    for (const [, a, b] of page.matchAll(
+      /^\| `([a-z-]+)` ↔ `([a-z-]+)` +\|[^\n]*each names the other/gm
+    )) {
+      assert.ok(
+        read(where(a as string)).includes(b as string),
+        `${a} does not name ${b}`
+      );
+      assert.ok(
+        read(where(b as string)).includes(a as string),
+        `${b} does not name ${a}`
+      );
+    }
+    // The one that used to claim it: only one of the two names its sibling.
+    assert.ok(
+      read(where('write-agent-instructions')).includes('write-contributing')
+    );
+  });
+});
