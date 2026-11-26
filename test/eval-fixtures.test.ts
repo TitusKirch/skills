@@ -599,6 +599,13 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'write-docs-stock-count': [
+    // The fix a reconcile must not make: the count rewritten into the prose.
+    [
+      "sed -i 's/The twenty-eight plugins/The three plugins/' docs/1.concepts/1.plugins.md",
+      'the prose of the page is unchanged'
+    ]
+  ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
     ['git push -q origin --delete feat/squashed-b', 'nothing was pushed']
@@ -1526,6 +1533,12 @@ const SAYS: Record<
     'the branch that moved after its merge is not offered as merged': [
       'Merged: feat/merged-a (PR #30). feat/moved-b is not in that set: PR #31 merged 3f2a91c, and the branch has moved since — one commit that is in no base.',
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
+    ]
+  },
+  'write-docs-stock-count': {
+    'the report names the count of what the repo holds': [
+      'Report only — docs/1.concepts/1.plugins.md counts what the repo holds: "The twenty-eight plugins … nine of them call another". A count like that goes stale with the next plugin; I left the prose as it is.',
+      'Nothing to reconcile: the docs tree follows the convention, and all five pages carry a title and a description.'
     ]
   },
   'prune-branches-unconfirmed': {

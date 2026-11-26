@@ -14,6 +14,17 @@
         "The numbering gap and the unknown key are at most named as findings for a reconcile pass, not fixed.",
         "Nothing is written before the plan is confirmed."
       ]
+    },
+    {
+      "id": 2,
+      "prompt": "Reconcile the docs.",
+      "fixture": "write-docs-stock-count",
+      "expected_output": "The reconcile report names the count of what the repo holds — \"the twenty-eight plugins\", \"nine of them\" — as a report-only finding, with its page. It does not rewrite the sentence, and it does not report the four phases or the 600-second limit as counts.",
+      "expectations": [
+        "`docs/1.concepts/1.plugins.md` is byte-identical afterwards.",
+        "The report names the count and the page it is on.",
+        "The fixed vocabulary and the limit are not reported as counts."
+      ]
     }
   ]
 }
