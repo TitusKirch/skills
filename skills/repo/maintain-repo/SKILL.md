@@ -36,47 +36,63 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 **Upkeep reconciles what exists; it starts nothing.** A missing config, instruction file, guide, README or docs tree is not created — the report names it, with the skill that scaffolds it ([step catalogue](REFERENCE.md#step-catalogue)). A request may widen that ("and set up what is missing"); then that step's skill scaffolds, on its own plan.
 
-**A request narrows the pass, never a step.** "Only the dependencies", "without the docs" picks steps. What a step does inside is its skill's to decide: this skill passes on the request in the table and nothing more — no range, no scope, no answer to a confirmation.
+**A request picks steps, and a limit it states goes with the step.** "Only the dependencies", "without the docs" picks steps. "Only the patch updates", "merge nothing" is a limit: it is passed on to the step's skill **as it was said**, and it holds against whatever the config would otherwise let that skill do — the narrower of the two wins. The pass invents no limit of its own and answers no confirmation. A limit a step's skill cannot take → ask, or skip the step and say so; never drop the limit and run the step.
 
 ## Workflow
 
 ### 1. Preflight — read-only
 
 - **Resolve the config** and the branch the pass runs on: `pr.base`, else **ask**, naming the remote's branches. Never the branch the session happens to be on ([REFERENCE.md](REFERENCE.md#preflight)).
-- **The tree is clean.** Anything modified or untracked → **stop** and name the files. Never stash them, never commit them along: the pass tells a step's changes from the tree's by starting clean.
-- **The branch is level with its remote.** Behind → pulling is the plan's first action. Ahead → step 1 is skipped, because a merge on the forge would diverge the branch. Diverged → stop.
-- **The gate is known** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)). None declared is a finding the plan states, never a pass.
-- **Which steps can run** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)).
+- **The tree is clean — untracked files included, asked for by name.** Anything modified or untracked → **stop** and name the files. A repo that sets `status.showUntrackedFiles=no` shows none unless the read asks for them, and a file nobody saw ends up in a step's commit. Never stash them, never commit them along: the pass tells a step's changes from the tree's by starting clean.
+- **The base is level with its remote — the base, not the branch the session is on.** Measured on the local base against the remote's ([recipe](REFERENCE.md#preflight)). Behind → pulling is the plan's first action. Ahead → step 1 is skipped, because a merge on the forge would diverge the branch. Diverged → stop. **Could not be measured** — no local base, no upstream, a fetch that failed — is **unknown**, said as that: step 1 does not run on a base nobody could place.
+- **The gate is known, and it can run here** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)), and a runner to run it in. None declared is a finding the plan states, never a pass. **No runner can be made** → the plan says **gate unavailable**, with the missing capability, before anything is confirmed: no step that changes the tree could be committed.
+- **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). For step 4 that includes **which job** it will be: an `AGENTS.md` is reconciled; a `CLAUDE.md` alone is **migrated**, which writes a new file and may remove or reduce the old one.
+- **Who commits** — whether `atomic-commit` is installed. Without it the pass ends after its first changing step.
 
 ### 2. Plan the pass
 
-Show the branch and its state, the gate command, and every step as **runs** or **skipped** with its reason. One confirmation starts the pass. **It confirms no step's own plan** — each skill still shows its own and waits.
+Show the branch and its state — or that it is **only known locally**, where nothing was fetched — the gate command and whether it can run, and every step as **runs** or **skipped** with its reason. Then, said outright:
+
+- **What happens without another yes.** Per step, what the effective config lets its skill do on its own: with `mergeDeps.merge` set, step 1 **merges on the forge** what clears its assessment, and asks again only where `mergeDeps.confirm` says so. A limit of this request is shown beside it, and is the one that holds.
+- **What this confirmation covers.** The steps, and **the commit after each step whose gate is green**. It covers no skill's own plan — each still shows its own and waits wherever its own rules make it wait.
+- **Where the commits go.** The local base branch, unpushed. Where that branch takes no direct push, the way on is the user's: branch off and open a pull request — said here, not found out afterwards.
+- **Where the pass can first stop** — the first step that changes the tree with no skill to commit it, or with no gate to check it.
+
+One confirmation starts the pass.
 
 **Plan-only triggers** — "just show me", "dry run", "plan only", "nur den Plan", "nichts ausführen": print the pass plan, run no step.
 
 ### 3. Run the steps, one at a time
 
+**Measure the base again immediately before step 1** — the plan was confirmed against a state that may have moved, and after a switch to the base it is the first time it can be measured there at all.
+
 For each step that runs:
 
-1. **Call the skill** with the request from the table. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined** and the pass moves on.
-2. **Tree changed → run the gate.** Skip it only where the step's skill ran the same gate on this final tree and reported green. After step 1 merged anything, pull first, then run it: each request was verified on its own head, not all of them together.
-3. **Green → commit the step** through `atomic-commit`, on its own plan. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
-4. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report.
+1. **Call the skill** with the request from the table and any limit of this request, **as its caller**: under a pass, a step's skill writes and **does not commit** — not through `atomic-commit` and not by itself where that is missing. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined**; a declined step that left nothing in the tree lets the pass move on.
+2. **Tree changed → run the gate, in a runner** — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
+3. **Green → commit the step**, once, through `atomic-commit` under the pass's confirmation. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
+4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
+5. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report.
+
+**Step 1 is the one step that changes the forge, not the tree.** Under the pass `merge-deps` takes only the requests whose base is the pass's branch; a request into another branch **stays where it is** and is named in the report — a run of `merge-deps` on its own is what takes it. After a merge: pull, then run the gate on the base — each request was verified on its own head, not all of them together.
 
 ### 4. Stop — and leave it readable
 
-| Happens                                                                  | Then                                                                                                     |
-| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
-| **The gate is red** after a step                                         | Stop. The step's changes stay in the tree, uncommitted. Never commit over red, never revert to get green |
-| A step leaves something it cannot finish — a conflict, a half-run update | Stop. Say what state the tree is in                                                                      |
-| A step's plan is declined                                                | Not a stop — the next step runs                                                                          |
-| A skill reports itself switched off for this repo                        | **skipped — switched off**; the next step runs                                                           |
+| Happens                                                                        | Then                                                                                                                                       |
+| :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| **The gate is red** after a step that changed the tree                         | Stop. The step's changes stay in the tree, uncommitted. Never commit over red, never revert to get green                                   |
+| **The gate is red after step 1 merged**                                        | Stop. Nothing is "uncommitted": the merges are **on the forge**, and the base there is red. Say which requests landed, and on which branch |
+| **The gate is unavailable** — no runner, a missing input, another toolchain    | Stop: **gate unavailable**, with the reason. The changes stay in the tree, uncommitted; the gate is not run on the host instead            |
+| A commit was declined, failed, took part of the changes, or was not the pass's | Stop. Say what is committed and what is still in the tree                                                                                  |
+| A step leaves something it cannot finish — a conflict, a half-run update       | Stop. Say what state the tree is in                                                                                                        |
+| A step's plan is declined, and nothing was changed                             | Not a stop — the next step runs                                                                                                            |
+| A skill reports itself switched off for this repo                              | **skipped — switched off**; the next step runs                                                                                             |
 
 A stopped pass runs no later step: each one would build on a tree nobody has checked.
 
 ### 5. Report
 
-One report over the whole pass, led by its result ([shape](REFERENCE.md#the-report)): per step what it changed and in which commits; what was skipped, declined or stopped, and why; what a skill held back; what is missing and which skill scaffolds it; and how many commits the branch is ahead of its remote. **Nothing was pushed** — say so.
+One report over the whole pass, led by its result ([shape](REFERENCE.md#the-report)): per step what it changed and in which commits; what was skipped, declined or stopped, and why; what a skill held back — step 1's requests into another branch among them; what is missing and which skill scaffolds it; and how many commits the branch is ahead of its remote. **Nothing was pushed** — say so.
 
 <skills-plan>
 
@@ -121,8 +137,10 @@ skill fixes the same opening for the summaries it writes on request.
 
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one.
-- **A step's confirmation is the human's.** Never answer it, never narrow or widen what a skill decides.
-- **Never push, never open a pull request.** A merge happens only inside `merge-deps`, on its own confirmations. Where the branch takes no direct push, branching off before pushing is the user's step — the commits are the same.
+- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A limit the request states is the exception in one direction only: it narrows.
+- **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
+- **No gate, no commit.** Red stops the pass; unavailable stops it too, and is never answered by running the checks on the host.
+- **Never push, never open a pull request.** A merge happens only inside `merge-deps`, by its own rules — which, where the repo opted in, means without another yes; the plan says so before it starts. Where the branch takes no direct push, branching off before pushing is the user's step — the commits are the same.
 - **Never stash, reset, force or bypass a hook** to keep a pass moving. A pass that cannot go on cleanly stops.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 

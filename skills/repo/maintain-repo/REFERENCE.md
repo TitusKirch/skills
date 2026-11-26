@@ -20,6 +20,10 @@ One row per step. **Signal** is what has to exist for the step to run under the 
 
 **Step 6 is the one step with two skills.** `compact-readme` works on a README that exists; a missing one is `write-readme`'s, and only on a widened request. A pass never runs both on the same README.
 
+**Step 4 is not always a reconcile, and the plan says which it is.** With an `AGENTS.md` the step reconciles and cuts. With **only another client's file** — a `CLAUDE.md` and no `AGENTS.md` — the one job `write-agent-instructions` has is to **migrate**: it writes a new `AGENTS.md` and removes or reduces the old file. That is still upkeep of what exists, but it creates a file and may delete one, so the pass plan names it as a migration instead of "runs".
+
+**Step 1 takes the requests into the pass's branch, and no others.** `merge-deps` reads the base per request, and a bot's queue is routinely mixed — security updates target the default branch whatever the rest targets. The pass pulls and checks **one** branch. A request into another one would land where the pass never looks, so under the pass it is **held**: left exactly as it is, and named in the report with its target. A run of `merge-deps` on its own takes it.
+
 **Why step 1 is skipped on a branch that is ahead.** `merge-deps` merges on the forge, into the branch the bot targeted. With unpushed local commits, that merge and the local branch diverge, and the pull after it is no longer a fast-forward. The report says the step was skipped for that reason, and that pushing first clears it.
 
 ## Preflight
@@ -32,20 +36,32 @@ All reads, except the fetch, which only updates the remote-tracking refs.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 # Unset → ask, and name what the remote has; do not pick.
 git rev-parse --verify --quiet "refs/remotes/origin/$base" >/dev/null || echo "no origin/$base"
+git rev-parse --verify --quiet "refs/heads/$base" >/dev/null || echo "no local $base"
 
-# The tree is clean: this prints nothing.
-git status --porcelain
+# The tree is clean: this prints nothing. Untracked files are asked for BY NAME — a repo
+# with status.showUntrackedFiles=no shows none otherwise, and a clean-looking tree with
+# three new files in it is not clean.
+git status --porcelain --untracked-files=all
 
 # The session is on that branch.
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$base" ] || echo "not on $base"
 
-# Level with the remote. Prints "<behind> <ahead>".
-git fetch origin "$base"
-git rev-list --left-right --count "origin/$base...HEAD"
+# Bring the remote's side up to date. A fetch that fails is not "level": it is unknown.
+git fetch origin "$base" || echo "fetch failed — the state of origin/$base is only known as of the last fetch"
 
-# After a step: the commits it added, for the record.
-before=$(git rev-parse HEAD)   # taken before the step
-git log --oneline "$before..HEAD"
+# Level with the remote — THE BASE, not the branch the session is on. "<behind> <ahead>".
+# On another branch `origin/<base>...HEAD` measures that branch, and reads "0 1" where the
+# base itself is level.
+git rev-list --left-right --count "refs/remotes/origin/$base...refs/heads/$base"
+# On the base branch, where it tracks origin/<base>, the same question has a fixed spelling:
+git rev-list --left-right --count @{upstream}...HEAD
+
+# After a step: every commit ahead of the upstream, for the record.
+git log --oneline @{upstream}..HEAD
+
+# Can the gate run here? One call of the runner with a command that does nothing: exit 0 says
+# a boundary can be made, exit 3 says it cannot, and its record says why.
+sh "$skill/templates/verify-run.sh" --tree -- true
 ```
 
 | `behind` | `ahead` | The pass                                                                  |
@@ -54,25 +70,36 @@ git log --oneline "$before..HEAD"
 | > 0      | 0       | Pulls first, fast-forward only, as the plan's first action                |
 | 0        | > 0     | Runs without step 1; the report says pushing first would have included it |
 | > 0      | > 0     | **Stops** — reconciling a diverged branch is a decision, not upkeep       |
+| unknown  | unknown | Runs without step 1, and says the base could not be placed                |
+
+**Unknown is its own row.** No local base branch, no `origin/<base>`, a base that tracks nothing, a fetch that failed: the distance cannot be stated, and the plan says **unknown** rather than a pair of zeros. Step 1 merges on the forge into a branch whose relation to the local one is exactly what could not be read, so it does not run.
+
+**A preview fetches nothing unless it says so.** The fetch updates remote-tracking refs — harmless, and still a change to the checkout. A plan-only run either shows the fetch as its one action or measures against the refs as they are and marks the state **only known locally, as of the last fetch**.
+
+**The base is measured again immediately before step 1**, on the base: the plan may be minutes old, and where its first action was a switch or a pull the earlier numbers were another branch's.
 
 **Not on the base branch** → the plan's first action is switching to it, which the clean tree makes safe. **`pr.base` unset** → ask; where the answer should outlive the run, `tituskirch-skills-config` writes it — that is step 3's skill, and its own plan.
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 
+**Between steps the same two reads decide.** After a step's commit: `git status --porcelain --untracked-files=all` prints nothing, and `git log` shows exactly one new commit — the pass's. A leftover file, no commit, or a commit that was not the pass's stops the pass before the next step ([who commits](SKILL.md#3-run-the-steps-one-at-a-time)).
+
 ## Outcomes
 
 One word per step, the same in the plan and in the report:
 
-| Outcome                            | Means                                                                                       |
-| :--------------------------------- | :------------------------------------------------------------------------------------------ |
-| **ran — changed**                  | The skill wrote something, the gate passed, the step is committed                           |
-| **ran — nothing to do**            | The skill found nothing to change, and said so                                              |
-| **declined**                       | The human said no to the skill's plan                                                       |
-| **skipped — not installed**        | The skill is not available in this session                                                  |
-| **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                   |
-| **skipped — switched off**         | The skill reported itself disabled for this repo by the config                              |
-| **skipped — not asked for**        | The request narrowed the pass                                                               |
-| **stopped**                        | The pass ended here: a red gate, an unfinishable state, or no skill to commit the step with |
+| Outcome                            | Means                                                                                                                               |
+| :--------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **ran — changed**                  | The skill wrote something, the gate passed, the step is committed                                                                   |
+| **ran — nothing to do**            | The skill found nothing to change, and said so                                                                                      |
+| **declined**                       | The human said no to the skill's plan                                                                                               |
+| **skipped — not installed**        | The skill is not available in this session                                                                                          |
+| **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                                                           |
+| **skipped — switched off**         | The skill reported itself disabled for this repo by the config                                                                      |
+| **skipped — not asked for**        | The request narrowed the pass                                                                                                       |
+| **stopped**                        | The pass ended here: a red gate, an unfinishable state, a commit that did not come out as one, or no skill to commit the step with  |
+| **stopped — gate unavailable**     | The gate could not be run as required — no runner, a missing input, another toolchain. Not red and not green; nothing was committed |
+| **held — other target**            | Step 1 only: a bot request into another branch than the pass's, left as it is                                                       |
 
 **"Could not run" is never folded into "nothing to do".** A skill that could not reach the forge, read a registry or find its tool reports that itself; the pass repeats it under what it could not establish, in the skill's words.
 
@@ -96,7 +123,7 @@ the held major below.
 
 - **A step's own report is not repeated in full** — one line per step, plus what it held, what it could not establish and its gap report. The detail was already shown when the step ran.
 - **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
-- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran.
+- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red — a merge is not a change waiting in the tree.
 
 ## Config
 

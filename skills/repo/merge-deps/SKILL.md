@@ -45,6 +45,8 @@ glab mr list --per-page 100 --output json --author "$bot_login"
 - **Never select by label, title or branch.** The `dependencies` label, a `build(deps)` title and a `renovate/*` branch are settable by anyone; authorship is not. A human's request wearing the `dependencies` label must come back from step 2 empty-handed.
 - **Everything else is invisible** — not merged, not commented on, not closed, not rebased, and **not reported on**. Other automation counts: a rollup or release request authored by another bot is another bot's, and this skill has nothing to say about it either.
 
+**Called by `maintain-repo`, the queue is the pass's branch.** A caller that names the branch it pulls and checks gets only the requests whose base is that branch: every other selected request is listed as **held — other target**, with its base, and is otherwise left exactly as it is — not assessed, not merged, not handed back. A run of this skill on its own takes them. The pass's request can also narrow the mode ("only patch", "merge nothing"): the narrower of that and `mergeDeps.merge` holds.
+
 Nothing selected → say so and **go on to [step 5](#5-security-advisories)**. An empty queue is the normal, healthy result for steps 3 and 4 — and exactly the run in which an advisory with no request behind it would otherwise go unreported.
 
 ### 3. Assess — "green" is a claim you have to earn
