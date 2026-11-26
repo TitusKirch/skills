@@ -33,19 +33,46 @@ ADRs live in **`docs/99.adr/`** — a numbered house section like any other, nev
 - **Re-check before landing** that the id, the file and the index row are each unique — another branch may have landed the same id in the meantime. A collision is resolved on the unlanded side, by taking a fresh id.
 
 ```sh
+# adr-next-id:begin
 log="$(git rev-parse --show-toplevel)/docs/99.adr"
-since=   # the latest commit that added `renumber` rows to the protocol; empty when there is none
+rel=${log#"$(git rev-parse --show-toplevel)/"}
+
+# A renumbering that is written and not committed yet: its rows are in the tree only, or the
+# migration's journal is still there. Every id in history then predates it — count the tree.
+pending=
+if [ -e "$log/migration.tsv.pending" ]; then
+  pending=yes
+elif [ -f "$log/migration.tsv" ] &&
+  [ "$(grep -c '^renumber' "$log/migration.tsv")" != "$(git show "HEAD:$rel/migration.tsv" 2>/dev/null | grep -c '^renumber')" ]; then
+  pending=yes
+fi
+
+since= # the latest commit that added `renumber` rows to the protocol; empty when there is none
 for c in $(git log --all --format=%H -G '^renumber' -- "$log/migration.tsv"); do
-  git show "$c" -- "$log/migration.tsv" | grep -q '^+renumber' && { since=$c; break; }
+  git show "$c" -- "$log/migration.tsv" | grep -q '^+renumber' && {
+    since=$c
+    break
+  }
 done
-ids() { { git log --all --name-only --format= ${since:+"^$since"} -- "$log"; ls "$log"; } | sed -n 's|^.*/||; /^[0-9]\{4\}-.*\.md$/p'; }
+ids() {
+  {
+    [ -n "$pending" ] || git log --all --name-only --format= ${since:+"^$since"} -- "$log"
+    ls "$log"
+  } | sed -n 's|^.*/||; /^[0-9]\{4\}-.*\.md$/p'
+}
 
 max=$(ids | sed 's/-.*//' | sort -n | tail -n 1)
 next=$(printf '%04d' "$(expr "${max:-0}" + 1)")
+echo "next=$next${pending:+ (a renumbering is pending: counted from the tree)}"
+# adr-next-id:end
 
-# before landing: the first lists this record's own file name only, the second exactly one row
+# adr-landing-check:begin
+# Before landing — each of the two prints exactly one line: this record's own file name, and
+# its row in the index. The row is found whatever the link looks like: a relative
+# `(0042-…)`, a file `(0042-….md)` or a route `(/adr/0042-…)`.
 ids | grep "^$next-" | sort -u
-grep "($next-" "$log/index.md"
+grep -E "\]\(([^)]*/)?$next-[^)]*\)" "$log/index.md"
+# adr-landing-check:end
 ```
 
 ### Frontmatter
@@ -76,7 +103,20 @@ Context, decision and consequences are **body sections, not frontmatter** — th
 | `Consequences`            | **yes**      | what becomes easier, what becomes harder, the trade-offs accepted |
 | `Alternatives considered` | **optional** | the options that lost, and why each lost                          |
 
-In that order, the optional one last.
+In that order, the optional one last. **Check it before the draft lands** — the order is the one thing about a record nobody can fix afterwards:
+
+```sh
+# adr-section-order:begin
+# $record — the draft. Prints nothing when its H2s are the contract's, in the contract's order.
+order=$(grep '^## ' "$record" | sed 's/^## //' | tr '\n' '>')
+case "$order" in
+  'Context>Decision>Consequences>' | 'Context>Decision>Consequences>Alternatives considered>') ;;
+  *) echo "sections out of contract: ${order:-none}" ;;
+esac
+# adr-section-order:end
+```
+
+A **landed** record with another order stays as it is: reordering sections is a rewrite, and the log names its known deviations in its index instead.
 
 - **The three required sections are Nygard's** — cite him and no one else. MADR requires a **different** set (`Context and Problem Statement`, `Considered Options`, `Decision Outcome`, with `Consequences` merely optional), so naming it alongside would claim a backing this shape does not have.
 - **`Alternatives considered` is optional on purpose.** The reasoning it holds is what a later reader comes back for, and without a home it ends up buried mid-`Decision` or dropped entirely — but required is the one thing it must not be: the lifecycle below is append-only, so a section made mandatory today could never be added to the records already written, and it would freeze every one of them out of conformance permanently. An ADR whose alternatives are genuinely covered inside `Decision` omits the section rather than padding it.
