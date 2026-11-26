@@ -49,11 +49,15 @@ git status --porcelain --untracked-files=all
 # Bring the remote's side up to date. A fetch that fails is not "level": it is unknown.
 git fetch origin "$base" || echo "fetch failed — the state of origin/$base is only known as of the last fetch"
 
-# Level with the remote — THE BASE, not the branch the session is on. "<behind> <ahead>".
-# On another branch `origin/<base>...HEAD` measures that branch, and reads "0 1" where the
-# base itself is level.
-git rev-list --left-right --count "refs/remotes/origin/$base...refs/heads/$base"
-# On the base branch, where it tracks origin/<base>, the same question has a fixed spelling:
+# Level with the remote — THE BASE, not the branch the session is on. Measured from HEAD on
+# another branch, the answer is that branch's: "0 1" where the base itself is level. This
+# read asks about the base by name, wherever the session is. One line:
+#   "<base> <its upstream> <track>" — track is empty (level), "ahead N", "behind N",
+#   "ahead N, behind M", or "gone" (the upstream ref does not exist).
+# No line → there is no local base. No upstream, another upstream than origin/<base>, or
+# "gone" → the distance cannot be stated.
+git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' "refs/heads/$base"
+# On the base branch the same question has a second spelling. Prints "<behind> <ahead>".
 git rev-list --left-right --count @{upstream}...HEAD
 
 # After a step: every commit ahead of the upstream, for the record.

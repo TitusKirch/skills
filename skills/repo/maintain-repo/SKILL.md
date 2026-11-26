@@ -10,6 +10,7 @@ allowed-tools:
   - Bash(jq:*)
   - Bash(git status:*)
   - Bash(git rev-parse:*)
+  - Bash(git for-each-ref:*)
   - Bash(git rev-list:*)
   - Bash(git log:*)
 ---
