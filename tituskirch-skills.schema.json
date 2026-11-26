@@ -402,6 +402,11 @@
           "default": 5,
           "description": "Max PRs merged per run. Default: 5."
         },
+        "zeroMinorIsMajor": {
+          "type": "boolean",
+          "default": false,
+          "description": "Tier a minor bump of a 0.x version (0.3.1 → 0.4.0) as a major. Semver lets a 0.x minor break; many projects do not use it that way, so the default leaves it a minor. Default: false."
+        },
         "gitlab": {
           "type": "object",
           "additionalProperties": false,

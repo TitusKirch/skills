@@ -8,7 +8,13 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -649,5 +655,80 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
       );
       assert.ok(read.text.length > 20, fixture);
     }
+  });
+});
+
+// `glab api` filters nothing by itself: 1.111.0 has `--output` and no `--jq`, and a recipe
+// that passes one ends in an error where its `gh` twin prints a value. No model noticed —
+// the call fails, the comparison built on it compares an empty string. So no recipe may
+// print the flag, and where the CLI is installed its own help is asked.
+describe('GitLab recipes use what the CLI has', () => {
+  const docs = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? entry.name === 'evals'
+          ? []
+          : docs(join(dir, entry.name))
+        : entry.name.endsWith('.md')
+          ? [join(dir, entry.name)]
+          : []
+    );
+
+  it('no skill prints `glab api … --jq`', () => {
+    const offenders = docs(join(ROOT, 'skills')).flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .map((line, at) => [line, at + 1] as const)
+        .filter(([line]) => /glab api\b[^|`\n]*\s(--jq|-q)\b/.test(line))
+        .map(([, at]) => `${file.slice(ROOT.length + 1)}:${at}`)
+    );
+    assert.deepEqual(offenders, []);
+  });
+
+  const glab = spawnSync('glab', ['api', '--help'], { encoding: 'utf8' });
+  it(
+    'the installed CLI still has no such flag — and if it grows one, this says so',
+    { skip: glab.status !== 0 && 'glab is not installed' },
+    () => {
+      const help = glab.stdout + glab.stderr;
+      assert.match(help, /--output/);
+      assert.doesNotMatch(
+        help,
+        /--jq\b/,
+        'glab api has a --jq now: the recipes may go back to it, and this test with them'
+      );
+    }
+  );
+
+  it('a failed read stops the recipe that compares the author', () => {
+    const reference = readFileSync(
+      join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
+      'utf8'
+    );
+    const recipe =
+      /mr=\$\(glab api "projects\/:id\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
+        reference
+      )?.[0];
+    assert.ok(recipe, 'the authorship recipe changed shape');
+    const run = (answer: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'glab-read-'));
+      try {
+        writeFileSync(join(dir, 'glab'), `#!/bin/sh\n${answer}\n`, {
+          mode: 0o755
+        });
+        return spawnSync('sh', ['-c', `n=7; bot_id=4242\n${recipe}`], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    assert.equal(run(`echo '{"author":{"id":4242}}'`).status, 0);
+    assert.equal(run(`echo '{"author":{"id":7}}'`).status, 1);
+    // The read fails: the recipe stops with its own message, not with a comparison of nothing.
+    const failed = run('echo "401 Unauthorized" >&2; exit 1');
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /could not read !7/);
   });
 });

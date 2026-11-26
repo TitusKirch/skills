@@ -72,7 +72,7 @@ Show: title · `base ← head` · the forge and, when it is not the forge's publ
 
 - **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen"): print the exact create/edit command for the resolved forge and stop.
 - **No existing one** → after confirmation: `gh pr create --base <base> --head <branch> --title … --body-file …`, or `glab mr create --target-branch <base> --source-branch <branch> --title … --description …`. **Ready by default**; `--draft` only if asked.
-- **An open one you opened** (author == `gh api user --jq .login` / `glab api user --jq .username`) → offer to **update its body**: `gh pr edit <n> --body-file …` or `glab mr update <iid> --description …`. Don't change its title, base, or draft state unless asked.
+- **An open one you opened** (author == `gh api user --jq .login` / `glab api user | jq -r .username`) → offer to **update its body**: `gh pr edit <n> --body-file …` or `glab mr update <iid> --description …`. Don't change its title, base, or draft state unless asked.
 - **One opened by anyone else or by automation** (e.g. a `dev → main` rollup) → **leave it untouched**. Report its number and author, then stop.
 
 <skills-plan>

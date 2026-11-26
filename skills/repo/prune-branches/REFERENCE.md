@@ -170,7 +170,7 @@ Six sources, all applied, every run. A branch matching any of them is removed fr
 | Forge default branch    | `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`                   | `glab repo view --output json \| jq -r .default_branch`                                     |
 | Integration branch      | `pr.base`, else the default branch                                                   | same                                                                                        |
 | Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too      | same                                                                                        |
-| Forge branch protection | `gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name'`   | `glab api --paginate "projects/:id/protected_branches" --jq '.[].name'`                     |
+| Forge branch protection | `gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name'`   | `glab api --paginate "projects/:id/protected_branches" \| jq -r '.[].name'`                 |
 | Open requests' heads    | `gh pr list --state open --limit 1000 --json headRefName --jq '.[].headRefName'`     | `glab mr list --per-page 100 --output json \| jq -r '.[].source_branch'` (follow the pages) |
 | Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next` | same                                                                                        |
 

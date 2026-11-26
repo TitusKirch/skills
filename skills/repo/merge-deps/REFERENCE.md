@@ -20,15 +20,16 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 }
 ```
 
-| Key                    | Effect                                                                                                                                 |
-| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `forge` _(root)_       | Forge, a shared root key read by all forge-aware skills — `github` or `gitlab`. Default: `github`.                                     |
-| `forgeHost` _(root)_   | The host that forge lives on; absent → derived ([The forge and its host](#the-forge-and-its-host)).                                    |
-| `mergeDeps.merge`      | Ceiling on what may be merged — see [Merge modes](#merge-modes). Default: `false`.                                                     |
-| `mergeDeps.confirm`    | Which opted-in merges still wait for a human — see [Confirmation](#confirmation). Default: `"major"`.                                  |
-| `mergeDeps.verify`     | A **different** command to run against the request's own head — not a place for an install. Default: the root `verify`, else detected. |
-| `mergeDeps.cap`        | Max requests merged per run. Default: 5.                                                                                               |
-| `mergeDeps.gitlab.bot` | `{id, login}` — the **one** account whose MRs are this repo's queue. **Required on GitLab**, no default ([why](#the-queues-author)).   |
+| Key                          | Effect                                                                                                                                 |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| `forge` _(root)_             | Forge, a shared root key read by all forge-aware skills — `github` or `gitlab`. Default: `github`.                                     |
+| `forgeHost` _(root)_         | The host that forge lives on; absent → derived ([The forge and its host](#the-forge-and-its-host)).                                    |
+| `mergeDeps.merge`            | Ceiling on what may be merged — see [Merge modes](#merge-modes). Default: `false`.                                                     |
+| `mergeDeps.confirm`          | Which opted-in merges still wait for a human — see [Confirmation](#confirmation). Default: `"major"`.                                  |
+| `mergeDeps.verify`           | A **different** command to run against the request's own head — not a place for an install. Default: the root `verify`, else detected. |
+| `mergeDeps.cap`              | Max requests merged per run. Default: 5.                                                                                               |
+| `mergeDeps.zeroMinorIsMajor` | Tier a minor bump of a `0.x` version as a major ([reading the bump level](#reading-the-bump-level)). Default: `false`.                 |
+| `mergeDeps.gitlab.bot`       | `{id, login}` — the **one** account whose MRs are this repo's queue. **Required on GitLab**, no default ([why](#the-queues-author)).   |
 
 Also reads the shared root `language` (report wording).
 
@@ -413,7 +414,7 @@ This is why [assessment](#assessment-checklist) resolves checks **per PR against
 
 > A workflow gated on `on.pull_request.branches: [main]` runs for the security PR and **not** for the version PR. Two PRs from the same bot, one verified by CI and one not verified at all — and the unverified one shows a check list that is merely _shorter_, not obviously empty. That is the trap.
 
-**Corollary worth reporting:** a repo whose version updates land on a base its checks ignore has a **CI gap**, not a skill problem. The skill compensates with `mergeDeps.verify`; it should still [name the gap](SKILL.md#6-report), because extending the workflow to that base is the real fix.
+**Corollary worth reporting:** a repo whose version updates land on a base its checks ignore has a **CI gap**, not a skill problem. `mergeDeps.verify` still runs there and its verdict is reported — but it is this run's own verdict and does **not** stand in for the checks that never ran: the request is held as `unknown`, and the report [names the gap](SKILL.md#6-report). Extending the workflow to that base is the fix.
 
 **On GitLab the split has a different cause and the same rule.** Renovate has no security-versus-version base divide — `vulnerabilityAlerts` MRs go to the same base as everything else — but `baseBranches` lets a repo point Renovate at several branches at once, and a queue spread across them looks identical from the outside. So the rule does not change: **read `target_branch` per MR**, never once per run.
 
@@ -497,7 +498,14 @@ methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
 # $assessed_head is the full SHA recorded by this run's successful assessment.
 test -n "$assessed_head" || exit 1
 gh pr merge "$n" --squash --delete-branch --match-head-commit "$assessed_head"
+
+# What the command said is not what happened: a merge queue takes the request and returns
+# success, and so does an armed auto-merge. Read the state back.
+gh pr view "$n" --json state,mergedAt,mergeCommit,mergeStateStatus
+# state == "MERGED" with a mergeCommit → merged. Still "OPEN" → QUEUED: report it as that.
 ```
+
+**A head behind its base** — `mergeStateStatus: "BEHIND"` — is not merged at all: the gate ran on a tree the merge would not produce. Hand it back with the rebase comment below and assess the head that comes of it.
 
 `rules/branches/<branch>` returns the **effective** rules for that branch, every applicable ruleset already resolved — the same read `release` performs, and the reason neither skill carries a hardcoded method. Read it **per PR**: [the queue is mixed across bases](#the-two-bases), and `allowed_merge_methods` binds a branch.
 
@@ -534,7 +542,10 @@ glab mr list --per-page 100 --output json --author "$bot_login" \
 **Re-assert authorship** before touching any MR — on the **id**, which is what the narrowing above did not prove:
 
 ```bash
-test "$(glab api "projects/:id/merge_requests/$n" --jq '.author.id')" = "$bot_id"
+# `glab api` has no `--jq`: its output goes through `jq`. Read first and filter second, so a
+# read that failed stops here instead of feeding an empty string into the comparison.
+mr=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
+test "$(printf '%s' "$mr" | jq -r '.author.id')" = "$bot_id"
 ```
 
 > **A username that disagrees with its id is the rename signal.** Report it and leave the MR alone — do not fall back to matching the login, and do not assume the id moved.
@@ -542,7 +553,7 @@ test "$(glab api "projects/:id/merge_requests/$n" --jq '.author.id')" = "$bot_id
 **Which checks does this base even trigger?** GitLab's answer is per-job `rules:`, not a single trigger block:
 
 ```bash
-glab api "projects/:id/merge_requests/$n" --jq '.target_branch'
+printf '%s' "$mr" | jq -r '.target_branch'   # $mr: the MR as read above
 grep -nE 'merge_request_event|CI_MERGE_REQUEST_TARGET_BRANCH_NAME|^ *only:|^ *except:' .gitlab-ci.yml
 glab api "projects/:id/merge_requests/$n/pipelines"   # empty list → no pipeline ran
 ```
@@ -559,13 +570,20 @@ git fetch origin "refs/merge-requests/$n/head" \
 **Merge — with the method the _project_ allows.** GitLab binds the method to the project, not to the target branch, so this is one read per run rather than one per request:
 
 ```bash
-glab api "projects/:id" --jq '{merge_method, squash_option, remove_source_branch_after_merge}'
+project=$(glab api "projects/:id") || { echo "could not read the project" >&2; exit 1; }
+printf '%s' "$project" | jq '{merge_method, squash_option, remove_source_branch_after_merge}'
 # merge_method: "merge" → merge commit · "rebase_merge" → semi-linear · "ff" → head must already fast-forward
 # squash_option: "always"/"default_on" → --squash · "never" → never pass it · "default_off" → caller's choice
 
 # Restore the assessed SHA from this run's record, never from the MR's current head.
 test -n "$assessed_head" || exit 1
-glab mr merge "$n" --squash --remove-source-branch --yes --sha "$assessed_head"
+# `glab mr merge` sets AUTO-MERGE by default: it returns success and merges later, or never.
+# This skill merges now or not at all.
+glab mr merge "$n" --auto-merge=false --squash --remove-source-branch --yes --sha "$assessed_head"
+
+# …and what the command said is not what happened. Read the state back.
+after=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n after the merge" >&2; exit 1; }
+printf '%s' "$after" | jq '{state, merge_commit_sha, merged_at}'   # only state == "merged" is a merge
 ```
 
 - **`ff` is the one that bites.** A fast-forward-only project **rejects** a merge commit, so an MR behind its target has to be rebased before it can land at all — hand it back ([below](#cascading-rebase)), then assess the resulting head from scratch. Do not use merge-time `--rebase`: rebasing changes the commit that the gate and approval covered.
@@ -575,7 +593,8 @@ glab mr merge "$n" --squash --remove-source-branch --yes --sha "$assessed_head"
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 
 ```bash
-body=$(glab api "projects/:id/merge_requests/$n" --jq '.description')
+mr=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
+body=$(printf '%s' "$mr" | jq -r '.description')
 glab mr update "$n" --description "$(printf '%s' "$body" \
   | sed 's/- \[ \] <!-- rebase-check -->/- [x] <!-- rebase-check -->/')"
 ```
@@ -597,17 +616,48 @@ glab api --method POST graphql -f query='
 
 ## Reading the bump level
 
-The tier a request lands in — patch / minor / grouped / major — is read from the **bot's own artifacts**, and the two bots write different ones. The rule over both is unchanged and is the one that matters: **cannot be determined with confidence → hold.** A guessed bump level is the input to every other decision in this skill.
+The tier a request lands in — patch / minor / grouped / major — is **established from what the assessed head changes**. What the bot writes about its request is a claim: it says where to look and what to expect, and the diff has to bear it out. The rule over both is unchanged and is the one that matters: **cannot be determined with confidence → hold.** A guessed bump level is the input to every other decision in this skill.
 
-|                        | **Dependabot (GitHub)**                       | **Renovate (GitLab)**                                                 |
-| :--------------------- | :-------------------------------------------- | :-------------------------------------------------------------------- |
-| Where the versions are | the `Updates X from A to B` lines in the body | the body's update table — a `Change` column of `A -> B` per row       |
-| Where the group is     | the group name in the head branch             | the head branch (`renovate/<groupSlug>`), and the group's own heading |
-| Grouping               | opt-in, declared in `.github/dependabot.yml`  | broad and freely configurable — the presets group whole ecosystems    |
+|                    | **Dependabot (GitHub)**                                                              | **Renovate (GitLab)**                                                 |
+| :----------------- | :----------------------------------------------------------------------------------- | :-------------------------------------------------------------------- |
+| Where the claim is | the `Updates X from A to B` lines in the body                                        | the body's update table — a `Change` column of `A -> B` per row       |
+| Where the group is | the group name in the head branch                                                    | the head branch (`renovate/<groupSlug>`), and the group's own heading |
+| Grouping           | opt-in, declared in `.github/dependabot.yml`                                         | broad and freely configurable — the presets group whole ecosystems    |
+| Where the truth is | the diff of manifests and lockfiles between the base and the assessed head — on both |                                                                       |
 
-**On Renovate the group is the sharp edge, not the format.** Dependabot's `groups` are something a repo writes down, so a grouped PR is minor+patch by construction. Renovate's presets group far more aggressively — a single MR routinely carries a whole ecosystem — so **a grouped MR is not a low-risk tier by virtue of being grouped.** Hence the rule the tier read needs stated outright:
+**Read the diff, then the text, then compare.**
 
-> **The highest bump in a request sets the request's tier.** One major among nineteen patches makes it a major, and a major [never auto-merges](#confirmation). This was already true of a Dependabot group and never had to be said, because its groups could not contain one.
+```bash
+# What the assessed head changes against its base, by file. $assessed_head is the recorded SHA.
+git diff --stat "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head"
+
+# The versions that moved, from the manifest — here for a package.json; a lockfile-only
+# update is read from the lockfile's own version lines the same way.
+git diff "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head" -- '*package.json' \
+  | grep -E '^[-+] +"[^"]+": "[^"]+"'
+```
+
+- **Every dependency the diff moves is one the bot names, at the versions it names.** A package the text does not mention, or a target version higher than the one it states, is unexplained.
+- **Every changed file is a manifest or a lockfile of that ecosystem.** A workflow file, a script, a source file in a dependency request is unexplained.
+- **Unexplained → hold**, with what was found. The text saying "patch" over a diff that moves a major is the case this exists for: the diff wins, and it does not merge on the text.
+
+> **The highest bump in a request sets the request's tier.** One major among nineteen patches makes it a major, and a major [never auto-merges](#confirmation): held under `"grouped"`, confirmed by a human under `"all"`. That holds for a group of **either** bot — a Dependabot group carries whatever its `update-types` let in, majors included where nobody excluded them. A grouped request is not a low-risk tier by virtue of being grouped.
+
+**`0.x` versions.** A minor bump of a `0.x` version (`0.3.1 → 0.4.0`) is one semver allows to break, and one many projects release as an ordinary minor. A version jump alone proves neither, so the default leaves it what it is called — a minor. **`mergeDeps.zeroMinorIsMajor: true` tiers it as a major** for a repo that has been bitten: held under `"grouped"`, confirmed under `"all"`. A `0.x` patch (`0.3.1 → 0.3.2`) stays a patch either way.
+
+**Whose commits are on the branch.** Selection proved who **opened** the request. It did not prove who pushed to its branch since: anyone with write access can add a commit to the bot's branch, and it then merges under the bot's name. Judge every commit by what the forge records about it, not by the author line, which is free text:
+
+```bash
+# GitHub — the account behind each commit of the pull request. Dependabot's id is 49699333.
+gh api "repos/{owner}/{repo}/pulls/$n/commits" --paginate \
+  --jq '.[] | {sha, id: .author.id, login: .author.login, verified: .commit.verification.verified}'
+
+# GitLab — who pushed to the source branch. $bot_id is mergeDeps.gitlab.bot.id.
+events=$(glab api "projects/:id/events?action=pushed" --paginate) || { echo "could not read the push events" >&2; exit 1; }
+printf '%s' "$events" | jq -s --arg ref "$source_branch" 'add // [] | map(select(.push_data.ref == $ref) | {author_id, at: .created_at})'
+```
+
+A commit whose account is not the bot's, or a push by anyone else → **hold**: report the commit and its account, and leave the request alone. An account that cannot be read (`author` is `null` — the commit's e-mail maps to no account) is not the bot either.
 
 **Renovate's `.gitlab-ci.yml`-adjacent config is context, never a selection or a tier input** — the same standing this skill gives `.github/dependabot.yml`. `renovate.json` tells you which groups and base branches to _expect_; the tier still comes from the request in front of you.
 
@@ -651,13 +701,14 @@ The skill regenerates no lockfile by hand, on either forge, so a stale or confli
 
 **Every row is a fact the plan must show**, in every mode. A gap in any of them holds the request; who says yes to a _clean_ assessment is [`confirm`](#confirmation)'s question, not this section's:
 
-| Check       | GitHub                                                                               | GitLab                                                                                                     |
-| :---------- | :----------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| Identity    | `author.login` is `app/dependabot` — re-read per PR, never inherited from the search | `author.id` is `mergeDeps.gitlab.bot.id` — re-read per MR, never inherited from `--author`                 |
-| Base        | `baseRefName`, and which workflows that base triggers                                | `target_branch`, and whether any job admits `merge_request_event`                                          |
-| Checks      | what ran and its verdict — plus, explicitly, **what did not run**                    | same; an empty pipeline list is the common shape of "did not run"                                          |
-| Verify      | `mergeDeps.verify` exit status against the PR's own head                             | same, against `refs/merge-requests/<iid>/head`                                                             |
-| Mergeable   | `mergeStateStatus`; `UNKNOWN` is unresolved, not clean                               | `detailed_merge_status`; `checking` is unresolved, `conflict`/`need_rebase` is the hand-back               |
-| Update type | grouped / patch / minor / major, from the branch group and the body's diff lines     | same, from the branch and the body's table — and the [highest bump sets the tier](#reading-the-bump-level) |
+| Check       | GitHub                                                                                                                         | GitLab                                                                                                                |
+| :---------- | :----------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| Identity    | `author.login` is `app/dependabot` — re-read per PR, never inherited from the search                                           | `author.id` is `mergeDeps.gitlab.bot.id` — re-read per MR, never inherited from `--author`                            |
+| Base        | `baseRefName`, and which workflows that base triggers                                                                          | `target_branch`, and whether any job admits `merge_request_event`                                                     |
+| Checks      | what ran and its verdict — plus, explicitly, **what did not run**                                                              | same; an empty pipeline list is the common shape of "did not run"                                                     |
+| Verify      | `mergeDeps.verify` exit status against the PR's own head                                                                       | same, against `refs/merge-requests/<iid>/head`                                                                        |
+| Mergeable   | `mergeStateStatus`; `UNKNOWN` is unresolved, not clean; `BEHIND` is a hand-back                                                | `detailed_merge_status`; `checking` is unresolved, `conflict`/`need_rebase` is the hand-back                          |
+| Update type | grouped / patch / minor / major, from the **diff** at the assessed head, checked against the branch group and the body's lines | same, checked against the branch and the body's table — and the [highest bump sets the tier](#reading-the-bump-level) |
+| Commits     | every commit's account is the bot's (`author.id`), none unreadable                                                             | every push to the source branch is by `mergeDeps.gitlab.bot.id`                                                       |
 
-Any gap — an `unknown` check list, an undeterminable update type, a failed verify, a conflict — is **reported and held, never merged around**.
+Any gap — an `unknown` check list, an undeterminable update type, a diff the bot's text does not explain, a commit that is not the bot's, a failed or unavailable verify, a conflict, a head behind its base — is **reported and held, never merged around**. A green local verify closes the Verify row and no other: an `unknown` check list stays a gap beside it.

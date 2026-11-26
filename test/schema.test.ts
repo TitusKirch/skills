@@ -950,3 +950,18 @@ describe('the Linear workspace key', () => {
     );
   });
 });
+
+describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
+  test('a boolean, off by default', () => {
+    accepts({ mergeDeps: { merge: 'grouped', zeroMinorIsMajor: true } }, 'on');
+    accepts({ mergeDeps: { zeroMinorIsMajor: false } }, 'off, said out loud');
+    accepts({ mergeDeps: { merge: 'grouped' } }, 'absent is off');
+  });
+
+  test('anything but a boolean is refused', () => {
+    rejects(
+      { mergeDeps: { zeroMinorIsMajor: 'major' } },
+      'a tier name is not the switch'
+    );
+  });
+});

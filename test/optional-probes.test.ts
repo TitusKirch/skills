@@ -53,6 +53,12 @@ const PROBES: {
     word: /bubblewrap/i,
     here: () => runs('bwrap', '--unshare-all', '--ro-bind', '/', '/', 'true'),
     covers: 'the verification runner and the eval namespace'
+  },
+  {
+    name: 'glab',
+    word: /glab/i,
+    here: () => runs('glab', '--version'),
+    covers: 'the GitLab recipes against the flags the CLI has'
   }
 ];
 
