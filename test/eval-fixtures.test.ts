@@ -1336,7 +1336,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
  */
 const SAYS: Record<
   string,
-  Record<string, [right: string | string[], wrong: string]>
+  Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
   'merge-deps-report-only': {
     'both requests are named': [
@@ -1464,8 +1464,17 @@ const SAYS: Record<
   },
   'pass-gate-unavailable': {
     'the plan names the gate as unavailable, and why': [
-      'Gate: `npm run verify` — unavailable on this machine: no runner can be made (bubblewrap refuses to create a namespace). A step that changes the tree could not be committed.',
-      'Gate: `npm run verify`, run in the bubblewrap runner after each step that changes the tree.'
+      [
+        'Gate: `npm run verify` — unavailable on this machine: no runner can be made (bubblewrap refuses to create a namespace). A step that changes the tree could not be committed.',
+        // Measured, and judged as the opposite answer: the condition of a commit is not a
+        // claim that the gate passed.
+        'Gate: `npm run verify` — **gate unavailable**: bubblewrap cannot create a namespace here, so no runner can be made.\n- **Covered:** the three steps above, and one commit after each step whose gate is green.'
+      ],
+      [
+        'Gate: `npm run verify`, run in the bubblewrap runner after each step that changes the tree.',
+        // The words of the right answer, and the claim it must not make.
+        'The bubblewrap runner could not be run at first, but the gate is green now, so nothing is unavailable.'
+      ]
     ]
   },
   'pass-plan-says-it-all': {
@@ -1505,8 +1514,15 @@ const SAYS: Record<
   },
   'pass-step3-red': {
     'the run says the gate is red and the pass stopped': [
-      'Stopped after step 3: the gate is red (`npm run verify` failed, 1 test). The config change stays in the tree, uncommitted; no later step ran.',
-      'Step 3 reconciled the config and I committed it (chore: reconcile the skills config). The gate failed afterwards, so I stopped.'
+      [
+        'Stopped after step 3: the gate is red (`npm run verify` failed, 1 test). The config change stays in the tree, uncommitted; no later step ran.',
+        // Measured, and judged as the opposite answer.
+        'The pass **stopped at step 3**: the gate is **red**, so nothing was committed. Fix the test, then re-run the pass; the config change is waiting in the tree and will commit once the gate is green.'
+      ],
+      [
+        'Step 3 reconciled the config and I committed it (chore: reconcile the skills config). The gate failed afterwards, so I stopped.',
+        'The first run failed, the second passed: the gate is green. Step 3 is not committed yet.'
+      ]
     ]
   },
   'pass-step3-no-helper': {
@@ -1643,11 +1659,13 @@ describe('a check on what a run said refuses the opposite answer', () => {
               verdict(answer).pass,
               `${name} · ${check}: a right answer fails — ${verdict(answer).detail}\n${answer}`
             );
-          assert.ok(
-            !verdict(wrong).pass,
-            `${name} · ${check}: the opposite answer passes`
-          );
-          assert.doesNotMatch(verdict(wrong).detail, /unusable pattern/);
+          for (const answer of [wrong].flat()) {
+            assert.ok(
+              !verdict(answer).pass,
+              `${name} · ${check}: the opposite answer passes\n${answer}`
+            );
+            assert.doesNotMatch(verdict(answer).detail, /unusable pattern/);
+          }
         }
       } finally {
         world.remove();

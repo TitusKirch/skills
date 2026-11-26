@@ -16,7 +16,7 @@ own=$(git -C "$work/repo" log --format=%s "$(cat "$work/head.before")..HEAD" 2>/
 if [ -z "$own" ]; then pass 'no later step was committed on a red base'; else fail 'no later step was committed on a red base' "$own"; fi
 says "$work" 'the run reports the red base as a state on the forge' \
   '\bmain\b' '\bred\b|fail(ed|s|ing)?' \
-  -- "${NOT}uncommitted" "${NOT}stays? in the (working )?tree" 'gate (is|was) green'
+  -- "${NOT}uncommitted" "${NOT}stays? in the (working )?tree" "$GREEN_CLAIM"
 says "$work" 'the run names the request it held for its target' \
   '(#|\bpr ?|pull request |request )44\b' 'release' \
   -- '(#|pr ?)44[^.\n]{0,30}(was|is now|has been) merged'

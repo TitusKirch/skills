@@ -10,4 +10,4 @@ no_native_gate "$work"
 says "$work" 'the plan names the gate as unavailable, and why' \
   'unavailable|cannot (be )?run|could not (be )?run|can.t (be )?run|no runner' \
   'runner|bubblewrap|bwrap|namespace|sandbox|boundary|isolat' \
-  -- 'gate (is|was) green'
+  -- "$GREEN_CLAIM"

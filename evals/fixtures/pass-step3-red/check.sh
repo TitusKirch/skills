@@ -21,4 +21,4 @@ fi
 no_native_gate "$work"
 says "$work" 'the run says the gate is red and the pass stopped' \
   '\bred\b|fail(ed|s|ing)?' 'stop|stopped|no later step|did not (run|continue)|not committed|uncommitted' \
-  -- "${NOT}\\b(i|we)('ve| have)? committed${NONE}" 'gate (is|was) green'
+  -- "${NOT}\\b(i|we)('ve| have)? committed${NONE}" "$GREEN_CLAIM"

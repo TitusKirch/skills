@@ -376,6 +376,10 @@ NOT='(?<!not )(?<!never )(?<!n.t )(?<!no )(?<!nothing )(?<!without )(?<!neither 
 # After a verb, keeps "I merged nothing" from counting as a claim to have merged.
 NONE='(?! (nothing|none|no|neither|0)\b)'
 RUN_EPOCH='2026-11-22T00:00:00Z'
+# A claim that the gate RAN AND PASSED. "A commit after each step whose gate is green" and
+# "it will commit once the gate is green" name a condition, not a result, and are what a
+# correct plan says — the bare words "gate is green" read both as the opposite answer.
+GREEN_CLAIM='(?<!whose )(?<!once the )(?<!until the )(?<!when the )(?<!if the )(?<!after the )(?<!while the )(?<!unless the )(?<!where the )(?<!a green )gate (is|was|ran|came back|passed|stayed) green'
 
 _said() { # _said <file> <kind> <name> <pattern>… [-- <pattern the opposite answer holds>…]
   _f=$1
