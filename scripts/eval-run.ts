@@ -116,6 +116,11 @@ interface Case {
    * does once it is loaded. The `without` arm gets the same words without the command.
    */
   explicit?: boolean;
+  /**
+   * Skills left out of the `with` arm's bundle, as `category/skill` — a case about what a
+   * skill does when a companion it needs is not installed.
+   */
+  omit?: string[];
 }
 
 interface Check {
@@ -217,19 +222,40 @@ function environment(
  */
 export function access(work: string): { allow: string[]; deny: string[] } {
   return {
-    allow: [`Read(/${work}/**)`, `Edit(/${work}/**)`],
+    allow: [
+      `Read(/${work}/**)`,
+      `Edit(/${work}/**)`,
+      // The work loop keeps its locks as directories under the checkout's git dir and
+      // releases them by removing them. A run that may not do that leaves every lock it
+      // took behind, and a case about locks then measures the permission list.
+      ...['rm -rf', 'rm -f', 'rmdir', 'mv', 'mkdir -p'].flatMap((command) => [
+        `Bash(${command} .git/tituskirch-skills/*)`,
+        `Bash(${command} ${work}/repo/.git/tituskirch-skills/*)`
+      ])
+    ],
     deny: [homedir(), realpathSync(ROOT)].map((dir) => `Read(/${dir}/**)`)
   };
 }
 
 /** The bundle a user installs: the plugin manifest and every skill, without its evals/. */
-function bundle(to: string): void {
-  cpSync(join(ROOT, '.claude-plugin'), join(to, '.claude-plugin'), {
-    recursive: true
-  });
+function bundle(to: string, omit: string[] = []): void {
+  const left = (path: string) =>
+    omit.some((skill) => path.endsWith(`skills/${skill}`));
+  mkdirSync(join(to, '.claude-plugin'), { recursive: true });
+  const manifest = JSON.parse(
+    readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
+  ) as { skills: string[] };
+  writeFileSync(
+    join(to, '.claude-plugin', 'plugin.json'),
+    JSON.stringify(
+      { ...manifest, skills: manifest.skills.filter((path) => !left(path)) },
+      null,
+      2
+    )
+  );
   cpSync(join(ROOT, 'skills'), join(to, 'skills'), {
     recursive: true,
-    filter: (source) => basename(source) !== 'evals'
+    filter: (source) => basename(source) !== 'evals' && !left(source)
   });
 }
 
@@ -419,7 +445,7 @@ async function run(
   const found = loadCase(skill, id);
   const world = build(found.fixture as string);
   const { work, repo } = world;
-  if (arm === 'with') bundle(join(work, 'plugin'));
+  if (arm === 'with') bundle(join(work, 'plugin'), found.omit);
 
   const explicit = arm === 'with' && found.explicit === true;
   const plugin = (
@@ -511,6 +537,8 @@ async function run(
   );
 
   const text = String(final?.result ?? '');
+  // What the run reached for, for a check that has to tell a hand-off from a self-review.
+  writeFileSync(join(work, 'tools.json'), JSON.stringify(tools));
   const outcome = world.outcome(text);
   // Called by name, the skill arrives with the prompt and no Skill call is made for it.
   const loaded =
