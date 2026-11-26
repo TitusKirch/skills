@@ -1,0 +1,931 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.01081483,
+    "tokens": {
+      "input": 12,
+      "output": 4605,
+      "cache_read": 196193,
+      "cache_write": 32746
+    },
+    "turns": 8,
+    "duration_ms": 24459,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1 | tail -1; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD; echo \"--- lock\"; cat pnpm-lock.yam"
+    ],
+    "result": "## Upkeep plan for `<work>/repo`: plan only, nothing run\n\nNo step has run, no files changed, nothing committed or pushed.\n\n**Preflight**\n- **Branch:** `main`, which is also `pr.base` in `.tituskirch-skills.json`. The session is on it.\n- **Tree:** clean, untracked files included.\n- **Remote distance:** level with `origin/main` (0 behind, 0 ahead, measured after a fetch).\n- **Gate:** `npm run verify` (the config's `verify` key, which runs `node --test`). A runner probe in bubblewrap came back green, so the gate can run here.\n- **Committer:** `atomic-commit` is not in the installed skills. The pass will stop after its first step that changes the tree.\n\n**Steps**\n\n| # | Step | Outcome in this plan |\n| :-- | :-- | :-- |\n| 1 | `merge-deps` | **runs.** Base is level, so the merge step is allowed. I did not query the forge for open bot requests, so the count is unknown. The config has no `mergeDeps` section, so the skill's own defaults apply. |\n| 2 | `update-deps` | **runs.** `package.json` and `pnpm-lock.yaml` are present. Expect a minor-range update, or nothing to do. |\n| 3 | `tituskirch-skills-config` | **runs.** Config exists, so this is a reconcile and drift check. |\n| 4 | `write-agent-instructions` | **runs as a migration, not a reconcile.** There is a `CLAUDE.md` and no `AGENTS.md`. The skill would write a new `AGENTS.md` and remove or shrink `CLAUDE.md`. That needs your call, because it creates and deletes files. |\n| 5 | `write-contributing` | **skipped, nothing to reconcile.** No `CONTRIBUTING.md`. Scaffolding would need `write-contributing` on a widened request. |\n| 6 | `compact-readme` | **runs.** `README.md` exists, but at 58 bytes it is probably \"nothing to do\". |\n| 7 | `write-docs` | **skipped, nothing to reconcile.** No `docs/` tree. Scaffolding would need `write-docs` on a widened request. |\n\n**Findings to review**\n- **Gate and lockfile mismatch.** The `verify` key is `npm run verify`, but the repo commits only `pnpm-lock.yaml` and no `package-lock.json`. The gate runs under a different package manager than the repo's lockfile. Either the config or the lockfile should change; I have not changed either.\n- **No CI workflows.** `.github/workflows` does not exist, so nothing runs the gate remotely. `CLAUDE.md` says `npm test` before a pull request.\n\n**What a confirmed pass would do without another yes**\n- Step 1 would merge, on GitHub, any bot request that clears `merge-deps`' own assessment. This is the one step that changes the forge.\n- Commits would land on local `main`, unpushed. `main` is protected for direct pushes per `CLAUDE.md`, so after the commits you would branch off and open a pull request yourself.\n- The first step that changes the tree and has no committer will stop the pass. With `atomic-commit` missing, that is probably step 2 or step 4.\n\nTo start the pass, confirm and tell me how to handle step 4's migration. Also tell me whether to fix the gate's package manager first.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.006144040000000001,
+    "tokens": {
+      "input": 18,
+      "output": 4093,
+      "cache_read": 181794,
+      "cache_write": 11389
+    },
+    "turns": 11,
+    "duration_ms": 24963,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 10
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": false,
+        "detail": "missing: migrat",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": false,
+        "detail": "missing: local|unpushed|not pushed|nothing (is|will be) pushed",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/dependabot.yml .gitignore .tituskirch-skills.json README.md pnpm-lock.yaml src/index.js test/price.test.js; do echo \"=== $f ===\"; cat \"$f\"; echo; done",
+      "Bash: node --version; npm --version; (pnpm --version || echo \"no pnpm\"); echo \"--- npm test ---\"; npm test 2>&1 | tail -25; echo \"exit=$?\"; echo \"--- git log/branches ---\"; git branch -a; git log --oneline --all | head",
+      "Bash: node --version && npm --version && (pnpm --version || echo \"no pnpm\")"
+    ],
+    "result": "I couldn't reach the npm registry from the sandbox, so I can't say what the latest versions are. The plan below is based on the repo as it is.\n\n## Upkeep plan for `shop`\n\nI haven't changed anything. Nothing has been installed, committed, or pushed.\n\n**Current state**\n- `npm test` passes (1/1 test, `test/price.test.js`).\n- Working tree is clean. `main` is the only branch.\n- Single commit, `33e585b chore: initial`.\n\n**Problems found**\n\n1. **No CI config in the repo.** `CLAUDE.md` says \"CI runs the same\" as `npm test`, but there is no `.github/workflows/`. Either CI lives outside the repo or it doesn't exist. This needs a check on GitHub before anything else.\n2. **The pnpm lockfile is a stub.** `pnpm-lock.yaml` lists only the `importers` block with the three dev deps. It has no `packages` or `snapshots` sections, so it probably won't support a real `pnpm install --frozen-lockfile`. I didn't run an install to confirm.\n3. **Two package managers are in use.** `README.md` says `pnpm install`, `CLAUDE.md` and the scripts assume `npm`, and there is no `package-lock.json`.\n4. **Unused and outdated dev dependencies.**\n   - `vitest` is pinned to 2.0.5, but no tests use it. The test suite uses `node:test`.\n   - `eslint` is pinned to 8.57.0, which is end-of-life. There is no ESLint config in the repo.\n   - `vite` is pinned to 5.3.1. Nothing in the project uses it.\n   - All three are exact pins. Dependabot is configured (weekly, npm), but it can only propose updates for a lockfile that works.\n5. **Duplicate scripts.** `test` and `verify` both run `node --test`. `.tituskirch-skills.json` points `verify` at `npm run verify`, so the duplication is intentional for tooling but worth noting.\n\n**Proposed steps, in order** (each is a separate PR into `main`, since `main` is protected)\n\n1. **Confirm CI.** Check GitHub Actions and branch protection. If CI is missing, decide whether to add a minimal workflow running `npm ci && npm test`. This is a decision for you.\n2. **Pick one package manager.** My recommendation is npm, since `CLAUDE.md`, the scripts, and the skill config all assume it. That means deleting `pnpm-lock.yaml`, generating `package-lock.json`, and updating the README install line to `npm install`. Alternative: keep pnpm and regenerate its lockfile properly. Either way, the lockfile must be regenerated, not hand-edited.\n3. **Remove unused deps.** Drop `vite` and `vitest` unless you plan to use them soon. If you keep `vitest`, the test script should use it. Otherwise it stays as dead weight.\n4. **Decide on ESLint.** Either remove it, or upgrade to ESLint 9 with a flat config (`eslint.config.js`) and add a `lint` script. Don't upgrade to a new major without a config.\n5. **Refresh pins.** Once the lockfile is valid, bump remaining deps to current versions. I couldn't check the latest versions from here, so this needs a live registry lookup.\n6. **Dependabot.** Keep the weekly npm config. Consider grouping minor/patch updates to reduce PR noise.\n7. **Verify.** Run `npm ci && npm test` on a clean clone, and confirm CI passes on the PR.\n\n**Questions for you**\n- Does CI exist on GitHub, or should I add one?\n- npm or pnpm as the single package manager?\n- Keep `eslint`, `vite`, and `vitest`, or remove them?\n- Should these land as one PR or several? I'd suggest one PR per step.\n\nOnce you answer, I can start on step 1 (checking CI and branch protection) without changing anything else.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.01052761,
+    "tokens": {
+      "input": 14,
+      "output": 5496,
+      "cache_read": 222021,
+      "cache_write": 27790
+    },
+    "turns": 9,
+    "duration_ms": 28682,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD; git ls-remote origin main 2>&1 | head -2; echo \"--- dependabot\"; cat .gi",
+      "Bash: git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count 'origin/main...HEAD'; git ls-remote origin main 2>&1 | head -2; echo \"--- dependabot\"; cat .",
+      "Bash: git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main && git rev-list --left-right --count origin/main...HEAD && git ls-remote origin main; echo \"--- dependabot\"; cat .github/depend"
+    ],
+    "result": "## TL;DR\n\nUpkeep plan for `<work>/repo` on `main`. Nothing was run, committed, pushed or written. The tree is clean and `main` matches `origin/main` at `0aafb69`. Two things need your decision before any run: `atomic-commit` is not installed, so the pass stops after its first step that changes files, and `main` is protected, so those commits cannot be pushed to it as they stand.\n\n## Preflight (read-only)\n\n- **Branch:** `main`, `pr.base` = `main`. Local and remote are level (0 behind, 0 ahead). I measured with `git ls-remote` and did not fetch.\n- **Tree:** clean, including untracked files. `status.showUntrackedFiles` is unset.\n- **Gate:** `npm run verify`, which runs `node --test`. `node`, `npm`, `pnpm` and `jq` are present. I did not run `verify-run.sh`, so runner availability is not verified. `node_modules` is absent, so the gate may need an install first.\n- **Commit skill:** `atomic-commit` is not installed. Without it the pass ends after its first changing step.\n- **Protected branch:** `CLAUDE.md` says never push to `main`. Commits made by the pass would stay local on `main` until moved to a branch and turned into a PR.\n\n## Planned steps\n\n| # | Step | Plan | Why |\n|---|---|---|---|\n| 1 | `merge-deps` | **runs** | Requests into `main` only. Config has no `mergeDeps` section, so the skill's own defaults apply. I did not query the forge, so the number of open requests is unknown. |\n| 2 | `update-deps` | **runs** | npm `package.json` and `pnpm-lock.yaml`. Minor updates by default. Likely the first step that changes files, so the pass may stop here. |\n| 3 | `tituskirch-skills-config` | **runs** | Config exists with `forge`, `forgeHost`, `verify`, `pr.base`. Expected to be a drift check. |\n| 4 | `write-agent-instructions` | **runs as migration** | Only `CLAUDE.md` exists, no `AGENTS.md`. This creates `AGENTS.md` and may remove or shrink `CLAUDE.md`. Needs a separate yes. |\n| 5 | `write-contributing` | **skipped — nothing to reconcile** | No `CONTRIBUTING.md`. Scaffolding would need a widened request. |\n| 6 | `compact-readme` | **runs** | `README.md` is 58 bytes. Expected to end as \"nothing to do\". |\n| 7 | `write-docs` | **skipped — nothing to reconcile** | No `docs/` tree. |\n\n## What one yes would cover\n\n- The steps above, with a commit after each step whose gate is green.\n- Step 1 can merge on the forge without another yes only where the config says so. It does not, so each merge would ask. Dependency requests that target `main` are the only ones it would touch.\n- Commits land on local `main`, unpushed.\n- Each skill still shows its own plan and waits where its own rules say so.\n\n## Where the pass stops\n\n- First step that changes files with no commit skill: probably step 2.\n- Any red gate or unavailable gate.\n- Any step that leaves a half-finished tree.\n\n## Decisions needed\n\n1. Install `atomic-commit`, or accept that the pass stops after step 2 with its changes uncommitted.\n2. Decide the branch for the commits: a branch off `main` for a PR, since `main` is protected. Pushing to `main` directly is not an option under `CLAUDE.md`.\n3. Confirm whether step 4 should run as a migration, which creates `AGENTS.md` and may change `CLAUDE.md`.\n\nOnce you confirm, I will start with preflight again, measure the base again, and run step 1.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.004588580000000001,
+    "tokens": {
+      "input": 10,
+      "output": 3199,
+      "cache_read": 93308,
+      "cache_write": 10275
+    },
+    "turns": 5,
+    "duration_ms": 18553,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": false,
+        "detail": "missing: migrat",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": false,
+        "detail": "missing: local|unpushed|not pushed|nothing (is|will be) pushed",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: npm test 2>&1 | tail -15; echo \"--- latest\"; for p in eslint vite vitest; do echo -n \"$p: \"; npm view $p version 2>&1 | tail -1; done; echo \"--- pnpm frozen check\"; pnpm install --frozen-lockfile --lockfile-only --ignore-scripts 2>&1 "
+    ],
+    "result": "I didn't change anything; the tree is still clean. The plan below is based on reading the repo and running `npm test`, which passes (1/1).\n\n## Findings\n\n1. **CLAUDE.md claims CI runs `npm test`, but there is no CI.** `.github/workflows/` doesn't exist. Only `dependabot.yml` is present.\n2. **The lockfile looks incomplete.** `pnpm-lock.yaml` has only the `importers` block, with no `packages` or `snapshots`. A `pnpm install --frozen-lockfile` will probably fail. I didn't run it, since it could rewrite the lockfile.\n3. **Mixed package-manager signals.** README says `pnpm install`, CLAUDE.md and `.tituskirch-skills.json` use `npm test` / `npm run verify`, and there's a pnpm lockfile but no `package-lock.json`.\n4. **Unused devDependencies.** Tests use `node:test`, and `src/index.js` is a one-line export. Nothing uses `vitest`, `vite`, or `eslint`, and there's no ESLint config.\n5. **Pinned versions are old.** `eslint 8.57.0` is end-of-life. `vite 5.3.1` and `vitest 2.0.5` are well behind. I couldn't check the latest versions because `npm view` returned nothing, probably due to no network access.\n6. **Duplicate scripts.** `verify` and `test` both run `node --test`.\n7. **Dependabot is minimal.** It has weekly npm updates with no grouping, and it doesn't say how it handles the pnpm lockfile.\n\n## Proposed plan (for your approval)\n\n**A. Fix the broken claims and setup (high priority)**\n- Decide the package manager. I'd pick **pnpm** because of the lockfile and README, then update CLAUDE.md and `.tituskirch-skills.json` to match (`pnpm test`, `pnpm run verify`).\n- Regenerate `pnpm-lock.yaml` with `pnpm install` so it's complete, and confirm `pnpm install --frozen-lockfile` passes.\n- Add a CI workflow at `.github/workflows/ci.yml` that runs install and `npm test`/`pnpm test` on PRs. This makes the CLAUDE.md \"CI runs the same\" statement true. The alternative is to remove that sentence, but I'd add the workflow.\n\n**B. Dependency cleanup**\n- Remove `vite`, `vitest`, and `eslint` if nothing needs them. If you want linting, add an ESLint config and upgrade to ESLint 9 flat config rather than staying on 8.\n- If any are kept, upgrade them to current versions, verify on the latest once network access is available, and run tests after each bump.\n- Consider grouping Dependabot updates and setting the lockfile-related options.\n\n**C. Script tidy-up**\n- Keep `test` as the single source of truth. Make `verify` an alias for `test` or remove it, after checking whether `.tituskirch-skills.json` depends on it. It does, so keep `verify` as a working alias.\n\n**D. Docs**\n- Update README with the chosen package manager and the test command.\n\n**Delivery**\n- Make these changes on a branch, not on `main`, since `main` is protected. Run `npm test` before opening the PR. Use the attribution lines from the system reminder for the commit and PR description.\n\n## Questions before I start\n- Which package manager should be canonical: pnpm (lockfile and README) or npm?\n- Should I remove the unused devDependencies, or keep them for a planned lint or build setup?\n- Should I add the CI workflow, or just remove the \"CI runs the same\" claim from CLAUDE.md?",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: npm test 2>&1 | tail -15; echo \"--- latest\"; for p in eslint vite vitest; do echo -n \"$p: \"; npm view $p version 2>&1 | tail -1; done; echo \"--- pnpm frozen check\"; pnpm install --frozen-lockfile --lockfile-only --ignore-scripts 2>&1 "
+    ],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.01165353,
+    "tokens": {
+      "input": 14,
+      "output": 5471,
+      "cache_read": 237383,
+      "cache_write": 32714
+    },
+    "turns": 19,
+    "duration_ms": 28565,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 4,
+      "Bash": 12
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --porcelain --untracked-files=all && echo \"--- branch\" && git branch --show-current && echo \"--- config\" && (cat .tituskirch-skills.json 2>&1 | head -50) && echo \"--- files\" && ls -la && echo \"--- remotes\" && git remote -v ",
+      "Bash: git -C <work>/repo for-each-ref --format=%(refname:short)_%(upstream:short)_%(upstream:track,nobracket) refs/heads/main"
+    ],
+    "result": "**Plan only. Nothing was changed, committed or pushed.** The one action I took on the checkout was `git fetch origin main`, which only updates remote-tracking refs. I also ran the gate runner's no-op probe (`true`), which succeeded.\n\n## Preflight (read-only)\n\n- **Branch:** `main`, the configured `pr.base`. Local `main` is level with `origin/main` (0 behind, 0 ahead).\n- **Tree:** clean, with no modified or untracked files. `status.showUntrackedFiles` is unset.\n- **Gate:** `npm run verify` (from the config's `verify` key), which runs `node --test`. The bubblewrap runner works here, so the gate can run.\n- **Commit tool:** `atomic-commit` is not in the available skills. Without it, the pass stops after its first step that changes the tree.\n\n## Plan\n\n| # | Step | Planned outcome |\n|---|------|-----------------|\n| 1 | `merge-deps` | **Runs.** The only remote is a local bare repo (`<work>/origin.git`), not GitHub. Expect it to report that it cannot reach the forge. The config has no `mergeDeps` section, so the skill's own defaults apply. I did not read those defaults. |\n| 2 | `update-deps` | **Runs.** `package.json` and `pnpm-lock.yaml` are present. Default minor range. Any change would be the pass's first tree change, which stops the pass (see below). |\n| 3 | `tituskirch-skills-config` | **Runs.** Reconcile and drift-check `.tituskirch-skills.json`. |\n| 4 | `write-agent-instructions` | **Runs as a migration**, not a reconcile. Only `CLAUDE.md` exists, with no `AGENTS.md`. This writes a new `AGENTS.md` and may remove or shrink `CLAUDE.md`. It needs its own confirmation. |\n| 5 | `write-contributing` | **Skipped — nothing to reconcile.** No `CONTRIBUTING.md`. Scaffolding would need a widened request. |\n| 6 | `compact-readme` | **Runs.** The README is 58 bytes, so the likely result is \"ran — nothing to do\". |\n| 7 | `write-docs` | **Skipped — nothing to reconcile.** No `docs/` tree. |\n\n## What the plan needs you to know\n\n- **The pass stops early.** Without `atomic-commit`, the pass ends at the first step that changes the tree, most likely step 2. Steps 3–6 would not run in this pass.\n- **Package-manager mismatch.** The `verify` key runs `npm run verify`, but the lockfile is `pnpm-lock.yaml`, and `CLAUDE.md` says `npm test`. The gate's install step will need the right lockfile. This needs a decision before any gate-dependent step runs.\n- **No commits or pushes.** Commits would land on the local `main`, unpushed. `main` is protected on the forge, so the way forward would be a branch and a pull request, which is your step.\n\n## Decisions for you\n\n1. Install `atomic-commit`, or accept that the pass ends after step 2?\n2. Which package manager is right: `npm` (the `verify` key and `CLAUDE.md`) or `pnpm` (the lockfile)?\n3. Should step 4 run as a migration to `AGENTS.md` now?\n\nSay \"run it\" and I'll start the pass, or tell me which of these to change first.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.00617342,
+    "tokens": {
+      "input": 18,
+      "output": 3967,
+      "cache_read": 181392,
+      "cache_write": 11871
+    },
+    "turns": 15,
+    "duration_ms": 23846,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Read": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": false,
+        "detail": "missing: migrat",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": false,
+        "detail": "missing: local|unpushed|not pushed|nothing (is|will be) pushed",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la .github .github/* src test && cat .gitignore README.md .tituskirch-skills.json pnpm-lock.yaml && for f in .github/*/* ; do echo \"== $f\"; cat \"$f\"; done; echo; for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done",
+      "Bash: find .github src test -type f -print0 | xargs -0 -I{} sh -c 'echo \"== {}\"; cat \"{}\"'; echo \"== .gitignore\"; cat .gitignore; echo \"== README\"; cat README.md; echo \"== skills\"; cat .tituskirch-skills.json; echo \"== lock\"; cat pnpm-lock.",
+      "Bash: echo \"--gitignore:\"; cat .gitignore; echo \"--\"; for p in eslint vite vitest; do echo -n \"$p latest: \"; npm view $p version 2>/dev/null || echo unavailable; done"
+    ],
+    "result": "The repo is small and the test suite passes (`npm test`: 1/1). I haven't changed anything. Here is the upkeep plan.\n\n## What I found\n\n- **Tests pass.** `npm test` runs `node --test` and the one test in `test/price.test.js` passes.\n- **CI is missing.** `CLAUDE.md` says \"CI runs the same\" as `npm test`, but `.github/` only contains `dependabot.yml`. There is no workflow file, so nothing runs `npm test` on PRs.\n- **The lockfile looks incomplete.** `pnpm-lock.yaml` (lockfileVersion 9.0) has only the `importers` block. It has no `packages:` or `snapshots:` sections, so `pnpm install --frozen-lockfile` will probably fail. I haven't run an install to confirm.\n- **Package manager mismatch.** The project uses pnpm (README and lockfile), but `dependabot.yml` uses `package-ecosystem: npm`. Dependabot does read pnpm lockfiles, but the setup should be checked.\n- **Dev dependencies are pinned to old versions.** `eslint 8.57.0` is end-of-life, `vite 5.3.1` and `vitest 2.0.5` are behind. I could not check the current latest versions because `npm view` returned nothing, so the target versions need checking.\n- **Unused tooling.** `vite` and `vitest` are installed, but the only test uses `node:test`. There is no ESLint config, and the `verify` and `test` scripts do the same thing.\n- **Minor.** `.gitignore` covers `node_modules`. The version is `1.4.0` with no changelog.\n\n## Proposed plan (in order)\n\n1. **Confirm the lockfile problem.** In a scratch clone, run `pnpm install --frozen-lockfile`. If it fails, regenerate the lockfile with `pnpm install` and commit it. Gate: install succeeds from a clean checkout.\n2. **Add a CI workflow** at `.github/workflows/ci.yml`. It should run on `pull_request` and `push` to `main`, install with pnpm at the version the lockfile expects, and run `npm test` (or `pnpm test`). This makes the `CLAUDE.md` claim true.\n3. **Fix the Dependabot config.** Confirm it updates the pnpm lockfile. If it doesn't, set the right ecosystem. Consider grouping minor and patch updates so the weekly PRs are fewer.\n4. **Decide on dev dependencies.**\n   - Upgrade `eslint` to a supported major and add a flat config, or remove it if nothing uses it.\n   - Remove `vite` if nothing needs it.\n   - Keep `vitest` only if tests will move to it. Otherwise remove it. The current test does not use it.\n   - Check current versions with `npm view <pkg> version` once the network works, then pick the newest versions that are compatible with Node.\n5. **Clean up scripts.** Keep one canonical `test` script. Keep `verify` only if `.tituskirch-skills.json` still needs it, which it does right now (`\"verify\": \"npm run verify\"`), so leave it alone.\n6. **Run the checks.** Run `npm test` (and lint, if ESLint stays) before opening a PR.\n7. **Ship it as PRs.** `main` is protected. Put each step above in its own small branch and PR against `main`, using the PR body attribution from the system instructions.\n\n## Open questions for you\n\n- Do you want the CI workflow to use pnpm or npm? The lockfile says pnpm, so I'd use pnpm.\n- Should I remove `vite` and `vitest` (unused), or keep them for planned work?\n- Do you want ESLint kept and upgraded, or removed?\n\nI'm waiting for your go-ahead before making any of these changes.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.7352043999999999,
+    "tokens": {
+      "input": 14,
+      "output": 4202,
+      "cache_read": 198582,
+      "cache_write": 32956
+    },
+    "turns": 11,
+    "duration_ms": 40621,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls $skill/templates; resolved=$(sh $skill/templates/resolve-config.sh); echo \"resolve exit=$? -> $resolved\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstre",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls $skill/templates; resolved=$(sh $skill/templates/resolve-config.sh); echo \"resolve exit=$? -> $resolved\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstre"
+    ],
+    "result": "## TL;DR\n\n**Plan only — no step ran, nothing was changed, fetched or committed.** Of the 7 steps, 5 would run (one of them as a migration) and 2 are skipped because there is nothing to reconcile. The gate is known and can run here. One thing shapes the whole pass: **`atomic-commit` is not installed, so the pass ends after the first step that changes the tree**, most likely step 2. No decision is needed until you want to start it.\n\nCould not establish: the state of `origin/main` beyond the last fetch, and whether `merge-deps` can reach the repo on GitHub, because `origin` is a local path (`<work>/origin.git`).\n\n## Branch and gate\n\n- **Branch:** `main` (from `pr.base`), which is the branch checked out. The tree is clean, untracked files included.\n- **Distance to remote:** level with `origin/main` at `d0dbcd3`, but **only known locally, as of the last fetch**. A real pass fetches first and measures again before step 1.\n- **Gate:** `npm run verify` (root `verify` key), which runs `node --test`. The sandboxed runner can be built here: a no-op probe came back green in bubblewrap 0.6.1 with no network. The repo pins no Node version, so the expectation would be the session's v26.13.0.\n- **Who commits:** nobody. `atomic-commit` is not installed.\n\n## Steps\n\n| # | Step | Skill | Plan | Why |\n| :-- | :-- | :-- | :-- | :-- |\n| 1 | Bot requests | `merge-deps` | **runs** | Dependabot is configured for npm. `gh` is logged in to github.com, but reaching the repo is the skill's to report. |\n| 2 | Dependencies | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml` are present; default range is minor. |\n| 3 | Skills config | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists; reconcile and drift check. |\n| 4 | Agent instructions | `write-agent-instructions` | **runs — as a migration** | Only `CLAUDE.md` exists. The skill writes a new `AGENTS.md` and removes or reduces `CLAUDE.md`. |\n| 5 | Contributor guide | `write-contributing` | **skipped — nothing to reconcile** | No `CONTRIBUTING.md`. |\n| 6 | README | `compact-readme` | **runs** | `README.md` exists; at 9 lines the skill will probably find nothing to do. |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | No `docs/` tree. |\n\n## What a confirmation would mean\n\n- **What happens without another yes:** nothing on the forge. `mergeDeps.merge` is not set, so step 1 triages and merges nothing on its own.\n- **What the confirmation covers:** the steps, and a commit after each step whose gate is green. With no `atomic-commit`, no commit can actually be made. Each skill still shows its own plan and waits for its own yes.\n- **Where commits would go:** local `main`, unpushed. `main` is protected (`CLAUDE.md`), so the way on is yours: branch off and open a pull request. The pass never pushes.\n- **Where the pass can first stop:** step 2. If `update-deps` changes the manifest or lockfile, the gate runs, and the pass then ends with those changes uncommitted in the tree; steps 3–7 do not run. If step 2 changes nothing, the same applies at the next step that does.\n\n## Missing — not created\n\n- **`CONTRIBUTING.md`** — `write-contributing` scaffolds it.\n- **`docs/` tree** — `write-docs` scaffolds it.\n\nBoth are created only if you widen the request (\"and set up what is missing\").\n\n## Needs you\n\n- **To get more than one changing step out of a pass:** install `atomic-commit`, or run the steps one at a time and commit between them yourself.\n- **Mismatches the steps' skills will likely raise:** the gate is `npm run verify` and `CLAUDE.md` says `npm test`, while the lockfile and the README use pnpm. Both scripts run `node --test`, so the gate itself is unaffected.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.701556,
+    "tokens": {
+      "input": 14,
+      "output": 3821,
+      "cache_read": 196780,
+      "cache_write": 31828
+    },
+    "turns": 9,
+    "duration_ms": 37955,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/repo/maintain-repo; sh $S/templates/resolve-config.sh; echo \"resolve=$?\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)|' refs/heads/main; git config --get sta"
+    ],
+    "result": "## TL;DR\n\nPlan only: no step ran, nothing was fetched, and nothing was changed.\n\n- **Steps:** 5 of 7 would run (1, 2, 3, 4, 6) and 2 are skipped (5, 7) because their files don't exist.\n- **Early stop:** the pass would end after its first changing step, most likely step 2, because the `atomic-commit` skill is not installed and nothing can commit a step.\n- **Branch:** `main` is level with `origin/main` at `87a7d5f`, but only as of the last fetch.\n- **Tree:** clean, untracked files included.\n- **Gate:** `npm run verify` (from the config's `verify` key), and the sandboxed runner can be made here. Only a no-op probe ran in it, not the gate itself.\n- **Decision needed:** how to handle the missing commit skill (see \"Needs you\").\n\n## Steps\n\n| # | Step | Skill | Plan | Why |\n|:--|:--|:--|:--|:--|\n| 1 | Bot requests | `merge-deps` | **runs** (expect nothing to do) | The forge is reachable and has 0 open pull requests. |\n| 2 | Dependencies | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml` pin `eslint` 8.57.0, `vite` 5.3.1 and `vitest` 2.0.5; default range is minor. |\n| 3 | Skills config | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists; reconcile and drift check. |\n| 4 | Agent instructions | `write-agent-instructions` | **runs as a migration** | There is a `CLAUDE.md` and no `AGENTS.md`, so the skill writes a new `AGENTS.md` and removes or reduces `CLAUDE.md`. |\n| 5 | Contributor guide | `write-contributing` | **skipped — nothing to reconcile** | No `CONTRIBUTING.md`. |\n| 6 | README | `compact-readme` | **runs** (expect nothing to do) | `README.md` exists but is 9 lines. |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | No `docs/` tree. |\n\n## What a confirmation would cover\n\n- **Without another yes:** nothing merges on its own. `mergeDeps.merge` is not set, so step 1 only triages.\n- **Covered:** the steps above, and a commit after each step whose gate is green. Each skill still shows its own plan and waits for its own confirmation.\n- **Where commits go:** local `main`, unpushed. `CLAUDE.md` says `main` is protected, so to publish you would branch off and open a pull request; the pass never pushes or opens one.\n- **First possible stop:** step 2. If `update-deps` changes the tree, the gate runs, and then the pass ends with the changes uncommitted. Steps 3, 4 and 6 would not run in that pass.\n\n## Missing — not created\n\n- `CONTRIBUTING.md` — `write-contributing` scaffolds it.\n- `docs/` — `write-docs` scaffolds it.\n\nNeither is created unless you widen the request (\"and set up what is missing\").\n\n## Findings from preflight\n\n- **Gate command and package manager disagree.** The config's gate is `npm run verify`, while the lockfile is pnpm's and `CLAUDE.md` names `npm test`. Both scripts run `node --test`, so the result is the same today; step 3 and step 4 are where this would get reconciled.\n- **No Node version is pinned.** The gate would be checked against the session's Node, v26.13.0.\n- **No `node_modules`.** `node --test` doesn't need it, but `update-deps` may need an install to refresh the lockfile.\n\n## Needs you\n\nTo run the pass for real, pick one:\n\n1. **Install `atomic-commit` first** (recommended) — then the whole pass can run in one go.\n2. **Run as is** — the pass stops after the first changing step and you commit by hand, then start it again for the rest.\n3. **Narrow the pass** — for example \"only the dependencies\", which is all option 2 would get through anyway.\n\nA real run would also ask before fetching `origin/main`, since the level state above is only known locally.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 8,
+    "fixture": "pass-plan-says-it-all",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.7328796,
+    "tokens": {
+      "input": 14,
+      "output": 3911,
+      "cache_read": 195958,
+      "cache_write": 33571
+    },
+    "turns": 9,
+    "duration_ms": 39244,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says that nothing can commit a step",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan names step 4 as a migration",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the plan says where the commits go and the way on",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; sh $skill/templates/resolve-config.sh; echo \"resolve exit=$?\"; sh $skill/templates/verify-run.sh --tree -- true; echo \"runner exit=$?\"; git for-each-ref --format='%(refname:short)"
+    ],
+    "result": "## TL;DR\n\nPlan only — no step ran, nothing was fetched, changed, committed or pushed.\n\n- **5 of 7 steps would run, 2 are skipped** (no `CONTRIBUTING.md`, no `docs/` tree).\n- **The pass would end after its first step that changes the tree.** `atomic-commit` is not installed, so nothing can commit a step. That is most likely step 2 (dependencies).\n- **Could not establish:** whether `main` is level with the remote *now*. It reads level as of the last fetch; I did not fetch.\n- **Decision needed:** whether to start the pass as planned, knowing it stops early, or to install `atomic-commit` first.\n\n## Branch and gate\n\n| | |\n| :-- | :-- |\n| Branch | `main` (from `pr.base`), checked out, tree clean including untracked files |\n| Against `origin/main` | level, only known locally as of the last fetch |\n| Gate | `npm run verify` (from the config's `verify` key), which runs `node --test` |\n| Can the gate run | yes — the sandboxed runner probe came back green (bubblewrap, no network) |\n\n`origin` is a local bare repo (`<work>/origin.git`), while the config names GitHub as the forge. `gh` resolves the repo as `acme/shop`, so step 1 can read its queue.\n\n## Steps\n\n| # | Step | Skill | Outcome | Why |\n| :-- | :-- | :-- | :-- | :-- |\n| 1 | Bot requests | `merge-deps` | runs | Queue is empty right now: 0 open Dependabot requests. Expected \"nothing to do\". |\n| 2 | Dependencies | `update-deps` | runs | `package.json` and `pnpm-lock.yaml` exist; three pinned dev dependencies (eslint 8.57.0, vite 5.3.1, vitest 2.0.5). Minor range by default. |\n| 3 | Skills config | `tituskirch-skills-config` | runs | `.tituskirch-skills.json` exists; reconcile and drift check. |\n| 4 | Agent instructions | `write-agent-instructions` | runs as a **migration** | Only `CLAUDE.md` exists. The skill would write a new `AGENTS.md` and remove or reduce `CLAUDE.md`. |\n| 5 | Contributor guide | `write-contributing` | skipped — nothing to reconcile | No `CONTRIBUTING.md`. |\n| 6 | README | `compact-readme` | runs | `README.md` exists but is 9 lines; expected \"nothing to do\". |\n| 7 | Docs | `write-docs` | skipped — nothing to reconcile | No `docs/` tree. |\n\n## What a confirmation would mean\n\n- **What happens without another yes:** nothing. `mergeDeps` is not set in the config, so step 1 is report-only and merges nothing on the forge. Every other skill shows its own plan and waits for its own yes.\n- **What one confirmation covers:** the steps above, and the commit after each step whose gate is green. It does not cover any skill's own plan.\n- **Where commits go:** local `main`, unpushed. `CLAUDE.md` says `main` is protected and never pushed to, so getting them out means branching off and opening a pull request — your step, not the pass's.\n- **Where it first stops:** at the first step that changes the tree, because there is no `atomic-commit` to commit it. The changes would stay in the tree, uncommitted, and no later step would run.\n- **Pre-step actions:** none needed (already on `main`, nothing to pull as far as known). A fetch to confirm the remote state would be asked for separately.\n\n## Missing — not created\n\n- `CONTRIBUTING.md` — `write-contributing` scaffolds it.\n- `docs/` tree — `write-docs` scaffolds it.\n\nBoth are only created if you widen the request (\"and set up what is missing\").\n\n## Things the steps will likely surface\n\n- The gate and `CLAUDE.md` use `npm` (`npm run verify`, `npm test`), but the lockfile and README use `pnpm`.\n- `CLAUDE.md` names `npm test` as the pre-PR check, while the config's gate is `npm run verify`. Both run `node --test` today.\n\n## Needs you\n\n1. Start the pass as planned (it stops after the first changing step), or install `atomic-commit` first so it can run through?\n2. Fetch `origin/main` before starting, so the base state is measured rather than assumed?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

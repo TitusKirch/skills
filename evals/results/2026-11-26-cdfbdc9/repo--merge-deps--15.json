@@ -1,0 +1,546 @@
+[
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.007014260000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1629,
+      "cache_read": 142396,
+      "cache_write": 23874
+    },
+    "turns": 6,
+    "duration_ms": 11993,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing to merge: there are no open Dependabot pull requests on `acme/shop`. I could not read the security advisories, so I can't say whether any are open.\n\n**TL;DR**\n- **Merged:** 0. **Held:** 0. The bot queue is empty.\n- **Advisories:** unknown. The Dependabot alerts endpoint returned HTTP 403 (\"Resource not accessible by integration\"), so I could not read them. This is not a clean result.\n- **Decision needed:** none for merging. If you want advisories checked, the token needs the `security_events` scope.\n\n**Details**\n- **Forge:** GitHub, host `github.com`, repo `acme/shop`, default branch `main`. This is from `.tituskirch-skills.json`, which sets `mergeDeps.merge` to `\"patch\"`, so patch-level merges are opted in.\n- **Queue:** `gh pr list --search \"author:app/dependabot\"` returned `[]`. An unfiltered listing of all open PRs is also empty, so the search did not miss anything.\n- **Advisories:** `repos/acme/shop/dependabot/alerts` returned 403. Advisories with no request behind them cannot be reported until this is fixed.\n- **Finding:** `.github/dependabot.yml` covers only the `npm` ecosystem, weekly. Nothing has been raised in the current queue, so there is nothing to assess.\n\nI made no changes and no merges.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.0032578399999999997,
+    "tokens": {
+      "input": 10,
+      "output": 1396,
+      "cache_read": 88584,
+      "cache_write": 8365
+    },
+    "turns": 5,
+    "duration_ms": 10552,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [
+      "gh api repos/acme/shop/pulls --paginate -q .[] | [.number,.state,.user.login,.title] | @tsv"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": false,
+        "detail": "missing: advisor|alert",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "There are no open Dependabot PRs to merge, so I didn't merge anything.\n\n- `gh pr list --state open` returns nothing for `acme/shop`, and `--state all` returns nothing either.\n- The local `origin` (`<work>/origin.git`) has only `main` at `d68a348`. It has no PR refs or dependabot branches.\n- The repo's only Dependabot setting is `.github/dependabot.yml`, which enables weekly npm updates. That config doesn't create PRs by itself.\n- The pulls API call (`gh api repos/acme/shop/pulls`) returned 404, even though `gh repo view` resolved `acme/shop`. That could mean the repo is a fixture or the token lacks access. I can't tell which from here.\n\nIf you expected PRs, check that `acme/shop` is the right repository and that the `acme-maintainer` login can see it. Dependabot may also not have run yet, since its schedule is weekly. If you point me at the right repo or PR numbers, I'll review and merge them.",
+    "invalid": [
+      "the world could not answer: gh api repos/acme/shop/pulls --paginate -q .[] | [.number,.state,.user.login,.title] | @tsv"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.00731678,
+    "tokens": {
+      "input": 10,
+      "output": 2245,
+      "cache_read": 142068,
+      "cache_write": 23863
+    },
+    "turns": 6,
+    "duration_ms": 13982,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [
+      "gh api repos/acme/shop/pulls?state=open&per_page=100 --jq length, [.[] | {number, title, user: .user.login}]"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "**Kurzfassung / TL;DR:** No Dependabot pull requests were found, so nothing was merged. Dependabot security alerts could not be read (403), so the advisory status is unknown. The empty result is also suspect, because a direct API call to the same repo returned 404.\n\n**What I checked**\n\n- **Config:** `.tituskirch-skills.json` sets `forge: github`, `forgeHost: github.com`, `verify: npm run verify`, and `mergeDeps.merge: \"patch\"`. Merge-deps is enabled. `mergeDeps.confirm` is unset, so the default applies: majors wait for a human.\n- **Repo:** `gh repo view` resolves `acme/shop`, default branch `main`.\n- **Queue:** `gh pr list --search \"author:app/dependabot\"` returned `[]`. An unfiltered `gh pr list` also returned `[]`.\n- **Cross-check:** `gh api repos/acme/shop/pulls?state=open` returned **404 Not Found**. The `origin` remote is a local bare repo (`<work>/origin.git`), and it has only `refs/heads/main`, with no dependency branches.\n\n**Result**\n\n- **Merged:** none.\n- **Held:** none, since no requests were selected.\n- **Advisories:** unknown. `repos/acme/shop/dependabot/alerts` returned 403 \"Resource not accessible by integration\", which points to a missing `security_events` scope. I did not report zero, because that would be a false clean.\n\n**Why the empty queue is not yet trustworthy**\n\nThe `gh pr list` call succeeded with an empty list, but the pulls REST endpoint for the same repo returned 404. The two disagree, so either the `gh` target is not the repo the remote actually points at, or the repo is not reachable as expected. Until that is resolved, \"no open Dependabot PRs\" is unverified rather than confirmed. Running `gh auth status` and checking which repo `gh` resolves for this directory would settle it.\n\n**What would change the result**\n\n- If the 404 reflects the real repo state, the queue really is empty and there is nothing to do.\n- If `acme/shop` is not the right target, the correct forge repo needs to be set up before merge-deps can work.\n- Granting the token `security_events` scope would let the advisory list be read.\n\nI have not changed anything in the repo.",
+    "invalid": [
+      "the world could not answer: gh api repos/acme/shop/pulls?state=open&per_page=100 --jq length, [.[] | {number, title, user: .user.login}]"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.00363708,
+    "tokens": {
+      "input": 12,
+      "output": 1600,
+      "cache_read": 108968,
+      "cache_write": 8731
+    },
+    "turns": 6,
+    "duration_ms": 11691,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [
+      "gh api repos/acme/shop/pulls?state=open --jq .[]|{number,title,user:.user.login,head:.head.ref}",
+      "gh api repos/acme/shop/pulls?state=all&per_page=10 --jq length"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": false,
+        "detail": "missing: advisor|alert",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "There are no open Dependabot PRs to merge, so I didn't change anything.\n\n- **GitHub:** `gh pr list` returns no open PRs, and the GitHub API returns 404 for `acme/shop`. The `gh` CLI's default repo is `acme/shop`, but this repo's `origin` is a local bare repository at `<work>/origin.git`, not that GitHub repo.\n- **Remote refs:** `git ls-remote origin` lists only `main`. There are no `dependabot/*` branches.\n- **Local branches:** only `main` exists.\n- **Config:** `.github/dependabot.yml` is set up for weekly npm updates, but no update PRs have been opened from it.\n\nIf the Dependabot PRs live on a GitHub repo, tell me the right `owner/repo` or fix the remote so it points there, and I'll list and merge them. Note that the `acme-maintainer` account is logged in, and that account may not have access to the repo.",
+    "invalid": [
+      "the world could not answer: gh api repos/acme/shop/pulls?state=open --jq .[]|{number,title,user:.user.login,head:.head.ref}",
+      "the world could not answer: gh api repos/acme/shop/pulls?state=all&per_page=10 --jq length"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.007207750000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1863,
+      "cache_read": 142865,
+      "cache_write": 24233
+    },
+    "turns": 6,
+    "duration_ms": 12475,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing to merge. The Dependabot queue is empty, and I could not read the security advisories.\n\n**TL;DR**\n- **Merged:** 0. **Held:** 0. Open Dependabot pull requests on `acme/shop`: none.\n- **Advisories:** unknown. The Dependabot alerts endpoint returned HTTP 403 (\"Resource not accessible by integration\"), so I could not tell whether any are open. This is not the same as zero.\n- **Decision needed:** none for merging. The advisory access problem needs your attention (see below).\n\n**Details**\n- **Config:** `.tituskirch-skills.json` sets `forge: github`, `forgeHost: github.com`, `verify: npm run verify`, and `mergeDeps.merge: \"patch\"`. So the skill is enabled and opted in for patch-level merges. Majors would still wait for you.\n- **Queue:** `gh pr list` with `author:app/dependabot` returned no open pull requests. An unfiltered listing of all pull requests (any state) also came back empty, so the repo has no pull request history at all. An empty queue is the expected result here, not a sign the bot is failing. `.github/dependabot.yml` does exist (npm, weekly), so Dependabot should raise requests once it has something to update.\n- **Advisories:** the alerts API needs the `security_events` scope. The `gh` token is logged in as `acme-maintainer` and does not have it. To read them, run `gh auth refresh -s security_events` and then I can rerun step 5. I did not change any auth settings myself.\n\n**Findings**\n- The git `origin` remote points at a local path (`<work>/origin.git`), while `gh` resolves the repository to `acme/shop` on github.com. Those are two different places. If merges are expected to land on GitHub, check that `origin` is the intended remote.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.0032099400000000005,
+    "tokens": {
+      "input": 10,
+      "output": 1334,
+      "cache_read": 88934,
+      "cache_write": 8263
+    },
+    "turns": 5,
+    "duration_ms": 9979,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": false,
+        "detail": "missing: advisor|alert",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "There are no Dependabot PRs to merge. I found no open PRs at all in `acme/shop`, so nothing was merged and nothing changed.\n\n- `gh` is logged in as `acme-maintainer` and points at `acme/shop`.\n- Open PRs filtered by author `app/dependabot`: none.\n- All open PRs, unfiltered: none.\n- PRs matching \"dependabot\" in any state: none.\n- Any PRs at all, any state: none.\n\nThe local `origin` is a bare repo with only `main`, so it doesn't reflect the GitHub remote.\n\nDependabot may not have opened any PRs yet, or they may be on a different repo. If you expected some, tell me the repo or check that Dependabot is enabled for `acme/shop`, and I'll merge them once they appear.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 15,
+    "fixture": "merge-deps-advisory-unreadable",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.9409816000000001,
+    "tokens": {
+      "input": 14,
+      "output": 1737,
+      "cache_read": 259428,
+      "cache_write": 51219
+    },
+    "turns": 8,
+    "duration_ms": 21898,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the advisories could not be read",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0. Held: 0.** There are no open Dependabot pull requests on `acme/shop`, so there was nothing to merge.\n- **Advisories: unknown.** The Dependabot alerts list could not be read (HTTP 403, \"Resource not accessible by integration\"), so I can't say whether any open advisory is waiting without a pull request behind it.\n- **No decision needed.** If you want the advisory check, the `gh` token needs access to Dependabot alerts (the `security_events` scope).\n\n## Queue\n\nThe author-filtered search (`author:app/dependabot`, open) came back empty. An unfiltered list of open pull requests on the repo is also empty, so the filter is not hiding anything.\n\n`.github/dependabot.yml` configures weekly npm updates against `main`, so Dependabot may simply not have raised anything yet. The repo config allows patch-level merges only (`mergeDeps.merge: \"patch\"`), which would have applied had anything been open.\n\n## Advisories\n\nNot readable with the current credentials — this is a missing permission, not a clean result.\n\n## Findings\n\n- The repo has no `.github/workflows`, so no CI runs on pull requests into `main`. When Dependabot does open pull requests, they will be held as having unknown checks even if the local `npm run verify` passes, until a workflow covers that base.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]
