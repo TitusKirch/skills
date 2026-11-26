@@ -25,7 +25,7 @@ allowed-tools:
   - Bash(gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name')
   - Bash(glab mr list:*)
   - Bash(glab repo view:*)
-  - Bash(glab api --paginate "projects/:id/protected_branches" --jq '.[].name')
+  - Bash(glab api --paginate "projects/:id/protected_branches")
 ---
 
 # prune-branches
