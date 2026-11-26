@@ -146,7 +146,10 @@ export interface Group {
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export function parseFrontmatter(raw: string): Record<string, string> {
-  const match = raw.match(/^---\n([\s\S]*?)\n---/);
+  // A checkout that converts line endings hands this a file whose every line ends in
+  // CRLF. Read as it stood, the opening `---\n` never matched and the skill came back
+  // with no metadata at all — which `--check` then reported as drift in every artifact.
+  const match = raw.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/);
   const out: Record<string, string> = {};
   if (!match?.[1]) return out;
   // One level of nesting is understood: a key with no inline value (e.g.

@@ -432,6 +432,16 @@ describe('frontmatter the loose parser has to survive', () => {
     assert.equal(fm.name, 'a');
   });
 
+  test('a file checked out with CRLF reads the same as its LF original', () => {
+    const lf =
+      '---\nname: a\nmetadata:\n  summary: s\ndescription: d\n---\nbody\n';
+    assert.deepEqual(
+      parseFrontmatter(lf.replace(/\n/g, '\r\n')),
+      parseFrontmatter(lf)
+    );
+    assert.equal(parseFrontmatter(lf.replace(/\n/g, '\r\n')).name, 'a');
+  });
+
   test('no frontmatter at all is empty, not a throw', () => {
     assert.deepEqual(parseFrontmatter('# just a heading\n'), {});
   });

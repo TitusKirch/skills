@@ -1,0 +1,7 @@
+# Every text file is checked out with LF, whatever the platform or core.autocrlf says.
+#
+# The shell scripts this repo ships stop on a carriage return (`set -e\r` is not a command),
+# and the generator compares the mirrored blocks byte for byte after collapsing spaces — so
+# a checkout that rewrote line endings would break the resolver and report every artifact
+# as drifted. Files git detects as binary are left alone.
+* text=auto eol=lf
