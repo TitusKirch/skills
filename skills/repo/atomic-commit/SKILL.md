@@ -2,7 +2,7 @@
 name: atomic-commit
 metadata:
   summary: Commits session work as atomic Conventional Commits (or just plans).
-description: Commits the current session's working-tree changes as a series of atomic Conventional Commits in the repo's own detected conventions (scopes, types, commitlint rules, message language). Always presents the full plan first and commits only after confirmation; switches to plan-only when asked. Use when the user wants to commit session or feature work, mentions conventional or atomic commits, splitting changes into multiple commits, or says things like "how would you commit this", "just show me the plan", "don't commit yet", "nicht committen".
+description: Commits the current session's working-tree changes as a series of atomic Conventional Commits in the repo's own detected conventions (scopes, types, commitlint rules, message language). Always presents the full plan first and commits only after confirmation — the user's, or that of a calling skill whose confirmed plan already covers the commit; switches to plan-only when asked. Use when the user wants to commit session or feature work, mentions conventional or atomic commits, splitting changes into multiple commits, or says things like "how would you commit this", "just show me the plan", "don't commit yet", "nicht committen".
 allowed-tools:
   - Read
   - Grep
@@ -12,8 +12,6 @@ allowed-tools:
   - Bash(mkdir:*)
   - Bash(dirname:*)
   - Bash(date:*)
-  - Bash(ls:*)
-  - Bash(head:*)
   - Bash(cksum:*)
   - Bash(cut:*)
   - Bash(grep:*)
@@ -40,14 +38,14 @@ Turn the uncommitted work from a session into a clean series of **atomic Convent
 
 ### 1. Detect conventions (read the repo — never assume)
 
-Conventions are **repo-wide, not branch-specific**, and change rarely — so cache them per-repo instead of re-detecting every run. The cache is **shared across TitusKirch skills** (e.g. `pull-request` reads the same convention for its PR title) at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Before sampling, check for a fresh cache there: **reuse it on a commitlint-config hash match regardless of age** when a hashable config exists — the match already proves the conventions are unchanged; with no hashable config (conventions inferred from `git log`) fall back to a 3-day TTL. Re-detect with the recipes below — and rewrite the cache — when it is missing, the config hash differs, the TTL-only fallback has expired, or the user asks to refresh ("neu prüfen", "refresh", "--refresh"). Cache mechanics, the shared namespace, and the one-time migration from the old `atomic-commit-cache`: [REFERENCE.md](REFERENCE.md#convention-cache).
+Conventions are **repo-wide, not branch-specific**, and change rarely — so cache them per-repo instead of re-detecting every run. The cache is **shared across TitusKirch skills** (e.g. `pull-request` reads the same convention for its PR title) at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Before sampling, check for a fresh cache there: **what the commitlint config says is reused on a config-hash match regardless of age; what was read off the history — scopes, types, scope words, language — is reused for three days, whatever the hash says**, because a new scope arrives through commits and changes no config file. Re-detect with the recipes below — and rewrite the cache — when it is missing, the config hash differs, the history sample is older than that, or the user asks to refresh ("neu prüfen", "refresh", "--refresh"). Cache mechanics, the shared namespace, and the one-time migration from the old `atomic-commit-cache`: [REFERENCE.md](REFERENCE.md#convention-cache).
 
 A committed, optional config can override detection: if `$(git rev-parse --show-toplevel)/.tituskirch-skills.json` exists it wins per setting — `commit.language` (or the shared root `language`) for message language, `commit.scopes` (`true`/`false`/`auto`) to force scope usage, `commit.scopeVocab` to seed the scope vocabulary, and `commit.instructions` for free-text wording guidance. Resolve it via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Resolution per setting: **config → detected/native → built-in default** — **except** that a commitlint rule (a hard constraint the `commit-msg` hook enforces) always wins over a soft config preference like `commit.scopes`/`commit.scopeVocab`. Keys this skill reads: [REFERENCE.md](REFERENCE.md#config).
 
 - **Scopes on/off** — `commit.scopes` wins when set (`true`/`false`); on `auto` (the default) sample `git log --pretty='%s' -n 80` and count subjects matching `type(scope):` vs `type:` (majority wins; ties or thin history fall back to a commitlint `scope-enum`, else off). A commitlint `scope-enum`/`scope-empty` rule overrides either way.
 - **Types & scopes in use** — collect the types and scope words already present and prefer them; union the scope words with `commit.scopeVocab` when set, dropping any the commitlint `scope-enum` forbids.
 - **Scope drift (soft signal)** — when `commit.scopeVocab` is set and a commit's chosen scope isn't in it (a new or renamed skill / package / area), the vocab is behind the repo. Note it once in the plan and hand off to `tituskirch-skills-config` — never edit the config from here. A commitlint `scope-enum`, not the vocab, still decides what is a legal scope.
-- **commitlint** — look for `commitlint.config.*`, `.commitlintrc*`, or a `commitlint` key in `package.json`. If found, treat its rules (`type-enum`, `scope-enum`, `header-max-length`, `subject-case`, `body-max-line-length`) as hard constraints.
+- **commitlint** — look for `commitlint.config.*`, `.commitlintrc*`, or a `commitlint` key in `package.json`. If found, treat its rules (`type-enum`, `scope-enum`, `header-max-length`, `subject-case`, `body-max-line-length`) as hard constraints — **the effective ones**, presets and overrides resolved by commitlint itself where it is installed ([recipe](REFERENCE.md#commitlint-config)); never a limit remembered from another tool.
 - **Language** — `.tituskirch-skills.json` `commit.language` (then root `language`) if set, else match the language of existing subjects; default to English.
 - **Instructions** — when `commit.instructions` is set, apply its free-text guidance to subject/body wording; it never overrides commitlint or the release-type rules below.
 
@@ -57,7 +55,7 @@ Exact detection recipes: [REFERENCE.md](REFERENCE.md#detecting-conventions).
 
 - `git status --porcelain` + `git diff` (unstaged) + `git diff --staged` + list untracked files.
 - Read the diffs so you understand _what_ changed, not just _which files_.
-- **Sort every change by where it came from, and show the sort in the plan.** _This session's_ — the changes this conversation made; _already staged by someone else_ — hunks in the index this session did not put there; _origin unknown_ — anything else in the tree. Only the first group is the job by default. A pre-staged hunk is somebody's deliberate selection: it is committed only when the human says so for that hunk, and otherwise **left staged exactly as it was**, byte for byte.
+- **Sort every change by where it came from, and show the sort in the plan.** _This session's_ — the changes this conversation made; _already staged by someone else_ — hunks in the index this session did not put there; _origin unknown_ — anything else in the tree. Only the first group is the job by default. A pre-staged hunk is somebody's deliberate selection: it is committed only when the human says so for that hunk, and otherwise **still staged when the run ends** — the same lines added and removed, in the same files.
 
 ### 3. Plan atomic commits
 
@@ -75,7 +73,8 @@ Show the detected conventions, then a numbered commit plan: each commit's messag
 ### 5. Commit — or stop
 
 - **Plan-only triggers** ("nicht committen", "nur den Plan", "wie würdest du das committen", "don't commit", "dry run", "just show me"): **stop after the plan** and print the exact `git` commands the user could run. Do **not** run `git commit`.
-- **Otherwise**: ask for confirmation, then execute group by group — stage exactly that group's files/hunks, commit, verify with `git diff --cached --stat` before and `git log -1` after. **Judge the index by what it must hold, not by a reset**: before each commit it holds that group and nothing else, and after the last one it holds exactly the pre-staged hunks the plan left alone — so never `git reset` away someone else's staging to make room. Where a group shares a file with a pre-staged hunk, save that hunk's patch first (`git diff --cached -- <file>`) and re-apply it to the index once the group is committed. A declined plan changes neither the tree nor the index.
+- **Otherwise**: ask for confirmation, then execute group by group — stage exactly that group's files/hunks, commit, verify with `git diff --cached --stat` before and `git log -1` after. **`git commit` takes the whole index**, so nothing somebody else staged may be in it at that moment: **set it aside and put it back** — save the pre-staged patch, take it out of the index, commit the group, re-apply it ([recipe](REFERENCE.md#committing-beside-somebody-elses-staging)). Never `git reset` it away: a reset keeps no copy. **A commit a hook rejects leaves the index as it was found** — the group un-staged again, the earlier staging back — and the run stops with the hook's message. A declined plan changes neither the tree nor the index.
+- **Under a caller whose confirmed plan already covers the commit**, that confirmation stands in for this one: show the plan, then commit without asking again. `maintain-repo` commits a step that way after its green gate; `work-implement` and `handoff` commit inside the contract they were started under. **The scope is the caller's, and no wider**: the changes it names — never a pre-staged hunk, never a file of unknown origin — and a commit only; a push is the caller's to make, where its own contract has one. A call that hands over no such scope is an ordinary one, and asks.
 
 <skills-plan>
 

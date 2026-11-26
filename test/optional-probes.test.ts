@@ -59,6 +59,12 @@ const PROBES: {
     word: /glab/i,
     here: () => runs('glab', '--version'),
     covers: 'the GitLab recipes against the flags the CLI has'
+  },
+  {
+    name: 'zsh',
+    word: /zsh/i,
+    here: () => runs('zsh', '-c', 'true'),
+    covers: 'a recipe under the shell that refuses an unmatched glob'
   }
 ];
 

@@ -34,28 +34,54 @@ Use the chosen file verbatim as the body skeleton: fill its sections, keep its c
 The commit convention **is** the PR-title convention, so reuse the cache that `atomic-commit` already writes — validated exactly as `atomic-commit` validates it, so both skills agree. It lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions` and holds only the shared convention block:
 
 ```bash
+# convention-cache:begin
 cache="$(git rev-parse --git-common-dir)/tituskirch-skills/conventions"
+mkdir -p "$(dirname "$cache")"
 now=$(date +%s)
-cfg=$(ls commitlint.config.* .commitlintrc* 2>/dev/null | head -1)
-if [ -n "$cfg" ]; then hash=$(cksum "$cfg" | cut -d' ' -f1)
-elif grep -q '"commitlint"' package.json 2>/dev/null; then hash=$(cksum package.json | cut -d' ' -f1)
-else hash=none; fi
 
+# The commitlint config, by NAME — no glob. A pattern that matches nothing is an error in
+# zsh and takes the whole command with it: with `commitlint.config.js` present and no
+# `.commitlintrc*`, a globbing `ls` found neither.
+cfg=
+for f in commitlint.config.js commitlint.config.cjs commitlint.config.mjs \
+  commitlint.config.ts commitlint.config.cts commitlint.config.mts \
+  .commitlintrc .commitlintrc.json .commitlintrc.yaml .commitlintrc.yml \
+  .commitlintrc.js .commitlintrc.cjs .commitlintrc.mjs \
+  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts; do
+  if [ -f "$f" ]; then
+    cfg=$f
+    break
+  fi
+done
+if [ -n "$cfg" ]; then
+  hash=$(cksum "$cfg" | cut -d' ' -f1)
+elif grep -q '"commitlint"' package.json 2>/dev/null; then
+  hash=$(cksum package.json | cut -d' ' -f1)
+else
+  hash=none
+fi
+
+# (`history` is a read-only parameter in zsh — hence the longer names.)
+from_config=miss
+from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  # A hash match proves the conventions are unchanged when a config source
-  # exists — reuse regardless of age. With no hashable source (hash=none,
-  # conventions inferred from git log) the 3-day TTL is the only staleness signal.
-  if [ "$hash" = "$cached_hash" ] && { [ "$hash" != none ] || [ $(( now - detected_at )) -lt 259200 ]; }; then
-    is_conventional=$(grep '^types=' "$cache" >/dev/null && echo yes)   # cache hit
-    header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-)
-  fi
+  age=$((now - ${detected_at:-0}))
+  # What the commitlint config says stays true while that file does: reuse it at any age.
+  if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
+  # What was read off the history — scopes on or off, the types and scope words in use,
+  # the language — is as old as the sample, whatever the config's hash says: three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
+echo "rules=$from_config history=$from_history"
+# convention-cache:end
+if [ "$from_config" = hit ]; then header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-); fi
+if [ "$from_history" = hit ]; then is_conventional=$(grep '^types=' "$cache" > /dev/null && echo yes); fi
 ```
 
-- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. A commitlint-config hash match means reuse **regardless of age**; only when there is no hashable config (`hash=none`) does the 3-day TTL (259200 s) decide freshness — the same rule `atomic-commit` applies.
-- **Miss/stale** → detect (commitlint config + history, exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`, `header_max_length`, `commitlint`), so the next run of either skill reuses it. Create the dir first (`mkdir -p`).
+- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. The cache has two halves with two rules, the same ones `atomic-commit` applies: what the commitlint config says (`header_max_length`) is reused on a config-hash match **regardless of age**; what was read off the history (`types`, `scopes`, `scope_vocab`, `language`) is reused for three days (259200 s), whatever the hash says.
+- **Miss/stale** → detect the stale half (commitlint config, history, or both — exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`), so the next run of either skill reuses it.
 - A commitlint config (or a Conventional-Commits history) means the PR title is Conventional too — many repos lint it with actions like `amannn/action-semantic-pull-request`, and templates often say so outright. Honor the cached `header_max_length`.
 - `pr.title.convention: plain` in `.tituskirch-skills.json` overrides this to a non-Conventional title.
 

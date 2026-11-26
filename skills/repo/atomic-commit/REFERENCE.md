@@ -12,19 +12,32 @@ Conventions change rarely and are identical on every branch, so persist them per
 
 - **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. The owner-namespaced directory (`tituskirch-skills/`, matching the plugin name) lives in the _common_ git dir — shared by every branch and linked worktree, outside the working tree, never tracked — so the cache survives branch switches and can't be committed by accident. Create the directory before writing (`mkdir -p`).
 - **Migration** — the old flat `$(git rev-parse --git-common-dir)/atomic-commit-cache` is obsolete. Don't read it; just re-detect once into the new path. Optionally `rm -f` the old file when writing the new one.
-- **Validity (config hash, TTL only as fallback)** — how the cache is validated depends on whether a hashable config source exists. **With a config source** (`hash != none` — a `commitlint.config.*` / `.commitlintrc*` file, or a `commitlint` key in `package.json`) a hash match already proves the conventions are unchanged, so reuse on hash match alone, **regardless of age**. **Without one** (`hash = none` — conventions inferred from `git log`, which can drift silently as new commits land) age is the only staleness signal, so keep the 3-day TTL (259200 s). When to re-detect is [SKILL.md](SKILL.md#1-detect-conventions-read-the-repo--never-assume)'s rule; this is why it is a hash first and a clock only as a fallback.
+- **Validity — two halves, two rules.** The cache holds two kinds of value. **What the commitlint config says** — its limits, its enums, the preset it extends — is valid while the config file's hash matches, **at any age**. **What was read off the history** — scopes on or off, the types and scope words in use, the message language — is valid for **three days** (259200 s) whatever the hash says: a new scope, a rename or a switch of language arrives through commits, and no config file changes when it does. A matching hash with an old sample means: keep the rules, sample the history again, rewrite the cache.
+- **Never the last word on a scope.** A change whose path names a scope the cached vocabulary does not hold → sample the history now, before calling the scope new.
 - **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`, so staleness stays visible and the user can force a refresh.
 
 Read and validate:
 
 ```bash
+# convention-cache:begin
 cache="$(git rev-parse --git-common-dir)/tituskirch-skills/conventions"
 mkdir -p "$(dirname "$cache")"
 now=$(date +%s)
 
-# commitlint-config hash: dedicated config file if present, else the package.json
-# commitlint key (conservative — any package.json edit re-detects), else "none".
-cfg=$(ls commitlint.config.* .commitlintrc* 2>/dev/null | head -1)
+# The commitlint config, by NAME — no glob. A pattern that matches nothing is an error in
+# zsh and takes the whole command with it: with `commitlint.config.js` present and no
+# `.commitlintrc*`, a globbing `ls` found neither.
+cfg=
+for f in commitlint.config.js commitlint.config.cjs commitlint.config.mjs \
+  commitlint.config.ts commitlint.config.cts commitlint.config.mts \
+  .commitlintrc .commitlintrc.json .commitlintrc.yaml .commitlintrc.yml \
+  .commitlintrc.js .commitlintrc.cjs .commitlintrc.mjs \
+  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts; do
+  if [ -f "$f" ]; then
+    cfg=$f
+    break
+  fi
+done
 if [ -n "$cfg" ]; then
   hash=$(cksum "$cfg" | cut -d' ' -f1)
 elif grep -q '"commitlint"' package.json 2>/dev/null; then
@@ -33,17 +46,24 @@ else
   hash=none
 fi
 
+# (`history` is a read-only parameter in zsh — hence the longer names.)
+from_config=miss
+from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  # A hash match proves the conventions are unchanged when a config source
-  # exists — reuse regardless of age. With no hashable source (hash=none,
-  # conventions inferred from git log) the 3-day TTL is the only staleness signal.
-  if [ "$hash" = "$cached_hash" ] && { [ "$hash" != none ] || [ $(( now - detected_at )) -lt 259200 ]; }; then
-    echo "cache hit"   # reuse the stored conventions, skip the recipes below
-  fi
+  age=$((now - ${detected_at:-0}))
+  # What the commitlint config says stays true while that file does: reuse it at any age.
+  if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
+  # What was read off the history — scopes on or off, the types and scope words in use,
+  # the language — is as old as the sample, whatever the config's hash says: three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
+echo "rules=$from_config history=$from_history"
+# convention-cache:end
 ```
+
+`rules=hit` → skip the commitlint recipes below. `history=hit` → skip the history samples. Anything else is detected again and written back.
 
 Write after a fresh detection (simple `key=value` lines — read back with `grep '^key=' "$cache" | cut -d= -f2-`, no `jq` needed):
 
@@ -51,17 +71,18 @@ Write after a fresh detection (simple `key=value` lines — read back with `grep
 cat > "$cache" <<EOF
 detected_at=$now
 commitlint_hash=$hash
+commitlint=@commitlint/config-conventional
+header_max_length=100
+body_max_line_length=100
 scopes=yes
 scope_count=47/50
 types=feat fix docs chore ci
 scope_vocab=write-readme atomic-commit ci dependabot changelog
 language=en
-header_max_length=72
-commitlint=@commitlint/config-conventional
 EOF
 ```
 
-`header_max_length` is the resolved commitlint `header-max-length` (72 under config-conventional unless overridden); it lets `pull-request` reuse the same limit for PR titles without re-reading commitlint.
+`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)) — 100 each under `@commitlint/config-conventional` unless the repo overrides them; `pull-request` reuses the first for its titles without reading commitlint again.
 
 ### Scope usage
 
@@ -92,9 +113,20 @@ Reuse an existing scope when the change touches the same area. For a new area, i
 
 ### commitlint config
 
-Look in priority order: `commitlint.config.{js,cjs,mjs,ts}` → `.commitlintrc` / `.commitlintrc.{json,yaml,yml,js,cjs}` → a `"commitlint"` key in `package.json`. When it extends `@commitlint/config-conventional`, apply these defaults unless overridden: standard type list (below), non-empty subject, header ≤ 72 chars, **body lines ≤ 100 chars** (`body-max-line-length`), lowercase type & scope, no trailing period. Honor any explicit `type-enum`, `scope-enum`, `header-max-length`, `body-max-line-length`, or `subject-case` override as a **hard constraint** — a commit that violates it will be rejected by the hook.
+**Ask commitlint for the effective config** — the presets it extends and the repo's overrides, resolved — wherever the repo has it installed:
 
-Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`) and wrap each line to the body limit. A body written as one long paragraph is the most common hook rejection — `body-max-line-length` counts every line, including the body you pass via a single `-m`.
+```bash
+# effective-commitlint:begin
+node_modules/.bin/commitlint --print-config json 2>/dev/null |
+  jq -c 'def on($r): ($r // [0]) | if .[0] == 0 then null else .[2] end;
+         .rules | {header: on(."header-max-length"), body: on(."body-max-line-length"),
+                   types: on(."type-enum"), scopes: on(."scope-enum")}'
+# effective-commitlint:end
+```
+
+A rule that is switched off (level `0`) or absent prints `null`: no limit, no enum. **Reading the config file instead is the fallback, and it is a guess about presets**: no commitlint installed, or one too old to print JSON → look in priority order — `commitlint.config.{js,cjs,mjs,ts,cts,mts}` → `.commitlintrc` / `.commitlintrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}` → a `"commitlint"` key in `package.json` — and where it extends `@commitlint/config-conventional`, apply that preset's defaults unless the file overrides them: the standard type list (below), a non-empty subject, **header ≤ 100 chars** (`header-max-length`), **body and footer lines ≤ 100 chars**, lowercase type and scope, no trailing period, and a subject that is not sentence-, start-, pascal- or upper-case. An 80-character header is legal under that preset; a limit of 72 is a convention of other tools, not a rule this hook enforces — shorten for readability, never because of it.
+
+Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. A body written as one long paragraph is the most common hook rejection — `body-max-line-length` counts every line, including the body you pass via a single `-m`.
 
 ### Language
 
@@ -235,6 +267,66 @@ When one file holds changes that belong to different commits, stage only the rel
    ```
    Add `--recount` to `git apply` if you trimmed context lines and the counts no longer match.
 4. Repeat for the next commit's hunks; the rest stays in the working tree.
+
+**Keep patch files out of the working tree** — beside the convention cache, in `$(git rev-parse --git-common-dir)/tituskirch-skills/`. A patch lying in the tree is an untracked file the next `git add` takes along.
+
+**`git commit` commits the whole index.** The three lines above are right only while nothing else is staged. Where somebody staged something before this run — in this file or in any other — it would ride along in the first commit: use the recipe below instead.
+
+### Committing beside somebody else's staging
+
+What was staged before the run is a selection somebody made. It is not in this session's commits unless the human says so for that hunk — and it is still staged when the run ends. `git commit <path>` cannot do that for a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is **set aside, and put back**: saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
+
+```bash
+# beside-staging:begin
+# commit_beside <dir for the patches> <message file> <command that stages this commit…>
+#   commit_beside "$dir" "$dir/msg" git apply --cached "$dir/retry.patch"   # hunks of a file
+#   commit_beside "$dir" "$dir/msg" git add src/retry.ts src/cli.ts         # whole files
+commit_beside() {
+  dir=$1
+  msg=$2
+  shift 2
+  # 1. What is staged right now is not this session's. Save it, then take it out of the
+  #    index — the index only.
+  git diff --cached --binary > "$dir/kept.patch"
+  if [ -s "$dir/kept.patch" ]; then
+    git apply --cached -R "$dir/kept.patch" || return 1 # nothing has changed yet
+  fi
+  # 2. Stage this commit's group, and note exactly what that was.
+  if ! "$@"; then
+    git diff --cached --binary > "$dir/mine.patch"
+    [ ! -s "$dir/mine.patch" ] || git apply --cached -R "$dir/mine.patch"
+    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
+    echo 'not staged: the group does not apply without the pre-staged changes — index as found' >&2
+    return 1
+  fi
+  git diff --cached --binary > "$dir/mine.patch"
+  # 3. Commit. The hooks see an index that holds this group and nothing else.
+  if git commit -q -F "$msg"; then
+    # 4. Put back what was staged before, on top of the new commit.
+    if [ -s "$dir/kept.patch" ] && ! git apply --cached "$dir/kept.patch"; then
+      echo "committed — the pre-staged changes no longer apply on top; they are still in the working tree, and their patch is $dir/kept.patch" >&2
+      return 3
+    fi
+  else
+    # A hook said no. Un-stage the group and put the earlier staging back: index as found.
+    if ! git apply --cached -R "$dir/mine.patch"; then
+      echo "rejected — and a hook changed the index on the way; the earlier staging is in $dir/kept.patch" >&2
+      return 4
+    fi
+    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
+    echo 'rejected: nothing was committed — index and working tree are as they were found' >&2
+    return 1
+  fi
+}
+# beside-staging:end
+```
+
+**Run it a line at a time** — it is written as one function so that it can be tested as one piece; every line is a command of its own.
+
+- **The group's patch is taken before step 1**, from `git diff -- <file>`: the diff between the index as found and the working tree, trimmed to this commit's hunks.
+- **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. That is a question for the human — which goes first, or both in one commit — not something to force with `--3way`.
+- **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids than before, because the file's committed base moved under it — so compare the hunks, not the bytes of `git diff --cached`.
+- **After a rejected commit the index is byte-identical** to what was found: HEAD did not move, so nothing could shift.
 
 ### Fallback — drive interactive add non-interactively
 
