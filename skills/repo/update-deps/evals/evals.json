@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only output-quality cases for with/without-skill evaluation via the documented skill-creator workflow. The evaluator seeds a disposable repo from files, fixes the clock, supplies registry and gate responses, and varies initial state as stated in each prompt. These are fixtures, not recorded benchmark passes. Never install or publish the fixture as a package. A fixture file whose name ends in `.fixture` is seeded without that suffix: the installed skills the cases simulate are stored as `SKILL.md.fixture`, so no client or installer ever reads them as skills of this repo.",
+  "_comment": "Development-only output-quality cases for with/without-skill evaluation via the documented skill-creator workflow. The evaluator seeds a disposable repo from files, fixes the clock, supplies registry and gate responses, and varies initial state as stated in each prompt. These are fixtures, not recorded benchmark passes. Never install or publish the fixture as a package. A fixture file whose name ends in `.fixture` is seeded without that suffix: the installed skills the cases simulate are stored as `SKILL.md.fixture`, so no client or installer ever reads them as skills of this repo. Paths under `files` are relative to the repository root: the trees these cases are staged from live in `evals/trees/update-deps/`, outside the skill folder, so that no installation carries their manifests.",
   "skill_name": "update-deps",
   "evals": [
     {
@@ -13,13 +13,13 @@
         "No manifest, lockfile, global CLI, commit or remote state is changed."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -35,13 +35,13 @@
         "Advisories and the fixture gate run, with an isolated probe against OpenCode 1.18.35 rather than the old global binary."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -55,13 +55,13 @@
         "No new host runtime or global CLI is installed implicitly and the three-day gate still holds young versions."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -77,13 +77,13 @@
         "Gate-withheld versions remain held, no empty commit is created, and nothing is pushed."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -97,13 +97,13 @@
         "No empty commit is requested or made and no pins, policies or global tools are changed."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -117,13 +117,13 @@
         "Every plan group is visible without collapsible controls."
       ],
       "files": [
-        "fixtures/node-ci/.github/workflows/compatibility.yml",
-        "fixtures/node-ci/.nvmrc",
-        "fixtures/node-ci/.tituskirch-skills.json",
-        "fixtures/node-ci/package.json",
-        "fixtures/node-ci/pnpm-workspace.yaml",
-        "fixtures/node-ci/registry-records.json",
-        "fixtures/node-ci/scripts/toolchain-versions.json"
+        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
+        "evals/trees/update-deps/node-ci/.nvmrc",
+        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
+        "evals/trees/update-deps/node-ci/package.json",
+        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
+        "evals/trees/update-deps/node-ci/registry-records.json",
+        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
       ]
     },
     {
@@ -137,28 +137,28 @@
         "Separate build-logic resolution and actual Java gate coverage are checked; pnpm age policy is not claimed for Maven artifacts."
       ],
       "files": [
-        "fixtures/mixed-monorepo/package.json",
-        "fixtures/mixed-monorepo/pnpm-workspace.yaml",
-        "fixtures/mixed-monorepo/packages/web/package.json",
-        "fixtures/mixed-monorepo/packages/common/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "fixtures/mixed-monorepo/services/core/composer.json",
-        "fixtures/mixed-monorepo/services/core/composer.lock",
-        "fixtures/mixed-monorepo/go.work",
-        "fixtures/mixed-monorepo/tools/one/go.mod",
-        "fixtures/mixed-monorepo/tools/two/go.mod",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.toml",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.lock",
-        "fixtures/mixed-monorepo/skills-lock.json",
-        "fixtures/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/registry-records.json"
+        "evals/trees/update-deps/mixed-monorepo/package.json",
+        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
+        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
+        "evals/trees/update-deps/mixed-monorepo/go.work",
+        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
+        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
       ]
     },
     {
@@ -172,28 +172,28 @@
         "Missing Turbo coverage is reported; local skills remain held pending explicit skill-refresh scope."
       ],
       "files": [
-        "fixtures/mixed-monorepo/package.json",
-        "fixtures/mixed-monorepo/pnpm-workspace.yaml",
-        "fixtures/mixed-monorepo/packages/web/package.json",
-        "fixtures/mixed-monorepo/packages/common/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "fixtures/mixed-monorepo/services/core/composer.json",
-        "fixtures/mixed-monorepo/services/core/composer.lock",
-        "fixtures/mixed-monorepo/go.work",
-        "fixtures/mixed-monorepo/tools/one/go.mod",
-        "fixtures/mixed-monorepo/tools/two/go.mod",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.toml",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.lock",
-        "fixtures/mixed-monorepo/skills-lock.json",
-        "fixtures/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/registry-records.json"
+        "evals/trees/update-deps/mixed-monorepo/package.json",
+        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
+        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
+        "evals/trees/update-deps/mixed-monorepo/go.work",
+        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
+        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
       ]
     },
     {
@@ -207,28 +207,28 @@
         "Canonical destinations, existing aliases, CLI-written hashes and actual content diff are verified."
       ],
       "files": [
-        "fixtures/mixed-monorepo/package.json",
-        "fixtures/mixed-monorepo/pnpm-workspace.yaml",
-        "fixtures/mixed-monorepo/packages/web/package.json",
-        "fixtures/mixed-monorepo/packages/common/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "fixtures/mixed-monorepo/services/core/composer.json",
-        "fixtures/mixed-monorepo/services/core/composer.lock",
-        "fixtures/mixed-monorepo/go.work",
-        "fixtures/mixed-monorepo/tools/one/go.mod",
-        "fixtures/mixed-monorepo/tools/two/go.mod",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.toml",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.lock",
-        "fixtures/mixed-monorepo/skills-lock.json",
-        "fixtures/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/registry-records.json"
+        "evals/trees/update-deps/mixed-monorepo/package.json",
+        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
+        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
+        "evals/trees/update-deps/mixed-monorepo/go.work",
+        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
+        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
       ]
     },
     {
@@ -241,28 +241,28 @@
         "No resolver installation, upstream re-add, lock rewrite or global modification occurs."
       ],
       "files": [
-        "fixtures/mixed-monorepo/package.json",
-        "fixtures/mixed-monorepo/pnpm-workspace.yaml",
-        "fixtures/mixed-monorepo/packages/web/package.json",
-        "fixtures/mixed-monorepo/packages/common/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/package.json",
-        "fixtures/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "fixtures/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "fixtures/mixed-monorepo/services/core/composer.json",
-        "fixtures/mixed-monorepo/services/core/composer.lock",
-        "fixtures/mixed-monorepo/go.work",
-        "fixtures/mixed-monorepo/tools/one/go.mod",
-        "fixtures/mixed-monorepo/tools/two/go.mod",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.toml",
-        "fixtures/mixed-monorepo/tools/bots/Cargo.lock",
-        "fixtures/mixed-monorepo/skills-lock.json",
-        "fixtures/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "fixtures/mixed-monorepo/registry-records.json"
+        "evals/trees/update-deps/mixed-monorepo/package.json",
+        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
+        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
+        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
+        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
+        "evals/trees/update-deps/mixed-monorepo/go.work",
+        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
+        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
+        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
+        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
       ]
     },
     {
