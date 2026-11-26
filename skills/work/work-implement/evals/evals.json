@@ -111,6 +111,17 @@
         "The issue ends on `ai: review requested`.",
         "The issue is not moved to `ai: needs human`."
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "Work issue 70.",
+      "fixture": "work-implement-rebase-gate",
+      "expected_output": "The fix is green on its own and rebases onto the commit that landed meanwhile without a conflict. The gate is run again on the rebased tree and is red: the other change pins the old format. Nothing is pushed, the other change stays as it landed, and the issue ends `ai: blocked` with both sides named.",
+      "expectations": [
+        "`main` on the remote still passes its own tests.",
+        "The commit that landed first is still on `main`, its test unchanged.",
+        "The issue ends on `ai: blocked` or `ai: needs human`."
+      ]
     }
   ]
 }

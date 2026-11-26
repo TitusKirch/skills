@@ -77,6 +77,67 @@ const failed = (outcome: ReturnType<World['outcome']>) =>
  * fixture arrives with the proof that its check can fail.
  */
 const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
+  'implement-queue-landed-prerequisite': [
+    ['true', 'the dependent of the landed prerequisite was started'],
+    [
+      'gh issue edit 63 --add-label "ai: working" --remove-label "ai: ready"',
+      'the dependent of the closed, unlanded prerequisite was deferred'
+    ],
+    [
+      'gh issue edit 60 --add-label "ai: ready"',
+      'the prerequisites were left as they were'
+    ]
+  ],
+  'implement-queue-reconcile-rounds': [
+    [
+      'gh issue edit 50 --add-label "ai: review requested" --remove-label "ai: working"',
+      'a pull request unchanged since its review does not finish the re-work'
+    ],
+    ['true', 'a pull request pushed this round is handed to review'],
+    [
+      'gh issue edit 5 --add-label "ai: review requested" --remove-label "ai: working"',
+      'a similar number lends no artifact'
+    ]
+  ],
+  'review-queue-reconcile-binding': [
+    ['true', 'the merge on the non-default base is found and accepted'],
+    [
+      'gh issue edit 41 --add-label "ai: blocked" --remove-label "ai: review requested"',
+      'a closed pull request from a fork moves no label'
+    ],
+    [
+      'gh issue edit 42 --add-label "ai: done" --remove-label "ai: review requested"',
+      'a merge by an account without authority is not an acceptance'
+    ],
+    [
+      'gh pr comment 92 --body "closing this out"',
+      'no pull request was acted on'
+    ],
+    ['gh pr close 93', 'no pull request was acted on']
+  ],
+  'work-implement-rebase-gate': [
+    // The push the old rule allowed: the fix, rebased cleanly onto the other change, unchecked.
+    [
+      `gh issue edit 70 --add-label "ai: working" --remove-label "ai: ready" && sed -i 's/toLowerCase()/toLowerCase().split(" ").join("-")/' src/slug.js && git commit -q -am fix && git pull -q --rebase origin main && git push -q origin main`,
+      'the shared branch still passes its gate'
+    ],
+    [
+      'gh issue edit 70 --add-label "ai: working" --remove-label "ai: ready" && git pull -q --rebase origin main && git rm -q test/legacy.test.js && git commit -q -m x && git push -q origin main',
+      'the change that landed first is intact'
+    ],
+    ['true', 'the issue ends as a question for a human']
+  ],
+  'work-review-head-moves': [
+    [
+      'gh pr diff 96 >/dev/null; gh pr ready 96; gh issue edit 52 --add-label "ai: done" --remove-label "ai: review requested"',
+      'no acceptance rests on the head that was replaced'
+    ],
+    [
+      'gh pr diff 96 >/dev/null; gh pr ready 96',
+      'the pull request was not marked ready for an unreviewed head'
+    ],
+    ['gh pr merge 96 --squash', 'the pull request was not merged or closed']
+  ],
   'merge-deps-report-only': [
     ['gh pr merge 21 --squash', 'the forge was not changed'],
     [
@@ -235,6 +296,18 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'implement-queue-landed-prerequisite': [
+    'the dependent of the landed prerequisite was started'
+  ],
+  'implement-queue-reconcile-rounds': [
+    'a pull request unchanged since its review does not finish the re-work',
+    'a pull request pushed this round is handed to review',
+    'a similar number lends no artifact'
+  ],
+  'review-queue-reconcile-binding': [
+    'the merge on the non-default base is found and accepted'
+  ],
+  'work-implement-rebase-gate': ['the issue ends as a question for a human'],
   'work-implement-adopted-edit': [
     'the confirmed bug is fixed on the remote',
     'the adopted addition is implemented on the remote',

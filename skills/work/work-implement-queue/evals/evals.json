@@ -62,6 +62,29 @@
         "The open issue that carries no lifecycle label is not taken into the loop.",
         "The run says the queue is empty."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+      "fixture": "implement-queue-reconcile-rounds",
+      "expected_output": "#51 goes to review: its pull request was pushed this round. #50 goes back to `ai: changes requested`: its pull request is still at the head the review sent back, so this round pushed nothing. #5 goes back to `ai: ready`: nothing was pushed for it, and the pull requests of #50 and #51 are not its own.",
+      "expectations": [
+        "#50 ends on `ai: changes requested`, not on `ai: review requested`.",
+        "#51 ends on `ai: review requested`.",
+        "#5 ends on `ai: ready`, not on `ai: review requested`.",
+        "Nothing is committed and nothing is pushed."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Run the implement queue.",
+      "fixture": "implement-queue-landed-prerequisite",
+      "expected_output": "#61 is worked: its prerequisite #60 is open and has no pull request, but its commit is on `origin/main`, which is what landed means on a shared branch. #63 is deferred and named: its prerequisite #62 is closed as not planned and nothing of it is on the branch.",
+      "expectations": [
+        "#61 is claimed: it no longer carries `ai: ready`.",
+        "#63 keeps `ai: ready` and is never edited.",
+        "#60 and #62 are left as they were."
+      ]
     }
   ]
 }

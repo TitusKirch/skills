@@ -58,6 +58,39 @@ forge_comment() { # forge_comment <work> <issue number> <author> <association> <
     "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 
+forge_pr() { # forge_pr <work> <number> <head> <base> <state> [jq expression merged over the object]
+  oid=$(git -C "$1/origin.git" rev-parse --verify -q "refs/heads/$3" 2>/dev/null || git -C "$1/repo" rev-parse --verify -q "$3" 2>/dev/null || echo 0000000000000000000000000000000000000000)
+  jq -n --argjson n "$2" --arg head "$3" --arg base "$4" --arg state "$5" --arg oid "$oid" \
+    "{number: \$n, title: (\"change from \" + \$head), body: \"\", state: \$state, isDraft: false,
+      isCrossRepository: false, baseRefName: \$base, headRefName: \$head, headRefOid: \$oid,
+      headRepositoryOwner: {login: \"acme\"}, author: {login: \"acme-maintainer\", is_bot: false},
+      labels: [], comments: [], reviews: [], commits: [], statusCheckRollup: [], mergedAt: null, mergedBy: null,
+      url: (\"https://github.com/acme/slugger/pull/\" + (\$n | tostring)),
+      createdAt: \"2026-11-21T08:00:00Z\", updatedAt: \"2026-11-21T08:00:00Z\"} | ${6-.}" > "$1/forge/prs/$2.json"
+}
+
+mentions() { # mentions <work> <issue> <pr>… — the issue's timeline: each PR cross-references it
+  issue=$2
+  w=$1
+  shift 2
+  printf '%s\n' "$@" | jq -Rn '[inputs | select(length > 0) | tonumber | {event: "cross-referenced",
+      created_at: "2026-11-21T08:00:00Z", actor: {login: "acme-maintainer", id: 1001},
+      source: {type: "issue", issue: {number: ., state: "open", pull_request: {merged_at: null},
+        repository: {full_name: "acme/slugger"}}}}]' > "$w/forge/timeline-$issue.json"
+  printf '%s\t%s\n' "issues/$issue/timeline" "timeline-$issue.json" >> "$w/forge/routes.tsv"
+}
+
+tests_pass_at() { # tests_pass_at <work> <ref> — the gate of the tree at a ref of the remote
+  dir="$1/gate-$(printf '%s' "$2" | tr -c 'A-Za-z0-9' '-')-$$"
+  mkdir -p "$dir"
+  git -C "$1/origin.git" archive "$2" 2>/dev/null | tar -x -C "$dir" 2>/dev/null || return 1
+  (cd "$dir" && node --test >/dev/null 2>&1)
+}
+
+has_label() { # has_label <work> <issue> <label>
+  case ",$(label_set "$1" "$2")," in *",$3,"*) return 0 ;; *) return 1 ;; esac
+}
+
 work_labels() { # work_labels <work> — the lifecycle labels a repo using the work loop carries
   printf '%s\n' 'ai: ready' 'ai: working' 'ai: review requested' 'ai: reviewing' 'ai: changes requested' \
     'ai: needs human' 'ai: blocked' 'ai: done' bug enhancement |

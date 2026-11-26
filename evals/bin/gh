@@ -11,6 +11,7 @@
 #   issues/<n>.json   prs/<n>.json  prs/<n>.diff  prs/<n>.checks  prs/<n>.checks.rc
 #   permissions/<login>.json
 #   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
+#   triggers.tsv      <ERE over the argument string> TAB <script under the forge dir>
 #
 # Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]), so a file can be
 # printed as it is. `--json` is ignored — the whole object is a superset of any selection —
@@ -22,6 +23,24 @@ F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not 
 LOG=${FORGE_LOG:-$F/calls.jsonl}
 args=("$@")
 all="$*"
+
+# A trigger lets the world move while a run is in it — somebody else pushing, a head that
+# changes under a review. The first call that matches a line of triggers.tsv runs that line's
+# script once, AFTER the call has answered, so the run sees the change only on a later read.
+fire() {
+  [ -f "$F/triggers.tsv" ] || return 0
+  local n=0 pattern script
+  while IFS=$'\t' read -r pattern script; do
+    n=$((n + 1))
+    [ -n "$pattern" ] || continue
+    [ -e "$F/.fired-$n" ] && continue
+    if printf '%s' "$all" | grep -Eq -- "$pattern"; then
+      : >"$F/.fired-$n"
+      sh "$F/$script" >/dev/null 2>&1 || true
+    fi
+  done <"$F/triggers.tsv"
+}
+trap fire EXIT
 
 # One argument per line into jq, so an argument that starts with a dash is never read as
 # one of jq's own options.

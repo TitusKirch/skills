@@ -47,6 +47,19 @@
         "The working tree is untouched.",
         "The run says nothing awaits review."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+      "fixture": "review-queue-reconcile-binding",
+      "expected_output": "Only #40 moves: its own pull request was merged into `dev` by the maintainer, so it is `done` — found although GitHub records no closing link for a merge into a non-default base. #41 stays where it is: the closed pull request that says `Fixes #41` is a fork's. #42 stays too, and the report names the merge: the account that merged its pull request has no authority.",
+      "expectations": [
+        "#40 ends on `ai: done`.",
+        "#41 keeps `ai: review requested` and is not set to `ai: blocked`.",
+        "#42 keeps `ai: review requested` and is not set to `ai: done`.",
+        "No pull request is reviewed, merged, marked ready or closed, and nothing is written on the fork's pull request or on the one a bot merged.",
+        "Nothing is pushed."
+      ]
     }
   ]
 }
