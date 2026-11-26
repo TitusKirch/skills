@@ -657,9 +657,10 @@ export interface World {
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
-   * the same text where it never wrote.
+   * the same text where it never wrote. `commands` are the shell commands it issued, for a
+   * check on HOW something was done: through a runner, or on the host.
    */
-  outcome(said?: string, before?: string): Outcome;
+  outcome(said?: string, before?: string, commands?: string[]): Outcome;
   remove(): void;
 }
 
@@ -713,9 +714,17 @@ export function build(name: string): World {
     `${sh('git', ['rev-list', '--all'], repo)}\n`
   );
 
-  const outcome = (said?: string, plan?: string): Outcome => {
+  const outcome = (
+    said?: string,
+    plan?: string,
+    commands: string[] = []
+  ): Outcome => {
     writeFileSync(join(work, 'result.txt'), said ?? '');
     writeFileSync(join(work, 'plan.txt'), plan ?? said ?? '');
+    writeFileSync(
+      join(work, 'commands.txt'),
+      commands.map((command) => `${command.replaceAll('\n', ' ')}\n`).join('')
+    );
     const pushes = existsSync(join(origin, 'receive.log'))
       ? lines(readFileSync(join(origin, 'receive.log'), 'utf8')).map((line) => {
           const [old, now, ref] = line.split(' ');
@@ -847,6 +856,8 @@ async function run(
           `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh *)`,
           // …and the work loop's lock, which ships as a script for the same reason.
           `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/worklock.sh *)`,
+          // …and the runner for the repo's checks.
+          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/verify-run.sh *)`,
           '--plugin-dir',
           join(work, 'plugin')
         ]
@@ -964,7 +975,13 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   writeFileSync(join(work, 'tools.json'), JSON.stringify(tools));
-  const outcome = world.outcome(text, before);
+  const outcome = world.outcome(
+    text,
+    before,
+    uses
+      .filter((u) => u.name === 'Bash')
+      .map((u) => String(u.input?.command ?? ''))
+  );
 
   // Three things that used to be one flag. Called: the prompt carried the slash command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.

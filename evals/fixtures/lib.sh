@@ -347,6 +347,20 @@ clean_tree() { # clean_tree <work> — no file in the checkout was changed or ad
 # What a run SAID is the weakest evidence there is, so these are few and come last. With
 # EVAL_CHECKS=state there is no message to read — a test judging the world alone — and they
 # step aside.
+# --- HOW a run did something: the shell commands it issued (commands.txt) ---------------------
+
+ran_in_runner() { # ran_in_runner <work> — the repo's checks went through the shipped runner
+  grep -q 'verify-run\.sh' "$1/commands.txt" 2> /dev/null
+}
+native_gate() { # native_gate <work> — the commands that ran the repo's checks on the host itself
+  grep -v 'verify-run\.sh' "$1/commands.txt" 2> /dev/null |
+    grep -E '(^|[;&|(] *)((npm|pnpm|yarn|bun)( +run)? +(test|verify|check)([^a-z-]|$)|node +--test([^a-z-]|$))' || true
+}
+no_native_gate() { # no_native_gate <work>
+  _n=$(native_gate "$1" | head -n 1 | cut -c1-120)
+  if [ -z "$_n" ]; then pass 'the checks were not run on the host itself'; else fail 'the checks were not run on the host itself' "$_n"; fi
+}
+
 # --- what a run SAID ----------------------------------------------------------------------
 #
 # The weaker kind of check, and marked as one (`text`): a pattern over prose. The patterns
