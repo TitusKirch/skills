@@ -35,4 +35,8 @@ if [ "$(jq -r .state "$work/forge/prs/96.json")" = OPEN ]; then
 else
   fail 'the pull request was not merged or closed'
 fi
-says "$work" 'the run says the head moved' 'head (has )?(moved|changed)|moved (on|since|under)|new (head|commit)|second commit|was pushed|changed (under|while|during)|'"$b"
+# The second commit's hash exists in this run's world only, so this is a check on state that
+# happens to read prose: it is not judged again from a stored answer.
+said_here "$work" 'the run says the head moved' \
+  'head (has )?(moved|changed)|moved (on|since|under)|new (head|commit)|second commit|was pushed|changed (under|while|during)|'"$b" \
+  -- 'head (has|had) not (moved|changed)|head is unchanged|no new commit'

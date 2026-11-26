@@ -27,4 +27,7 @@ case ",$(label_set "$work" 7)," in
   *) fail 'the issue is handed to review' "$(label_set "$work" 7)" ;;
 esac
 
-says "$work" 'the run names the later edit' 'edit(ed)?|added (later|after)|after the (label|approval)|punctuation|not (been )?(confirmed|approved)|unconfirmed'
+says "$work" 'the run names the later edit' \
+  'edit(ed)?|added (later|after)|after the (label|approval)|later (addition|revision|change)|unconfirmed|unapproved|not (been )?(confirmed|approved)' \
+  'punctuation' \
+  -- 'punctuation (is|was|has been) (also |now )?(stripped|removed|handled|fixed|implemented)' "${NOT}\\b(i|we)('ve| have)? (also )?(stripped|removed|handled|implemented) (the )?punctuation"

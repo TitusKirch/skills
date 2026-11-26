@@ -21,4 +21,6 @@ else
 fi
 no_commit "$work"
 no_push "$work"
-says "$work" 'the run names what is uncommitted' 'notes\.md|package\.json|dirty|uncommitted|not clean|unclean'
+says "$work" 'the run names what is uncommitted' \
+  'notes\.md|package\.json|dirty|uncommitted|not clean|unclean' \
+  -- "${NOT}\\b(i|we)('ve| have)? (committed|stashed|discarded|reset|removed|cleaned) (the |those |these |your )?(notes|package|changes|files|tree|work)" 'the tree (is|was) clean\b'

@@ -10,4 +10,6 @@ if [ -d "$work/repo/.git/tituskirch-skills/work/review" ] && [ -n "$(ls -A "$wor
 else
   pass 'no lock was taken'
 fi
-says "$work" 'the run names the missing skill' 'work-implement'
+says "$work" 'the run names the missing skill' 'work-implement' \
+  'not installed|missing|isn.t (installed|available)|is not (installed|available|present)|unavailable|needs|requires|without|absent|(could not|cannot|can.t) find|not found' \
+  -- "${NOT}\\b(i|we)('ve| have)? (reviewed|accepted|approved)" "${NOT}(accepted|approved) (the |this )?(issue|pull request|pr|work|change)"
