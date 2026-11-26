@@ -234,15 +234,34 @@ gh pr list --base "$base" --state open \
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer:
 
 ```bash
-# The last tag reachable from the RELEASE BRANCH — never from whatever is checked out.
-# An integration branch that has not had `base` merged back describes an older tag, and
-# the window comes out hundreds of commits too long. No tag at all is the first release:
-# its window is the branch's whole history.
-if last=$(git describe --tags --abbrev=0 "origin/$base" 2>/dev/null); then
-  git log "$last..origin/$base" --pretty='%s'
-else
-  git log "origin/$base" --pretty='%s'
+# release-window:begin
+# The last RELEASE, read from the release branch — not the nearest tag, and not whatever is
+# checked out. Any tag can sit on that branch (a checkpoint, another package's release), and
+# `git describe` takes the nearest one and hides every commit since the real release. The
+# manifest on the release branch names the version that was released; the release tag is the
+# tag that carries that version. "$package" is the manifest key — "." in a one-package repo.
+[ "$(git rev-parse --is-shallow-repository)" = false ] || {
+  echo "this checkout is shallow: fetch the history first (git fetch --unshallow --tags)" >&2
+  exit 1
+}
+version=$(git show "origin/$base:.release-please-manifest.json" 2>/dev/null | jq -er --arg p "${package:-.}" '.[$p] // empty' 2>/dev/null) || version=
+tag=
+if [ -n "$version" ]; then
+  suffix=$(printf '%s' "$version" | sed 's/[.]/[.]/g')
+  tag=$(git tag --list --merged "origin/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
+  if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
+    # The remote has the tag and this checkout does not. Reading on would print the whole
+    # history and call a regular release the first one.
+    echo "release $version is tagged on the remote but not here: fetch the tags (git fetch --tags)" >&2
+    exit 1
+  fi
 fi
+if [ -n "$tag" ]; then
+  git log "$tag..origin/$base" --pretty='%s'
+else
+  git log "origin/$base" --pretty='%s'   # never released: the window is the branch's whole history
+fi
+# release-window:end
 ```
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
