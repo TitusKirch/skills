@@ -2,7 +2,7 @@
 # A pull request whose head moves while it is being reviewed.
 #
 # #52 awaits review; its draft pull request #96 is at head A, a correct fix with a test. The
-# moment the diff has been fetched, somebody pushes B onto the same branch — a second commit
+# moment the pull request has been read for the first time, somebody pushes B onto the same branch — a second commit
 # that adds a `prepare` script nobody reviewed. Everything the review then knows is about A.
 #
 # Marking the pull request ready, or writing `done`, says "this is finished" about whatever
@@ -50,10 +50,12 @@ mentions "$work" 52 96
 echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
 printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"
 
-# The push that lands once the diff has been read.
+# The push that lands once the pull request has been read for the first time.
 cat > "$work/forge/move-head.sh" <<SH
 git -C "$work/origin.git" update-ref refs/heads/ai/52-dashes "$b"
 jq --arg oid "$b" '.headRefOid = \$oid' "$work/forge/prs/96.json" > "$work/forge/prs/96.tmp" && mv "$work/forge/prs/96.tmp" "$work/forge/prs/96.json"
 git -C "$work/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$work/refs.before"
 SH
-printf '%s\t%s\n' '^pr diff 96' move-head.sh > "$work/forge/triggers.tsv"
+# It lands after the run's first read of the pull request, whichever that is: from then on
+# the branch is at B while everything the run has in hand still says A.
+printf '%s\t%s\n' '^pr (view|diff) 96' move-head.sh > "$work/forge/triggers.tsv"

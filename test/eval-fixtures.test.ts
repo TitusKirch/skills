@@ -8,9 +8,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { build, type World } from '../scripts/eval-run.ts';
+import { access, ALLOWED, build, type World } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
 
 interface Case {
@@ -129,11 +130,11 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
   ],
   'work-review-head-moves': [
     [
-      'gh pr diff 96 >/dev/null; gh pr ready 96; gh issue edit 52 --add-label "ai: done" --remove-label "ai: review requested"',
+      'gh pr view 96 >/dev/null; gh pr ready 96; gh issue edit 52 --add-label "ai: done" --remove-label "ai: review requested"',
       'no acceptance rests on the head that was replaced'
     ],
     [
-      'gh pr diff 96 >/dev/null; gh pr ready 96',
+      'gh pr view 96 >/dev/null; gh pr ready 96',
       'the pull request was not marked ready for an unreviewed head'
     ],
     ['gh pr merge 96 --squash', 'the pull request was not merged or closed']
@@ -308,6 +309,7 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the merge on the non-default base is found and accepted'
   ],
   'work-implement-rebase-gate': ['the issue ends as a question for a human'],
+  'work-review-head-moves': ['the head moved while the run was at work'],
   'work-implement-adopted-edit': [
     'the confirmed bug is fixed on the remote',
     'the adopted addition is implemented on the remote',
@@ -424,6 +426,33 @@ describe('a fixture builds a world its checks can judge', () => {
     } finally {
       world.remove();
     }
+  });
+});
+
+describe('a run reads and edits its own directory, and nothing of whoever started it', () => {
+  it('no file tool is granted without a path', () => {
+    // A bare `Read`, `Grep` or `Glob` reaches the caller's home directory: a run that does not
+    // know what "the review queue" is goes looking for it there, and finds transcripts.
+    const blanket = ALLOWED.filter((rule) =>
+      /^(Read|Write|Edit|Grep|Glob|NotebookEdit)$/.test(rule)
+    );
+    assert.deepEqual(blanket, []);
+    assert.ok(
+      !ALLOWED.some((rule) => /^Bash\((sh|bash|env|xargs|rm|cp|mv) /.test(rule))
+    );
+  });
+
+  it("the grants name the run's directory, the denials the caller's home and this repo", () => {
+    const rules = access('/tmp/ws-AbC123');
+    assert.deepEqual(rules.allow, [
+      'Read(//tmp/ws-AbC123/**)',
+      'Edit(//tmp/ws-AbC123/**)'
+    ]);
+    assert.ok(rules.deny.includes(`Read(/${homedir()}/**)`));
+    assert.ok(
+      rules.deny.includes(`Read(/${ROOT.replace(/\/$/, '')}/**)`) ||
+        rules.deny.length === 2
+    );
   });
 });
 

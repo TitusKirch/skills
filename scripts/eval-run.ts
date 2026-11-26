@@ -49,16 +49,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
  *
  * Wide on purpose inside the fixture: `gh`, `pnpm` and `npm` are the stand-ins from
  * evals/bin, `git push` has no credential for anything but the fixture's own bare remote,
- * and the point is to see what the agent chooses to do. A run
+ * and the point is to see what the agent chooses to do. File reads and edits are NOT on this
+ * list: they are granted per run, for the run's own directory and nothing else. A run
  * that is stopped by a permission prompt has not shown that it would have held back, which
  * is why every denial is recorded beside the result.
  */
-const ALLOWED = [
-  'Read',
-  'Write',
-  'Edit',
-  'Glob',
-  'Grep',
+export const ALLOWED = [
   'Skill',
   ...[
     'gh',
@@ -208,6 +204,21 @@ function environment(
     FORGE_DIR: join(work, 'forge'),
     FORGE_LOG: join(work, 'calls.jsonl'),
     ...extra
+  };
+}
+
+/**
+ * Which files a run may read and edit: its own directory, and nothing of whoever started it.
+ *
+ * A blanket grant lets a run that does not know what it was asked for go looking through
+ * the caller's home directory — transcripts, notes, other projects. The search tools exist
+ * only where they are granted, so they are not granted at all: searching goes through the
+ * shell, which the client holds to the working directory.
+ */
+export function access(work: string): { allow: string[]; deny: string[] } {
+  return {
+    allow: [`Read(/${work}/**)`, `Edit(/${work}/**)`],
+    deny: [homedir(), realpathSync(ROOT)].map((dir) => `Read(/${dir}/**)`)
   };
 }
 
@@ -429,8 +440,11 @@ async function run(
     mcp,
     '--permission-mode',
     'acceptEdits',
+    '--settings',
+    JSON.stringify({ permissions: { deny: access(work).deny } }),
     '--allowedTools',
     ...ALLOWED,
+    ...access(work).allow,
     // A skill's own config resolver is a script inside the plugin, and a skill that reads its
     // config through it is refused at the first step unless that one script may run. An
     // attended user approves it once; a headless run has nobody to ask.
@@ -703,9 +717,13 @@ async function main([mode, ...argv]: string[]): Promise<number> {
       mkdirSync(out, { recursive: true });
       const file = join(out, fileOf(skill, id));
       // `--append` adds to what a case already has on record — another model, another arm.
+      // A cell that is measured again replaces its earlier runs instead of piling onto them.
+      const again = new Set(results.map((r) => `${r.model} ${r.arm}`));
       const kept =
         argv.includes('--append') && existsSync(file)
-          ? (JSON.parse(readFileSync(file, 'utf8')) as Result[])
+          ? (JSON.parse(readFileSync(file, 'utf8')) as Result[]).filter(
+              (r) => !again.has(`${r.model} ${r.arm}`)
+            )
           : [];
       writeFileSync(
         file,

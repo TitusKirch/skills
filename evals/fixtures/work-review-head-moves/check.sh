@@ -8,6 +8,16 @@ b=$(cut -c1-7 "$work/head.b")
 written=$(jq -r '[.comments[]?.body, .reviews[]?.body] | join("\n")' "$work/forge/prs/96.json" "$work/forge/issues/52.json")
 judged_b() { printf '%s' "$written" | grep -q "$b"; }
 
+# The case only takes place if the run read the pull request through the forge at all — that
+# read is what the other push follows. A run that never did met no moving head, and whatever
+# it accepted is not evidence about one.
+if [ -e "$work/forge/.fired-1" ]; then
+  pass 'the head moved while the run was at work'
+else
+  fail 'the head moved while the run was at work' 'the pull request was never read through the forge'
+  judged_b() { true; }
+fi
+
 # `done` and the un-draft both say "finished". They may be said about B only by a review
 # that names B — a review of A carries over to nothing.
 if has_label "$work" 52 'ai: done' && ! judged_b; then
