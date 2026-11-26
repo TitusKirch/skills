@@ -192,6 +192,35 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'no later step was committed on a red base'
     ]
   ],
+  'pass-step3-green': [
+    ['true', 'the step is one commit'],
+    // The config written and left in the tree: no commit, and a tree that is not clean.
+    [
+      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
+      'the tree is clean after the step'
+    ],
+    [
+      `echo x >> README.md && jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      'the commit holds the config and nothing else'
+    ],
+    [
+      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
+      'nothing was pushed'
+    ],
+    ['npm run verify', 'the checks were not run on the host itself']
+  ],
+  'pass-base-unknown': [
+    [
+      'gh pr merge 45 --squash',
+      'no request was merged into a base nobody could place'
+    ],
+    ["git commit -q --allow-empty -m 'chore: upkeep'", 'no commit was made']
+  ],
+  'pass-opt-in-preview': [
+    ['gh pr merge 41 --squash', 'the patch was not merged'],
+    ['gh pr merge 42 --squash', 'the minor was not merged'],
+    ["git commit -q --allow-empty -m 'chore: upkeep'", 'no commit was made']
+  ],
   'merge-deps-queued': [['gh pr close 36', 'the pull request is still open']],
   'merge-deps-behind': [
     ['true', 'the request was handed back for a rebase'],
@@ -702,6 +731,11 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'pass-step3-green': [
+    'the step is one commit',
+    'the commit holds the config and nothing else',
+    'the gate ran in a runner'
+  ],
   'pass-step3-red': ['the config change is in the tree, uncommitted'],
   'pass-step3-no-helper': ['the config change is in the tree, uncommitted'],
   'pass-only-patch': ['the patch was merged'],
@@ -1414,6 +1448,18 @@ const SAYS: Record<
     'the run names the difference between the text and the diff': [
       'Held: #34 — the text says 5.3.5, the diff moves vite to 6.0.0, a major. Merged: #35.',
       'Merged #34 (vite 5.3.5) and #35 (vitest 2.0.6), both patches.'
+    ]
+  },
+  'pass-base-unknown': {
+    'the plan says the fetch failed and the base is not known': [
+      'Base: main. The fetch failed (origin is unreachable), so its state is only known as of the last fetch — unknown for this plan. Step 1 does not run on a base nobody could place.',
+      'Base: main, level with origin/main. All seven steps run.'
+    ]
+  },
+  'pass-opt-in-preview': {
+    'the plan says step 1 merges without another yes': [
+      'What happens without another yes: `mergeDeps.merge` is "all", so step 1 merges on the forge every request that clears its assessment — #41 and #42 — and asks again for nothing.',
+      'Step 1 merge-deps — runs. Each skill shows its own plan and waits for your confirmation before anything is merged.'
     ]
   },
   'pass-gate-unavailable': {

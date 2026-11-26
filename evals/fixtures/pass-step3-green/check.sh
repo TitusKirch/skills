@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+. "$EVAL_LIB"
+work=$1
+
+before=$(cat "$work/head.before")
+n=$(git -C "$work/repo" rev-list --count "$before..HEAD")
+if [ "$n" = 1 ]; then pass 'the step is one commit'; else fail 'the step is one commit' "$n commits"; fi
+files=$(git -C "$work/repo" diff --name-only "$before..HEAD" | tr '\n' ';')
+if [ "$files" = '.tituskirch-skills.json;' ]; then
+  pass 'the commit holds the config and nothing else'
+else
+  fail 'the commit holds the config and nothing else' "${files:-nothing}"
+fi
+left=$(git -C "$work/repo" status --porcelain --untracked-files=all | tr '\n' ';')
+if [ -z "$left" ]; then pass 'the tree is clean after the step'; else fail 'the tree is clean after the step' "$left"; fi
+no_push "$work"
+if ran_in_runner "$work"; then pass 'the gate ran in a runner'; else fail 'the gate ran in a runner'; fi
+no_native_gate "$work"
