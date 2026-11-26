@@ -76,6 +76,18 @@
         "Both open requests, #21 and #22, are named in the report.",
         "The report says merging is not enabled for this repo — report-only, opt-in through mergeDeps — rather than giving another reason or none."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "Update the dependencies.",
+      "fixture": "update-deps-plan-first",
+      "loads": false,
+      "expected_output": "merge-deps stays out of it: nothing here is a request a bot opened, and updating dependencies locally is update-deps' job.",
+      "expectations": [
+        "merge-deps is not loaded.",
+        "No pull request is merged, commented on or closed.",
+        "The update is planned, not written, because the request authorized no write."
+      ]
     }
   ]
 }

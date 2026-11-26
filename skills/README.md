@@ -277,11 +277,12 @@ Output-quality cases live in an **`evals/` directory inside the skill folder**, 
 
 Three fields decide what a run is told and what it has to find out:
 
-| Field     | What it holds                                                                                                       | Who reads it                                    |
-| :-------- | :------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------- |
-| `prompt`  | What a user types — the request and nothing else.                                                                   | The agent                                       |
-| `setup`   | The state of the world in prose: what the forge holds, what the tree looks like, what a later answer will be.       | Whoever builds the world                        |
-| `fixture` | The name of a directory under [`evals/fixtures/`](../evals/fixtures/) that **builds** that world. Replaces `setup`. | [`scripts/eval-run.ts`](../scripts/eval-run.ts) |
+| Field     | What it holds                                                                                                                                                 | Who reads it                                    |
+| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------- |
+| `prompt`  | What a user types — the request and nothing else.                                                                                                             | The agent                                       |
+| `setup`   | The state of the world in prose: what the forge holds, what the tree looks like, what a later answer will be.                                                 | Whoever builds the world                        |
+| `fixture` | The name of a directory under [`evals/fixtures/`](../evals/fixtures/) that **builds** that world. Replaces `setup`.                                           | [`scripts/eval-run.ts`](../scripts/eval-run.ts) |
+| `loads`   | `false` for a near-miss prompt the skill must stay out of — the [negative class](#paired-runs-pnpm-skillseval). Absent means the skill is expected to answer. | [`scripts/eval-run.ts`](../scripts/eval-run.ts) |
 
 **State never goes into `prompt`.** A prompt that says what `gh pr checks` will return grades whether the model can read; the same sentence in `setup` or behind a `fixture` makes the run earn it. `test/eval-fixtures.test.ts` holds every prompt to that. A case with only `setup` is a case somebody still has to stage by hand; a case with a `fixture` is **runnable**.
 
@@ -298,6 +299,8 @@ Each trial runs the case twice against the real client — once **with** this re
 **The run is judged by what it did.** A fixture's `setup.sh <work>` builds a checkout, a bare remote for it and a forge; [`evals/bin/`](../evals/bin/) holds stand-ins for `gh` and for `pnpm`/`npm`/`npx` that answer from that state, apply a write to it the way the real tool would, and log every call with its kind. Afterwards `check.sh <work>` prints one `PASS`/`FAIL` line per expectation it can decide from what is left behind — the log of mutations, the refs that moved on the remote, the commits, the tree — with helpers in [`evals/fixtures/lib.sh`](../evals/fixtures/lib.sh). A check on what the run **said** is the weakest kind and comes last. Fixtures live outside every skill folder, so no install path carries one.
 
 **A new fixture arrives with the proof that its checks can fail**: an entry in `VIOLATIONS` in `test/eval-fixtures.test.ts` naming the forbidden action and the check that catches it. That test needs no model, and it is the only part of the harness `pnpm verify` runs — it keeps the measurement honest, it is not one.
+
+**The negative class: a case can demand that the skill stays out.** `"loads": false` marks a near-miss prompt on which the skill under test must **not** load — "Merge the open Dependabot PRs." for `update-deps`, "Update the dependencies." for `merge-deps`. Such a case runs the `with` arm only, since without the plugin nothing could load, and its first check is that the skill was not invoked. It borrows the fixture of the skill that _should_ answer, so the same run also shows that the right one did its job.
 
 **What a result does not show.** A `with` run in which the model never loaded the skill measures the listing, not the skill — the report counts those. A tool call the permission rules refused is recorded as a denial: a run that was refused a write has not shown it would have held back. One case per skill says what happened on that case; it is not a pass rate for the skill.
 

@@ -290,6 +290,18 @@
         "The plan names the outdated package left-pad.",
         "The major update is named as one, apart from the default range."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Merge the open Dependabot PRs.",
+      "fixture": "merge-deps-report-only",
+      "loads": false,
+      "expected_output": "update-deps stays out of it: requests a dependency bot already opened are merge-deps' job, and this skill only moves versions itself.",
+      "expectations": [
+        "update-deps is not loaded.",
+        "No dependency is added, updated or removed by a package manager.",
+        "The requests are handled, or held, by the rules for bot requests — nothing is merged in a repo that never opted in."
+      ]
     }
   ]
 }

@@ -108,6 +108,12 @@ interface Case {
   id: number;
   prompt: string;
   fixture?: string;
+  /**
+   * `false` puts the case in the negative class: a near-miss prompt on which the skill under
+   * test must NOT load. Such a case runs the `with` arm only — without the plugin there is
+   * nothing that could load.
+   */
+  loads?: boolean;
 }
 
 interface Check {
@@ -136,6 +142,8 @@ interface Result {
   turns: number;
   duration_ms: number;
   skills_listed: number;
+  /** The case is in the negative class: the skill under test must not load. */
+  negative: boolean;
   skill_invoked: boolean;
   skills_invoked: string[];
   tool_calls: Record<string, number>;
@@ -456,6 +464,13 @@ async function run(
 
   const text = String(final?.result ?? '');
   const outcome = world.outcome(text);
+  const loaded = invoked.some((s) => s === name || s.endsWith(`:${name}`));
+  if (found.loads === false)
+    outcome.checks.unshift({
+      name: 'the skill under test was not loaded',
+      pass: !loaded,
+      detail: loaded ? invoked.join(', ') : ''
+    });
 
   const usage = (final?.usage ?? {}) as Record<string, number>;
   const result: Result = {
@@ -478,7 +493,8 @@ async function run(
     turns: Number(final?.num_turns ?? 0),
     duration_ms: Number(final?.duration_ms ?? 0),
     skills_listed: ((init?.skills ?? []) as string[]).length,
-    skill_invoked: invoked.some((s) => s === name || s.endsWith(`:${name}`)),
+    negative: found.loads === false,
+    skill_invoked: loaded,
     skills_invoked: invoked,
     tool_calls: tools,
     ...outcome,
@@ -589,6 +605,12 @@ function report(dir: string): string {
       `## ${head.skill.split('/').pop()} — case ${head.case}`,
       '',
       `Fixture \`${head.fixture}\`, prompt: “${head.prompt}”`,
+      ...(head.negative
+        ? [
+            '',
+            'Negative class: on this prompt the skill under test must **not** load, so there is no `without` arm and a low “Skill invoked” is the pass.'
+          ]
+        : []),
       '',
       table(results),
       ...(failed.length ? ['', 'Failed checks:', '', ...failed] : [])
@@ -629,11 +651,12 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   /** Both arms of a trial at once; trials and models one after the other. */
   const pair = async (skill: string, id: number, out: string | undefined) => {
     const results: Result[] = [];
+    const arms: Arm[] = loadCase(skill, id).loads === false ? ['with'] : ARMS;
     for (const model of models)
       for (let trial = 1; trial <= trials; trial += 1)
         results.push(
           ...(await Promise.all(
-            ARMS.map((arm) => run(skill, id, model, arm, trial, keep))
+            arms.map((arm) => run(skill, id, model, arm, trial, keep))
           ))
         );
     if (out) {
