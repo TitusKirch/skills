@@ -557,6 +557,29 @@ describe('the author-authority tier follows the criterion, not a name list', () 
     }
   });
 
+  test('every carrier reaches the rule from its main file — a block nobody is sent to is a block nobody reads', () => {
+    // The block lives in REFERENCE.md for most carriers, and a run opens that file by
+    // section. So the rule is reachable in exactly three ways: the block sits in SKILL.md
+    // itself, SKILL.md links the section, or REFERENCE.md's reading map routes to it.
+    for (const path of [...withAuthorityFull, ...withAuthorityReduced]) {
+      const dir = join(ROOT, 'skills', path);
+      const main = readFileSync(join(dir, 'SKILL.md'), 'utf8');
+      const reference = existsSync(join(dir, 'REFERENCE.md'))
+        ? readFileSync(join(dir, 'REFERENCE.md'), 'utf8')
+        : '';
+      const map =
+        /^## Reading this file\n([\s\S]*?)(?=^## )/m.exec(reference)?.[1] ?? '';
+      const reached =
+        main.includes('<skills-authority') ||
+        main.includes('(REFERENCE.md#author-authority)') ||
+        map.includes('(#author-authority)');
+      assert.ok(
+        reached,
+        `${path}: carries the author-authority block, but neither SKILL.md nor a reading map points at it`
+      );
+    }
+  });
+
   test('no link inside either authority block leaves the skill folder', () => {
     const pairs = [
       ['<skills-authority>', '</skills-authority>'],

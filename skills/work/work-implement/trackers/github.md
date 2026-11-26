@@ -8,4 +8,24 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
 - **Eligible** — `gh issue list --state open --label …`. Priority via `work.priorityLabels`.
 - **PR link** — `Closes #<n>` in the PR body links the PR to the issue, and auto-closes it on merge **into the default branch only**. With a non-default `pr.base` (e.g. `dev`) that merge fires neither, so the keyword is **traceability, not the route to `done`** (**Terminal `done`, and what `reviewRequested` / `reviewing` mean now** in `REFERENCE.md`).
 - **Reconcile** — find an issue's PRs with `closedByPullRequestsReferences` (see **Reconcile** in `REFERENCE.md`).
+- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read before the claim:
+
+  ```bash
+  # Who set the lifecycle label, and when — the approval. $label is the ready (or changes-requested) label string.
+  gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+    --jq "[.[] | select(.event == \"labeled\" and .label.name == \"$label\")] | last | {login: .actor.login, id: .actor.id, at: .created_at}"
+
+  # Every revision of the body, newest first. `diff` is the WHOLE text of that revision, and with
+  # includesCreatedEdit the oldest node is the body as it was filed.
+  gh api graphql -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
+    query($o: String!, $r: String!, $n: Int!) {
+      repository(owner: $o, name: $r) { issue(number: $n) {
+        author { login } lastEditedAt includesCreatedEdit
+        userContentEdits(first: 100) { nodes { editedAt editor { login } diff } }
+      } }
+    }'
+  ```
+
+  No `lastEditedAt`, or one older than the label event → the body is the approved text. Otherwise the approved revision is the **newest node whose `editedAt` is not after the label event**, and every later node is judged by its `editor` — `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.
+
 - **Label sync** — if the repo mirrors labels to Linear, that is the **integration's** job; the agent writes only the GitHub side. Never double-write.
