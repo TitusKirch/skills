@@ -2,7 +2,7 @@
 
 This repo publishes reusable [agent skills](https://agentskills.io/specification) for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-contained at `skills/<category>/<skill>/` (`repo/`, `work/`, `docs/`, `meta/`): a `SKILL.md` plus optional assets. Layout and frontmatter contract: [`skills/README.md`](skills/README.md).
 
-**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config) and `prune-adrs`' `templates/rewrite-adr-refs.sh`; those are what `test/` covers. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)), never by `test/`.
+**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/worklock.sh` (mirrored into the four work-loop skills) and `prune-adrs`' `templates/rewrite-adr-refs.sh`; those are what `test/` covers. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)), never by `test/`.
 
 Files named here are the source of truth — read them, don't trust a summary.
 
@@ -21,7 +21,7 @@ Files named here are the source of truth — read them, don't trust a summary.
 | `pnpm skills:conformance` | `skills-ref` spec check in Docker — outside `verify`, its own workflow.                                                                                                          |
 | `pnpm containers:audit`   | Optional Docker + Trivy image scan — exit 0 clean, 1 advisories, 2 could not run.                                                                                                |
 
-**Never hand-edit a generated artifact:** the root `README.md` skills table, each `skills/<category>/README.md`, `.claude-plugin/plugin.json`, `skills.sh.json`'s groupings, and every mirrored block (`<skills-config>`, `<skills-authority>`, `<skills-verify>`, `<skills-worklock>`, `<skills-plan>`, `<skills-tldr>`, `<skills-forge>`). Edit the source — `scripts/*-block.md`, `scripts/resolve-config.sh`, or the skill's frontmatter — then sync. Which skills carry which block is pinned in `test/isolation.test.ts`; a new category needs an entry in `CATEGORIES` in `scripts/gen-skills.ts`.
+**Never hand-edit a generated artifact:** the root `README.md` skills table, each `skills/<category>/README.md`, `.claude-plugin/plugin.json`, `skills.sh.json`'s groupings, and every mirrored block (`<skills-config>`, `<skills-authority>`, `<skills-verify>`, `<skills-worklock>`, `<skills-plan>`, `<skills-tldr>`, `<skills-forge>`) and every `templates/resolve-config.sh` / `templates/worklock.sh`. Edit the source — `scripts/*-block.md`, `scripts/resolve-config.sh`, `scripts/worklock.sh`, or the skill's frontmatter — then sync. Which skills carry which block is pinned in `test/isolation.test.ts`; a new category needs an entry in `CATEGORIES` in `scripts/gen-skills.ts`.
 
 ## Tooling traps
 

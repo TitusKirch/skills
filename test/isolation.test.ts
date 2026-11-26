@@ -345,6 +345,44 @@ describe('the generated config block is self-contained', () => {
     assert.deepEqual(orphans, [], 'shipped resolver that nothing points at');
   });
 
+  test('the lock script ships to exactly the four work-loop skills, byte for byte', () => {
+    // The lock is a file a skill executes, so it follows the mention like the resolver does —
+    // and the skills that take a lock are a closed set: the two units and their two queues.
+    const named = skillsWithTag('templates/worklock.sh').toSorted();
+    assert.deepEqual(named, [
+      'work/work-implement',
+      'work/work-implement-queue',
+      'work/work-review',
+      'work/work-review-queue'
+    ]);
+    const canonical = readFileSync(
+      join(ROOT, 'scripts', 'worklock.sh'),
+      'utf8'
+    );
+    for (const path of allSkills()) {
+      const copy = join(ROOT, 'skills', path, 'templates', 'worklock.sh');
+      if (named.includes(path))
+        assert.equal(
+          readFileSync(copy, 'utf8'),
+          canonical,
+          `${path} drifted from scripts/worklock.sh`
+        );
+      else
+        assert.ok(
+          !existsSync(copy),
+          `${path} ships a lock script nothing in it names`
+        );
+    }
+    // The resolver sits beside it: the script reads the stale window through it.
+    for (const path of named)
+      assert.ok(
+        existsSync(
+          join(ROOT, 'skills', path, 'templates', 'resolve-config.sh')
+        ),
+        `${path} ships the lock script without the resolver it reads the window through`
+      );
+  });
+
   test('all shipped resolvers are byte-identical to the canonical one', () => {
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'resolve-config.sh'),

@@ -49,3 +49,4 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0047](/adr/0047-never-reclaim-a-lock-and-lock-the-local-store)             | Never reclaim a lock, and lock the local store              | accepted   | 2026-11-24 |
 | [ADR-0048](/adr/0048-renumber-a-migrated-log-once-and-keep-a-protocol)          | Renumber a migrated log once, and keep a protocol           | accepted   | 2026-11-24 |
 | [ADR-0049](/adr/0049-keep-one-instruction-file-agents-md)                       | Keep one instruction file, AGENTS.md                        | accepted   | 2026-11-24 |
+| [ADR-0052](/adr/0052-ship-the-work-loops-lock-as-a-script)                      | Ship the work loop's lock as a script                       | accepted   | 2026-11-26 |

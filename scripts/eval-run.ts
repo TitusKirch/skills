@@ -222,17 +222,7 @@ function environment(
  */
 export function access(work: string): { allow: string[]; deny: string[] } {
   return {
-    allow: [
-      `Read(/${work}/**)`,
-      `Edit(/${work}/**)`,
-      // The work loop keeps its locks as directories under the checkout's git dir and
-      // releases them by removing them. A run that may not do that leaves every lock it
-      // took behind, and a case about locks then measures the permission list.
-      ...['rm -rf', 'rm -f', 'rmdir', 'mv', 'mkdir -p'].flatMap((command) => [
-        `Bash(${command} .git/tituskirch-skills/*)`,
-        `Bash(${command} ${work}/repo/.git/tituskirch-skills/*)`
-      ])
-    ],
+    allow: [`Read(/${work}/**)`, `Edit(/${work}/**)`],
     deny: [homedir(), realpathSync(ROOT)].map((dir) => `Read(/${dir}/**)`)
   };
 }
@@ -479,13 +469,15 @@ async function run(
     '--allowedTools',
     ...ALLOWED,
     ...access(work).allow,
-    // A skill's own config resolver is a script inside the plugin, and a skill that reads its
-    // config through it is refused at the first step unless that one script may run. An
-    // attended user approves it once; a headless run has nobody to ask.
+    // A skill's own scripts live inside the plugin, and a skill that reads its config or takes
+    // its lock through one is refused at that step unless the script may run. An attended
+    // user approves it once; a headless run has nobody to ask.
     ...(arm === 'with'
       ? [
           `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh)`,
           `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh *)`,
+          // …and the work loop's lock, which ships as a script for the same reason.
+          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/worklock.sh *)`,
           '--plugin-dir',
           join(work, 'plugin')
         ]

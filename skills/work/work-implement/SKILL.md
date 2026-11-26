@@ -52,7 +52,7 @@ The lifecycle label decides what this run does — this skill is a **state machi
 
 ### 4. Claim the issue (lease) — before any work
 
-**Lock first, then lease.** Take the **tree** lock of the tree this run edits (a sequential drain already holds it for you), then the **issue** lock for this issue — both by `mkdir`, never the drain lock, which a direct run neither takes nor waits on. That is what lets several agents each work a different issue at once ([locks](REFERENCE.md#lease--race-rules)):
+**Lock first, then lease.** Take the **tree** lock of the tree this run edits (a sequential drain already holds it for you), then the **issue** lock for this issue — each one call of [`templates/worklock.sh`](templates/worklock.sh) (`acquire tree` / `acquire implement:<ref>`, with the run id from its `id`), never a `mkdir` spelled out by hand and never the drain lock, which a direct run neither takes nor waits on. That is what lets several agents each work a different issue at once ([locks](REFERENCE.md#lease--race-rules)):
 
 - **Any lock past the stale window** → **probably orphaned**: treat it as held, and report its owner, age, path and the exact removal command. Never remove it unattended; an attended run may offer the removal to the human.
 - **Issue lock held** → another worker is live on this issue. **Release the tree lock this run just took** (never a drain's), then: a named issue, **stop and report**; a self-selected one, take the next candidate.

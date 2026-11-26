@@ -519,16 +519,10 @@ describe('a run reads and edits its own directory, and nothing of whoever starte
 
   it("the grants name the run's directory, the denials the caller's home and this repo", () => {
     const rules = access('/tmp/ws-AbC123');
-    assert.deepEqual(rules.allow.slice(0, 2), [
+    assert.deepEqual(rules.allow, [
       'Read(//tmp/ws-AbC123/**)',
       'Edit(//tmp/ws-AbC123/**)'
     ]);
-    // Everything else it grants is lock housekeeping, and only under the checkout's git dir.
-    for (const rule of rules.allow.slice(2))
-      assert.match(
-        rule,
-        /^Bash\((rm -rf|rm -f|rmdir|mv|mkdir -p) (\.git|\/tmp\/ws-AbC123\/repo\/\.git)\/tituskirch-skills\/\*\)$/
-      );
     assert.ok(rules.deny.includes(`Read(/${homedir()}/**)`));
     assert.ok(
       rules.deny.includes(`Read(/${ROOT.replace(/\/$/, '')}/**)`) ||

@@ -61,58 +61,32 @@ A lock the stale rule below reads as **probably orphaned** is still held for eve
 
 **A busy tree is a reason to move, not a reason to fail.** A direct `work-implement` that finds the tree lock held reads the holder's `issue` from the owner record, names it, and **asks whether to continue in a worktree of its own**. On a **yes**, make the tree the way a parallel drain makes one for its workers, using the client's own worktree mechanism where it has one (Claude Code's `.claude/worktrees/`). Otherwise use `git worktree add` at `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement-<ref>`, cut exactly as the branch strategy cuts this issue's branch. Take **that** new tree's lock **before anything is installed or written into it**. Only then run there **exactly as a parallel worker does**: **install from the lockfile** (a worktree holds tracked files only), and carry on from the issue lock. The run's report names the tree's path. **This run removes the tree itself** as its last step, after releasing that tree's lock. It runs the removal from the tree it started in, by the rule a drain's worktrees follow: clean, its work on the remote, never `--force`. A tree that fails that test stays, and the report names its path for a human to remove. **Unattended there is nobody to answer**, so the run stops and reports instead of making a tree on its own: a tree costs a full install, and choosing to pay that is the human's call.
 
-**The acquire primitive is `mkdir`** — a single create-or-fail syscall, atomic on every POSIX filesystem and identical across GNU and BSD, so the test-and-set is **one** operation with no window. It is the **canonical primitive every lock above uses**; never substitute a `[ -e "$lock" ] && …` test-then-create, which re-opens the very race the lock closes. (A `set -C` noclobber redirect — `( set -C; : > "$lock" )` — is the equally-atomic alternative; the skills standardise on `mkdir` so there is one idiom to reason about, and because a lock **directory** gives the owner record below a natural home.)
+**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)** — the lock ships as a script, and a run never spells the steps out itself:
 
 ```sh
-# Acquire — any lock in the table; set $lock to its path. Example: the implement issue lock.
-common=$(git rev-parse --git-common-dir)
-ref=$(printf '%s' "$issue_ref" | tr -c 'A-Za-z0-9._-' '_')
-# An issue lock without an issue is `…/implement/.lock`: one name every run with a lost
-# variable would win. Refuse it — an empty ref, or one that is only dots, is a bug to report.
-case $ref in '' | . | ..) echo "issue lock needs an issue ref, got '$issue_ref'" >&2; exit 2 ;; esac
-lock="$common/tituskirch-skills/work/implement/$ref.lock"
-# drain:  "$common/tituskirch-skills/work/implement.lock"  (review: …/review.lock, …/review/$ref.lock)
-# tree:   "$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"
-# store:  "$common/tituskirch-skills/work/store.lock"  (local tracker only, around one write)
-owner="$lock/owner"
-# The run id: made ONCE, at the run's first acquire, then set as a literal in every later
-# command (each command is a fresh shell). One id per run, for every lock it takes.
-[ -n "$run_id" ] || run_id=$(printf '%s-%s-%s' "$(date +%s)" "$$" "$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')")
-mkdir -p "$(dirname "$lock")"
-rm -f "$common/implement.lock"   # drain lock only — migration: retire the old loose lock (review loop: rm -f "$common/tituskirch-work-review-queue.lock")
-if mkdir "$lock" 2>/dev/null; then
-  # won the race — stamp the owner (host, run id, the issue it guards, a heartbeat timestamp)
-  printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run_id" "$issue_ref" "$(date +%s)" > "$owner.tmp" && mv "$owner.tmp" "$owner"
-else
-  # held — read the owner record and judge live vs probably orphaned (below); never remove it
-  :
-fi
-
-# Heartbeat — the holder re-stamps the timestamp: a drain once per iteration (per issue), a
-# worker at each step boundary of its issue (its issue lock, and its tree lock with it). One
-# cheap command, so the lock stays demonstrably live across the run's many separate processes.
-# Always write the sibling temp file and RENAME it over the record, never overwrite in
-# place: the rename replaces a directory entry, so it moves $lock's own mtime too (below).
-# Only while the record still carries this run's id: a foreign id means the lock is no
-# longer this run's, so stop before any further tracker write and report.
-if [ "$(sed -n 's/^run=//p' "$owner" 2>/dev/null)" = "$run_id" ]; then
-  printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run_id" "$issue_ref" "$(date +%s)" > "$owner.tmp" && mv "$owner.tmp" "$owner"
-else
-  echo "lock $lock is no longer held by run $run_id: stopping" >&2; exit 1
-fi
-
-# Release — no trap (a per-command shell fires EXIT and would drop the lock immediately);
-# remove each lock explicitly, once, in reverse acquire order: a worker its issue lock after
-# the hand-off flip, then its tree lock; a drain its own at its final "Report & release" step.
-# Only a lock whose record still carries this run's id is removed; any other is reported.
-if [ "$(sed -n 's/^run=//p' "$owner" 2>/dev/null)" = "$run_id" ]; then
-  rm -rf "$lock"
-else
-  echo "lock $lock is not held by run $run_id: left in place" >&2
-fi
+run=$(sh templates/worklock.sh id)                    # ONCE per run; set it as a literal in every later command
+sh templates/worklock.sh acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
+sh templates/worklock.sh heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
+sh templates/worklock.sh release   implement:42 "$run"   # 0 released · 12 not this run's
+sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 11 orphaned
 ```
 
-The drain lock's `issue=` is empty, and a drain holding the tree lock for its batch re-stamps `issue=` with the issue its worker is on, which is what lets a blocked direct run name it.
+| Lock name                          | The lock of the table above                                         |
+| :--------------------------------- | :------------------------------------------------------------------ |
+| `implement` / `review`             | that loop's **drain** lock                                          |
+| `implement:<ref>` / `review:<ref>` | that loop's **issue** lock — `<ref>` as the tracker spells it       |
+| `tree`                             | the implement **tree** lock of the working tree the call is made in |
+| `store`                            | the `local` **store** lock                                          |
+
+The first line it prints is the verdict. For a lock another run holds, the lines after it are the lock's path, its owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=` it was judged under — everything a report has to name. **The exit status is the contract**: a caller branches on `0` / `10` / `11` / `12`, never on prose, and `2` is a call the script cannot serve (a bad lock name, an issue lock without an issue, no git repository).
+
+**Why a script and not a recipe.** A lock is three operations that have to be exactly right, and prose copied into a shell drifts. And a client that checks each command before it runs refuses the recipe: the quoting cannot be checked ahead of time, and a write under `.git/` counts as an edit of a sensitive file whatever the permission rules say. An unattended run could take a lock and never give it back. One call of one script is a command a client can check, and it is the same call under every shell.
+
+**What it does, so the guarantees are not folklore.** The acquire is a single `mkdir` — one create-or-fail syscall, atomic on every POSIX filesystem, so the test-and-set has no window; a test-then-create would re-open the race the lock closes. The owner record is written to a sibling temp file and **renamed** over the old one, never overwritten in place: the rename replaces a directory entry, so it moves the lock directory's own mtime too. A heartbeat and a release act **only** while the record still carries the calling run's id. An issue lock whose ref is empty is refused — `…/implement/.lock` is one name every run with a lost variable would win. Taking a drain lock retires the old loose lock an earlier copy used.
+
+**Heartbeat at every boundary**: a drain once per iteration (per issue), a worker at each step boundary of its issue — its issue lock, and its tree lock with it. Status `12` there means the lock is no longer this run's: stop before any further tracker write and report. **Release explicitly, once, in reverse acquire order** — a worker its issue lock after the hand-off flip, then its tree lock; a drain its own at its final "Report & release" step. There is no trap to lean on: each command is its own shell, and an EXIT trap would drop the lock at once.
+
+The drain lock's `issue=` is empty, and a drain holding the tree lock for its batch re-stamps `issue=` with the issue its worker is on — `sh templates/worklock.sh heartbeat tree "$run" <ref>` — which is what lets a blocked direct run name it.
 
 **The run id is what makes a lock this run's.** `run=` is unique per run: the epoch, a pid and four random bytes, so two runs started in the same second on one host still differ. The heartbeat and the release both act **only** while the record still carries the run's own id. A foreign id means the lock was removed and retaken behind this run's back, for example by a human while this run was suspended. The heartbeat then stops the run before its next tracker write, and the release leaves the lock in place and reports it. The check and the write are two steps, which is safe only because nothing but a human ever removes another run's lock (the stale rule below). An owner record without `run=`, written by an earlier copy, is never this run's.
 
@@ -135,27 +109,7 @@ The drain lock's `issue=` is empty, and a drain holding the tree lock for its ba
 | **no record yet** — no `owner` at all (the `mkdir` won and the first stamp is still in flight)                     | just-created → fall back to the lock **directory's own age** (its mtime) under the **same** window, never stale on the missing stamp alone  |
 | **a record present but unparseable** — an `owner` carrying no `refreshed=` key, or another file standing in for it | presumed a **live holder** → **stop and report** exactly as the first row; **never** `rm -rf`, and name the shape found in the run's report |
 
-**The judgement is one command with one answer**, so two runs reading one lock at one moment agree, and a caller — a drain, a driver, a human's script — can branch on it without parsing prose:
-
-```sh
-# lock-judge:begin
-# Judge a lock that is HELD ($lock and $owner as above). Prints `held` and exits 10 for a
-# live holder, prints `orphaned` and exits 11 for one past the window. It removes nothing.
-window=$(printf '%s' "$resolved" | jq -er '.work.lock.staleAfter // empty' 2>/dev/null) || window=
-case $window in '' | *[!0-9]*) window=14400 ;; esac   # the default: four hours, in seconds
-now=$(date +%s)
-stamp=$(sed -n 's/^refreshed=//p' "$owner" 2>/dev/null | head -n 1)
-case $stamp in
-'' | *[!0-9]*)
-  if [ -e "$owner" ]; then stamp=$now                    # a record this cannot parse: a live holder
-  else stamp=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo "$now")
-  fi ;;                                                  # no record yet: the directory's own age
-esac
-if [ $((now - stamp)) -le "$window" ]; then echo held; exit 10; fi
-echo orphaned
-exit 11
-# lock-judge:end
-```
+**The judgement is one command with one answer** — `sh templates/worklock.sh judge <lock>` prints `held` and exits `10` for a live holder, `orphaned` and exits `11` for one past the window, and removes nothing. Two runs reading one lock at one moment agree, and a caller — a drain, a driver, a human's script — branches on the status without parsing prose. For an orphaned lock it also prints the removal command, for a person to run.
 
 **The window is `work.lock.staleAfter`, in seconds, and defaults to 14400 — four hours.** It is a number on purpose: "hours, not minutes" let two runs judge the same lock differently, and four decisions hang on it — a second drain exiting, a worker skipping an issue, both reconciles leaving a lease alone, and the offer to remove a lock by hand. It is longer than any **legitimate gap between refreshes** — longer than the longest single step a worker runs between two heartbeats, which is the implementation itself — so a live holder mid-step is **never** misjudged as stale, while a crashed one, which stops re-stamping, is reported as probably orphaned once the window elapses. Err toward **not** breaking: misjudging a live lock must cost a **delay** (the reader waits; the true holder finishes and releases), **never** a destroyed lock. This is deliberately **not** the plain age TTL this section could have opened with — that would evict a slow-but-live run — because the heartbeat separates "slow" from "dead": only a live holder keeps the timestamp moving. The tradeoff is a lock format richer than an empty file — `key=value` lines to write and re-stamp — bought to keep the orphan judgement heartbeat-gated rather than clock-driven.
 

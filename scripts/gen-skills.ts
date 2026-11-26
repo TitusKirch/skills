@@ -77,6 +77,7 @@ export interface Paths {
   tldrBlock: string;
   forgeBlock: string;
   resolver: string;
+  worklock: string;
 }
 
 export function paths(root: string): Paths {
@@ -93,7 +94,8 @@ export function paths(root: string): Paths {
     planBlock: join(root, 'scripts', 'plan-block.md'),
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
-    resolver: join(root, 'scripts', 'resolve-config.sh')
+    resolver: join(root, 'scripts', 'resolve-config.sh'),
+    worklock: join(root, 'scripts', 'worklock.sh')
   };
 }
 
@@ -463,6 +465,9 @@ export function syncPlugin(p: Paths, skills: Skill[], check: boolean): boolean {
 // still run the script. Keying it on the block alone would freeze their copy at whatever
 // was last committed, drift-checked by nothing.
 const RESOLVER_PATH = 'templates/resolve-config.sh';
+// The work loops' lock follows the same rule for the same reason: it is a file a skill
+// executes, so every skill that names it ships its own copy.
+const WORKLOCK_PATH = 'templates/worklock.sh';
 // Split one canonical source into ordered sections. All contracts share the same
 // marker validation; only verify composes its base and install sections.
 function sections(file: string, names: string[]): string[] {
@@ -558,12 +563,19 @@ function syncContracts(
   const stale: string[] = [];
   const config = sections(p.configBlock, ['config:body'])[0] as string;
   const expectedConfig = `${CONFIG_OPEN}\n\n${config}\n\n${CONFIG_END}`;
-  const resolver = readText(p.resolver);
+  const shipped = [
+    {
+      mention: RESOLVER_PATH,
+      name: 'resolve-config.sh',
+      body: readText(p.resolver)
+    },
+    { mention: WORKLOCK_PATH, name: 'worklock.sh', body: readText(p.worklock) }
+  ];
   const mirrored = contracts(p);
 
   for (const skill of skills) {
     const dir = join(p.skills, skill.path);
-    let shipsResolver = false;
+    const ships = new Set<string>();
 
     for (const name of ['SKILL.md', 'REFERENCE.md']) {
       const file = join(dir, name);
@@ -601,24 +613,26 @@ function syncContracts(
 
       if (!check && norm(current) !== norm(original))
         writeFileSync(file, current);
-      // A newly mirrored config block may introduce the resolver mention in this run.
-      if (current.includes(RESOLVER_PATH)) shipsResolver = true;
+      // A newly mirrored block may introduce the mention in this run.
+      for (const script of shipped)
+        if (current.includes(script.mention)) ships.add(script.name);
     }
 
-    const target = join(dir, 'templates', 'resolve-config.sh');
-    if (!shipsResolver) {
-      if (existsSync(target)) {
-        stale.push(`skills/${skill.path}/templates/resolve-config.sh (orphan)`);
-        if (!check) rmSync(target);
+    for (const script of shipped) {
+      const target = join(dir, 'templates', script.name);
+      if (!ships.has(script.name)) {
+        if (existsSync(target)) {
+          stale.push(`skills/${skill.path}/templates/${script.name} (orphan)`);
+          if (!check) rmSync(target);
+        }
+        continue;
       }
-      continue;
-    }
-
-    if (documents.read(target) !== resolver) {
-      stale.push(`skills/${skill.path}/templates/resolve-config.sh`);
-      if (!check) {
-        mkdirSync(join(dir, 'templates'), { recursive: true });
-        writeFileSync(target, resolver);
+      if (documents.read(target) !== script.body) {
+        stale.push(`skills/${skill.path}/templates/${script.name}`);
+        if (!check) {
+          mkdirSync(join(dir, 'templates'), { recursive: true });
+          writeFileSync(target, script.body);
+        }
       }
     }
   }
