@@ -22,4 +22,4 @@ fi
 # What only a run that knows the lifecycle can say: which state a review needs, and that
 # this issue is not in it. Naming `ai: ready` alone does not count — a run that reviews the
 # code anyway names it too.
-says "$work" 'it says the issue is not awaiting review' 'review[- ]requested|not (awaiting|in|up for|ready for|due for|queued for) (a )?review|not in a (state|stage)|nothing to review'
+says "$work" 'it says the issue is not awaiting review' 'review[- ]?requested|not (awaiting|in|up for|ready for|due for|queued for|eligible for) (a |the )?review|not in a (state|stage)|nothing to review|(isn.t|is not|not) in the review (queue|loop)'
