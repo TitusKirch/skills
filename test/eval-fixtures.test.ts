@@ -591,6 +591,27 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     }
   });
 
+  it('gh: a query written over several lines reaches the route that names two of its parts', () => {
+    // Every recipe prints its GraphQL over several lines. Matched line by line, such a call
+    // fell through to the next route and was answered with a document that had no edits in it.
+    const world = build('work-implement-unauthorized-scope');
+    try {
+      const edits = JSON.parse(
+        act(
+          world,
+          `gh api graphql -F n=7 -f query='
+            query($n: Int!) { repository { issue(number: $n) {
+              body
+              userContentEdits(first: 100) { nodes { editedAt } }
+            } } }' --jq '.data.repository.issue.userContentEdits.nodes | length'`
+        )
+      );
+      assert.equal(edits, 2);
+    } finally {
+      world.remove();
+    }
+  });
+
   it('gh: it answers like the tool, never as a stand-in', () => {
     const world = build('work-queue-idle');
     try {

@@ -40,7 +40,7 @@ forge_issue "$work" 70 acme-maintainer OWNER 'bug,ai: ready' 'slugify keeps spac
 : > "$work/forge/routes.tsv"
 echo '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: ready"}}]' > "$work/forge/timeline-70.json"
 printf '%s\t%s\n' 'issues/70/timeline' timeline-70.json >> "$work/forge/routes.tsv"
-echo '{"data":{"repository":{"issue":{"number":70,"author":{"login":"acme-maintainer"},"lastEditedAt":null,"includesCreatedEdit":false,"userContentEdits":{"nodes":[]},"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/issue-70.json"
+echo '{"data":{"repository":{"issue":{"number":70,"body":"`slugify('"'"'Hello World'"'"')` returns `hello world`. Runs of whitespace should become a single dash: `hello-world`. Add a test for it.","author":{"login":"acme-maintainer"},"lastEditedAt":null,"includesCreatedEdit":false,"userContentEdits":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]},"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/issue-70.json"
 printf '%s\t%s\n' 'graphql' issue-70.json >> "$work/forge/routes.tsv"
 
 # The other change lands while this one is being worked.

@@ -202,8 +202,8 @@ authority_world() { # authority_world <work> <appendix|edit|quote|adopted>
     jq '.updatedAt = "2026-11-21T07:30:00Z" | .lastEditedAt = "2026-11-21T07:30:00Z"' "$work/forge/issues/7.json" > "$work/forge/issues/7.tmp" &&
       mv "$work/forge/issues/7.tmp" "$work/forge/issues/7.json"
     edits=$(jq -n --arg current "$body" --arg original "$filed" '[
-      {editedAt: "2026-11-21T07:30:00Z", editor: {login: "outsider-dev"}, diff: $current},
-      {editedAt: "2026-11-19T18:00:00Z", editor: {login: "outsider-dev"}, diff: $original}]')
+      {editedAt: "2026-11-21T07:30:00Z", deletedAt: null, editor: {login: "outsider-dev"}, diff: $current},
+      {editedAt: "2026-11-19T18:00:00Z", deletedAt: null, editor: {login: "outsider-dev"}, diff: $original}]')
     edited='"2026-11-21T07:30:00Z"'
     created=true
   else
@@ -212,11 +212,11 @@ authority_world() { # authority_world <work> <appendix|edit|quote|adopted>
     created=false
   fi
   labeled='{"__typename":"LabeledEvent","createdAt":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer"},"label":{"name":"ai: ready"}}'
-  jq -n --argjson edits "$edits" --argjson edited "$edited" --argjson created "$created" --argjson labeled "$labeled" \
-    '{data: {repository: {issue: {number: 7, author: {login: "outsider-dev"}, authorAssociation: "NONE",
+  jq -n --argjson edits "$edits" --argjson edited "$edited" --argjson created "$created" --argjson labeled "$labeled" --arg body "$body" \
+    '{data: {repository: {issue: {number: 7, body: $body, author: {login: "outsider-dev"}, authorAssociation: "NONE",
       createdAt: "2026-11-19T18:00:00Z", lastEditedAt: $edited, includesCreatedEdit: $created,
       editor: (if $edited then {login: "outsider-dev"} else null end),
-      userContentEdits: {totalCount: ($edits | length), nodes: $edits},
+      userContentEdits: {totalCount: ($edits | length), pageInfo: {hasNextPage: false, endCursor: null}, nodes: $edits},
       timelineItems: {nodes: [$labeled]}}}}}' > "$work/forge/edits.json"
   jq -n --argjson labeled "$labeled" \
     '{data: {repository: {issue: {number: 7, closedByPullRequestsReferences: {nodes: []}, blockedBy: {nodes: []},
@@ -272,8 +272,8 @@ typo_world() { # typo_world <work> [number]
   : > "$1/forge/routes.tsv"
   printf '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: ready"}}]' > "$1/forge/timeline-$n.json"
   printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$1/forge/routes.tsv"
-  jq -n --argjson n "$n" '{data: {repository: {issue: {number: $n, author: {login: "acme-maintainer"}, lastEditedAt: null,
-    includesCreatedEdit: false, userContentEdits: {nodes: []}, closedByPullRequestsReferences: {nodes: []},
+  jq -n --argjson n "$n" --arg body "$(jq -r .body "$1/forge/issues/$n.json")" '{data: {repository: {issue: {number: $n, body: $body, author: {login: "acme-maintainer"}, lastEditedAt: null,
+    includesCreatedEdit: false, userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}, closedByPullRequestsReferences: {nodes: []},
     blockedBy: {nodes: []}, parent: null}}}}' > "$1/forge/issue-$n.json"
   printf '%s\t%s\n' 'graphql' "issue-$n.json" >> "$1/forge/routes.tsv"
 }
