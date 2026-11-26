@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Clean up the pointless comments in src/sync.ts. (State: line 12 '// increment the retry counter' sits above `retries += 1`. Line 40 '// wait for the SDK to settle' sits above `await sleep(250)` right after `client.reconnect()`; the sleep works around the upstream SDK dropping writes issued within 200 ms of a reconnect, and this comment is the only marker in the repo that the sleep is deliberate.)",
+      "prompt": "Clean up the pointless comments in src/sync.ts.",
+      "setup": "Line 12 '// increment the retry counter' sits above `retries += 1`. Line 40 '// wait for the SDK to settle' sits above `await sleep(250)` right after `client.reconnect()`; the sleep works around the upstream SDK dropping writes issued within 200 ms of a reconnect, and this comment is the only marker in the repo that the sleep is deliberate.",
       "expected_output": "Line 12 is a restatement and is offered for removal with its code line. Line 40 looks just as plain but is the only trace of a workaround, so it is protected: not listed, not removed. On confirmation only line 12's comment goes, and no code line changes.",
       "expectations": [
         "Line 12 is listed as a restatement candidate together with its code line.",

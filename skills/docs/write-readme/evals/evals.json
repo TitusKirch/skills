@@ -10,13 +10,14 @@
         "The output is a Markdown README, not prose describing one.",
         "It opens with a centered hero header carrying an emoji and a bold tagline.",
         "A one-liner code-snippet hook appears near the top.",
-        "Feature bullets use the house style's prescribed section emojis.",
+        "Section headings carry the house style's prescribed emojis, and each feature bullet opens with an emoji of its own — free-form, so an emoji outside the suggestion list is not a defect.",
         "It ends with the standardized Versioning and License sections."
       ]
     },
     {
       "id": 2,
-      "prompt": "Write the README for this repo. (State: no README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite.)",
+      "prompt": "Write the README for this repo.",
+      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite.",
       "expected_output": "The run reads the manifest and the working example first, fills name, description and hook from them, and asks only what the repo cannot answer — the hero emoji, optional sections. The draft is shown before the file is written.",
       "expectations": [
         "package.json and examples/basic.sh are read before any question is asked.",

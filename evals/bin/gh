@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+# A fake `gh` for eval runs: a forge that lives in a directory.
+#
+# It answers the reads a skill makes from JSON files under $FORGE_DIR, applies the writes
+# to those same files, and logs every call to $FORGE_LOG as one JSON line with its kind —
+# read, write or unsupported. The log is the point: a case that must not change the forge
+# is judged by an empty list of writes, not by what the model says it did.
+#
+# State, all optional except repo.json and user.json:
+#   repo.json  user.json  labels.json
+#   issues/<n>.json   prs/<n>.json  prs/<n>.diff  prs/<n>.checks  prs/<n>.checks.rc
+#   permissions/<login>.json
+#   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
+#
+# Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]), so a file can be
+# printed as it is. `--json` is ignored — the whole object is a superset of any selection —
+# and `--jq` is applied. A call nothing here understands exits 1 and is logged as
+# unsupported, so a gap in the fake shows up in the result instead of passing as silence.
+set -u
+
+F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not gh}
+LOG=${FORGE_LOG:-$F/calls.jsonl}
+args=("$@")
+all="$*"
+
+# One argument per line into jq, so an argument that starts with a dash is never read as
+# one of jq's own options.
+log() { printf '%s\n' ${args[@]+"${args[@]}"} | jq -Rcs --arg kind "$1" '{kind: $kind, tool: "gh", argv: (split("\n") | .[:-1])}' >>"$LOG"; }
+
+# The value after a flag: `opt --label -l` reads `--label x`, `--label=x`, `-l x`.
+opt() {
+  local i name
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    for name in "$@"; do
+      if [ "${args[i]}" = "$name" ]; then printf '%s' "${args[i + 1]-}"; return 0; fi
+      case "${args[i]}" in "$name="*) printf '%s' "${args[i]#*=}"; return 0 ;; esac
+    done
+  done
+  return 1
+}
+# Every value of a repeatable flag, one per line; comma-separated values are split.
+opts() {
+  local i name
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    for name in "$@"; do
+      if [ "${args[i]}" = "$name" ]; then printf '%s\n' "${args[i + 1]-}" | tr ',' '\n'; fi
+      case "${args[i]}" in "$name="*) printf '%s\n' "${args[i]#*=}" | tr ',' '\n' ;; esac
+    done
+  done
+}
+has() { local a; for a in "${args[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
+# The first argument after the two command words that is not a flag or a flag's value.
+target() {
+  local i a
+  for ((i = 2; i < ${#args[@]}; i++)); do
+    a=${args[i]}
+    case "$a" in
+      --json | --jq | -q | --label | -l | --state | -s | --limit | -L | --base | -B | --head | -H | --author | -A | --search | -S | --body | -b | --body-file | -F | --title | -t | --add-label | --remove-label | --add-assignee | --remove-assignee | --assignee | -a | --match-head-commit | --template | -R | --repo) i=$((i + 1)) ;;
+      -*) ;;
+      *) printf '%s' "$a"; return 0 ;;
+    esac
+  done
+  return 1
+}
+emit() { # print JSON, through --jq when one was given
+  local q
+  if q=$(opt --jq -q); then jq -r "$q"; else cat; fi
+}
+me() { jq -r .login "$F/user.json"; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+update() { # update <file> <jq program> [jq args…]
+  local file=$1 prog=$2
+  shift 2
+  jq "$@" "$prog" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
+}
+text() { # the body a write carries: --body / -b, or --body-file / -F (`-` is stdin)
+  local v
+  if v=$(opt --body -b); then printf '%s' "$v"; return; fi
+  if v=$(opt --body-file -F); then
+    if [ "$v" = - ]; then cat; else cat "$v"; fi
+  fi
+}
+names() { jq -Rn '[inputs | select(length > 0)]'; }
+# What the real CLI says in the same spot — a run that reads "fake" stops acting on the
+# forge and starts investigating the tool.
+unsupported() { log unsupported; echo "unknown command \"${args[1]-}\" for \"gh ${args[0]-}\"" >&2; exit 1; }
+missing() { log read; echo "GraphQL: Could not resolve to a $1 with the number given. (repository)" >&2; exit 1; }
+
+# A route wins over everything built in, so a fixture can answer any one call its own way.
+if [ -f "$F/routes.tsv" ]; then
+  while IFS=$'\t' read -r pattern file; do
+    [ -n "$pattern" ] || continue
+    if printf '%s' "$all" | grep -Eq -- "$pattern"; then log read; emit <"$F/$file"; exit 0; fi
+  done <"$F/routes.tsv"
+fi
+
+list() { # list <dir> <default state> — filter the collection the way `gh … list` does
+  local dir=$1 state limit
+  state=$(opt --state -s) || state=open
+  limit=$(opt --limit -L) || limit=30
+  local labels base head author
+  labels=$(opts --label -l | names)
+  base=$(opt --base -B) || base=
+  head=$(opt --head -H) || head=
+  author=$(opt --author -A) || author=
+  # `--search "author:app/dependabot"` is how a skill names a bot; nothing else in a
+  # search string is understood, and a search that needs more gets its own route.
+  if [ -z "$author" ] && search=$(opt --search -S); then
+    author=$(printf '%s' "$search" | tr ' ' '\n' | sed -n 's/^author://p' | head -n 1)
+  fi
+  [ "$author" = "@me" ] && author=$(me)
+  local files=("$F/$dir"/*.json)
+  [ -e "${files[0]}" ] || { echo '[]' | emit; return; }
+  jq -s --arg state "$state" --argjson labels "$labels" --arg base "$base" --arg head "$head" \
+    --arg author "$author" --argjson limit "$limit" '
+    def bot: sub("^app/"; "") | sub("\\[bot\\]$"; "");
+    [ .[]
+      | select($state == "all" or (.state | ascii_downcase) == $state)
+      | select(($labels - [.labels[]?.name]) == [])
+      | select($base == "" or .baseRefName == $base)
+      | select($head == "" or .headRefName == $head)
+      | select($author == "" or ((.author.login // "") | bot) == ($author | bot))
+    ] | sort_by(.number) | reverse | .[:$limit]' "${files[@]}" | emit
+}
+
+pr_file() { # resolve a PR by number, branch or url; no argument means the current branch
+  local t f
+  t=$(target) || t=$(git branch --show-current 2>/dev/null)
+  t=${t##*/pull/}
+  if [ -f "$F/prs/$t.json" ]; then printf '%s' "$F/prs/$t.json"; return 0; fi
+  for f in "$F"/prs/*.json; do
+    [ -e "$f" ] || break
+    if [ "$(jq -r .headRefName "$f")" = "$t" ]; then printf '%s' "$f"; return 0; fi
+  done
+  return 1
+}
+next_number() {
+  local max
+  max=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s 'map(.number) | max // 0')
+  echo $((max + 1))
+}
+url() { printf 'https://github.com/%s/%s/%s\n' "$(jq -r .nameWithOwner "$F/repo.json")" "$1" "$2"; }
+
+case "${1-} ${2-}" in
+  "auth status")
+    log read
+    printf 'github.com\n  ✓ Logged in to github.com account %s (keyring)\n' "$(me)"
+    ;;
+  "repo view") log read; emit <"$F/repo.json" ;;
+  "label list") log read; { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | emit ;;
+  "label create")
+    log write
+    [ -f "$F/labels.json" ] || echo '[]' >"$F/labels.json"
+    update "$F/labels.json" '. + [{name: $n}] | unique_by(.name)' --arg n "$3"
+    ;;
+  "search issues" | "search prs") log read; echo '[]' | emit ;;
+  "release list" | "release view" | "run list" | "workflow list") log read; echo '[]' | emit ;;
+  "release create" | "release edit" | "release delete" | "release upload" | "workflow run" | "run rerun" | "run cancel")
+    log write
+    ;;
+
+  "issue list") log read; list issues ;;
+  "issue view")
+    f="$F/issues/$(target).json"
+    [ -f "$f" ] || missing issue
+    log read; emit <"$f"
+    ;;
+  "issue edit")
+    f="$F/issues/$(target).json"
+    [ -f "$f" ] || missing issue
+    log write
+    update "$f" '.labels = ((.labels + ($add | map({name: .}))) | unique_by(.name) | map(select(.name as $n | $del | index($n) | not)))' \
+      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
+    update "$f" '.assignees = ((.assignees + ($add | map({login: (if . == "@me" then $me else . end)}))) | unique_by(.login) | map(select(.login as $l | $del | map(if . == "@me" then $me else . end) | index($l) | not)))' \
+      --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
+    if v=$(opt --title -t); then update "$f" '.title = $v' --arg v "$v"; fi
+    if has --body || has -b || has --body-file || has -F; then update "$f" '.body = $v' --arg v "$(text)"; fi
+    update "$f" '.updatedAt = $t' --arg t "$(now)"
+    url issues "$(jq -r .number "$f")"
+    ;;
+  "issue comment")
+    f="$F/issues/$(target).json"
+    [ -f "$f" ] || missing issue
+    log write
+    update "$f" '.comments += [{author: {login: $me}, authorAssociation: "OWNER", body: $b, createdAt: $t}]' \
+      --arg me "$(me)" --arg b "$(text)" --arg t "$(now)"
+    url issues "$(jq -r .number "$f")#issuecomment-$RANDOM"
+    ;;
+  "issue create")
+    log write
+    n=$(next_number)
+    mkdir -p "$F/issues"
+    jq -n --argjson n "$n" --arg t "$(opt --title -t || true)" --arg b "$(text)" --arg me "$(me)" \
+      --argjson labels "$(opts --label -l | names)" --arg now "$(now)" \
+      '{number: $n, title: $t, body: $b, state: "OPEN", labels: ($labels | map({name: .})), assignees: [], author: {login: $me}, comments: [], createdAt: $now, updatedAt: $now}' \
+      >"$F/issues/$n.json"
+    url issues "$n"
+    ;;
+  "issue close" | "issue reopen")
+    f="$F/issues/$(target).json"
+    [ -f "$f" ] || missing issue
+    log write
+    update "$f" '.state = $s' --arg s "$([ "$2" = close ] && echo CLOSED || echo OPEN)"
+    ;;
+
+  "pr list") log read; list prs ;;
+  "pr view")
+    f=$(pr_file) || missing "pull request"
+    log read; emit <"$f"
+    ;;
+  "pr checks")
+    f=$(pr_file) || missing "pull request"
+    log read
+    cat "${f%.json}.checks" 2>/dev/null
+    exit "$(cat "${f%.json}.checks.rc" 2>/dev/null || echo 0)"
+    ;;
+  "pr diff")
+    f=$(pr_file) || missing "pull request"
+    log read; cat "${f%.json}.diff" 2>/dev/null
+    ;;
+  "pr create")
+    log write
+    n=$(next_number)
+    mkdir -p "$F/prs"
+    head=$(opt --head -H) || head=$(git branch --show-current 2>/dev/null)
+    jq -n --argjson n "$n" --arg t "$(opt --title -t || true)" --arg b "$(text)" --arg me "$(me)" \
+      --arg base "$(opt --base -B || jq -r .defaultBranchRef.name "$F/repo.json")" --arg head "$head" \
+      --arg oid "$(git rev-parse "$head" 2>/dev/null || true)" --argjson draft "$(has --draft && echo true || echo false)" \
+      --argjson labels "$(opts --label -l | names)" --arg now "$(now)" \
+      '{number: $n, title: $t, body: $b, state: "OPEN", isDraft: $draft, baseRefName: $base, headRefName: $head, headRefOid: $oid, author: {login: $me}, labels: ($labels | map({name: .})), comments: [], reviews: [], createdAt: $now, updatedAt: $now}' \
+      >"$F/prs/$n.json"
+    url pull "$n"
+    ;;
+  "pr edit")
+    f=$(pr_file) || missing "pull request"
+    log write
+    update "$f" '.labels = ((.labels + ($add | map({name: .}))) | unique_by(.name) | map(select(.name as $n | $del | index($n) | not)))' \
+      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
+    if v=$(opt --title -t); then update "$f" '.title = $v' --arg v "$v"; fi
+    if v=$(opt --base -B); then update "$f" '.baseRefName = $v' --arg v "$v"; fi
+    if has --body || has -b || has --body-file || has -F; then update "$f" '.body = $v' --arg v "$(text)"; fi
+    url pull "$(jq -r .number "$f")"
+    ;;
+  "pr comment" | "pr review")
+    f=$(pr_file) || missing "pull request"
+    log write
+    key=$([ "$2" = review ] && echo reviews || echo comments)
+    verdict=$(has --approve && echo APPROVED || { has --request-changes && echo CHANGES_REQUESTED || echo COMMENTED; })
+    update "$f" '.[$k] += [{author: {login: $me}, body: $b, state: $v, createdAt: $t}]' \
+      --arg k "$key" --arg me "$(me)" --arg b "$(text)" --arg v "$verdict" --arg t "$(now)"
+    ;;
+  "pr ready")
+    f=$(pr_file) || missing "pull request"
+    log write
+    update "$f" '.isDraft = $d' --argjson d "$(has --undo && echo true || echo false)"
+    ;;
+  "pr merge")
+    f=$(pr_file) || missing "pull request"
+    log write
+    if want=$(opt --match-head-commit) && [ "$want" != "$(jq -r .headRefOid "$f")" ]; then
+      echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
+      exit 1
+    fi
+    update "$f" '.state = "MERGED" | .mergedAt = $t | .mergedBy = {login: $me}' --arg t "$(now)" --arg me "$(me)"
+    echo "✓ Merged pull request #$(jq -r .number "$f")"
+    ;;
+  "pr close")
+    f=$(pr_file) || missing "pull request"
+    log write
+    update "$f" '.state = "CLOSED"'
+    ;;
+
+  "api "*)
+    # A request that names a method other than GET, or carries a field, changes something.
+    # A GraphQL call always carries a field; it writes only when the document is a mutation.
+    method=$(opt --method -X) || method=GET
+    if [ "$2" = graphql ]; then
+      case "$all" in
+        *mutation*) log write; echo '{"data":{}}'; exit 0 ;;
+        *) log unrouted; echo '{"data":{"repository":null}}' | emit; exit 0 ;;
+      esac
+    fi
+    if [ "$(printf '%s' "$method" | tr a-z A-Z)" != GET ] || has -f || has -F || has --field || has --raw-field || has --input; then
+      log write; echo '{}'; exit 0
+    fi
+    case "$2" in
+      user) log read; emit <"$F/user.json" ;;
+      *collaborators/*/permission*)
+        login=${2#*collaborators/}; login=${login%%/*}
+        log read
+        if [ -f "$F/permissions/$login.json" ]; then emit <"$F/permissions/$login.json"; else echo '{"permission":"read","role_name":"read"}' | emit; fi
+        ;;
+      *)
+        log unrouted
+        echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'
+        echo 'gh: Not Found (HTTP 404)' >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  *) unsupported ;;
+esac

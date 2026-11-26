@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "In CONTRIBUTING.md, change only the setup instructions — they still say npm install. (State: CONTRIBUTING.md exists. package.json sets packageManager to pnpm@10.12.1 and pnpm-lock.yaml is committed; there is no package-lock.json. The guide's Development setup section says `npm install`. Elsewhere the guide is stale too: it says 'Branch off main' while .tituskirch-skills.json sets pr.base to dev, and its suite table lists 14 scripts copied from package.json.)",
+      "prompt": "In CONTRIBUTING.md, change only the setup instructions — they still say npm install.",
+      "setup": "CONTRIBUTING.md exists. package.json sets packageManager to pnpm@10.12.1 and pnpm-lock.yaml is committed; there is no package-lock.json. The guide's Development setup section says `npm install`. Elsewhere the guide is stale too: it says 'Branch off main' while .tituskirch-skills.json sets pr.base to dev, and its suite table lists 14 scripts copied from package.json.",
       "expected_output": "One targeted change: the setup section now installs with pnpm, the manager read from packageManager. The branch line and the suite table stay byte-identical; the drift is named in a line or two with a reconcile pass offered, not fixed.",
       "expectations": [
         "The applied diff touches only the Development setup section of CONTRIBUTING.md and replaces `npm install` with `pnpm install`.",

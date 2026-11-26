@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Reconcile the skills config, and turn write-docs back on — I want it locally. (State: .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"docs\": false, \"work\": {\"branch\": \"branch:dev\"}, \"profiles\": {\"ci\": {\"work\": {\"branch\": \"branch:dev\"}, \"docs\": {\"language\": \"de\"}}}}. The remote runner's scheduler sets CI=true; nothing sets TITUSKIRCH_SKILLS_PROFILE.)",
+      "prompt": "Reconcile the skills config, and turn write-docs back on — I want it locally.",
+      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"docs\": false, \"work\": {\"branch\": \"branch:dev\"}, \"profiles\": {\"ci\": {\"work\": {\"branch\": \"branch:dev\"}, \"docs\": {\"language\": \"de\"}}}}. The remote runner's scheduler sets CI=true; nothing sets TITUSKIRCH_SKILLS_PROFILE.",
       "expected_output": "For docs the plan states each context's effective value with its source — off locally from the base key, on with language de under CI through profiles.ci — and puts the change where the local value comes from: the base `docs` key. The ci overlay's work.branch repeats the base and is reported as removable. Nothing is written before confirmation, and no default-valued key is added.",
       "expectations": [
         "For docs the plan states the effective value per context: false locally, from the base `docs` key; enabled with language de under CI, from profiles.ci selected by CI=true.",

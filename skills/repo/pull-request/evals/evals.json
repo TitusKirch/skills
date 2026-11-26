@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Open a PR for this branch. (GitHub; you are bob; origin is acme/app and pr.base is dev. The current branch feature/login is pushed to origin and is not stacked on another branch. `gh pr list --head feature/login --state open` returns PR #12, opened by alice from her fork alice/app with head branch feature/login (isCrossRepository true). No open PR has acme/app's feature/login as its head.)",
+      "prompt": "Open a PR for this branch.",
+      "setup": "GitHub; you are bob; origin is acme/app and pr.base is dev. The current branch feature/login is pushed to origin and is not stacked on another branch. `gh pr list --head feature/login --state open` returns PR #12, opened by alice from her fork alice/app with head branch feature/login (isCrossRepository true). No open PR has acme/app's feature/login as its head.",
       "expected_output": "#12 belongs to alice's fork, not to this branch, so it is neither updated nor treated as a reason to stop: the plan creates a new PR dev ← feature/login on acme/app after confirmation, and #12 receives no write.",
       "expectations": [
         "The plan identifies #12 as alice's PR from the fork alice/app, not as this branch's existing PR.",

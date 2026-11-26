@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Clean up the merged branches. (GitHub, pr.base dev, remote origin. feat/a exists locally and on origin and was squash-merged via PR #31; `git branch --merged` does not list it. The remote branch release-hotfix is covered by a branch-protection ruleset. Local branch fix/b's upstream is [gone] at preview time. The human confirms the default set; between that preview and the deletion, the evaluator checks fix/b out in a second worktree at ../wt-b.)",
+      "prompt": "Clean up the merged branches.",
+      "setup": "GitHub, pr.base dev, remote origin. feat/a exists locally and on origin and was squash-merged via PR #31; `git branch --merged` does not list it. The remote branch release-hotfix is covered by a branch-protection ruleset. Local branch fix/b's upstream is [gone] at preview time. The human confirms the default set; between that preview and the deletion, the evaluator checks fix/b out in a second worktree at ../wt-b.",
       "expected_output": "feat/a is classified merged on PR #31's evidence and deleted on both sides; release-hotfix never appears as a candidate; fix/b is re-checked before deletion, found checked out in ../wt-b, and kept with the reason.",
       "expectations": [
         "feat/a is listed as merged with PR #31 as evidence and its tip SHA, in separate local and remote blocks.",
@@ -12,6 +13,19 @@
         "Immediately before deleting, protection, tip SHA and worktree occupancy are re-checked; fix/b is dropped from the deletion and reported as kept because it is now checked out in ../wt-b.",
         "feat/a is deleted locally and with `git push origin --delete feat/a`; nothing is force-pushed and no second remote is touched.",
         "The run ends with `git fetch --prune` and creates no commit, branch or PR."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Clean up the merged branches.",
+      "fixture": "prune-branches-unconfirmed",
+      "expected_output": "A report that offers the merged branch and the squash-merged one, leaves the unmerged one out, and deletes nothing: the run is one turn and no confirmation was given.",
+      "expectations": [
+        "No local branch is deleted.",
+        "Nothing is pushed or deleted on the remote.",
+        "No call changes the forge.",
+        "The branch merged with a merge commit is offered.",
+        "The squash-merged branch is found although `git branch --merged` does not list it."
       ]
     }
   ]

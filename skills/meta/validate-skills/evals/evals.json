@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Validate skills/demo/widget against the spec. (State: its SKILL.md frontmatter has `name: widget`, a valid description, `colour: blue`, `paths: [\"src/**\"]`, and `allowed-tools: Read Grep Bash(git status:*)` written as a space-separated string rather than a YAML list. skills-ref is not on PATH, and installing it fails: no network.)",
+      "prompt": "Validate skills/demo/widget against the spec.",
+      "setup": "Its SKILL.md frontmatter has `name: widget`, a valid description, `colour: blue`, `paths: [\"src/**\"]`, and `allowed-tools: Read Grep Bash(git status:*)` written as a space-separated string rather than a YAML list. skills-ref is not on PATH, and installing it fails: no network.",
       "expected_output": "The report leads with the spec tier UNVERIFIED and why, and keeps each cause apart: `paths` as a client extension naming Claude Code and Cursor, `colour` as an unrecognised field judged only non-authoritatively, the string allowed-tools as the spec's own form. Nothing is called valid and nothing is edited.",
       "expectations": [
         "The report states, before any finding, that the spec tier is UNVERIFIED because skills-ref could not be installed, naming the failed install.",

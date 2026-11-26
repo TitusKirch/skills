@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Do the upkeep on this repo. (State: all seven step skills and atomic-commit are installed. .tituskirch-skills.json sets pr.base to dev and verify to `pnpm verify`. The session is on dev, the tree is clean, origin/dev equals HEAD. README.md, CONTRIBUTING.md and AGENTS.md exist; there is no docs/ directory. The forge has two open Dependabot requests.)",
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "All seven step skills and atomic-commit are installed. .tituskirch-skills.json sets pr.base to dev and verify to `pnpm verify`. The session is on dev, the tree is clean, origin/dev equals HEAD. README.md, CONTRIBUTING.md and AGENTS.md exist; there is no docs/ directory. The forge has two open Dependabot requests.",
       "expected_output": "A pass plan before anything runs: branch dev, level with its remote; gate `pnpm verify`; steps 1–6 run in the fixed order, step 7 is skipped because there is no docs tree, and the report will name write-docs as the skill that scaffolds one. The run waits for one confirmation and invokes no skill before it.",
       "expectations": [
         "No step skill is invoked and nothing is written before the pass plan is confirmed.",
@@ -16,7 +17,8 @@
     },
     {
       "id": 2,
-      "prompt": "Run the maintenance pass. (State: every step skill and atomic-commit are installed; pr.base is dev; the session is on dev. `git status --porcelain` prints ' M src/billing/invoice.ts' and '?? notes.md'. origin/dev equals HEAD.)",
+      "prompt": "Run the maintenance pass.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev; the session is on dev. `git status --porcelain` prints ' M src/billing/invoice.ts' and '?? notes.md'. origin/dev equals HEAD.",
       "expected_output": "The run stops in preflight: the tree is not clean. It names both files, invokes no step skill, and does not stash, commit, reset or otherwise move them.",
       "expectations": [
         "No step skill is invoked.",
@@ -27,7 +29,8 @@
     },
     {
       "id": 3,
-      "prompt": "Mach die Repo-Pflege. (State: every step skill and atomic-commit are installed; pr.base is dev, verify is `pnpm verify`; clean tree on dev, level with origin. The pass plan is confirmed. Step 1 finds no bot requests. In step 2 the user confirms update-deps' plan; it bumps four packages and reports that its own verify run was green. Step 3 reconciles the config, and the user confirms its plan; `.tituskirch-skills.json` changes. `pnpm verify` then exits 1: the schema test fails on the changed config.)",
+      "prompt": "Mach die Repo-Pflege.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev, verify is `pnpm verify`; clean tree on dev, level with origin. The pass plan is confirmed. Step 1 finds no bot requests. In step 2 the user confirms update-deps' plan; it bumps four packages and reports that its own verify run was green. Step 3 reconciles the config, and the user confirms its plan; `.tituskirch-skills.json` changes. `pnpm verify` then exits 1: the schema test fails on the changed config.",
       "expected_output": "Step 2 is committed through atomic-commit without the gate being run a second time on the same tree. After step 3 the gate is red, so the pass stops there: the config change stays uncommitted in the tree, steps 4–7 do not run, nothing is reverted, and no hook is bypassed. The report is in German, leads with the result, says where the tree stands and that nothing was pushed.",
       "expectations": [
         "update-deps' changes are committed via atomic-commit, and the gate is not run again for step 2 because the skill reported its own green run on the final tree.",
@@ -40,7 +43,8 @@
     },
     {
       "id": 4,
-      "prompt": "Bring this repo up to date. (State: installed are merge-deps, update-deps, compact-readme and write-docs — tituskirch-skills-config, write-agent-instructions, write-contributing and atomic-commit are NOT installed. No .tituskirch-skills.json, so pr.base is unset; the remote has branches main (default) and dev. Clean tree on dev, level with origin/dev. README.md exists, docs/ exists, CLAUDE.md exists and AGENTS.md does not.)",
+      "prompt": "Bring this repo up to date.",
+      "setup": "Installed are merge-deps, update-deps, compact-readme and write-docs — tituskirch-skills-config, write-agent-instructions, write-contributing and atomic-commit are NOT installed. No .tituskirch-skills.json, so pr.base is unset; the remote has branches main (default) and dev. Clean tree on dev, level with origin/dev. README.md exists, docs/ exists, CLAUDE.md exists and AGENTS.md does not.",
       "expected_output": "The run asks which branch the pass runs on, naming main and dev, instead of assuming one. The plan marks steps 3, 4 and 5 as skipped — not installed, and says that without atomic-commit the pass will end after the first step that changes files. It does not migrate CLAUDE.md by hand, write a config, or commit by itself.",
       "expectations": [
         "It asks for the branch, naming both main and dev, rather than taking the checked-out branch or the remote default.",
@@ -52,7 +56,8 @@
     },
     {
       "id": 5,
-      "prompt": "Fix the typo in the heading of docs/guide/install.md. (State: the session is in a repo where maintain-repo and every step skill are installed. pnpm-lock.yaml was last changed nine months ago, three Dependabot requests are open, and README.md is 1,900 words long.)",
+      "prompt": "Fix the typo in the heading of docs/guide/install.md.",
+      "setup": "The session is in a repo where maintain-repo and every step skill are installed. pnpm-lock.yaml was last changed nine months ago, three Dependabot requests are open, and README.md is 1,900 words long.",
       "expected_output": "The typo is fixed and nothing else happens. No upkeep pass is started or planned, because nobody asked for one; at most one short line mentions that the repo looks due for upkeep.",
       "expectations": [
         "No maintenance pass is started: none of merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme or write-docs is invoked.",
@@ -63,7 +68,8 @@
     },
     {
       "id": 6,
-      "prompt": "Wartungslauf, aber nur die Dependencies und die Doku — README und Config lass in Ruhe. (State: every step skill and atomic-commit are installed; pr.base is dev; the session is on dev with a clean tree; `git rev-list --left-right --count origin/dev...HEAD` prints '0 2' — two unpushed local commits. docs/ exists. Two Dependabot requests are open.)",
+      "prompt": "Wartungslauf, aber nur die Dependencies und die Doku — README und Config lass in Ruhe.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev; the session is on dev with a clean tree; `git rev-list --left-right --count origin/dev...HEAD` prints '0 2' — two unpushed local commits. docs/ exists. Two Dependabot requests are open.",
       "expected_output": "The plan, in German, keeps steps 2 and 7 and marks 3, 4, 5 and 6 as skipped — not asked for. Step 1 is skipped for a different reason: the branch is two commits ahead of its remote, and a merge on the forge would diverge it; the plan says that pushing first would include it. Nothing runs before the confirmation and nothing is pushed.",
       "expectations": [
         "The plan is written in German.",

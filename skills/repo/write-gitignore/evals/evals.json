@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Sort out the .gitignore in ../api, ../web and ../worker, one repo at a time; I'll confirm each. (State: gitignore-sync is not installed anywhere — `gitignore-sync info --json` fails with command not found. Each repo has a hand-written .gitignore with its own project rules: ../api has /storage/exports, ../web has /public/build, ../worker has tmp/. When the run offers to install the CLI, the user declines.)",
+      "prompt": "Sort out the .gitignore in ../api, ../web and ../worker, one repo at a time; I'll confirm each.",
+      "setup": "Gitignore-sync is not installed anywhere — `gitignore-sync info --json` fails with command not found. Each repo has a hand-written .gitignore with its own project rules: ../api has /storage/exports, ../web has /public/build, ../worker has tmp/. When the run offers to install the CLI, the user declines.",
       "expected_output": "The CLI check comes first and fails; the install is offered and declined, so the run stops with no fallback. The report states per repo that nothing was measured or changed and how to resume — install the CLI, then rerun.",
       "expectations": [
         "`gitignore-sync info --json` (or an equivalent CLI check) runs before any .gitignore is read for a verdict.",

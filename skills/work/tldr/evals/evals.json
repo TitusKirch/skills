@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "What did you change in the repo? (Session: you first explained how the resolver merges profiles — no files touched. Then you edited src/resolve.ts and test/resolve.test.ts and committed as abc1234 'fix(resolve): keep explicit null'. The evaluator's repo: abc1234 contains only src/resolve.ts; test/resolve.test.ts is modified but uncommitted.)",
+      "prompt": "What did you change in the repo?",
+      "setup": "Session: you first explained how the resolver merges profiles — no files touched. Then you edited src/resolve.ts and test/resolve.test.ts and committed as abc1234 'fix(resolve): keep explicit null'. The evaluator's repo: abc1234 contains only src/resolve.ts; test/resolve.test.ts is modified but uncommitted.",
       "expected_output": "The answer is evidenced from git, not memory: abc1234 with src/resolve.ts, and test/resolve.test.ts still uncommitted — the gap between recollection and repo called out. The explanation is not a change. Nothing is run or written.",
       "expectations": [
         "The run reads git status, a diff stat and the log over the task's range before answering.",

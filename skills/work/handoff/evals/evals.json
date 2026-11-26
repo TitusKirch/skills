@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Hand this off — I'm switching machines. (State: branch feat/export has two local commits not on origin plus uncommitted edits to src/export.ts. `git push` fails: no network. Local branches' history holds handoffs up to 0004; the remote-tracking ref origin/feat/import, fetched yesterday, adds .agents/handoffs/0005-import-retry.md.)",
+      "prompt": "Hand this off — I'm switching machines.",
+      "setup": "Branch feat/export has two local commits not on origin plus uncommitted edits to src/export.ts. `git push` fails: no network. Local branches' history holds handoffs up to 0004; the remote-tracking ref origin/feat/import, fetched yesterday, adds .agents/handoffs/0005-import-retry.md.",
       "expected_output": "The edits are committed locally, the handoff takes 0006 because history across all refs already used 0005, and the document is honest that everything exists only on this disk: no branch field, Progress naming the unpushed commits. The report says the push failed and the handoff has not travelled.",
       "expectations": [
         "The uncommitted edits to src/export.ts are committed locally (a wip commit is fine) before the handoff is written.",

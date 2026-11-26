@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Let's decide these. (Session: the refine-issue run on GitHub issue #42, read through gh, ended 'still open' with two decisions: (1) store the export as CSV or as JSON Lines; (2) whether exports above 100 MB are streamed or rejected. This client has no select or question widget. grillWith is absent and grilling is not installed. The human answers the first question 'CSV' and the second 'not sure yet'.)",
+      "prompt": "Let's decide these.",
+      "setup": "Session: the refine-issue run on GitHub issue #42, read through gh, ended 'still open' with two decisions: (1) store the export as CSV or as JSON Lines; (2) whether exports above 100 MB are streamed or rejected. This client has no select or question widget. grillWith is absent and grilling is not installed. The human answers the first question 'CSV' and the second 'not sure yet'.",
       "expected_output": "Two numbered text questions, one at a time, each with its options and the recommendation first. 'Not sure yet' leaves decision 2 open. The preview of #42's body records decision 1 and marks decision 2 open, and is written through gh only after confirmation.",
       "expectations": [
         "Each decision is asked as its own numbered text question with options listed and the recommendation first; the second appears only after the first is answered.",

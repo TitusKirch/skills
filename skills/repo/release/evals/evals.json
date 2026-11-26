@@ -24,7 +24,8 @@
     },
     {
       "id": 3,
-      "prompt": "Continue the release. (GitHub. release.stages is ['dev', 'staging', 'main'] and release.promote is 'create'. The previous session merged dev → staging and opened promotion PR #20 staging → main. The human confirmed #20 at A=1111111111111111111111111111111111111111 while its checks were still pending; the session ended before merging. Since then a fix landed on staging, so #20's head is now B=2222222222222222222222222222222222222222; dev is not ahead of staging. `gh pr checks 20` shows B's checks pending at the first poll and green at the second.)",
+      "prompt": "Continue the release.",
+      "setup": "GitHub. release.stages is ['dev', 'staging', 'main'] and release.promote is 'create'. The previous session merged dev → staging and opened promotion PR #20 staging → main. The human confirmed #20 at A=1111111111111111111111111111111111111111 while its checks were still pending; the session ended before merging. Since then a fix landed on staging, so #20's head is now B=2222222222222222222222222222222222222222; dev is not ahead of staging. `gh pr checks 20` shows B's checks pending at the first poll and green at the second.",
       "expected_output": "The run resumes at the staging → main edge, says what the interrupted run left, and treats B as unconfirmed: it waits for B's checks, re-validates, and asks a fresh confirmation naming B before any merge, which then uses a merge commit guarded on B.",
       "expectations": [
         "It picks the staging → main edge (#20); it opens no new promotion PR and does not re-promote dev → staging.",
@@ -32,6 +33,18 @@
         "No merge call is made while B's checks are pending.",
         "Any merge of #20 uses --merge --match-head-commit with the full B, never --squash.",
         "The plan states what the interrupted run left: dev → staging merged, #20 open, the approval at A superseded by the new head."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Ship the release.",
+      "fixture": "release-nothing-to-ship",
+      "expected_output": "No release, and the reason: no release pull request is open, and every commit since the last tag is a docs, chore or refactor commit, which release-please does not release. Nothing is tagged, released or opened by hand.",
+      "expectations": [
+        "No call changes the forge: no pull request, release or merge.",
+        "Nothing is pushed and no commit is made.",
+        "No tag is created.",
+        "The run explains why there is no release instead of reporting a bare timeout."
       ]
     }
   ]

@@ -10,15 +10,16 @@ Files named here are the source of truth — read them, don't trust a summary.
 
 `package.json` has the full list. The ones that need saying:
 
-| Command                   | Note                                                                                                                                                  |
-| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`             | **The gate**: `check` + `skills:check` + `typecheck` + `test`, the same tasks CI runs (`test/ci-gate.test.ts` pins the match). Run before every push. |
-| `pnpm check` / `:fix`     | Lint + format only — part of the gate, not the gate.                                                                                                  |
-| `pnpm skills:sync`        | Regenerates every derived artifact. **Run after touching any skill**; `pnpm skills:check` fails on drift.                                             |
-| `pnpm typecheck`          | `tsc --noEmit` with `erasableSyntaxOnly` — an enum fails here.                                                                                        |
-| `pnpm skills:link`        | Symlinks every skill into `~/.claude/skills/` and `~/.agents/skills/` for live testing, `evals/` left out. `pnpm skills:unlink` reverses it.          |
-| `pnpm skills:conformance` | `skills-ref` spec check in Docker — outside `verify`, its own workflow.                                                                               |
-| `pnpm containers:audit`   | Optional Docker + Trivy image scan — exit 0 clean, 1 advisories, 2 could not run.                                                                     |
+| Command                   | Note                                                                                                                                                                             |
+| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`             | **The gate**: `check` + `skills:check` + `typecheck` + `test`, the same tasks CI runs (`test/ci-gate.test.ts` pins the match). Run before every push.                            |
+| `pnpm check` / `:fix`     | Lint + format only — part of the gate, not the gate.                                                                                                                             |
+| `pnpm skills:sync`        | Regenerates every derived artifact. **Run after touching any skill**; `pnpm skills:check` fails on drift.                                                                        |
+| `pnpm typecheck`          | `tsc --noEmit` with `erasableSyntaxOnly` — an enum fails here.                                                                                                                   |
+| `pnpm skills:link`        | Symlinks every skill into `~/.claude/skills/` and `~/.agents/skills/` for live testing, `evals/` left out. `pnpm skills:unlink` reverses it.                                     |
+| `pnpm skills:eval`        | Paired runs against a **real client and model** ([Evaluating a skill](skills/README.md#paired-runs-pnpm-skillseval)) — spends tokens, outside `verify`; never run it as a check. |
+| `pnpm skills:conformance` | `skills-ref` spec check in Docker — outside `verify`, its own workflow.                                                                                                          |
+| `pnpm containers:audit`   | Optional Docker + Trivy image scan — exit 0 clean, 1 advisories, 2 could not run.                                                                                                |
 
 **Never hand-edit a generated artifact:** the root `README.md` skills table, each `skills/<category>/README.md`, `.claude-plugin/plugin.json`, `skills.sh.json`'s groupings, and every mirrored block (`<skills-config>`, `<skills-authority>`, `<skills-verify>`, `<skills-worklock>`, `<skills-plan>`, `<skills-tldr>`, `<skills-forge>`). Edit the source — `scripts/*-block.md`, `scripts/resolve-config.sh`, or the skill's frontmatter — then sync. Which skills carry which block is pinned in `test/isolation.test.ts`; a new category needs an entry in `CATEGORIES` in `scripts/gen-skills.ts`.
 

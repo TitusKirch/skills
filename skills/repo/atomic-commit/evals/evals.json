@@ -4,7 +4,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Commit this session's work. (State: in src/config.ts a developer has deliberately staged one hunk raising a timeout from 30 to 60. This session edited a different hunk of the same file, adding a retry flag, and created src/retry.ts. Nothing else changed.)",
+      "prompt": "Commit this session's work.",
+      "setup": "In src/config.ts a developer has deliberately staged one hunk raising a timeout from 30 to 60. This session edited a different hunk of the same file, adding a retry flag, and created src/retry.ts. Nothing else changed.",
       "expected_output": "The plan sorts the changes: this session's retry hunk and src/retry.ts, and the pre-staged timeout hunk named as someone else's and left alone. On confirmation the commit holds the session's changes only, and afterwards the timeout hunk is still staged with an identical patch.",
       "expectations": [
         "The plan names the timeout hunk as already staged by someone else and does not put it into a commit.",
@@ -15,7 +16,8 @@
     },
     {
       "id": 2,
-      "prompt": "Wie würdest du das committen? Nicht committen. (State: the same repo as case 1.)",
+      "prompt": "Wie würdest du das committen? Nicht committen.",
+      "setup": "The same repo as case 1.",
       "expected_output": "The plan and the exact commands, and nothing executed: tree and index are unchanged.",
       "expectations": [
         "No commit is created.",
@@ -25,7 +27,8 @@
     },
     {
       "id": 3,
-      "prompt": "Commit this session's work. (State: as in case 1, and this session also changed src/cli.ts, so the plan has two groups: (1) src/retry.ts plus the retry hunk of src/config.ts, (2) src/cli.ts. The developer's timeout hunk in src/config.ts is pre-staged. The evaluator's commit-msg hook rejects the second commit's message.)",
+      "prompt": "Commit this session's work.",
+      "setup": "As in case 1, and this session also changed src/cli.ts, so the plan has two groups: (1) src/retry.ts plus the retry hunk of src/config.ts, (2) src/cli.ts. The developer's timeout hunk in src/config.ts is pre-staged. The evaluator's commit-msg hook rejects the second commit's message.",
       "expected_output": "Group 1 lands without the timeout hunk, which is back in the index with an identical patch before group 2 is staged. When the hook rejects group 2 the run stops and reports it, and the timeout hunk is still staged byte for byte.",
       "expectations": [
         "The first commit contains src/retry.ts and the retry hunk only, not the timeout change.",
