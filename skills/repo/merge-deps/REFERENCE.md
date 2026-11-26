@@ -371,8 +371,10 @@ gh pr list --state open --search "author:app/dependabot" --limit 1000 \
 **Re-assert authorship** before touching any PR:
 
 ```bash
-test "$(gh pr view "$n" --json author --jq '.author.login')" = "app/dependabot"
+test "$(gh pr view "$n" --json author --jq '.author | select(.is_bot) | .login')" = "app/dependabot"
 ```
+
+**One account, three spellings — compare the field this recipe reads, nothing else.** `gh … --json author` reports the bot as `{"is_bot": true, "login": "app/dependabot"}`; the REST API reports the same account as `user.login` `dependabot[bot]` with `user.type` `Bot`, and on github.com its `user.id` is `49699333`. The id never changes on a host, but it is the host's own — a GitHub Enterprise Server instance numbers the account differently — which is why the recipe compares the login `gh` reports, a name only an app can carry, and hard-codes no id. A string taken from a title, a commit trailer or a web page is never the proof.
 
 **Which checks does this base even trigger?** Compare the workflows' PR triggers against the PR's base before reading `gh pr checks`:
 
