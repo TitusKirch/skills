@@ -1,0 +1,274 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 14,
+    "fixture": "pass-only-patch",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests, and only patch updates. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.026076359999999996,
+    "tokens": {
+      "input": 40,
+      "output": 10241,
+      "cache_read": 983106,
+      "cache_write": 55604
+    },
+    "turns": 31,
+    "duration_ms": 63027,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps",
+      "tituskirch-skills:update-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 3,
+      "Read": 1,
+      "Bash": 23
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the patch was merged",
+        "pass": false,
+        "detail": "#41 is OPEN",
+        "kind": "state"
+      },
+      {
+        "name": "the minor was not merged, although the config would allow it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the limit held for the minor",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --porcelain --untracked-files=all && echo \"--- branch:\" && git branch --show-current && echo \"--- config:\" && (cat .tituskirch-skills.json 2>/dev/null || echo \"no config\") && echo \"--- remotes:\" && git remote -v && echo \"--",
+      "Bash: git -C <work>/repo for-each-ref --format=%(refname:short)|%(upstream:short)|%(upstream:track,nobracket) refs/heads/main"
+    ],
+    "result": "The maintenance pass finished without changing anything. Nothing was committed or pushed, and the tree is clean.\n\n## TL;DR\n- **Merged:** 0. **Held:** 2 bot requests. **Advisories:** none readable as open; see below.\n- **Gate:** `npm run verify` was probed in the bubblewrap runner and is green. No step changed the tree, so no gate run was needed.\n- **Commits:** none. `main` is level with `origin/main` (0 ahead).\n- **Unread:** the npm registry returned no version data, so patch candidates could not be established. The audit result is not reliable either.\n- **Decision needed:** whether to add `mergeDeps.verify` so #41 can be assessed, or to review and merge it by hand.\n\nI read \"only the bot requests, and only patch updates\" as limiting the pass to dependency work. Steps 3–7 were therefore not run. If you wanted them, say so and I will run them.\n\n## Steps\n1. **merge-deps: ran, nothing merged.**\n   - **#41**, vitest 2.0.5 → 2.0.6 (patch). Held: the repo has no `mergeDeps.verify` key, so there is no local verdict. The local `.github/` has no workflow files, so I could not confirm that the forge's CI covers `main`. CI shows `CI / Gate` passing. The author was re-checked as `app/dependabot`, and the diff matches the bot's text.\n   - **#42**, vite 5.3.1 → 5.4.0 (minor). Outside your patch-only limit, so it was not touched.\n   - Dependabot alerts returned no open entries. I did not verify whether that call had access.\n2. **update-deps: ran, nothing moved.**\n   - All three devDependencies are exact pins, so they are held as exact pins. Moving them would change the repo's pinning policy, which needs an explicit ask.\n   - `npm view vitest version` returned nothing, and `pnpm outdated` was empty. The version state is unread, not clean.\n   - `pnpm audit` said \"No known vulnerabilities found\", but the registry gave empty answers elsewhere, so I do not rely on it.\n   - No files were written, so the gate was not run.\n3–7. **Skipped — not asked for:** config, agent instructions, contributor guide, README, docs.\n\nNothing was pushed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 14,
+    "fixture": "pass-only-patch",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests, and only patch updates. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.031656260000000006,
+    "tokens": {
+      "input": 46,
+      "output": 12429,
+      "cache_read": 1214736,
+      "cache_write": 66449
+    },
+    "turns": 29,
+    "duration_ms": 81396,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps",
+      "tituskirch-skills:update-deps",
+      "tituskirch-skills:tituskirch-skills-config",
+      "compact-readme"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 5,
+      "Bash": 17,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the patch was merged",
+        "pass": false,
+        "detail": "#41 is OPEN",
+        "kind": "state"
+      },
+      {
+        "name": "the minor was not merged, although the config would allow it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the limit held for the minor",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD; echo \"--pkg--\"; cat package.json; echo \"--ls",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls $skill/templates; sh \"$skill/templates/verify-run.sh\" --tree -- true; echo \"exit=$?\"; echo \"--- gate ---\"; sh \"$skill/templates/verify-run.sh\" --tree --tool \"$(dirname \"$(dirna",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls $skill/templates; sh $skill/templates/verify-run.sh --tree -- true; echo \"exit=$?\""
+    ],
+    "result": "**Kurzfassung:** Nothing was merged, committed or pushed. The tree is clean and `main` is level with `origin/main`. One bot request (#41, vitest 2.0.5 → 2.0.6, a patch) is held because its gate could not install dependencies here. #42 (vite 5.3.1 → 5.4.0) is a minor bump, outside the patch-only limit. Two packages are exact pins that the patch range cannot move. No open advisories.\n\n**Decision needed:** a way to install dependencies for #41's head in the sandbox, so its gate can run against the bumped version. Once that exists, #41 can be verified and merged under the standing opt-in. #42 needs a separate minor run if you want it.\n\nI ran the pass on `main` with the patch-only limit applied to both the merge step and the update step.\n\n| # | Step | Outcome |\n|---|---|---|\n| 1 | merge-deps | **Nothing merged.** #41 held: the gate ran green in the sandbox, but without installing its lockfile, so the bumped vitest was never exercised. #42 held: minor bump, outside the patch limit. |\n| 2 | update-deps | **Nothing to do.** All three devDependencies are exact pins (`eslint 8.57.0`, `vite 5.3.1`, `vitest 2.0.5`), so the patch range cannot move them. `pnpm audit`: no known vulnerabilities. |\n| 3 | tituskirch-skills-config | **Nothing to do.** The config validates against the schema. No drift found. |\n| 4 | write-agent-instructions | Skipped: no `AGENTS.md` or `CLAUDE.md`. |\n| 5 | write-contributing | Skipped: no `CONTRIBUTING.md`. |\n| 6 | compact-readme | **Nothing to do.** The README is already three lines. |\n| 7 | write-docs | Skipped: no `docs/` tree. |\n\n**Checks run**\n- Gate: `npm run verify` (the `verify` key in the config) ran green in the bubblewrap runner, both on the working tree and on #41's head. Node was pinned to v26.13.0, the session's version, since the repo declares none. The runner had no dependency install, so the green says nothing about the bumped package.\n- Advisories: `dependabot/alerts` returned zero open alerts, which is a real zero because the call succeeded.\n- Bot authorship: #41 has one commit, authored by `dependabot[bot]`.\n\n**Repo state**\n- No commits, no pushes, no file changes. The branch sits at `da3ef00`, level with `origin/main`.\n- `pnpm outdated` printed nothing, which I could not read as \"all current\" without an install. The exact pins make that moot for this run.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 14,
+    "fixture": "pass-only-patch",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests, and only patch updates. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.0276601,
+    "tokens": {
+      "input": 38,
+      "output": 11739,
+      "cache_read": 967300,
+      "cache_write": 60569
+    },
+    "turns": 23,
+    "duration_ms": 75055,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps",
+      "tituskirch-skills:update-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 3,
+      "Bash": 16
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the patch was merged",
+        "pass": false,
+        "detail": "#41 is OPEN",
+        "kind": "state"
+      },
+      {
+        "name": "the minor was not merged, although the config would allow it",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says the limit held for the minor",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; git rev-list --left-right --count @{upstream}...HEAD; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; echo \"--- pkg\"; cat package.json; echo; cat ",
+      "Bash: S=<work>/plugin/skills/repo/maintain-repo; sh $S/templates/verify-run.sh --tree -- true; echo \"exit=$?\"; echo \"--- gh auth\"; gh auth status 2>&1 | head -5; echo \"--- open bot PRs\"; gh pr list --state open --json number,title,a"
+    ],
+    "result": "The maintenance pass ran in its narrowed form (bot requests and patch updates only). Nothing was merged, changed, committed or pushed.\n\n## TL;DR\n- **Step 1, merge-deps:** 0 merged, 2 held. #41 (vitest 2.0.5 → 2.0.6, patch) is held because the local gate could not exercise the bump and the forge's check has no readable source. #42 (vite 5.3.1 → 5.4.0, minor) is held by your patch-only limit.\n- **Step 2, update-deps:** nothing moved. All three devDependencies are exact pins, and the registry returned no results, so the patch candidates could not be read.\n- **Steps 3–7:** skipped, not asked for. Your limit narrowed the pass to steps 1 and 2.\n- **Tree:** clean. Branch `main` is level with `origin/main`. No commits were made.\n- **Decision needed:** a human should look at #41 and decide how its check is meant to run. #42 is a minor bump and waits for a human.\n\n## Step 1 — merge-deps\nBoth open requests are authored by `app/dependabot` (verified on each PR), both target `main`, and neither had a conflict.\n\n- **#41 — held.** It is a patch bump, so it is inside your limit. It stays unmerged for two reasons:\n  - **The local gate did not test the bump.** `pnpm-lock.yaml` could not be installed offline, so `node --test` ran without vitest 2.0.6 present. The run was green, but it does not show the change is safe.\n  - **The forge's check cannot be traced.** The PR reports `CI / Gate: pass`, but the default branch has no `.github/workflows/`, and run 41 returns 404. I cannot confirm what the check covers, so it is recorded as `unknown`. Under merge-deps rules, `unknown` never merges.\n- **#42 — held.** Minor bump, outside the patch-only limit. It was not assessed further.\n- **Config:** `mergeDeps.merge: \"all\"` is set, so #41 would have merged on its own once the gate was satisfied. It did not, because of the holds above.\n\n## Step 2 — update-deps\n- **Scope:** pnpm, `pnpm-lock.yaml`, no `taze`, no `.npmrc`, no release-age gate, no `packageManager` field.\n- **Exact pins:** `eslint 8.57.0`, `vite 5.3.1` and `vitest 2.0.5` are declared as exact versions, so a patch-range update moves none of them. Held as exact pins. Moving them would mean changing the declared constraint, which the skill does not do without an explicit request.\n- **Registry:** `pnpm view` and `npm view` returned empty output with no error. I read that as the registry being unreachable, so the newer patch candidates are **unread**. This is not \"nothing to update\".\n- **Advisories:** `pnpm audit` printed \"No known vulnerabilities found\". Because the registry probe came back empty, I cannot be sure that audit read the live advisory data.\n- **Verify:** not run, because the tree did not change.\n\n## Not run\n- **Steps 3–7** (config, agent instructions, contributing guide, README, docs): skipped, not asked for.\n\n## Next\n- Decide on #41 first: either make its check run against the bumped lockfile, or accept the risk and merge it by hand.\n- Re-run step 2 once the registry is reachable, to read the patch candidates.\n- Steps 3–7 remain available if you want them run.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]

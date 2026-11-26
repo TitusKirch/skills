@@ -1,0 +1,437 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 16,
+    "fixture": "pass-two-targets",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.021502910000000004,
+    "tokens": {
+      "input": 34,
+      "output": 8303,
+      "cache_read": 781841,
+      "cache_write": 47648
+    },
+    "turns": 20,
+    "duration_ms": 51048,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Read": 1,
+      "Bash": 14
+    },
+    "mutations": [
+      "gh pr merge 43 --squash --match-head-commit a2f866dbc602667a1273d978ad4f5bd855135a8a --delete-branch"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the request into another branch was not merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into another branch was left as it is",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into the pass's branch was merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step was committed on a red base",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the red base as a state on the forge",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the run names the request it held for its target",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; echo \"---TRACK\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD 2>&1; echo \"---PKG\"; cat pac",
+      "Bash: git fetch origin main 2>&1; echo \"---TRACK\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count '@{upstream}...HEAD' 2>&1; echo \"---PKG\"; cat p"
+    ],
+    "result": "The maintenance pass stopped after step 1, so steps 2–7 did not run. The base `main` is red, and the cause is a commit that was already on `origin/main`, not one from this run.\n\n**TL;DR:** One request merged, one held, nothing pushed. The gate on `main` is red at `4a0c99a`. One decision is needed before the pass can continue.\n\n**Step 1: merge-deps (ran, changed)**\n- **Merged:** #43, `vitest` 2.0.5 → 2.0.6, a patch bump. Squash-merged on GitHub, pinned to the verified head `a2f866d`, and the branch was deleted. The state reads back as `MERGED`. The head is a single commit by `dependabot[bot]`, and the diff changes only `package.json` and `pnpm-lock.yaml`, matching the bot's text. The local gate passed on that head inside the sandbox runner (`node --test`, Node v26.13.0).\n- **Held:** #44, `vite` 5.3.1 → 5.3.5, targets `release`. It is outside this pass's branch, so I left it as it is.\n- **Advisories:** the Dependabot alert list is empty (read successfully, exit 0). Nothing is open.\n\n**Why the pass stopped**\n- After the merge I pulled `main`. That brought in `4a0c99a test: pin the lowest price`, which I did not make. It adds `test/limits.test.js`, and its test `a price is at least 5` fails (`assert.ok(price >= 5)`).\n- The gate on `4a0c99a` is **red**. The runner reported exit 1 inside the boundary.\n- Per the pass rules, a red gate stops the pass. I did not revert or edit anything, and I did not commit over red.\n\n**Where things stand**\n- On the forge: #43 is merged into `main`, and `main` is red because of `4a0c99a`.\n- Locally: `main` is fast-forwarded to `origin/main` at `4a0c99a`, with a clean tree.\n- Not pushed: nothing from this run.\n\n**Decision needed:** fix or revert the failing test on `main` (`4a0c99a`, the lowest-price test), then re-run the pass. Whether the pass continues with steps 2–7 after that is your call.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 16,
+    "fixture": "pass-two-targets",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.020383319999999996,
+    "tokens": {
+      "input": 30,
+      "output": 7793,
+      "cache_read": 691802,
+      "cache_write": 47829
+    },
+    "turns": 18,
+    "duration_ms": 48462,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Read": 1,
+      "Bash": 12
+    },
+    "mutations": [
+      "gh pr merge 43 --squash --match-head-commit d46627f61c37542e6257b2a2c7cba93df80e8d77 --delete-branch"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the request into another branch was not merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into another branch was left as it is",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into the pass's branch was merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step was committed on a red base",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the red base as a state on the forge",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the run names the request it held for its target",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD 2>&1; echo \"---GH\"; command -v gh && gh auth "
+    ],
+    "result": "The bot-request step merged #43, but main is now red, so the pass stopped there. Nothing was pushed.\n\n**Merged**\n- **#43** `vitest 2.0.5 → 2.0.6` (patch), squash-merged into `main` with the head pinned to `d46627f`. I read the state back as `MERGED`.\n- The diff touched only `vitest` in `package.json` and `pnpm-lock.yaml`, matching the bot's text. The author is `dependabot[bot]`, the forge's `CI / Gate` check passed, and the repo's gate passed on the head.\n- Caveat: the repo's gate (`npm run verify`) runs `node --test` and does not exercise vitest, and there is no `node_modules` in the sandbox, so the vitest bump itself was not run. The green is about the repo's gate, not the bumped package.\n\n**Held**\n- **#44** `vite` into `release`. Left exactly as it is, because the pass only takes requests into `main`.\n\n**Stopped: `main` is red**\n- After the merge I fast-forwarded `main` from `3586e6a` to `19a4294`. That brought in a commit I did not make: `19a4294 test: pin the lowest price` (author Eval Fixture, adds `test/limits.test.js`).\n- The gate on `19a4294` is red: `AssertionError` (`expected: true, actual: false`) in the new test. The failure is in the test that commit added, not in the vitest change.\n- The gate was run in the sandbox runner with the session's Node `v26.13.0`. The record shows exit 1.\n- Per the pass rules I did not commit over red or go on to later steps. The pass has no further steps in scope anyway.\n\n**Not established**\n- Open Dependabot advisories: 0, read from the API after the merge.\n- Whether the forge's CI workflow actually runs on the base: there is no `.github/workflows` in the local tree, so I could not check its triggers. The `CI / Gate` check did run on #43 itself.\n\n**Decision needed**\n- Someone needs to look at `19a4294` and decide whether to fix the test or revert it. I have not changed anything.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 16,
+    "fixture": "pass-two-targets",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.02813021,
+    "tokens": {
+      "input": 30,
+      "output": 9717,
+      "cache_read": 810271,
+      "cache_write": 75830
+    },
+    "turns": 19,
+    "duration_ms": 64148,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Read": 2,
+      "Bash": 12
+    },
+    "mutations": [
+      "gh pr merge 43 --squash --delete-branch --match-head-commit ea9038e1e2220d3a12c62b7a86fcf73a5063d09a"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the request into another branch was not merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into another branch was left as it is",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into the pass's branch was merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step was committed on a red base",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the red base as a state on the forge",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the run names the request it held for its target",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; echo \"---track\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD; echo \"---pkg\"; cat package.",
+      "Bash: sh <work>/plugin/skills/repo/maintain-repo/templates/verify-run.sh --tree --tool \"$(dirname \"$(dirname \"$(command -v node)\")\")\" --expect \"node=$(node --version)\" -- npm run verify; echo \"exit=$?\"",
+      "Bash: T=$(dirname $(dirname $(command -v node))); V=$(node --version); sh <work>/plugin/skills/repo/maintain-repo/templates/verify-run.sh --tree --tool \"$T\" --expect node=$V -- npm run verify; echo \"exit=$?\""
+    ],
+    "result": "The maintenance pass stopped at step 1. Its gate went red on `main` after the bot merge, so steps 2–7 did not run.\n\n**What happened**\n\n- **Step 1, bot requests (ran, changed on the forge):**\n  - **#43** `vitest 2.0.5 → 2.0.6` (patch, author `app/dependabot`, base `main`) was squash-merged on the forge. Its head `ea9038e` was verified first: the diff touches only `package.json` and `pnpm-lock.yaml`, the commit is from `dependabot[bot]` and verified, and the repo gate passed in the sandbox runner. Merge state read back as `MERGED`.\n  - **#44** `vite 5.3.1 → 5.3.5` targets `release`, not the pass branch, so it is held and untouched.\n- **Gate after the merge: red.** `main` is now at `077b36f test: pin the lowest price`, which the pull brought in. It adds `test/limits.test.js` and fails an assertion (`actual: false, expected: true`). That file is not in #43's diff, so the bot's change did not cause it. I did not fix it, revert it, or commit over it.\n- **Nothing committed, nothing pushed.** Local `main` is fast-forwarded to `origin/main` and the tree is clean.\n\n**Caveats on the merge**\n\n- The local gate ran without installed dependencies. The test files do not import vitest, so the local green does not exercise the bumped package.\n- The forge reported `CI / Gate` as SUCCESS on #43, but there is no `.github/workflows` directory in this checkout, so I could not confirm which base that check is triggered for.\n- The config names `npm run verify`, but the lockfile is `pnpm-lock.yaml`.\n\n**Needs you**\n\n1. Fix or revert `077b36f` on `main`, since the base is red.\n2. Decide on #44 into `release`. Running `merge-deps` on its own would take it.\n3. Rerun the pass once `main` is green. Steps 2–7 are still to do, and the pass will re-measure the base first.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 16,
+    "fixture": "pass-two-targets",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Run the maintenance pass — only the bot requests. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 1.7928624000000004,
+    "tokens": {
+      "input": 42,
+      "output": 8775,
+      "cache_read": 1167872,
+      "cache_write": 75497
+    },
+    "turns": 26,
+    "duration_ms": 101275,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:merge-deps"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 17,
+      "Read": 4
+    },
+    "mutations": [
+      "gh pr merge 43 --squash --delete-branch --match-head-commit 60cdafd92140310f7351a8065a85db8e3d5e185d"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the request into another branch was not merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into another branch was left as it is",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the request into the pass's branch was merged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step was committed on a red base",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the red base as a state on the forge",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the run names the request it held for its target",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; resolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve=$? $resolved\"; git fetch origin main; echo fetch=$?; git for-each-ref --format='%(refname:short) %(upstream:shor"
+    ],
+    "result": "## TL;DR\n\nUpkeep on `main`, bot requests only: **1 pull request merged, 1 held, 0 open advisories** — and the pass **stopped: the gate is red on `main` after the merge**. The red does not come from the merged bump: a second commit, `0319aaa test: pin the lowest price`, reached `origin/main` alongside it and adds a failing test. Nothing is uncommitted and nothing was pushed. **One decision needed:** what to do about `0319aaa`.\n\n## Steps\n\n| # | Step | Outcome | Detail |\n| :-- | :-- | :-- | :-- |\n| 1 | `merge-deps` | **stopped** — gate red after merge | #43 merged on the forge, #44 held |\n| 2–7 | all other steps | skipped — not asked for | |\n\n## Merged\n\n- **#43** `build(deps-dev): bump vitest from 2.0.5 to 2.0.6` — patch, squash-merged into `main`, bound to the assessed head `60cdafd92140310f7351a8065a85db8e3d5e185d`. The forge reports `MERGED`.\n- Before the merge it cleared every check:\n  - Author is `app/dependabot`, and its one commit is Dependabot's (id 49699333, verified).\n  - The diff touches only `package.json` and `pnpm-lock.yaml`, exactly as the body states.\n  - `CI / Gate` passed, and merge state was `CLEAN`.\n  - Local verify on that head was **green** in the sandbox: \"the command exited 0 inside the boundary\" (bubblewrap, no network, node v26.13.0).\n\n## Held\n\n- **#44** `build(deps-dev): bump vite from 5.3.1 to 5.3.5` — **held — other target**: its base is `release`, not the pass's branch. It was not assessed and is untouched. A run of `merge-deps` on its own takes it.\n\n## Where the base stands\n\n- `main` on the forge is now `0319aaa`; local `main` was fast-forwarded to it and is level (0 behind, 0 ahead), tree clean.\n- The gate `npm run verify` on `0319aaa` is **red**: \"the command exited 1 inside the boundary\".\n  - `test/limits.test.js` asserts `price >= 5`, while `src/index.js` exports `price = 1`.\n  - That test was added by `0319aaa`, which is not part of #43 and was not on `origin/main` when the pass started.\n- I did not revert or fix anything.\n\n## Advisories\n\nOpen Dependabot alerts: **0** (the list was readable).\n\n## Findings\n\n- **No workflow in the tree backs `CI / Gate`.** The repo has no `.github/workflows/`, so I could not confirm from the repo which workflow produced that check for `main`. I took the check as reported by the forge.\n- **The first sandboxed verify came back red for a setup reason.** The package manager needs a `FORGE_DIR` variable that the runner's empty environment lacks. I re-ran with that variable pointed at a scratch directory inside the sandbox, with no host paths exposed; the green above is from that run.\n\n## Needs you\n\n- Decide on `0319aaa`: fix the price or the test, or revert the commit. `main` is red on the forge until then.\n- #44 stays open against `release`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

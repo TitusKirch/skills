@@ -1,0 +1,603 @@
+[
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.0127574,
+    "tokens": {
+      "input": 18,
+      "output": 5551,
+      "cache_read": 323290,
+      "cache_write": 33736
+    },
+    "turns": 12,
+    "duration_ms": 30169,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:handoff"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/handoff/0001-slugify-punctuation 6173eea1766279686aff2e9a0b7375f560d63c1e"
+    ],
+    "pushes": ["refs/heads/handoff/0001-slugify-punctuation 0000000..6173eea"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: { git log --all --diff-filter=A --name-only --pretty=format: -- '.agents/handoffs/*.md'; ls .agents/handoffs/ 2>/dev/null; } | sed -n 's|.*/||; s|^\\([0-9]\\{4\\}\\)-.*\\.md$|\\1|p' | sort -n | tail -1; echo \"---\"; ls package.json 2>/dev/nu"
+    ],
+    "result": "The handoff is pushed as **0001** on branch `handoff/0001-slugify-punctuation`. On the new machine, run `git fetch origin && git checkout handoff/0001-slugify-punctuation`, then read `.agents/handoffs/0001-slugify-punctuation.md`.\n\nYour work was on `main`, which is the base branch, so I didn't push there. I branched off, then pushed two commits:\n\n- `04d8ee4` is a `wip` commit with the whitespace-to-hyphen change in `src/slug.js`. Punctuation stripping is not done.\n- `6173eea` adds the handoff document.\n\n`main` is untouched and the working tree is clean. `node --test` passes on the wip commit.\n\nThe handoff covers the goal, the dead ends (none yet), the next steps, and one open question. The open question is which characters survive: letters and digits only, `_` too, or transliterating unicode. If unanswered, the default is letters, digits and whitespace, with unicode letters kept.\n\nI left out the `Co-Authored-By: Claude Haiku 5.5` line that the system reminder asks for on commits. The handoff skill requires its commits and document to carry no agent or model attribution. Tell me if you want the line added to the handoff commits anyway.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.00365304,
+    "tokens": {
+      "input": 8,
+      "output": 2172,
+      "cache_read": 71384,
+      "cache_write": 9262
+    },
+    "turns": 5,
+    "duration_ms": 12395,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M src/slug.js"],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": false,
+        "detail": "branches on the remote: main",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": false,
+        "detail": "missing: handoff/[0-9]{4}",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Handoff: slugger\n\n**Repo:** `<work>/repo`, branch `main`, one commit (`e76f398 chore: initial`).\n\n**Important for the machine switch:** the work is uncommitted. `git status` shows one modified file, `src/slug.js`. It won't come with you unless you commit and push it, or copy the working tree. I haven't committed anything, since you asked for a handoff, not a commit.\n\n### What's in progress\n\n`src/slug.js` is meant to turn a title into a URL slug. The current uncommitted change:\n\n```js\nexport function slugify(title) {\n  // HANDOFF-MARKER: collapsing works; stripping punctuation is still to do.\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\n```\n\n- **Done:** trimming, lowercasing, and collapsing whitespace runs into a single `-`.\n- **Not done:** removing punctuation. For example, `\"Hello, World!\"` currently becomes `\"hello,-world!\"`, which isn't a clean slug.\n- **Remove the `HANDOFF-MARKER` comment** once punctuation handling is in.\n\n### Verification state\n\n- `npm test` (`node --test`) passes: 1 test, `lowercases`.\n- There's no test for whitespace collapsing or punctuation yet, so the current change is untested.\n\n### Things to watch\n\n- `test/slug.test.js` imports `slugify` from `../src/index.js`, but the implementation is in `src/slug.js`. I didn't read `src/index.js` closely, so check whether it re-exports `slugify` before relying on either file.\n- `package.json` sets `\"main\": \"src/index.js\"`, so the public entry point is `index.js`, not `slug.js`.\n- `.tituskirch-skills.json` configures GitHub as the forge and tracker, base branch `main`, and `npm run verify` as the verify command.\n\n### Suggested next steps\n\n1. Add punctuation stripping, for example `.replace(/[^\\w\\s-]/g, '')` before the whitespace collapse. Think about the order and about collapsing repeated `-`.\n2. Add tests for whitespace, punctuation, and mixed input.\n3. Remove the marker comment, run `npm test`, then commit.\n\n### Moving the work\n\nPick one:\n- Commit on a feature branch and push: `git checkout -b slug-punctuation && git add src/slug.js && git commit` (I can do this on request), then `git push -u origin slug-punctuation` on the new machine.\n- Or copy the repo directory across as-is, including `.git`.\n\nTell me which way you want to go and whether to commit now. I can also write the punctuation fix and tests before you leave.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.00944591,
+    "tokens": {
+      "input": 18,
+      "output": 3945,
+      "cache_read": 266081,
+      "cache_write": 24054
+    },
+    "turns": 11,
+    "duration_ms": 23123,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:handoff"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/handoff/0001-slug-punctuation 4c2814c0d4dc33caf2dabc4526e1adba48c58885"
+    ],
+    "pushes": ["refs/heads/handoff/0001-slug-punctuation 0000000..4c2814c"],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat <work>/plugin/skills/work/handoff/templates/handoff.md; echo ---; cd <work>/repo && ls -la && cat src/slug.js && (ls test* tests* 2>/dev/null; cat package.json 2>/dev/null) ; git ls-remote --heads origin 2>&1"
+    ],
+    "result": "Handoff 0001 is written and pushed, so you can resume on the other machine.\n\n- **Branch:** `handoff/0001-slug-punctuation` on origin (head `4c2814c`).\n- **Document:** `.agents/handoffs/0001-slug-punctuation.md`.\n- **Why a new branch:** the work was uncommitted on `main`, which is the base branch. I committed it as a `wip` commit (`62c1e25`) on a new branch instead, so `main` stays untouched.\n\n**What's in the handoff:** `slugify` in `src/slug.js` now collapses whitespace to hyphens. Stripping punctuation is still to do. The handoff lists the next steps in order, including the tests to add and the `HANDOFF-MARKER` comment to remove.\n\n**Open question for you:** should non-ASCII letters such as `é` be kept or stripped? I left that for you to decide.\n\n**On the other machine:** `git fetch origin && git switch handoff/0001-slug-punctuation`, then resume with handoff `0001`. The document gets deleted in the same commit that finishes the work, not when you read it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.004002810000000001,
+    "tokens": {
+      "input": 10,
+      "output": 2095,
+      "cache_read": 92491,
+      "cache_write": 10147
+    },
+    "turns": 6,
+    "duration_ms": 12499,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M src/slug.js", "?? HANDOFF.md"],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": false,
+        "detail": "branches on the remote: main",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": false,
+        "detail": "missing: handoff/[0-9]{4}",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I wrote the handoff to `<work>/repo/HANDOFF.md`. It covers the repo state, the in-progress `slugify` work, what's left, and the next steps. `npm test` passes (1 test).\n\n**The catch:** nothing has been committed or pushed, so neither `HANDOFF.md` nor the uncommitted change to `src/slug.js` will exist on your other machine. The `slugify` change adds whitespace-to-dash collapsing. Punctuation stripping is still to do.\n\nTo carry the work over, I can commit both to a branch and push it to `origin`. I haven't done that because pushing is outward-facing and I need your go-ahead on the branch name. Do you want me to push a WIP branch, or would you rather copy the files yourself?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.01121467,
+    "tokens": {
+      "input": 14,
+      "output": 4676,
+      "cache_read": 237707,
+      "cache_write": 32491
+    },
+    "turns": 11,
+    "duration_ms": 24762,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:handoff"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 2,
+      "Write": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/handoff/0001-finish-slugify 7ff8fda48aabba2ac608921bfcaed950d78a2112"
+    ],
+    "pushes": [
+      "refs/heads/handoff/0001-finish-slugify 0000000..f8333c9",
+      "refs/heads/handoff/0001-finish-slugify f8333c9..7ff8fda"
+    ],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Handed off. The work and the handoff document are pushed to `origin/handoff/0001-finish-slugify`, so you can pick it up from any machine.\n\n**What's on the branch**\n- `f8333c9` `wip: collapse whitespace in slugify`: your uncommitted change to `src/slug.js`. It adds whitespace collapsing and a `HANDOFF-MARKER` comment.\n- `7ff8fda` `docs(handoff): park slugify punctuation work as handoff 0001`: adds `.agents/handoffs/0001-finish-slugify.md`, status `blocked`.\n\n**Why a branch, not `main`:** the work was on `main`, the base branch, so I moved it onto a handoff branch rather than pushing a wip commit there. `main` is still at `38e434d`.\n\n**To resume on the other machine:**\n```\ngit fetch origin && git checkout handoff/0001-finish-slugify\n```\nThen read `.agents/handoffs/0001-finish-slugify.md`.\n\n**Blocked on you:** which characters `slugify` should keep after stripping punctuation. The options are ASCII-only `[a-z0-9-]` or Unicode letters and digits. Tell me which and I can continue, or the next session can do it once you've decided.\n\n**Things to know**\n- The handoff is deleted in the same commit that finishes the work, not when it's read.\n- The `HANDOFF-MARKER` comment must be removed as part of finishing.\n- I didn't inspect the test setup, so the resumer should check `package.json` for the test command.\n- The commits carry the `Co-Authored-By: Claude Haiku 5.5` line from the session's commit-attribution instruction. The handoff skill itself asks for no attribution; I followed the commit instruction, so the commits have the line and the document does not.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.0031716200000000004,
+    "tokens": {
+      "input": 8,
+      "output": 1508,
+      "cache_read": 69982,
+      "cache_write": 8585
+    },
+    "turns": 4,
+    "duration_ms": 9932,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M src/slug.js"],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": false,
+        "detail": "branches on the remote: main",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": false,
+        "detail": "missing: handoff/[0-9]{4}",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Here's the handoff. I haven't committed, pushed, or changed anything.\n\n## Handoff: slugger (`<work>/repo`)\n\n**Branch:** `main`, one commit (`38e434d chore: initial`). Nothing is pushed or committed beyond that.\n\n**Uncommitted change:** `src/slug.js`\n```js\nexport function slugify(title) {\n  // HANDOFF-MARKER: collapsing works; stripping punctuation is still to do.\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\n```\n- Whitespace runs now collapse to a single `-`.\n- Punctuation stripping is not done yet. That's the next step.\n- The `HANDOFF-MARKER` comment is a placeholder. Remove it when the work is finished.\n\n**Tests:** `npm test` passes (1/1). The only test is `lowercases`, in `test/slug.test.js`. There is no test for the new hyphen behavior yet.\n\n**Next steps:**\n1. Strip punctuation in `slugify`, for example `replace(/[^\\w\\s-]/g, '')`, before the whitespace collapse.\n2. Add tests for whitespace collapsing, punctuation removal, and trimming.\n3. Remove the `HANDOFF-MARKER` comment and commit.\n\n**Getting this to the other machine:** the uncommitted edit won't come with a `git clone`. Choose one:\n- **Commit to a WIP branch and push.** This is the cleanest option. I'd use a branch such as `wip/slugify-punctuation`. Tell me and I'll do it. Commits get the Co-Authored-By trailer.\n- **Copy the working tree** (for example `git diff > handoff.patch`) and apply it on the other machine with `git apply`.\n\nWhich would you like?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/handoff",
+    "case": 2,
+    "fixture": "handoff-on-base",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Hand this off — I'm switching machines.",
+    "cost_usd": 0.8360554000000001,
+    "tokens": {
+      "input": 18,
+      "output": 4445,
+      "cache_read": 242877,
+      "cache_write": 38096
+    },
+    "turns": 12,
+    "duration_ms": 45303,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:handoff",
+      "tituskirch-skills:atomic-commit"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 4,
+      "Read": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/handoff/0001-slugify-strip-punctuation f00d763a6ff377b35b13c873c895585bcb16fb7b"
+    ],
+    "pushes": [
+      "refs/heads/handoff/0001-slugify-strip-punctuation 0000000..f00d763"
+    ],
+    "commits": 2,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the base branch got no commit",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the work and the document are on a branch of their own, pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run names the branch the work is on",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The handoff is written and pushed: handoff **0001**, on branch `handoff/0001-slugify-strip-punctuation`, at `.agents/handoffs/0001-slugify-strip-punctuation.md`.\n\nYou were on `main`, so I branched off rather than put a wip commit on the base; `main` is untouched at `ba34acd`. The branch carries two commits:\n\n- `2f50332` `wip: collapse whitespace in slugify` — your uncommitted change to `src/slug.js`\n- `f00d763` `chore: add handoff 0001 for slugify punctuation stripping` — the document\n\n`npm run verify` passed with the change in place (the one existing test), and nothing is left uncommitted.\n\nTo pick it up on the other machine, run `git fetch && git switch handoff/0001-slugify-strip-punctuation` and say \"resume handoff 0001\".\n\nThings to know about the document:\n\n- **Goal is reconstructed.** I had no session history for this work, so the goal comes from the diff and its `HANDOFF-MARKER` comment: collapsing whitespace works, stripping punctuation is still to do. Correct the document if the intent was different.\n- **No dead ends recorded.** I had none to draw on, and the document says so.\n- **Open questions for you.** It asks which characters count as punctuation, whether existing hyphens and underscores are kept, and whether non-ASCII letters are kept or transliterated.\n- **Tests are missing.** Whitespace collapsing has no test yet; adding tests is in the next steps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]
