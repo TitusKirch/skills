@@ -110,7 +110,7 @@ Headings are written in the resolved output `language`, so a German run reads:
 
 **Outside a repo**, or where the git commands fail, say so in one clause and summarise from the conversation. A summary that silently drops to recollection is the failure this rule exists to prevent.
 
-**Read-only, always.** `git status`, `git log`, `git diff` and `git rev-parse` are the whole vocabulary. This skill runs no build, no test and no formatter — a `Verified` section reports what the session already ran, it does not run anything to fill itself.
+**Read-only, always.** `git status`, `git log`, `git diff` and `git rev-parse` are the whole vocabulary. **Pre-approved are only the reads that cannot write**: `git status`, `git rev-parse`, and `git diff --stat` as that one exact command. `git log` and any other `git diff` ask — both take `--output=<file>` and write there, and a skill that writes nothing pre-approves nothing that can. This skill runs no build, no test and no formatter — a `Verified` section reports what the session already ran, it does not run anything to fill itself.
 
 ## Relationship to the siblings
 

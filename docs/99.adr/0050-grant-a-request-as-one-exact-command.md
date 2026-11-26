@@ -26,7 +26,7 @@ The same reading is applied to this repo's own client policy. `.claude/settings.
 - **Keep the prefix and document the gap.** `pull-request` did, in its own reference. A documented pre-approved write is still pre-approved.
 - **A wildcard in the middle**, such as `Bash(gh api repos/*/labels)`. `*` matches any text including spaces, so the rule also matches a command that puts `--method DELETE` and a `--jq` expression ending in `/labels` in between.
 - **Deny patterns in the skill.** `disallowed-tools` removes whole tools; it is not documented to take a Bash pattern, and a deny that lists methods is a list that is never complete.
-- **Raise the allow-list's floor to every command that can write.** `git log --output=<file>` writes a file under `Bash(git log:*)`, and so do `git diff`, `git show` and `git rev-list`. ADR-0043 left file writes on the other side of its line on purpose, since `printf`, `mkdir` and `git add` write too. That line is unchanged; `maintain-repo`, which writes nothing, drops the two grants rather than carry a write it does not need, and the allow-list's reasons now name `--output`.
+- **Raise the allow-list's floor to every command that can write.** `git log --output=<file>` writes a file under `Bash(git log:*)`, and so do `git diff`, `git show` and `git rev-list`. ADR-0043 left file writes on the other side of its line on purpose, since `printf`, `mkdir` and `git add` write too. This record leaves that line where it is; what follows for a skill that writes nothing is its own decision, [ADR-0051](/adr/0051-a-read-only-skill-pre-approves-nothing-that-writes).
 
 ## Consequences
 

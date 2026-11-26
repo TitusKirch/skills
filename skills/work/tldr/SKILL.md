@@ -9,8 +9,7 @@ allowed-tools:
   - Glob
   - Bash(jq:*)
   - Bash(git status:*)
-  - Bash(git log:*)
-  - Bash(git diff:*)
+  - Bash(git diff --stat)
   - Bash(git rev-parse:*)
 ---
 

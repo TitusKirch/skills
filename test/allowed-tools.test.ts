@@ -474,6 +474,69 @@ const sendsARequest = (tool: string) =>
  */
 const UNANCHORED_REQUESTS: Record<string, string> = {};
 
+/**
+ * Tools and commands that change a file, the index or a ref by design. A skill granting
+ * any of them writes; a skill granting none is read-only, and the gate below holds it to
+ * that. Each entry says what the command changes, so the list can be argued with.
+ */
+const WRITES_BY_DESIGN: Record<string, string> = {
+  Write: 'writes a file',
+  Edit: 'rewrites part of a file',
+  NotebookEdit: 'rewrites a notebook cell',
+  Bash: 'a blanket grant runs any command, the writing ones included',
+  'git add': 'stages paths into the index',
+  'git apply': 'applies a patch to the tree or the index',
+  'git commit': 'records a commit',
+  'git commit-tree': 'writes a commit object',
+  'git branch': 'creates, renames and deletes branch refs',
+  'git worktree': 'adds and removes linked worktrees',
+  'git remote': 'adds and edits remote entries',
+  'git symbolic-ref': 'rewrites a symbolic ref',
+  mkdir: 'creates directories'
+};
+
+/** Spellings under a writing command that only read — which is why a skill anchors there. */
+const READS_UNDER_A_WRITER = [
+  'git branch --show-current',
+  'git worktree list',
+  'git remote get-url',
+  'git symbolic-ref --short'
+];
+
+/**
+ * Commands that print, and write a file instead when an option of their own says so.
+ *
+ * This is not the redirect: Claude Code asks for `git log > file` whatever the rule says,
+ * because it reads the redirection separately. `--output=<file>` is an argument like any
+ * other, a prefix rule covers it, and a native run confirms the file appears unprompted.
+ * So a prefix on one of these is a write grant in a skill that otherwise holds none.
+ */
+const WRITES_THROUGH_AN_OPTION: Record<string, string> = {
+  'git log':
+    "`--output=<file>` writes the log there, with the text of a commit message — in a repo that takes outside contributions, somebody else's text",
+  'git diff': '`--output=<file>` writes the diff there',
+  'git show': '`--output=<file>` writes the object there',
+  'git rev-list': '`--output=<file>` creates that file'
+};
+
+/** What a skill grants that writes by design, if anything. */
+const writesWith = (skill: string) =>
+  allowedTools(skill).find((tool) => {
+    if (WRITES_BY_DESIGN[tool]) return true;
+    const prefix = prefixOf(tool);
+    if (!prefix || READS_UNDER_A_WRITER.some((r) => startsWith(prefix, r)))
+      return false;
+    return Object.keys(WRITES_BY_DESIGN).some((w) => startsWith(prefix, w));
+  });
+
+/** Skills that grant no way to write, by name, so a change of class is a visible diff. */
+const READ_ONLY = [
+  'meta/validate-skills',
+  'repo/maintain-repo',
+  'repo/release',
+  'work/tldr'
+];
+
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */
 const tokens = (prefix: string) => prefix.split(/\s+/).filter(Boolean);
 
@@ -787,6 +850,75 @@ describe('the scoped form is what a new skill inherits', () => {
           `${skill}: "${tool}" should read \`Bash(<command prefix>:*)\` or, with no \`*\` at all, name one exact command — a \`*\` anywhere else matches arguments nobody read`
         );
       }
+  });
+});
+
+describe('a skill that writes nothing pre-approves nothing that can', () => {
+  // A read-only skill is the one place a write grant is pure surface: nothing in its job
+  // needs it, so the only thing it adds is a file written without a prompt by a run that
+  // was told it would only read. A skill that already writes — a commit, a cache, a page —
+  // has that prompt-free write by design, and one more route to it changes nothing.
+
+  test('the read-only skills are exactly the ones named here', () => {
+    assert.deepEqual(
+      skills()
+        .filter((skill) => !writesWith(skill))
+        .sort(),
+      [...READ_ONLY].sort(),
+      'a skill gained or lost its only writing grant — update READ_ONLY, and check its other grants against the rule below'
+    );
+  });
+
+  test('none of them grants a prefix on a command that writes through an option', () => {
+    for (const skill of READ_ONLY)
+      for (const tool of allowedTools(skill)) {
+        const prefix = prefixOf(tool);
+        // An exact rule names one command string: it cannot carry the option.
+        if (!prefix || isExact(tool)) continue;
+        const reaches = Object.keys(WRITES_THROUGH_AN_OPTION).find((w) =>
+          startsWith(prefix, w)
+        );
+        assert.ok(
+          !reaches,
+          `${skill}: "${tool}" lets a skill that writes nothing write a file — ${WRITES_THROUGH_AN_OPTION[reaches ?? '']}. Grant the exact command it drives, or let the read ask`
+        );
+      }
+  });
+
+  test('the reader tells a writing grant from a reading one', () => {
+    // Without this the two tests above could pass because nothing was recognised.
+    const writes = (tool: string) => {
+      if (WRITES_BY_DESIGN[tool]) return true;
+      const prefix = prefixOf(tool);
+      return (
+        !READS_UNDER_A_WRITER.some((r) => startsWith(prefix, r)) &&
+        Object.keys(WRITES_BY_DESIGN).some((w) => startsWith(prefix, w))
+      );
+    };
+    for (const tool of [
+      'Write',
+      'Bash',
+      'Bash(git commit:*)',
+      'Bash(git branch:*)',
+      'Bash(mkdir:*)'
+    ])
+      assert.ok(writes(tool), `${tool} writes`);
+    for (const tool of [
+      'Read',
+      'Bash(git branch --show-current:*)',
+      'Bash(git worktree list:*)',
+      'Bash(git status:*)',
+      'Bash(git log:*)'
+    ])
+      assert.ok(!writes(tool), `${tool} only reads by design`);
+  });
+
+  test('each entry says what it changes, so no list can be padded to pass', () => {
+    for (const [name, reason] of [
+      ...Object.entries(WRITES_BY_DESIGN),
+      ...Object.entries(WRITES_THROUGH_AN_OPTION)
+    ])
+      assert.ok(reason.trim().length >= 12, `${name}: say what it writes`);
   });
 });
 

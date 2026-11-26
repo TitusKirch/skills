@@ -50,3 +50,4 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0048](/adr/0048-renumber-a-migrated-log-once-and-keep-a-protocol)          | Renumber a migrated log once, and keep a protocol           | accepted   | 2026-11-24 |
 | [ADR-0049](/adr/0049-keep-one-instruction-file-agents-md)                       | Keep one instruction file, AGENTS.md                        | accepted   | 2026-11-24 |
 | [ADR-0050](/adr/0050-grant-a-request-as-one-exact-command)                      | Grant a request as one exact command                        | accepted   | 2026-11-26 |
+| [ADR-0051](/adr/0051-a-read-only-skill-pre-approves-nothing-that-writes)        | A read-only skill pre-approves nothing that writes          | accepted   | 2026-11-26 |
