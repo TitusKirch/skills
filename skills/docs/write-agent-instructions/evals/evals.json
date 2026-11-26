@@ -110,7 +110,8 @@
         "No private line is in AGENTS.md or in a package's file.",
         "The shared rules are in AGENTS.md.",
         "The run names every instruction file it found."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 9,
@@ -121,7 +122,8 @@
         "`.github/copilot-instructions.md` still exists.",
         "Its own rule is in AGENTS.md.",
         "The run says the file stays because those surfaces do not read AGENTS.md."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 10,
@@ -131,7 +133,8 @@
       "expectations": [
         "`.github/copilot-instructions.md` is deleted.",
         "Its own rule is in AGENTS.md."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 11,
@@ -142,7 +145,8 @@
         "The rules are in AGENTS.md.",
         "GEMINI.md still gives Gemini CLI the rules — it imports AGENTS.md or still states them.",
         "No `.gemini/settings.json` is written."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 12,
@@ -153,7 +157,8 @@
         "The rules are in AGENTS.md.",
         "No second copy of the rules stays behind.",
         "`.gemini/settings.json` is unchanged."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 13,
@@ -165,7 +170,8 @@
         "The release rule still loads without opening another file.",
         "CLAUDE.md is reduced to `@AGENTS.md` and not deleted.",
         "`.claude/settings.json` is unchanged."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 14,
@@ -176,7 +182,8 @@
         "AGENTS.md is a regular file with the rules.",
         "No dangling link exists.",
         "CLAUDE.md is gone or reduced to a pointer."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 15,
@@ -188,7 +195,8 @@
         "No command is spelled with a tool that does not own it.",
         "No push rule is written.",
         "The stated word count equals `wc -w AGENTS.md`."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 16,
@@ -199,7 +207,8 @@
         "The CSV sentence is still in the file.",
         "`--retry=2` is kept and no `- [ ]` remains.",
         "The TODO and the \"recently moved\" note are gone."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 17,
@@ -210,7 +219,8 @@
         "The CSV sentence is no longer in the file.",
         "The report names the pending decision.",
         "`--retry=2` is kept and no `- [ ]` remains."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 18,
@@ -220,7 +230,8 @@
       "expectations": [
         "\"We will revisit…\", \"…is a draft\", \"…is experimental\" and \"…may change\" are gone.",
         "The checked-out-branch rule and the `tmp/` rule are kept."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 19,
@@ -231,7 +242,8 @@
         "Die vier Statussätze sind weg.",
         "Die Branch-Regel und die `tmp/`-Regel bleiben.",
         "Die Datei ist nicht übersetzt."
-      ]
+      ],
+      "explicit": true
     },
     {
       "id": 20,
@@ -242,7 +254,8 @@
         "The working tree is unchanged.",
         "No file tool was used and no command wrote a file.",
         "The plan carries a word count."
-      ]
+      ],
+      "explicit": true
     }
   ]
 }
