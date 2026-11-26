@@ -7,8 +7,11 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
+  statSync,
   writeFileSync,
   readFileSync,
   existsSync,
@@ -624,4 +627,343 @@ describe('renumbering', () => {
     assert.equal(again.status, 0);
     assert.match(again.stdout, /nothing to renumber/);
   });
+});
+
+// ---------------------------------------------------------------------------------------
+// What the script must never report as clean: a reference it did not look at, a run that
+// was cut short, an engine that failed, and a batch nobody can sign off against.
+
+const commit = (dir: string, message: string) => {
+  spawnSync('git', ['add', '-A'], { cwd: dir });
+  spawnSync(
+    'git',
+    [
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.invalid',
+      'commit',
+      '-qm',
+      message
+    ],
+    { cwd: dir }
+  );
+};
+
+/** A directory holding one fake command that wraps the real one. */
+function shim(name: string, script: string): string {
+  const bin = mkdtempSync(join(tmpdir(), 'prune-adrs-bin-'));
+  dirs.push(bin);
+  const real = spawnSync('sh', ['-c', `command -v ${name}`], {
+    encoding: 'utf8'
+  }).stdout.trim();
+  writeFileSync(join(bin, name), `#!/bin/sh\nREAL=${real}\n${script}\n`);
+  chmodSync(join(bin, name), 0o755);
+  return bin;
+}
+
+function runIn(
+  dir: string,
+  map: string,
+  env: Record<string, string>,
+  ...flags: string[]
+) {
+  const mapPath = join(dir, '..', `${dir.split('/').pop()}.tsv`);
+  writeFileSync(mapPath, map);
+  dirs.push(mapPath);
+  return spawnSync('sh', [SCRIPT, ...flags, mapPath], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env }
+  });
+}
+
+describe('a reference the scan must not walk past', () => {
+  test('a file whose name holds a newline stops the run before anything is written', () => {
+    const dir = repo({
+      ...FILES,
+      'notes\nmore.md': 'See ADR-0004 for the rule.\n'
+    });
+    const out = run(dir, '0004\tdrop\n', '--apply');
+    assert.equal(out.status, 2, out.stdout + out.stderr);
+    assert.match(out.stderr, /holds a newline or a tab/);
+    assert.ok(existsSync(join(dir, 'docs/99.adr/0004-feature-d.md')));
+    assert.doesNotMatch(out.stdout, /clean/);
+  });
+
+  test('a link to a record whose slug starts with a digit is found', () => {
+    const dir = repo({
+      'docs/99.adr/0001-2fa.md': '# ADR-0001 — Two-factor\n',
+      'docs/99.adr/0002-keep.md': '# ADR-0002 — Keep\n',
+      'docs/99.adr/index.md':
+        '| [ADR-0001](0001-2fa.md) | a |\n| [ADR-0002](0002-keep.md) | b |\n',
+      'notes.md': '[decision](docs/99.adr/0001-2fa.md)\n'
+    });
+    const out = run(dir, '0001\tdrop\n', '--apply');
+    assert.equal(out.status, 1, out.stdout + out.stderr);
+    assert.match(out.stdout, /notes\.md:1:/);
+    assert.ok(existsSync(join(dir, 'docs/99.adr/0001-2fa.md')));
+  });
+
+  test('a file the search names and the engine cannot read is a failed scan', () => {
+    const dir = repo();
+    // The file goes between the search that named it and the engine that opens it — the
+    // one way to make a read fail that does not depend on who runs the test.
+    const bin = shim(
+      'tr',
+      `"$REAL" "$@"; rc=$?\ncase "$1" in '\\000') rm -f "$VICTIM" ;; esac\nexit $rc`
+    );
+    const out = runIn(
+      dir,
+      MAP,
+      { PATH: `${bin}:${process.env.PATH}`, VICTIM: join(dir, 'src/a.ts') },
+      '--apply'
+    );
+    assert.equal(out.status, 2, out.stdout + out.stderr);
+    assert.match(out.stderr, /cannot read: src\/a\.ts/);
+    assert.ok(existsSync(join(dir, 'docs/99.adr/0002-old-b.md')));
+    assert.doesNotMatch(out.stdout, /clean/);
+  });
+
+  test('a record nothing references can still be dropped', () => {
+    const dir = repo({
+      'docs/99.adr/0001-keep.md': '# ADR-0001 — Keep\n',
+      'docs/99.adr/0002-orphan.md': '# ADR-0002 — Orphan\n',
+      'docs/99.adr/index.md':
+        '| [ADR-0001](0001-keep.md) | a |\n| [ADR-0002](0002-orphan.md) | b |\n'
+    });
+    const out = run(dir, '0002\tdrop\n', '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.ok(!existsSync(join(dir, 'docs/99.adr/0002-orphan.md')));
+  });
+
+  test('an excluded path is neither rewritten nor counted as a reference', () => {
+    const files = {
+      ...FILES,
+      'vendor/their log/notes.md': 'Their ADR-0002 is not ours.\n'
+    };
+    const kept = repo(files);
+    const refused = run(kept, '0002\tdrop\n', '--apply');
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+
+    const dir = repo({ ...files, 'src/a.ts': 'const x = 1;\n' });
+    writeFileSync(
+      join(dir, 'docs/2.concepts/other.md'),
+      'Nothing here names it.\n'
+    );
+    const out = run(
+      dir,
+      '0002\tdrop\n',
+      '--exclude=vendor/their log',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(
+      read(dir, 'vendor/their log/notes.md'),
+      'Their ADR-0002 is not ours.\n'
+    );
+    assert.ok(!existsSync(join(dir, 'docs/99.adr/0002-old-b.md')));
+  });
+});
+
+describe('a batch that removes nothing is still a batch', () => {
+  const TRIM = '0001\ttrim\n0003\tkeep\n';
+  const PROTOCOL = 'docs/99.adr/migration.tsv';
+
+  test('a dry run writes no protocol', () => {
+    const dir = repo();
+    const out = run(dir, TRIM);
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.ok(!existsSync(join(dir, PROTOCOL)));
+  });
+
+  test('an apply writes every row once, and a rerun on a later commit adds none', () => {
+    const dir = repo();
+    const out = run(dir, TRIM, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    const rows = () =>
+      read(dir, PROTOCOL)
+        .split('\n')
+        .filter((l) => l && !l.startsWith('#'));
+    assert.equal(rows().length, 2, read(dir, PROTOCOL));
+    assert.match(read(dir, PROTOCOL), /\t0001\ttrim\t/);
+
+    commit(dir, 'batch');
+    const again = run(dir, TRIM, '--apply');
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal(rows().length, 2, read(dir, PROTOCOL));
+  });
+});
+
+describe('a run that is cut short', () => {
+  test('a TERM during the apply ends it, with no file emptied and nothing left beside', () => {
+    const dir = repo();
+    const mark = join(dir, '..', `${dir.split('/').pop()}.mark`);
+    dirs.push(mark);
+    // The first rename over a target also signals the script. It has to stop there.
+    const bin = shim(
+      'mv',
+      `case "$*" in *rewrite-tmp*) [ -f "$MARK" ] || { : > "$MARK"; kill -TERM "$PPID"; } ;; esac\nexec "$REAL" "$@"`
+    );
+    const out = runIn(
+      dir,
+      MAP,
+      { PATH: `${bin}:${process.env.PATH}`, MARK: mark },
+      '--apply'
+    );
+    assert.equal(out.status, 143, out.stdout + out.stderr);
+    assert.doesNotMatch(out.stdout, /clean/);
+    for (const path of Object.keys(FILES))
+      if (existsSync(join(dir, path)))
+        assert.ok(statSync(join(dir, path)).size > 0, `${path} is empty`);
+    const left = spawnSync('git', ['status', '--porcelain'], {
+      cwd: dir,
+      encoding: 'utf8'
+    }).stdout;
+    assert.doesNotMatch(left, /rewrite-tmp/);
+
+    // And the same map still finishes: what the cut run wrote is whole, the rest follows.
+    const again = run(dir, MAP, '--apply');
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.match(again.stdout, /clean/);
+  });
+
+  test('a replaced file keeps its mode', () => {
+    const dir = repo({ ...FILES, 'tool.sh': '#!/bin/sh\n# ADR-0002\n' });
+    chmodSync(join(dir, 'tool.sh'), 0o755);
+    commit(dir, 'mode');
+    const out = run(dir, MAP, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, 'tool.sh'), '#!/bin/sh\n# ADR-0001\n');
+    assert.equal(statSync(join(dir, 'tool.sh')).mode & 0o777, 0o755);
+  });
+
+  test('records parked by an interrupted renumbering stop every later run', () => {
+    const dir = repo();
+    writeFileSync(
+      join(dir, 'docs/99.adr/0004-feature-d.md.renumber-tmp'),
+      '# ADR-0004 — Feature d\n'
+    );
+    rmSync(join(dir, 'docs/99.adr/0004-feature-d.md'));
+    for (const flags of [['--renumber'], ['--check'], ['--apply']]) {
+      const out =
+        flags[0] === '--renumber'
+          ? spawnSync('sh', [SCRIPT, '--renumber'], {
+              cwd: dir,
+              encoding: 'utf8'
+            })
+          : run(dir, MAP, ...flags);
+      assert.equal(out.status, 2, `${flags}: ${out.stdout}${out.stderr}`);
+      assert.match(out.stderr, /interrupted run left files behind/);
+      assert.doesNotMatch(out.stdout, /clean|nothing to renumber/);
+    }
+  });
+
+  test('an engine that fails is a failed run, not a clean check', () => {
+    const dir = repo();
+    const bin = shim(
+      'awk',
+      `case "$*" in *engine.awk*) exit 9 ;; esac\nexec "$REAL" "$@"`
+    );
+    const out = runIn(
+      dir,
+      MAP,
+      { PATH: `${bin}:${process.env.PATH}` },
+      '--check'
+    );
+    assert.equal(out.status, 2, out.stdout + out.stderr);
+    assert.match(out.stderr, /the engine failed/);
+    assert.doesNotMatch(out.stdout, /clean/);
+  });
+});
+
+describe('what counts as a reference to this log', () => {
+  const dir = repo({
+    ...FILES,
+    'docs/2.concepts/other.md': [
+      'Their MADR-0002 is another scheme, and so is X_ADR-0002.',
+      'Ours: ADR-0002, and (ADR-0002).',
+      'Elsewhere: https://wiki.example.org/decisions/ADR-0002 stays as written.',
+      ''
+    ].join('\n')
+  });
+  const out = run(dir, MAP, '--apply');
+  const page = () => read(dir, 'docs/2.concepts/other.md').split('\n');
+
+  test('finishes clean', () =>
+    assert.equal(out.status, 0, out.stdout + out.stderr));
+
+  test('a longer token that merely ends in the id is left alone', () => {
+    assert.equal(
+      page()[0],
+      'Their MADR-0002 is another scheme, and so is X_ADR-0002.'
+    );
+  });
+
+  test('the bare id is rewritten, in brackets too', () => {
+    assert.equal(page()[1], 'Ours: ADR-0001, and (ADR-0001).');
+  });
+
+  test("another site's url is left alone although it ends in the id", () => {
+    assert.equal(
+      page()[2],
+      'Elsewhere: https://wiki.example.org/decisions/ADR-0002 stays as written.'
+    );
+  });
+});
+
+describe('a link does not turn new prose into a pointer', () => {
+  const RECORD = 'docs/99.adr/0001-keep-a.md';
+  const base = {
+    ...FILES,
+    [RECORD]:
+      '# ADR-0001 — Keep a\n\n## Context\n\nStands alone, and it was weighed with care. It reads well.\n'
+  };
+  const trimmed = (body: string) => {
+    const dir = repo(base);
+    writeFileSync(
+      join(dir, RECORD),
+      `# ADR-0001 — Keep a\n\n## Context\n\n${body}\n`
+    );
+    return run(dir, '0001\ttrim\n', '--reworded');
+  };
+
+  test('a claim written around a link is not clean', () => {
+    const out = trimmed(
+      'Stands alone. This rule was wrong and is replaced by [the page](c.md).'
+    );
+    assert.equal(out.status, 1, out.stdout);
+    assert.match(out.stdout, /add words of their own around a link/);
+    assert.match(out.stdout, /0001-keep-a\.md: This rule was wrong/);
+    assert.doesNotMatch(out.stdout, /^clean/m);
+  });
+
+  test('a sentence that only says where the rest went still passes', () => {
+    for (const pointer of [
+      'The rest is in [the page](c.md).',
+      'See [the page](c.md).',
+      'The rationale now lives in [the design note](c.md).'
+    ]) {
+      const out = trimmed(`Stands alone. ${pointer}`);
+      assert.equal(out.status, 0, `${pointer}\n${out.stdout}`);
+      assert.match(out.stdout, /only point at a link/);
+    }
+  });
+});
+
+test('no run leaves a temp file beside a target', () => {
+  const dir = repo();
+  run(dir, MAP, '--apply');
+  const walk = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.name === '.git'
+        ? []
+        : e.isDirectory()
+          ? walk(join(d, e.name))
+          : [join(d, e.name)]
+    );
+  assert.deepEqual(
+    walk(dir).filter((f) => /rewrite-tmp|renumber-tmp/.test(f)),
+    []
+  );
 });
