@@ -108,7 +108,7 @@ Handoffs are deleted when their work lands, so at any moment the folder holds on
 } | sed -n 's|.*/||; s|^\([0-9]\{4\}\)-.*\.md$|\1|p' | sort -n | tail -1
 ```
 
-Empty output → the repo's first handoff → `0001`. Otherwise `printf '%04d' $((max + 1))`.
+Empty output → the repo's first handoff → `0001`. Otherwise `printf '%04d' "$(expr "$max" + 1)"` — `expr`, not `$((max + 1))`: shell arithmetic reads the leading zero as octal, so `0008` is an error and `0010` yields `0009`.
 
 - **Never reused, never renumbered, never gap-filled.** An id is how a human says "continue 0003" and how a commit message or chat log refers back; recycling it makes an old reference silently resolve to different work. Gaps are the normal, healthy state of the sequence — they are the handoffs that did their job.
 - **Races are detected, not prevented.** Two agents allocating at once both take the same id, and git will merge both files without conflict (different slugs). There is no lock, and a human-triggered handoff is far too rare to warrant one. Two files sharing an id → [resume reports the ambiguity](SKILL.md#6-find-the-handoff-to-resume) and asks; it never picks.
