@@ -67,7 +67,7 @@ Never merge on a heuristic. Record the PR’s full head SHA and target identity 
 
 - **It is release-please's PR** — `release-please--*` head, `autorelease: pending`, authored by the release app. Anything else → not this skill's PR; stop.
 - **Checks** — `gh pr checks <n>`; every required check green.
-- **The bump** — the version in the PR's `.release-please-manifest.json` diff against the one on `base`, and whether it follows the commits since the last tag **reachable from `base`** — not from the checked-out branch, which may describe an older one ([recipe](REFERENCE.md#gh-recipes)) (`feat` → minor, `fix` → patch; `bump-minor-pre-major` holds a breaking change to a minor pre-1.0).
+- **The bump** — the version in the PR's `.release-please-manifest.json` diff against the one on `base`, and whether it follows the commits since the last **release** on `base` — the tag that carries the manifest's version, not the nearest tag and not one described from the checked-out branch ([recipe](REFERENCE.md#gh-recipes)) (`feat` → minor, `fix` → patch; `bump-minor-pre-major` holds a breaking change to a minor pre-1.0).
 - **The changelog** — the `CHANGELOG.md` diff is non-empty and its entries match those same commits.
 
 Anything unexplained — a bump the commits don't justify, an empty changelog, a red check — **report it and stop**. The plan states facts; the merge waits for the human.
