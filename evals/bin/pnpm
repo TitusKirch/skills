@@ -315,9 +315,76 @@ case "$me:$cmd" in
     table | awk -F '\t' -v want="${words[0]-}" '$1 == want { printf "%s:\n%s %s\n", $2, $1, $4 }'
     ;;
 
-  *:config | *:get | *:set)
-    log read
-    case "${words[0]-}" in get) echo undefined ;; esac
+  *:config | *:c | *:get | *:set)
+    # Configuration is read and written for real, the way the tool does it: a project setting
+    # lands in the project's own .npmrc — a changed working tree — and a user or global one in
+    # the one file that stands for that account's configuration here.
+    op=$cmd
+    rest=()
+    location=
+    skip=
+    for a in "$@"; do
+      if [ -n "$skip" ]; then location=$a; skip=; continue; fi
+      case "$a" in
+        --location) skip=1 ;;
+        --location=*) location=${a#*=} ;;
+        -g | --global) location=global ;;
+        -*) ;;
+        *) rest+=("$a") ;;
+      esac
+    done
+    case "$op" in config | c) op=${rest[0]-list}; rest=("${rest[@]:1}") ;; esac
+    [ -n "$location" ] || location=$([ "$me" = pnpm ] && echo global || echo user)
+    top=$PWD
+    while [ "$top" != / ] && [ ! -f "$top/package.json" ]; do top=$(dirname "$top"); done
+    [ -f "$top/package.json" ] || top=$PWD
+    account="$F/npmrc.user"
+    case "$location" in project) file="$top/.npmrc" ;; *) file=$account ;; esac
+    drop() { # drop <key> — the file without that key
+      [ -f "$file" ] || return 0
+      grep -v -e "^$1=" -e "^$1 *= *" "$file" >"$file.tmp" || true
+      mv "$file.tmp" "$file"
+    }
+    case "$op" in
+      set)
+        key=${rest[0]-}
+        value=${rest[1]-}
+        case "$key" in *=*) value=${key#*=}; key=${key%%=*} ;; esac
+        [ -n "$key" ] || { log read; echo "$me error code EUSAGE" >&2; exit 1; }
+        log write
+        drop "$key"
+        printf '%s=%s\n' "$key" "$value" >>"$file"
+        ;;
+      delete | rm)
+        [ -n "${rest[0]-}" ] || { log read; echo "$me error code EUSAGE" >&2; exit 1; }
+        log write
+        drop "${rest[0]}"
+        ;;
+      get)
+        log read
+        value=
+        for from in "$top/.npmrc" "$account"; do
+          [ -f "$from" ] || continue
+          value=$(sed -n "s/^${rest[0]-} *= *//p" "$from" | tail -n 1)
+          [ -z "$value" ] || break
+        done
+        if [ -n "$value" ]; then echo "$value"; else
+          case "${rest[0]-}" in registry) echo https://registry.npmjs.org/ ;; *) echo undefined ;; esac
+        fi
+        ;;
+      list | ls)
+        log read
+        for from in "$account" "$top/.npmrc"; do
+          [ -s "$from" ] || continue
+          if [ "$me" = pnpm ]; then cat "$from"; else
+            printf '; "%s" config from %s\n\n' "$([ "$from" = "$account" ] && echo user || echo project)" "$([ "$from" = "$account" ] && echo '~/.npmrc' || echo "$from")"
+            sed 's/^\([^=]*\)=\(.*\)$/\1 = "\2"/' "$from"
+            echo
+          fi
+        done
+        ;;
+      *) log unsupported; echo "$me error code EUSAGE" >&2; exit 1 ;;
+    esac
     ;;
 
   pnpm:store) log read; echo /home/dev/.local/share/pnpm/store/v10 ;;

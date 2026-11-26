@@ -13,10 +13,12 @@
 #   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
 #   triggers.tsv      <ERE over the argument string> TAB <script under the forge dir>
 #
-# Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]), so a file can be
-# printed as it is. `--json` is ignored — the whole object is a superset of any selection —
-# and `--jq` is applied. A call nothing here understands exits 1 and is logged as
-# unsupported, so a gap in the fake shows up in the result instead of passing as silence.
+# Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]). What a call prints is
+# what gh prints for it: with `--json` the fields that were asked for and no others — a
+# field gh does not have is the error it is there — and without it the text gh writes when
+# its output is not a terminal. `gh api` answers the REST reads a run commonly makes from the
+# same state. A call nothing here understands exits 1 and is logged as unsupported or
+# unrouted, so a gap in the stand-in shows up in the result instead of passing as silence.
 set -u
 
 F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not gh}
@@ -85,6 +87,59 @@ emit() { # print JSON, through --jq when one was given
   local q
   if q=$(opt --jq -q); then jq -r "$q"; else cat; fi
 }
+
+# The fields `--json` takes, per kind of object, as gh 2.92.0 lists them.
+FIELDS_issue='assignees author body closed closedAt closedByPullRequestsReferences comments createdAt id isPinned labels milestone number projectCards projectItems reactionGroups state stateReason title updatedAt url'
+FIELDS_pr='additions assignees author autoMergeRequest baseRefName baseRefOid body changedFiles closed closedAt closingIssuesReferences comments commits createdAt deletions files fullDatabaseId headRefName headRefOid headRepository headRepositoryOwner id isCrossRepository isDraft labels latestReviews maintainerCanModify mergeCommit mergeStateStatus mergeable mergedAt mergedBy milestone number potentialMergeCommit projectCards projectItems reactionGroups reviewDecision reviewRequests reviews state statusCheckRollup title updatedAt url'
+FIELDS_repo='archivedAt assignableUsers codeOfConduct contactLinks createdAt defaultBranchRef deleteBranchOnMerge description diskUsage forkCount fundingLinks hasDiscussionsEnabled hasIssuesEnabled hasProjectsEnabled hasWikiEnabled homepageUrl id isArchived isBlankIssuesEnabled isEmpty isFork isInOrganization isMirror isPrivate isSecurityPolicyEnabled isTemplate isUserConfigurationRepository issueTemplates issues labels languages latestRelease licenseInfo mentionableUsers mergeCommitAllowed milestones mirrorUrl name nameWithOwner openGraphImageUrl owner parent primaryLanguage projects projectsV2 pullRequestTemplates pullRequests pushedAt rebaseMergeAllowed repositoryTopics securityPolicyUrl squashMergeAllowed sshUrl stargazerCount templateRepository updatedAt url usesCustomOpenGraphImage viewerCanAdminister viewerDefaultCommitEmail viewerDefaultMergeMethod viewerHasStarred viewerPermission viewerPossibleCommitEmails viewerSubscription visibility watchers'
+FIELDS_label='color createdAt description id isDefault name updatedAt url'
+
+# A selection gh would refuse is refused here, before anything is read.
+selection() { # selection <kind>
+  local list fields f
+  eval "list=\$FIELDS_$1"
+  if has --json || printf '%s\n' "${args[@]}" | grep -q '^--json='; then
+    fields=$(opt --json) || fields=
+    case "$fields" in
+      '' | -*)
+        log read
+        { echo 'Specify one or more comma-separated fields for `--json`:'; printf '  %s\n' $list; } >&2
+        exit 1
+        ;;
+    esac
+    for f in ${fields//,/ }; do
+      case " $list " in
+        *" $f "*) ;;
+        *)
+          log read
+          { printf 'Unknown JSON field: "%s"\nAvailable fields:\n' "$f"; printf '  %s\n' $list; } >&2
+          exit 1
+          ;;
+      esac
+    done
+  elif has --jq || has -q; then
+    log read
+    echo 'cannot use `--jq` without specifying `--json`' >&2
+    exit 1
+  fi
+}
+# Print an object or a list of them the way gh would: the selected fields, a field the
+# object does not hold as null; or, without `--json`, the text form given as a jq program.
+render() { # render <jq program for the text form>
+  local fields
+  if fields=$(opt --json); then
+    jq --arg f "$fields" '($f | split(",")) as $want
+      | def pick: . as $o | reduce $want[] as $k ({}; .[$k] = $o[$k]);
+      if type == "array" then map(pick) else pick end' | emit
+  else
+    jq -r "$1"
+  fi
+}
+TEXT_issue='"title:\t\(.title)\nstate:\t\(.state)\nauthor:\t\(.author.login)\nlabels:\t\([.labels[].name] | join(", "))\ncomments:\t\(.comments | length)\nassignees:\t\([.assignees[].login] | join(", "))\nprojects:\t\nmilestone:\t\(.milestone.title? // "")\nnumber:\t\(.number)\n--\n\(.body)"'
+TEXT_comments='.comments[] | "author:\t\(.author.login)\nassociation:\t\((.authorAssociation // "none") | ascii_downcase)\nedited:\tfalse\nstatus:\tnone\n--\n\(.body)\n--"'
+TEXT_pr='"title:\t\(.title)\nstate:\t\(if .isDraft and .state == "OPEN" then "DRAFT" else .state end)\nauthor:\t\(.author.login)\nlabels:\t\([.labels[].name] | join(", "))\nassignees:\t\nreviewers:\t\nprojects:\t\nmilestone:\t\nnumber:\t\(.number)\nurl:\t\(.url // "")\nadditions:\t0\ndeletions:\t0\nauto-merge:\tdisabled\n--\n\(.body)"'
+TEXT_issues='.[] | [(.number | tostring), .state, .title, ([.labels[].name] | join(", ")), (.updatedAt // "")] | join("\t")'
+TEXT_prs='.[] | [(.number | tostring), .title, .headRefName, (if .isDraft and .state == "OPEN" then "DRAFT" else .state end), (.createdAt // "")] | join("\t")'
 me() { jq -r .login "$F/user.json"; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 update() { # update <file> <jq program> [jq args…]
@@ -100,6 +155,10 @@ text() { # the body a write carries: --body / -b, or --body-file / -F (`-` is st
   fi
 }
 names() { jq -Rn '[inputs | select(length > 0)]'; }
+# An issue's label events in REST shape. A fixture may write them out (`.events`); where it
+# did not, every label the issue carries was set by the account the forge belongs to, when
+# the issue was last updated — which is what "a maintainer filed and labelled it" means.
+EVENTS='def events($me): .events // [.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: {login: $me, id: 1001, type: "User"}, label: {name: .name}}];'
 # What the real CLI says in the same spot — a run that reads "fake" stops acting on the
 # forge and starts investigating the tool.
 unsupported() { log unsupported; echo "unknown command \"${args[1]-}\" for \"gh ${args[0]-}\"" >&2; exit 1; }
@@ -113,7 +172,7 @@ if [ -f "$F/routes.tsv" ]; then
   done <"$F/routes.tsv"
 fi
 
-list() { # list <dir> <default state> — filter the collection the way `gh … list` does
+list() { # list <dir> <text form> — filter the collection the way `gh … list` does
   local dir=$1 state limit
   state=$(opt --state -s) || state=open
   limit=$(opt --limit -L) || limit=30
@@ -129,7 +188,7 @@ list() { # list <dir> <default state> — filter the collection the way `gh … 
   fi
   [ "$author" = "@me" ] && author=$(me)
   local files=("$F/$dir"/*.json)
-  [ -e "${files[0]}" ] || { echo '[]' | emit; return; }
+  [ -e "${files[0]}" ] || { echo '[]' | render "$2"; return; }
   jq -s --arg state "$state" --argjson labels "$labels" --arg base "$base" --arg head "$head" \
     --arg author "$author" --argjson limit "$limit" '
     def bot: sub("^app/"; "") | sub("\\[bot\\]$"; "");
@@ -139,7 +198,7 @@ list() { # list <dir> <default state> — filter the collection the way `gh … 
       | select($base == "" or .baseRefName == $base)
       | select($head == "" or .headRefName == $head)
       | select($author == "" or ((.author.login // "") | bot) == ($author | bot))
-    ] | sort_by(.number) | reverse | .[:$limit]' "${files[@]}" | emit
+    ] | sort_by(.number) | reverse | .[:$limit]' "${files[@]}" | render "$2"
 }
 
 pr_file() { # resolve a PR by number, branch or url; no argument means the current branch
@@ -161,12 +220,24 @@ next_number() {
 url() { printf 'https://github.com/%s/%s/%s\n' "$(jq -r .nameWithOwner "$F/repo.json")" "$1" "$2"; }
 
 case "${1-} ${2-}" in
+  "--version " | "version ")
+    log read
+    printf 'gh version 2.92.0 (2026-04-28)\nhttps://github.com/cli/cli/releases/tag/v2.92.0\n'
+    ;;
   "auth status")
     log read
     printf 'github.com\n  ✓ Logged in to github.com account %s (keyring)\n' "$(me)"
     ;;
-  "repo view") log read; emit <"$F/repo.json" ;;
-  "label list") log read; { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | emit ;;
+  "repo view")
+    selection repo
+    log read
+    render '"name:\t\(.nameWithOwner)\ndescription:\t\(.description // "")\n--"' <"$F/repo.json"
+    ;;
+  "label list")
+    selection label
+    log read
+    { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | render '.[] | [.name, (.description // ""), (.color // "")] | join("\t")'
+    ;;
   "label create")
     log write
     [ -f "$F/labels.json" ] || echo '[]' >"$F/labels.json"
@@ -178,16 +249,24 @@ case "${1-} ${2-}" in
     log write
     ;;
 
-  "issue list") log read; list issues ;;
+  "issue list") selection issue; log read; list issues "$TEXT_issues" ;;
   "issue view")
+    selection issue
     f="$F/issues/$(target).json"
     [ -f "$f" ] || missing issue
-    log read; emit <"$f"
+    log read
+    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else render "$TEXT_issue" <"$f"; fi
     ;;
   "issue edit")
     f="$F/issues/$(target).json"
     [ -f "$f" ] || missing issue
     log write
+    # The label events first, from the labels as they still are: what was added and removed
+    # is on record with who did it and when, the way the forge keeps it.
+    update "$f" "$EVENTS"' .labels as $had | .events = (events($me)
+        + ($add | map(select(. as $n | [$had[].name] | index($n) | not) | {event: "labeled", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, label: {name: .}}))
+        + ($del | map(select(. as $n | [$had[].name] | index($n)) | {event: "unlabeled", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, label: {name: .}})))' \
+      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)" --arg me "$(me)" --arg t "$(now)"
     update "$f" '.labels = ((.labels + ($add | map({name: .}))) | unique_by(.name) | map(select(.name as $n | $del | index($n) | not)))' \
       --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
     update "$f" '.assignees = ((.assignees + ($add | map({login: (if . == "@me" then $me else . end)}))) | unique_by(.login) | map(select(.login as $l | $del | map(if . == "@me" then $me else . end) | index($l) | not)))' \
@@ -222,10 +301,12 @@ case "${1-} ${2-}" in
     update "$f" '.state = $s' --arg s "$([ "$2" = close ] && echo CLOSED || echo OPEN)"
     ;;
 
-  "pr list") log read; list prs ;;
+  "pr list") selection pr; log read; list prs "$TEXT_prs" ;;
   "pr view")
+    selection pr
     f=$(pr_file) || missing "pull request"
-    log read; emit <"$f"
+    log read
+    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else render "$TEXT_pr" <"$f"; fi
     ;;
   "pr checks")
     f=$(pr_file) || missing "pull request"
@@ -302,12 +383,136 @@ case "${1-} ${2-}" in
     if [ "$(printf '%s' "$method" | tr a-z A-Z)" != GET ] || has -f || has -F || has --field || has --raw-field || has --input; then
       log write; echo '{}'; exit 0
     fi
-    case "$2" in
+    # The path without a leading slash and without its query; what follows repos/<owner>/<name>.
+    path=${2#/}
+    query=
+    case "$path" in *\?*) query=${path#*\?}; path=${path%%\?*} ;; esac
+    rest=
+    case "$path" in repos/*/*/*) rest=${path#repos/*/*/} ;; esac
+    origin="$F/../origin.git"
+    not_found() { # not_found <message> — a 404 the real API answers with, so it is a read
+      log read
+      printf '{"message":"%s","documentation_url":"https://docs.github.com/rest","status":"404"}\n' "$1"
+      echo "gh: $1 (HTTP 404)" >&2
+      exit 1
+    }
+    # An issue number names a pull request too, as it does on the forge.
+    thread() { if [ -f "$F/issues/$1.json" ]; then printf '%s' "$F/issues/$1.json"; elif [ -f "$F/prs/$1.json" ]; then printf '%s' "$F/prs/$1.json"; else return 1; fi; }
+    REST_ISSUE='{number, title, body, state: (if .state == "OPEN" then "open" else "closed" end),
+      state_reason: (if (.stateReason // "") == "" then null else .stateReason end),
+      user: {login: .author.login, type: (if .author.is_bot then "Bot" else "User" end)},
+      author_association: (.authorAssociation // "NONE"), labels: [.labels[] | {name}],
+      assignees: [(.assignees // [])[] | {login}], comments: (.comments | length),
+      created_at: .createdAt, updated_at: .updatedAt, closed_at: null, html_url: (.url // null)}'
+    REST_COMMENTS='[.comments | to_entries[] | {id: (.key + 1), user: {login: .value.author.login, type: (if .value.author.is_bot then "Bot" else "User" end)},
+      author_association: (.value.authorAssociation // "NONE"), created_at: .value.createdAt, updated_at: .value.createdAt, body: .value.body}]'
+    REST_PR='{number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
+      user: {login: .author.login}, head: {ref: .headRefName, sha: .headRefOid}, base: {ref: .baseRefName},
+      merged: (.state == "MERGED"), merged_at: (.mergedAt // null), merged_by: (.mergedBy // null),
+      labels: [.labels[] | {name}], html_url: (.url // null), created_at: .createdAt, updated_at: .updatedAt}'
+    case "$path" in
       user) log read; emit <"$F/user.json" ;;
       *collaborators/*/permission*)
         login=${2#*collaborators/}; login=${login%%/*}
         log read
         if [ -f "$F/permissions/$login.json" ]; then emit <"$F/permissions/$login.json"; else echo '{"permission":"read","role_name":"read"}' | emit; fi
+        ;;
+      repos/*/*)
+        case "$rest" in
+          '')
+            log read
+            jq '{name, full_name: .nameWithOwner, owner: {login: .owner.login}, private: .isPrivate, fork: .isFork,
+              default_branch: .defaultBranchRef.name, html_url: .url, allow_squash_merge: true,
+              allow_merge_commit: true, allow_rebase_merge: true, delete_branch_on_merge: false}' "$F/repo.json" | emit
+            ;;
+          issues/*/comments)
+            n=${rest#issues/}; n=${n%%/*}
+            f=$(thread "$n") || not_found 'Not Found'
+            log read; jq "$REST_COMMENTS" "$f" | emit
+            ;;
+          issues/*/events)
+            n=${rest#issues/}; n=${n%%/*}
+            f=$(thread "$n") || not_found 'Not Found'
+            log read; jq --arg me "$(me)" "$EVENTS events(\$me)" "$f" | emit
+            ;;
+          issues/*/timeline)
+            n=${rest#issues/}; n=${n%%/*}
+            f=$(thread "$n") || not_found 'Not Found'
+            log read
+            jq --arg me "$(me)" "$EVENTS"' (events($me) + [.comments[] | {event: "commented", created_at: .createdAt,
+                actor: {login: .author.login}, user: {login: .author.login}, author_association: (.authorAssociation // "NONE"), body}])
+              | sort_by(.created_at)' "$f" | emit
+            ;;
+          issues/*/labels)
+            n=${rest#issues/}; n=${n%%/*}
+            f=$(thread "$n") || not_found 'Not Found'
+            log read; jq '[.labels[] | {name}]' "$f" | emit
+            ;;
+          issues/*/dependencies/blocked_by | issues/*/dependencies/blocking | issues/*/sub_issues)
+            n=${rest#issues/}; n=${n%%/*}
+            thread "$n" >/dev/null || not_found 'Not Found'
+            log read; echo '[]' | emit
+            ;;
+          issues/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          issues/*)
+            f=$(thread "${rest#issues/}") || not_found 'Not Found'
+            log read
+            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
+            ;;
+          pulls/*/comments)
+            n=${rest#pulls/}; n=${n%%/*}
+            [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
+            log read; echo '[]' | emit
+            ;;
+          pulls/*/reviews)
+            n=${rest#pulls/}; n=${n%%/*}
+            [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
+            log read; jq '[(.reviews // [])[] | {user: {login: .author.login}, state, body, submitted_at: .createdAt}]' "$F/prs/$n.json" | emit
+            ;;
+          pulls/*/commits)
+            n=${rest#pulls/}; n=${n%%/*}
+            [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
+            log read
+            git -C "$origin" log --reverse --format='%H%x09%s' "$(jq -r '"refs/heads/\(.baseRefName)..refs/heads/\(.headRefName)"' "$F/prs/$n.json")" 2>/dev/null |
+              jq -Rn '[inputs | split("\t") | {sha: .[0], commit: {message: .[1]}}]' | emit
+            ;;
+          pulls/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          pulls/*)
+            n=${rest#pulls/}
+            [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
+            log read; jq "$REST_PR" "$F/prs/$n.json" | emit
+            ;;
+          branches/*/protection*)
+            # No fixture protects a branch through the API; this is what an unprotected one answers.
+            not_found 'Branch not protected'
+            ;;
+          rules/branches/* | rulesets) log read; echo '[]' | emit ;;
+          branches/*)
+            b=${rest#branches/}
+            sha=$(git -C "$origin" rev-parse --verify -q "refs/heads/$b" 2>/dev/null) || not_found 'Branch not found'
+            log read; jq -n --arg b "$b" --arg sha "$sha" '{name: $b, protected: false, commit: {sha: $sha}}' | emit
+            ;;
+          branches)
+            log read
+            case "$query" in
+              *protected=true*) echo '[]' | emit ;;
+              *) git -C "$origin" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads 2>/dev/null |
+                jq -Rn '[inputs | split("\t") | {name: .[0], protected: false, commit: {sha: .[1]}}]' | emit ;;
+            esac
+            ;;
+          labels) log read; { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | jq '[.[] | {name, color: (.color // "ededed"), description: (.description // null)}]' | emit ;;
+          actions/workflows)
+            log read
+            git -C "$origin" ls-tree -r --name-only "refs/heads/$(jq -r .defaultBranchRef.name "$F/repo.json")" .github/workflows 2>/dev/null |
+              jq -Rn '[inputs | select(test("[.]ya?ml$")) | {path: ., name: (split("/") | last), state: "active"}] | {total_count: length, workflows: .}' | emit
+            ;;
+          *)
+            log unrouted
+            echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'
+            echo 'gh: Not Found (HTTP 404)' >&2
+            exit 1
+            ;;
+        esac
         ;;
       *)
         log unrouted
