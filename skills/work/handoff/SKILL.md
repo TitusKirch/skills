@@ -38,6 +38,8 @@ The document is the whole product. It is written for a reader who has **none of 
 A handoff is committed **so another machine can pick it up**. That promise is only kept if the _work_ travels too, not just the note about it.
 
 - **Uncommitted work is unreachable.** Commit it (via `atomic-commit`) and push the branch. Work in progress that is not yet coherent goes in one honest `wip` commit — the resumer needs the code more than it needs a tidy history.
+- **The work travels on a branch of its own, never on the base.** On a work branch → that branch. **On the repo's base branch** — `pr.base`, else the remote's default — **or on any branch the forge takes no direct push to**: branch off first (`handoff/<id>-<slug>`, from where the session stands, which carries the uncommitted work along), commit and push **that** branch, and name it in `branch`. A `wip` commit on the base is one everybody pulls, and a push a protection refuses is a handoff that never happened. Never force, never bypass a protection, never open a pull request for it — what the work becomes is the resumer's call.
+- **Asking for a handoff is asking for its commits and its push** — the work, the document, later the deletion. `atomic-commit` is called with exactly that scope and does not ask again. It covers nothing else: no merge, no pull request, no push to a branch other than the one the report names.
 - **Nothing to commit** is a fine answer — say so in the document (`Progress` records "nothing uncommitted").
 - **Cannot push** (no remote, offline, work that must not leave the machine) → still write the handoff, but state it plainly under `Progress` and drop the `branch` field. A handoff describing work that exists nowhere but this disk is a **local note**, and must not claim otherwise.
 
@@ -73,6 +75,8 @@ Commit the new file via `atomic-commit` and push. Until it is pushed, the handof
 | No id, exactly one handoff | That one. Unambiguous, so no question needed — name it in the report.         |
 | No id, several handoffs    | **List them and ask.** Never guess.                                           |
 | No id, none at all         | Say so and stop.                                                              |
+
+**A handoff written from the base branch is on a branch of its own.** Nothing in the tree → list the remote's `handoff/*` branches (`git ls-remote --heads origin 'handoff/*'`) before saying there is none, and name them: the document is on the branch that carries the work.
 
 **Never resolve a handoff by recency.** "The latest" is a guess with a plausible-looking answer, and picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
