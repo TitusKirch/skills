@@ -951,6 +951,40 @@ describe('a link does not turn new prose into a pointer', () => {
   });
 });
 
+describe('a tree checked out with CRLF', () => {
+  const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+  const files = Object.fromEntries(
+    Object.entries({
+      ...FILES,
+      'docs/2.concepts/other.md': [
+        'See [the old one][d] and [ADR-0003](../99.adr/0003-feature-c.md#rules).',
+        '',
+        '[d]: ../99.adr/0002-old-b.md',
+        ''
+      ].join('\n'),
+      'docs/99.adr/0003-feature-c.md':
+        '# ADR-0003 — Feature c\n\n## Rules\n\nRules.\n'
+    }).map(([path, body]) => [path, crlf(body)])
+  );
+  const dir = repo(files);
+  const out = run(dir, '0001\tkeep\n0002\tmerge\t0001\n', '--apply');
+
+  test('finishes clean, anchors and all', () =>
+    assert.equal(out.status, 0, out.stdout + out.stderr));
+
+  test('a reference definition keeps its file extension', () => {
+    assert.match(
+      read(dir, 'docs/2.concepts/other.md'),
+      /^\[d\]: \.\.\/99\.adr\/0001-keep-a\.md\r$/m
+    );
+  });
+
+  test('every line still ends the way it did', () => {
+    const text = read(dir, 'docs/2.concepts/other.md');
+    assert.equal(text.split('\r\n').length, text.split('\n').length);
+  });
+});
+
 test('no run leaves a temp file beside a target', () => {
   const dir = repo();
   run(dir, MAP, '--apply');

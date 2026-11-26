@@ -187,6 +187,7 @@ tables() {
     # {#id} heading attributes and id="…" anchors. A renderer with other rules needs its build.
     while IFS= read -r f; do
       awk -v F="$f" '
+        { sub(/\r$/, "") }
         /^(```|~~~)/ { fence = !fence; next }
         fence { next }
         /^#+[ \t]/ {
@@ -443,10 +444,14 @@ BEGIN {
     LN = 0; CH = 0; buf = ""; first = 1
     while ((got = (getline LINE < f)) > 0) {
       LN++
+      # A CRLF file keeps its line endings: the carriage return is set aside for the
+      # matching and put back on the way out. Left on the line it rode along as the last
+      # byte of a link target, so `0002-old-b.md\r` lost its `.md` when it was rewritten.
+      CR = ""; if (LINE ~ /\r$/) { CR = "\r"; LINE = substr(LINE, 1, length(LINE) - 1) }
       if (MODE == "rewrite" && delrow(LINE)) { CH = 1; continue }
       nl = process(LINE)
       if (nl != LINE) CH = 1
-      if (MODE == "rewrite") { buf = buf (first ? "" : "\n") nl; first = 0 }
+      if (MODE == "rewrite") { buf = buf (first ? "" : "\n") nl CR; first = 0 }
     }
     close(f)
     # A file the search named and this cannot read was not checked. Saying nothing would
@@ -574,7 +579,7 @@ if [ "$mode" = reworded ]; then
 function body(file, P,   line, n, st, np, cur, fence) {
   n = 0; st = 0; np = 0; cur = ""
   while ((getline line < file) > 0) {
-    n++
+    n++; sub(/\r$/, "", line)
     if (n == 1 && line == "---") { st = 1; continue }
     if (st == 1) { if (line == "---") st = 2; continue }
     if (line ~ /^(```|~~~)/) { fence = !fence; continue }
