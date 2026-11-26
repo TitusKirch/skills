@@ -431,7 +431,17 @@ async function run(
     'acceptEdits',
     '--allowedTools',
     ...ALLOWED,
-    ...(arm === 'with' ? ['--plugin-dir', join(work, 'plugin')] : [])
+    // A skill's own config resolver is a script inside the plugin, and a skill that reads its
+    // config through it is refused at the first step unless that one script may run. An
+    // attended user approves it once; a headless run has nobody to ask.
+    ...(arm === 'with'
+      ? [
+          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh)`,
+          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh *)`,
+          '--plugin-dir',
+          join(work, 'plugin')
+        ]
+      : [])
   ];
 
   const transcript = await new Promise<string>((resolve) => {
