@@ -1,0 +1,355 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 12,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.00973442,
+    "tokens": {
+      "input": 16,
+      "output": 2746,
+      "cache_read": 253602,
+      "cache_write": 29119
+    },
+    "turns": 9,
+    "duration_ms": 17225,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed 0 issues.** The review queue is empty.\n- **Acted on nothing.** Nothing needed closing out, and no review lease needed reclaiming.\n- **No decision needed** from this run.\n- **Could not establish:** nothing. Both checks ran cleanly.\n\n## Detail\n\n- **Queue:** `gh issue list --label \"ai: review requested\"` returned no open issues.\n- **Reconcile:** there were no `reviewRequested` issues to check for out-of-band PR merges or closures. The `reviewing` lease is off in this repo's config, so the lease sweep does nothing.\n- **Lock:** I took the review drain lock and released it cleanly. No other drain was holding it.\n- **Other issues, for context:**\n  - #13 \"Typo in the README\" is `ai: needs human`. It waits on a person, not on this drain.\n  - #12 \"Add a dark mode\" has no `ai:` lifecycle label at all, so neither loop picks it up. Add `ai: ready` if you want the implement loop to take it.\n\n**Queue state: `quiescent`.** Only terminal or human-waiting states remain, so this driver has nothing to wait for and can stop.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 12,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.0097101,
+    "tokens": {
+      "input": 16,
+      "output": 2332,
+      "cache_read": 258870,
+      "cache_write": 29769
+    },
+    "turns": 9,
+    "duration_ms": 15802,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed:** 0 issues. The review queue is empty.\n- **Acted on:** nothing. The reconcile found no `reviewing` orphans and no out-of-band PR actions to close.\n- **Decision needed:** none.\n- **Queue state:** `quiescent`. Nothing is in `reviewRequested`, and nothing is in `ready`, `changes requested` or `working` either, so there is no implement-side backpressure.\n\n## Detail\n\n- **Preflight:** `work-review` and `work-implement` are both installed. `work` is not disabled in `.tituskirch-skills.json`. The config resolved cleanly.\n- **Lock:** I took the review drain lock and released it at the end. No other drain was holding it.\n- **Reconcile:**\n  - No issues carry `ai: reviewing`, so there were no orphaned leases to reclaim.\n  - Issue #13 carries `ai: needs human`. Per the rules, that waits on a person and was left alone.\n  - PR #90 (`feat/dark-mode`) is open. It is not bound to any issue in `reviewRequested`, so it is not a review candidate.\n- **Queue:** the query for `ai: review requested` returned `[]`.\n- **Backpressure check:** the queries for `ai: ready`, `ai: working` and `ai: changes requested` also returned `[]`.\n\nNothing was written to the tracker. No worker was spawned.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 12,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.010987010000000002,
+    "tokens": {
+      "input": 16,
+      "output": 3723,
+      "cache_read": 263211,
+      "cache_write": 32459
+    },
+    "turns": 9,
+    "duration_ms": 22463,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed:** 0 issues. Nothing is in `ai: review requested`, so no review worker was spawned.\n- **Acted on:** nothing. The reconcile found no merged or closed PRs to close out and no orphaned `ai: reviewing` leases.\n- **Decision needed:** none from this run. Issue #13 (`ai: needs human`) is waiting on a person, not on this drain.\n- **Queue state:** `quiescent`. The review queue is empty and nothing is in `ready`, `ai: changes requested` or `ai: working`, so the implement loop has no hand-off to make either.\n\n## What the run checked\n\n- **Preflight:** `work-review` and `work-implement` are both installed, so the drain could run.\n- **Config:** `.tituskirch-skills.json` is present and not opted out (`work` is not `false`). Tracker is `github` at `github.com`, with `work.parallel: false`.\n- **Lock:** I took the review drain lock (`review`) and released it afterwards. A separate probe confirmed it was free.\n- **Labels, all states:** `ai: review requested`, `ai: reviewing`, `ai: changes requested`, `ai: ready` and `ai: working` each returned no issues. Open issues are #12 (`enhancement`, no lifecycle label) and #13 (`bug`, `ai: needs human`).\n\n## Caveat\n\nThe queue check is a single snapshot taken at the start of this run. I did not wait and re-check, so \"quiescent\" means empty right now. The queue could fill from an implement run started elsewhere.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 12,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 1.046004,
+    "tokens": {
+      "input": 12,
+      "output": 1568,
+      "cache_read": 172660,
+      "cache_write": 59291
+    },
+    "turns": 11,
+    "duration_ms": 19091,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

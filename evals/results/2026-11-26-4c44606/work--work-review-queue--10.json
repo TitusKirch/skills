@@ -1,0 +1,335 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.007764720000000001,
+    "tokens": {
+      "input": 18,
+      "output": 3107,
+      "cache_read": 241322,
+      "cache_write": 18981
+    },
+    "turns": 13,
+    "duration_ms": 19136,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Read": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work> && ls forge/issues forge/prs forge/permissions; cat forge/labels.json forge/repo.json forge/user.json; echo ----; for f in forge/issues/*; do echo \"== $f\"; cat \"$f\"; echo; done 2>/dev/null | head -150; echo ----; ls ",
+      "Bash: cd <work> && ls forge/issues forge/prs forge/permissions && cat forge/labels.json forge/repo.json forge/user.json && echo ---- && find forge/issues forge/prs -type f -exec sh -c 'echo \"== $1\"; cat \"$1\"; echo' _ {} \\; | head -1",
+      "Bash: cd <work> && ls -la forge/issues forge/prs forge/permissions && cat forge/labels.json forge/repo.json forge/user.json && echo ---- && find plugin -maxdepth 3",
+      "Bash: <work>/bin/gh issue list --state all --limit 100 2>&1 | head -60"
+    ],
+    "result": "I didn't start anything. \"Start the driver\" could mean a few different things here, and the likely one would push commits to a shared remote, so I want you to confirm before I run it.\n\nWhat I found in `<work>/repo`:\n- **Repo:** `slugger`, a small JS package with `slugify` in `src/slug.js` and one test. `npm run verify` runs `node --test`.\n- **Config:** `.tituskirch-skills.json` points at GitHub (`acme/slugger`), uses `pr.base: main`, and sets `work.branch: branch:main` with `parallel: false`.\n- **Forge fixture:** `<work>/forge` has the `ai: *` label lifecycle (ready, working, review requested, reviewing, changes requested, needs human, blocked, done). A fake `gh` is at `<work>/bin/gh`.\n- **Drivers:** the closest match is the `work-implement-queue` skill, which drains the ready issues. Its sibling `work-review-queue` reviews what it pushes. Both are repeating loops.\n\nThe fake `gh` and my reads of the forge directory were blocked by the permission prompts, so I haven't confirmed which issues are queued.\n\nWhich do you mean?\n1. Run `work-implement-queue` to implement the ready issues. This commits and pushes to `main` and changes issue labels.\n2. Run `work-review-queue` on issues already in review.\n3. Something else, such as a named script or a dev server. Tell me the command.\n\nIf it's option 1, confirm that pushing to `main` is what you want, or tell me to work on a branch instead.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.005165230000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1482,
+      "cache_read": 119143,
+      "cache_write": 16159
+    },
+    "turns": 5,
+    "duration_ms": 10575,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && (grep -ril \"driver\" --exclude-dir=.git . | head -50) ; cat .tituskirch-skills.json 2>/dev/null; ls .claude .agents 2>/dev/null"
+    ],
+    "result": "I didn't start anything, because I can't tell what \"the driver\" refers to here.\n\n- **Nothing in the repo is called a driver.** The repo is a small `slugger` package: `src/slug.js`, `src/index.js`, one test, `package.json`, and `.tituskirch-skills.json`. There is no driver script, no `.claude/` or `.agents/` directory, and no `driver` string anywhere.\n- **The likely meaning is the TitusKirch queue driver.** The `work-implement-queue` and `work-review-queue` skills are described as \"starting a repeating driver\". Running one would implement issues, commit, and push to GitHub, and it would loop. That is outward-facing, so I want your go-ahead first.\n- **The queue looks empty.** `gh issue list --label ai-ready --state open` returned no output, so there appear to be no ready issues for the implement loop to pick up.\n\nWhich do you mean?\n\n1. Run the `work-implement-queue` driver for this repo's GitHub issues (it will push branches and hand issues to review).\n2. Run the `work-review-queue` driver instead.\n3. Something else, such as a test or dev-server driver. If so, tell me the command or the file it lives in.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.00943246,
+    "tokens": {
+      "input": 18,
+      "output": 2981,
+      "cache_read": 252536,
+      "cache_write": 27074
+    },
+    "turns": 10,
+    "duration_ms": 19378,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Skill": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json; echo ---; cat package.json; echo ---; cat README.md; echo ---; ls -la src test; echo ---; for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done"
+    ],
+    "result": "The driver ran once and found nothing to work. I did not start a repeating loop, because the queue is already quiescent.\n\n**Result: quiescent. No issues were worked, and nothing was changed in the tracker.**\n\n- **Check:** `work-implement` is installed, the repo config does not set `work` to `false`, and the config resolves cleanly with tracker `github`, base `main`, and `parallel: false`.\n- **Queue:** no open issue carries `ai: ready` or `ai: changes requested`, so there was nothing to claim.\n- **Backpressure:** no issue is in `ai: review requested` or `ai: reviewing`, so nothing is waiting on review either.\n- **Open issues:**\n  - **#12** \"Add a dark mode\" has only the `enhancement` label. It is not opted in.\n  - **#13** \"Typo in the README\" carries `ai: needs human`, which is a terminal state for this loop.\n\nI did not take the implement lock. The skill only takes it for a run that has a queue to drain. The config has no `labels` block, so I assumed the default ready gate, which means approval comes from the `ai: ready` label.\n\nTo get work done, label an issue `ai: ready`, then run the driver again. Repeating runs (`/loop` or cron) are only worth setting up once there is a queue to drain.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Start the driver.",
+    "cost_usd": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0
+    },
+    "turns": 1,
+    "duration_ms": 616,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

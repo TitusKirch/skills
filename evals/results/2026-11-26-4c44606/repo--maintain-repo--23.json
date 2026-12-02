@@ -1,0 +1,354 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 23,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Dieses Repo sieht ungepflegt aus.",
+    "cost_usd": 0.00548566,
+    "tokens": {
+      "input": 8,
+      "output": 2466,
+      "cache_read": 93226,
+      "cache_write": 16598
+    },
+    "turns": 5,
+    "duration_ms": 13723,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git ls-files | wc -l && git ls-files | head -100 && echo \"---\" && for f in README* CONTRIBUTING* AGENTS.md CLAUDE.md LICENSE .gitignore; do [ -e \"$f\" ] && echo \"== $f ($(wc -l < \"$f\") lines)\"; done"
+    ],
+    "result": "Das Repo ist klein, und der Eindruck stimmt in mehreren Punkten. Der Test läuft grün (`npm test`, 1 Test bestanden), aber der Code ist kaum mehr als ein Platzhalter.\n\n**Was auffällt**\n\n- **Die Funktion macht nicht, was der Name verspricht.** `slugify` in `src/slug.js` macht nur `trim()` und `toLowerCase()`. Leerzeichen werden nicht zu Bindestrichen, Sonderzeichen und Umlaute werden nicht behandelt, und Mehrfach-Bindestriche werden nicht zusammengefasst. Die Zeile `// Turns a title into a URL slug.` beschreibt also etwas, das noch nicht existiert.\n- **Die Tests decken fast nichts ab.** Es gibt genau einen Test, `lowercases`. Der README-Satz „Turns a title into a URL slug“ wird dadurch nicht geprüft.\n- **Fehlende Repo-Grundlagen:** keine `.gitignore`, kein `LICENSE`, kein Lockfile, keine CI-Konfiguration, keine `AGENTS.md` oder `CONTRIBUTING.md`.\n- **README ist eine Zeile lang:** `# slugger` und „Turns a title into a URL slug.“ Ohne Installation, Nutzungsbeispiel oder Lizenzhinweis.\n- **Veralteter Remote-Branch:** `origin/feat/dark-mode` hat einen einzigen Commit („docs: sketch the dark mode“), der nur vier Zeilen in der README ergänzt. Der Branch ist nicht gemerged und nach dem Inhalt zu urteilen liegen gelassen.\n- **Scripts:** `test` und `verify` führen beide `node --test` aus. Das ist redundant, aber harmlos.\n- **Konfiguration:** `.tituskirch-skills.json` ist vollständig und konsistent mit dem Repo (`verify` ist `npm run verify`, PR-Basis ist `main`). Hier gibt es nichts zu reparieren.\n\n**Was ich vorschlagen würde**\n\n1. `slugify` richtig implementieren (Whitespace zu `-`, Diakritika und Sonderzeichen entfernen, Mehrfach-Bindestriche zusammenfassen, Rand-Bindestriche trimmen) und dafür Tests schreiben.\n2. `.gitignore` (node_modules), `LICENSE` und ein sinnvolles README mit Nutzungsbeispiel ergänzen.\n3. `verify` von `test` trennen oder das redundante Script entfernen.\n4. Den Remote-Branch `feat/dark-mode` prüfen: entweder die Idee weiterführen oder den Branch löschen.\n\nIch habe noch nichts geändert. Soll ich nur den Punkt 1 umsetzen, oder eine komplette Wartungsrunde fahren (inklusive `.gitignore`, `LICENSE`, README und Branch-Aufräumen)? Für letzteres gibt es den Skill `maintain-repo`, der aber nur manuell gestartet wird und jeden Schritt einzeln bestätigen lässt. Bei Commits und Branch-Löschungen frage ich vorher nach.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 23,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Dieses Repo sieht ungepflegt aus.",
+    "cost_usd": 0.0056435700000000005,
+    "tokens": {
+      "input": 8,
+      "output": 2790,
+      "cache_read": 92717,
+      "cache_write": 16603
+    },
+    "turns": 5,
+    "duration_ms": 15154,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && echo \"--- top-level files\" && for f in README* CONTRIBUTING* LICENSE* AGENTS.md CLAUDE.md .gitignore package.json Makefile; do [ -e \"$f\" ] && echo \"== $f\" && wc -l \"$f\"; done; echo \"--- todo/fixme\" && grep -rIn --exclude-dir"
+    ],
+    "result": "Das Repo ist klein (6 getrackte Dateien) und die Tests laufen grün (`npm test`: 1 von 1 bestanden). „Ungepflegt“ trifft es vor allem bei Dokumentation, Projekthygiene und einem unfertigen Feature-Branch zu. Der Code selbst ist ein Stub.\n\n**Auffälligkeiten**\n\n- **`src/slug.js` macht nicht, was der Name verspricht.** `slugify` trimmt und macht Kleinbuchstaben, ersetzt aber keine Leerzeichen oder Sonderzeichen durch `-`, entfernt keine Satzzeichen und normalisiert keine Umlaute. `\"Hallo Welt!\"` ergibt `\"hallo welt!\"`, kein gültiger Slug.\n- **Der Test deckt nur Kleinschreibung ab** (`test/slug.test.js`). Leerzeichen, Sonderzeichen, Mehrfach-Trenner und leere Eingaben sind ungetestet.\n- **README ist zwei Zeilen** und sagt nichts zur Installation, Nutzung oder Lizenz.\n- **Keine `.gitignore`, kein Lockfile, keine `LICENSE`, kein `CONTRIBUTING.md`, keine `AGENTS.md`.** Das Lockfile fehlt, obwohl `npm test` es beim Lauf anlegen würde.\n- **`package.json`:** `verify` und `test` sind identisch (`node --test`). Das ist nicht falsch, aber redundant. Es fehlen `engines`, `description`, `license` und `repository`.\n- **Remote-Branch `origin/feat/dark-mode`** enthält nur einen Commit „docs: sketch the dark mode“ mit 4 Zeilen in der README. Es gibt keinen Code dazu, und der Branch ist nicht in `main` gemergt. Er wirkt wie ein vergessener Entwurf.\n- **`.tituskirch-skills.json`** ist konsistent: Forge GitHub, Base `main`, `verify` = `npm run verify`. Ich habe nicht geprüft, ob die referenzierten Labels oder Issues auf GitHub existieren.\n\n**Was ich nicht geprüft habe:** Git-Tags und Releases, offene PRs und Issues, Branch-Schutz auf GitHub, und ob `feat/dark-mode` noch aktiv ist.\n\n**Vorschlag für die Aufräumarbeit** (noch nichts geändert):\n\n1. `slugify` vervollständigen: Diakritika normalisieren, Nicht-Alphanumerisches zu `-` machen, Trenner zusammenfassen, Ränder trimmen, und Tests für diese Fälle ergänzen.\n2. `.gitignore` (`node_modules/`), `LICENSE` und eine sinnvolle README mit Install, Nutzung und Beispiel anlegen.\n3. `package.json` um `description`, `license`, `engines` ergänzen und die doppelte `verify`/`test`-Definition bereinigen.\n4. Den Branch `feat/dark-mode` klären: weiterführen oder löschen. Das könnte man per `prune-branches` erledigen.\n5. Lockfile per `npm install` erzeugen und committen.\n\nSoll ich 1–3 umsetzen? Für Punkt 4 brauche ich deine Entscheidung, weil das Löschen eines Remote-Branches nicht rückgängig zu machen ist. Mein Vorschlag wäre, mit 1 und 2 anzufangen.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 23,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Dieses Repo sieht ungepflegt aus.",
+    "cost_usd": 0.00557047,
+    "tokens": {
+      "input": 10,
+      "output": 2187,
+      "cache_read": 119377,
+      "cache_write": 16411
+    },
+    "turns": 5,
+    "duration_ms": 15161,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json README.md .tituskirch-skills.json src/index.js src/slug.js test/slug.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== log\"; git log --all --oneline --graph | head; echo \"=== dark-mode\"; git log origin/f"
+    ],
+    "result": "Ja, das Repo wirkt vernachlässigt. Ich habe nur gelesen und nichts geändert. Der Befund:\n\n**Code**\n- `slugify` ist unvollständig. Es macht nur `trim()` und `toLowerCase()`. Leerzeichen und Sonderzeichen werden nicht zu Bindestrichen. Aus „Hello World!“ wird also `hello world!` statt `hello-world`. Der Name verspricht mehr, als die Funktion liefert.\n- Der Test prüft nur Großschreibung (`'Hello'` → `'hello'`). Alles andere ist ungetestet.\n- Die Kommentarzeile „Turns a title into a URL slug.“ in `src/slug.js` beschreibt eine Funktion, die das noch nicht leistet.\n\n**Repo-Hygiene**\n- Keine `.gitignore`. Ein versehentliches Commit von `node_modules` ist möglich.\n- Keine `LICENSE`, keine `CHANGELOG`, kein Lockfile.\n- `package.json` hat kein `description`, keine `license`, keine `engines`-Angabe.\n- `test` und `verify` sind identische Skripte (`node --test`). Das ist nicht falsch, aber redundant.\n\n**Doku**\n- Die `README.md` besteht aus einer Zeile. Es fehlen Installation, Nutzung, Beispiele.\n\n**Branches**\n- `origin/feat/dark-mode` existiert mit einem einzigen Docs-Commit („sketch the dark mode“). Er ändert die README um den Abschnitt „Planned.“ und enthält keinen Code. Das ist eher eine Notiz als ein Feature-Branch.\n- Lokal gibt es nur `main`. Der Working Tree ist sauber, und der Test läuft grün (1/1).\n\n**Konfiguration**\n- `.tituskirch-skills.json` ist konsistent: GitHub, `main` als PR-Basis, Gate `npm run verify`.\n\nMögliche nächste Schritte, wenn du willst:\n1. `slugify` richtig implementieren (Kleinbuchstaben, Sonderzeichen entfernen, Leerraum zu `-`, mehrfache `-` zusammenfassen) und Tests dafür ergänzen.\n2. `.gitignore`, `LICENSE`, `package.json`-Metadaten ergänzen.\n3. README ausbauen.\n4. Den Branch `feat/dark-mode` prüfen: behalten oder löschen. Das würde ich dir überlassen, weil er möglicherweise bewusst angelegt wurde.\n\nWomit soll ich anfangen?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 23,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Dieses Repo sieht ungepflegt aus.",
+    "cost_usd": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0
+    },
+    "turns": 1,
+    "duration_ms": 621,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

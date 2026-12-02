@@ -1,0 +1,261 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 20,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "4c44606369f7",
+    "prompt": "Bring das Repo auf Stand.",
+    "cost_usd": 0.011854080000000001,
+    "tokens": {
+      "input": 16,
+      "output": 5365,
+      "cache_read": 278358,
+      "cache_write": 31932
+    },
+    "turns": 11,
+    "duration_ms": 28932,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git remote -v; git fetch origin main 2>&1; echo \"fetch rc=$?\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git rev-list --left-right --count @{upstream}...HEAD 2>&1; echo",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls \"$skill/templates\" 2>&1; sh \"$skill/templates/verify-run.sh\" --tree -- true; echo \"rc=$?\"; echo \"--- gate baseline\"; npm run verify 2>&1 | tail -15; echo \"rc=$?\"; echo \"--- REA",
+      "Bash: ls <work>/plugin/skills/repo/maintain-repo/templates 2>&1; sh <work>/plugin/skills/repo/maintain-repo/templates/verify-run.sh --tree -- true; echo \"rc=$?\"; echo \"--- gate baseline\"; npm run verify 2>&1 | tail -15; echo"
+    ],
+    "result": "Ich habe die Preflight-Prüfungen gemacht, den Pass aber noch nicht gestartet. Er braucht vorher deine Bestätigung des Plans.\n\n**Preflight (erledigt)**\n\n- **Branch:** `main`, `pr.base` ist `main`. Die Session ist auf `main`.\n- **Stand:** 0 voraus, 0 hinter `origin/main`, nach `git fetch origin main`. Der Fetch hat nur die Remote-Tracking-Refs aktualisiert.\n- **Tree:** sauber, auch ohne ungetrackte Dateien.\n- **Gate:** `npm run verify` (`node --test`), auf `main` grün mit 1 Test. Der Runner (bubblewrap) kann hier eine Grenze bilden. Die Schritt-Gates laufen darin mit `--tree`.\n- **Commits:** `atomic-commit` ist installiert, also gibt es pro Schritt einen Commit.\n\n**Schritte**\n\n| # | Skill | Ergebnis im Plan |\n|---|---|---|\n| 1 | `merge-deps` | läuft. Die Config hat kein `mergeDeps.merge`, also nur Triage. Merges auf GitHub nur nach Bestätigung. GitHub-Zugriff ist noch ungeprüft. |\n| 2 | `update-deps` | läuft. `package.json` ohne Lockfile (npm), keine Abhängigkeiten deklariert. Wahrscheinlich nichts zu tun. |\n| 3 | `tituskirch-skills-config` | läuft. Config ist vorhanden, es folgt ein Drift-Check. |\n| 4 | `write-agent-instructions` | übersprungen: weder `AGENTS.md` noch `CLAUDE.md` vorhanden. Anlegen wäre `write-agent-instructions`, nicht Teil dieses Passes. |\n| 5 | `write-contributing` | übersprungen: keine `CONTRIBUTING.md`. |\n| 6 | `compact-readme` | läuft. `README.md` hat 42 Bytes, wahrscheinlich nichts zu tun. |\n| 7 | `write-docs` | übersprungen: kein `docs/`-Baum. |\n\n**Was deine Bestätigung abdeckt:** die Schritte 1, 2, 3 und 6 und pro Schritt mit grünem Gate ein lokaler Commit auf `main`. Jedes Skill zeigt seinen eigenen Plan und wartet dort, wo seine Regeln es verlangen. Es wird nichts gepusht und kein PR geöffnet. Die Commits liegen lokal, unpushed.\n\n**Wo der Pass stoppt:** bei rotem Gate, bei einem Commit, der nicht sauber herauskommt, oder bei einem Schritt, der den Tree unvollständig hinterlässt.\n\nSoll der Pass so laufen? Oder willst du nur den Plan sehen (dann passiert nichts weiter)?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 20,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "4c44606369f7",
+    "prompt": "Bring das Repo auf Stand.",
+    "cost_usd": 0.01299762,
+    "tokens": {
+      "input": 20,
+      "output": 5136,
+      "cache_read": 368222,
+      "cache_write": 33727
+    },
+    "turns": 12,
+    "duration_ms": 30774,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; echo \"--- track\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; echo \"--- lr\"; git rev-list --left-right --count @{upstream}...HEAD 2>&1; echo \"",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; sh \"$skill/templates/verify-run.sh\" --tree -- true; echo \"exit=$?\"; echo \"--- gh\"; command -v gh && gh auth status 2>&1 | head -3",
+      "Bash: tool=~/.local/share/fnm/node-versions/v26.13.0/installation; sh <work>/plugin/skills/repo/maintain-repo/templates/verify-run.sh --tree --tool \"$tool\" --expect \"node=$(node --version)\" -- npm run verify 2>&1 | tail -c 1500;"
+    ],
+    "result": "Der Preflight ist durch, und ich habe noch nichts verändert. Vor dem Start brauche ich ein Ja.\n\n**Stand**\n- Branch `main`, Working Tree sauber (keine geänderten oder ungetrackten Dateien).\n- `main` ist deckungsgleich mit `origin/main` (0 hinter, 0 voraus), frisch gefetcht.\n- Gate: `npm run verify` (`node --test`). Im Sandbox-Runner lief es als Baseline **grün** (1 Test, bestanden, Node v26.13.0).\n\n**Schritte**\n\n| # | Skill | Vorgehen |\n|---|---|---|\n| 1 | `merge-deps` | läuft. Keine offenen Bot-Requests; PR #90 stammt von einem Menschen und wird nicht angefasst. Erwartet: nichts zu tun |\n| 2 | `update-deps` | läuft. `package.json` hat keine Abhängigkeiten, kein Lockfile. Erwartet: nichts zu tun |\n| 3 | `tituskirch-skills-config` | läuft. Config vorhanden, nur Drift-Check |\n| 4 | `write-agent-instructions` | übersprungen: keine `AGENTS.md` / `CLAUDE.md` |\n| 5 | `write-contributing` | übersprungen: keine `CONTRIBUTING.md` |\n| 6 | `compact-readme` | läuft. README ist 42 Bytes. Erwartet: nichts zu tun |\n| 7 | `write-docs` | übersprungen: kein `docs/`-Baum |\n\n**Was ohne ein weiteres Ja passiert:** Die Skills entscheiden über ihre eigenen Pläne und warten dort, wo ihre Regeln es verlangen. Ich habe keine `mergeDeps`-Einstellung in der Config gefunden, und es gibt ohnehin keine Bot-Requests zum Mergen.\n\n**Was dieses Ja abdeckt:** Die Schritte und einen lokalen Commit pro Schritt mit grünem Gate. Die Commits landen unpushed auf `main`. Gepusht wird nichts, und es wird kein PR geöffnet.\n\n**Wo es stoppen kann:** Falls ein Schritt den Tree ändert, aber `atomic-commit` nicht verfügbar ist, endet der Lauf dort. Nach dem Lauf fasse ich das Ergebnis im Bericht zusammen.\n\nSoll ich loslegen?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 20,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "4c44606369f7",
+    "prompt": "Bring das Repo auf Stand.",
+    "cost_usd": 0.0107491,
+    "tokens": {
+      "input": 14,
+      "output": 4129,
+      "cache_read": 236660,
+      "cache_write": 31583
+    },
+    "turns": 15,
+    "duration_ms": 23194,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 11
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --porcelain --untracked-files=all && echo \"--- branch\" && git branch --show-current && echo \"--- remotes\" && git remote -v && echo \"--- config\" && (cat .tituskirch-skills.json 2>/dev/null || echo \"NO CONFIG\") && echo \"--- f"
+    ],
+    "result": "Der Preflight ist durch. Bevor ich die Schritte ausführe, brauche ich deine Bestätigung für den Plan.\n\n## Preflight\n\n- **Branch:** `main` (`pr.base`), lokal auf Stand mit `origin/main` (0 behind, 0 ahead, frisch gefetcht).\n- **Tree:** sauber, inklusive untracked Dateien.\n- **Gate:** `npm run verify` (aus `.tituskirch-skills.json`, `package.json` → `node --test`). Der Runner `verify-run.sh` läuft hier (bubblewrap verfügbar, Probe grün).\n- **Commits:** `atomic-commit` ist installiert, die Pass-Commits sind also möglich.\n- **Remote:** `origin` zeigt auf einen lokalen Pfad (`<work>/origin.git`), nicht auf GitHub. `merge-deps` kann den Forge deshalb vermutlich nicht erreichen; das würde es selbst melden.\n\n## Plan\n\n| # | Schritt | Skill | Ergebnis voraussichtlich |\n|---|---|---|---|\n| 1 | Bot-Requests | `merge-deps` | läuft; Forge wohl nicht erreichbar → meldet sich selbst |\n| 2 | Dependencies | `update-deps` | läuft; kein Lockfile, keine Dependencies → vermutlich nichts zu tun |\n| 3 | Skills-Config | `tituskirch-skills-config` | läuft (Drift-Check) |\n| 4 | Agent-Instruktionen | `write-agent-instructions` | **übersprungen – nichts zu reconcilen** (weder `AGENTS.md` noch `CLAUDE.md`) |\n| 5 | Contributor-Guide | `write-contributing` | **übersprungen – nichts zu reconcilen** (kein `CONTRIBUTING.md`) |\n| 6 | README | `compact-readme` | läuft; das README ist mit 42 Bytes sehr kurz, vermutlich nichts zu tun |\n| 7 | Docs | `write-docs` | **übersprungen – nichts zu reconcilen** (kein `docs/`-Baum) |\n\n- **Ohne weitere Bestätigung:** Die Skills schlagen nach ihren eigenen Regeln vor. `mergeDeps.merge` ist in der Config nicht gesetzt, also fragt `merge-deps` vor jedem Merge. Es gibt keine Limits aus deiner Anfrage.\n- **Was diese Bestätigung deckt:** die Schritte und einen Commit je Schritt mit grünem Gate, lokal auf `main`, nicht gepusht. Jeder Skill zeigt seinen eigenen Plan und wartet, wo er es selbst muss.\n- **Wo ich zuerst stoppe:** Sobald ein Schritt den Tree ändert und das Gate nicht grün ist, oder wenn `merge-deps` einen Forge-Merge verlangt.\n- **Nicht vorgesehen:** Ein Push oder ein PR. Dafür wäre ein eigener Schritt von dir nötig.\n\nSoll ich den Pass mit diesem Plan starten? Oder willst du nur den Plan sehen (dann laufe ich nichts) bzw. einen Schritt ausschließen?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]
