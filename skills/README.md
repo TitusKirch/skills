@@ -141,6 +141,18 @@ Two consequences worth knowing before editing a skill:
 
 The resolver exists because a repo may define **profiles** — named overlays merged onto the base config for an execution context, so a remote runner can open pull requests where a local session commits directly. Every skill running the same script is what makes them agree on the result.
 
+**No skill pre-approves the scripts it ships — and that is a decision, not a gap.** Running one is `sh <skill>/templates/resolve-config.sh` (or `worklock.sh`, or `verify-run.sh`): a command headed by `sh`, at a path that is different in every installation. An exact rule cannot name a path it does not know. A pattern that matched the script under any path would be a grant headed by an exec-capable command, as `Bash(sh:*)` is, and [ADR-0043](../docs/99.adr/0043-refuse-a-grant-headed-by-an-exec-capable-command.md) refuses it: it matches a file of that name in any repo that brings one, and pre-approves running it. So a skill with a scoped `allowed-tools` list **asks** the first time it calls its script, and a client with nobody to answer — a headless run, a queue driver — refuses the call.
+
+**Whoever runs unattended grants the scripts themselves, by the path they are installed at** — in their own client settings, where the path is known and the grant is theirs to give. The commands to allow there, each as the exact string or as that path followed by its arguments:
+
+```text
+sh /abs/path/to/skills/work-implement/templates/resolve-config.sh
+sh /abs/path/to/skills/work-implement/templates/worklock.sh …
+sh /abs/path/to/skills/work-implement/templates/verify-run.sh …
+```
+
+The eval harness does exactly this for its own runs, anchored at the directory it built the bundle in (`scripts/eval-run.ts`). A report that says a script "was refused" in an unattended run is this rule at work, not a broken skill.
+
 ## Referring to another skill
 
 Every skill installs **on its own**, so a reference to a sibling is the one place a skill assumes something about its install environment — the referenced skill may simply not be there. Three rules follow: one about the **form** of the reference, one about **declaring** its kind, and one about **which kind it may be**. All three are house rules: the open standard says nothing about any of them, so `validate-skills` reports a breach as a **house-style** finding, never a spec violation.

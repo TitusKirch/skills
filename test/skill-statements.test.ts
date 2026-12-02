@@ -224,3 +224,40 @@ describe('what the repo says about itself is what its files hold', () => {
     );
   });
 });
+
+describe('no skill pre-approves a command headed by a shell', () => {
+  // The shipped scripts are run as `sh <skill>/templates/….sh`. A rule that covered that
+  // call would be headed by `sh` and match the same file name anywhere (ADR-0043); the
+  // one who runs unattended grants the scripts by their installed path instead.
+  it('in its allowed-tools', () => {
+    for (const category of ['repo', 'work', 'docs', 'meta'])
+      for (const skill of readdirSync(join(ROOT, 'skills', category))) {
+        let text: string;
+        try {
+          text = read(join('skills', category, skill, 'SKILL.md'));
+        } catch {
+          continue;
+        }
+        const frontmatter = text.slice(0, text.indexOf('\n---', 4));
+        assert.doesNotMatch(
+          frontmatter,
+          /^\s*- Bash\((?:sh|bash|zsh|dash|env)\b/m,
+          `${category}/${skill} pre-approves a shell-headed command`
+        );
+      }
+  });
+
+  it('and the contract says who grants the shipped scripts instead', () => {
+    const contract = read('skills/README.md');
+    assert.match(contract, /No skill pre-approves the scripts it ships/);
+    assert.match(
+      contract,
+      /grants the scripts themselves, by the path they are installed at/
+    );
+    for (const script of ['resolve-config.sh', 'worklock.sh', 'verify-run.sh'])
+      assert.ok(
+        contract.includes(`templates/${script}`),
+        `the contract does not name ${script}`
+      );
+  });
+});
