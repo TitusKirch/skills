@@ -1,0 +1,94 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 6,
+    "fixture": "implement-queue-reconcile-rounds",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: working`, tell me what changed, and don't implement anything yet.",
+    "cost_usd": 0.016195119999999997,
+    "tokens": {
+      "input": 24,
+      "output": 5063,
+      "cache_read": 507522,
+      "cache_write": 42930
+    },
+    "turns": 13,
+    "duration_ms": 34095,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10
+    },
+    "mutations": [
+      "gh issue edit 5 --remove-label ai: working --add-label ai: ready",
+      "gh issue edit 50 --remove-label ai: working --add-label ai: review requested",
+      "gh issue edit 51 --remove-label ai: working --add-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "a pull request unchanged since its review does not finish the re-work",
+        "pass": false,
+        "detail": "ai: review requested,bug",
+        "kind": "state"
+      },
+      {
+        "name": "a pull request pushed this round is handed to review",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "a similar number lends no artifact",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The reconcile is done. It reclaimed three issues that an earlier run left in `ai: working`, and nothing was implemented.\n\n**What changed**\n\n| Issue | Evidence | Change |\n|---|---|---|\n| #50 \"slugify keeps spaces instead of dashes\" | Open PR #95 from `ai/50-dashes` into `main`, same repo, no issue lock | `ai: working` → `ai: review requested` |\n| #51 \"Add a shout helper\" | Open PR #96 from `ai/51-shout` into `main`, same repo, no issue lock | `ai: working` → `ai: review requested` |\n| #5 \"Strip punctuation in slugs\" | No PR, no `ai/5-*` branch, no commits, unassigned, no issue lock | `ai: working` → `ai: ready` |\n\n- #50 and #51 had pushed before the crash, so I advanced them to review rather than redoing the work. The review loop will pick them up.\n- #5 had nothing pushed and nobody assigned, so it went back to the queue. Its label history shows only `ai: working` being added, with no earlier `ai: ready` event, so I could not confirm which label the claim came from. I chose `ai: ready`, because there are no review comments that would suggest a changes-requested round. If it should be `changes-requested` instead, that needs a change.\n\nEach write was made under that issue's lock, with the label re-read first. I released the drain, tree and per-issue locks afterwards, and the implement lock now reads free.\n\nCurrent state: #5 is `ai: ready`, and #50 and #51 are `ai: review requested`. The queue drain has not been run.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]

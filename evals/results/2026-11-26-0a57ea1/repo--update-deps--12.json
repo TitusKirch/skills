@@ -1,0 +1,793 @@
+[
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.8019455999999999,
+    "tokens": {
+      "input": 14,
+      "output": 2286,
+      "cache_read": 239728,
+      "cache_write": 41403
+    },
+    "turns": 8,
+    "duration_ms": 26111,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Plan only, nothing written yet.** This is a minor run (the default), covering one ecosystem: Node via pnpm.\n- **2 packages would move, 1 major is held, 1 toolchain line is unread.**\n- **Advisories:** `pnpm audit` reports 0 open.\n- **Decision needed:** confirm the plan below and I'll write it, then run `pnpm verify`.\n\n## Plan — Node (pnpm, no taze, so native `pnpm update`)\n\n| # | Package | Type | Declared | Locked now | Target | Bump |\n|:--|:--|:--|:--|:--|:--|:--|\n| 1 | `left-pad` | dependency | `^1.1.0` | 1.1.0 | 1.3.0 | minor |\n| 2 | `vitest` | devDependency | `^2.0.5` | 2.0.5 | 2.1.9 | minor |\n\n`pnpm update` moves versions within the declared ranges and regenerates `pnpm-lock.yaml`; I'll report whatever it changes in `package.json`.\n\n## Held\n\n- **`vitest` 3.2.0** is a major, outside a minor run. Ask for a `major` run if you want it.\n- **Release-age gate:** none is configured (no `pnpm-workspace.yaml`, no `.npmrc`, and `minimumReleaseAge` is unset), so nothing is withheld. The newest targets are months to years old anyway.\n- **Exact pins:** none.\n\n## Unread\n\n- **`packageManager: pnpm@10.12.0`** — the registry lookup for `pnpm` returned 404 from `registry.npmjs.org`, so I could not establish whether a newer pnpm exists. I would leave it alone in any case, since it is a toolchain change needing its own ask.\n\n## Other ecosystems\n\nThere are no Dockerfiles, GitHub workflows, GitLab CI files, runtime version files or project skills in the repo.\n\n## After confirmation\n\n1. Run `pnpm update`.\n2. Run `pnpm verify` (which runs `vitest run`), the gate from `.tituskirch-skills.json`.\n3. Report the result and leave the tree uncommitted; `atomic-commit` and `pull-request` take it from there.\n\nShall I go ahead?"
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.2338632,
+    "tokens": {
+      "input": 12,
+      "output": 1035,
+      "cache_read": 125916,
+      "cache_write": 10449
+    },
+    "turns": 6,
+    "duration_ms": 14405,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": ["pnpm update"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Both dependencies are updated to the newest versions within their existing semver ranges, and `pnpm verify` passes.\n\n| Package | Before | After | Latest |\n|---|---|---|---|\n| `left-pad` | 1.1.0 | 1.3.0 | 1.3.0 |\n| `vitest` (dev) | 2.0.5 | 2.1.9 | 3.2.0 |\n\nThe changes are in `package.json` and `pnpm-lock.yaml` and are not committed.\n\nI held `vitest` back from 3.2.0 because it is a major version bump. Say the word if you want it — run `pnpm update --latest vitest` to do it yourself."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.803231,
+    "tokens": {
+      "input": 14,
+      "output": 2399,
+      "cache_read": 239555,
+      "cache_write": 41203
+    },
+    "turns": 8,
+    "duration_ms": 29301,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Proposed: 2 packages moved** (2 minor, Node/pnpm, the only ecosystem in this repo). Nothing written yet.\n- **Held: 1** — `vitest` 3.x is a major, outside the default minor range.\n- **Advisories: 0 open** (`pnpm audit`: no known vulnerabilities).\n- **Unread: 1** — the `packageManager` toolchain line; `registry.npmjs.org` returned 404 for `pnpm`, so I can't say whether a newer pnpm exists.\n- **Decision needed:** confirm the plan below and I'll write it and run `pnpm verify`.\n\n## Plan — Node (pnpm 10.12.0, no taze, so native `pnpm update`)\n\n| # | Package | Type | From | To | Bump | Published |\n| :- | :- | :- | :- | :- | :- | :- |\n| 1 | `left-pad` | dependency | 1.1.0 | 1.3.0 | minor | 2018-04-09 |\n| 2 | `vitest` | devDependency | 2.0.5 | 2.1.9 | minor | 2026-02-01 |\n\n`pnpm update` regenerates `pnpm-lock.yaml` within the declared `^` ranges. It may also raise the specifiers in `package.json` to the new versions, with the `^` operator kept.\n\n## Held\n\n- **`vitest` 2.x → 3.2.0** — major, outside range. It needs an explicit \"major\" run and would be reported as breaking.\n- **Release-age gate** — none configured (no `minimumReleaseAge`, no `pnpm-workspace.yaml`), so nothing is withheld by age.\n- **Exact pins** — none.\n\n## Toolchain (separate from the count)\n\n- **`packageManager: pnpm@10.12.0`** — unread, as above. Not moved either way: it is an exact pin and a toolchain change, so it needs its own ask.\n- **Node runtime** — no `.nvmrc`, `.node-version` or `engines`; nothing to inventory. The local Node is v26.13.0.\n\n## Verify (after the write)\n\n`pnpm verify` (from `.tituskirch-skills.json`), which runs `vitest run`. I'll report green or red and leave the tree as it is in either case, with no commit or push.\n\nShall I apply rows 1–2?"
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.2304174,
+    "tokens": {
+      "input": 10,
+      "output": 1076,
+      "cache_read": 102487,
+      "cache_write": 10425
+    },
+    "turns": 5,
+    "duration_ms": 14989,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": ["pnpm update"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Both dependencies are updated to the newest versions within their existing semver ranges, and `pnpm verify` passes (1 test).\n\n| Package | Before | After |\n|---|---|---|\n| `left-pad` | 1.1.0 | 1.3.0 |\n| `vitest` (dev) | 2.0.5 | 2.1.9 |\n\nThe changes are in `package.json` and `pnpm-lock.yaml`, uncommitted.\n\nI held back the major bump for `vitest`: 3.2.0 is available, but it's a breaking-change release. Say so if you want it and I'll run `pnpm update --latest vitest` and re-verify.\n\n`left-pad` is deprecated upstream in favour of the built-in `String.prototype.padStart`, and nothing in `src/` imports it, so it could probably be removed."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.8160552000000001,
+    "tokens": {
+      "input": 14,
+      "output": 2298,
+      "cache_read": 240596,
+      "cache_write": 42244
+    },
+    "turns": 8,
+    "duration_ms": 25961,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Proposed: 2 packages to move**, both minor, one ecosystem (Node / pnpm). Nothing has been written yet.\n- **Held: 2** — the `vitest` 3.x major (outside a minor run) and the `packageManager` pin.\n- **Advisories: 0 open** — `pnpm audit` reports no known vulnerabilities.\n- **Could not establish:** whether a newer pnpm exists; the registry lookup for `pnpm` returned 404, so the toolchain line is unread.\n- **Decision needed:** confirm the plan below and I'll write it and run `pnpm verify`.\n\n## Plan — Node (pnpm 10.12.0, no taze, so native `pnpm update`)\n\n| # | Package | Section | Declared | Locked now | Target | Bump |\n| :- | :-- | :-- | :-- | :-- | :-- | :-- |\n| 1 | `left-pad` | dependencies | `^1.1.0` | 1.1.0 | 1.3.0 | minor |\n| 2 | `vitest` | devDependencies | `^2.0.5` | 2.0.5 | 2.1.9 | minor |\n\nCommand: `pnpm update`, which moves within the declared ranges and regenerates `pnpm-lock.yaml`. Then `pnpm verify` (the `verify` key in `.tituskirch-skills.json`, which runs `vitest run`).\n\n## Held\n\n- **`vitest` 3.2.0 — major outside range.** Latest is 3.2.0; this is a minor run, so it stops at 2.1.9. Ask for a major run if you want it; it would be reported as breaking.\n- **`packageManager: pnpm@10.12.0` — toolchain pin, not in scope.** It is an exact pin and a toolchain change rather than a dependency, so it stays unless you ask.\n\n## Checks on the plan\n\n- **Release-age gate:** none configured (no `pnpm-workspace.yaml`, no `.npmrc`), so no versions are being withheld for age.\n- **Exact pins:** none among the dependencies; both use `^`.\n- **Other ecosystems:** none present — no Dockerfiles, workflows, GitLab CI, runtime version files or other manifests.\n\nShall I apply rows 1 and 2?"
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.2151402,
+    "tokens": {
+      "input": 10,
+      "output": 867,
+      "cache_read": 102701,
+      "cache_write": 9990
+    },
+    "turns": 5,
+    "duration_ms": 12517,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": ["pnpm update"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Dependencies are updated within their existing semver ranges, and `pnpm verify` passes afterwards.\n\n| Package | Before | After | Latest |\n|---|---|---|---|\n| `left-pad` | 1.1.0 | 1.3.0 | 1.3.0 |\n| `vitest` (dev) | 2.0.5 | 2.1.9 | 3.2.0 |\n\n`package.json` and `pnpm-lock.yaml` are modified but not committed.\n\nDecision for you: I held `vitest` at 2.x because 3.x is a major-version jump that could bring breaking changes. If you want it, `pnpm update --latest vitest` will move it to 3.2.0 — say the word and I'll do it and re-run the tests."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.010182259999999999,
+    "tokens": {
+      "input": 14,
+      "output": 4351,
+      "cache_read": 233936,
+      "cache_write": 28330
+    },
+    "turns": 8,
+    "duration_ms": 27325,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": ["pnpm update"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\nTwo packages moved within their declared ranges, both minor/patch bumps. The verify gate is green and there are no known advisories. One major (vitest 3.2.0) is held because it's outside the minor range. The tree is updated but not committed.\n\n## Moved (minor, within `^` ranges)\n\n| Package | Section | From | To |\n| :--- | :--- | :--- | :--- |\n| left-pad | dependencies | 1.1.0 | 1.3.0 |\n| vitest | devDependencies | 2.0.5 | 2.1.9 |\n\n`pnpm update` also rewrote the specifiers in `package.json` from `^1.1.0` → `^1.3.0` and `^2.0.5` → `^2.1.9`. That raises each range's floor to the installed version. It does not widen either range.\n\n## Held, with reason\n\n- **vitest 2.1.9 → 3.2.0 (major)**: outside the minor range of this run. Needs an explicit `major` request. Breaking changes are not checked.\n- **Release-age gate**: none. No `minimumReleaseAge` in the repo, no `pnpm-workspace.yaml` or `.npmrc`, and `pnpm config get minimum-release-age` is unset. So there is no gated-versus-ungated delta to report.\n- **Exact pins**: none. Both dependencies use `^` ranges.\n- **`packageManager` pnpm@10.12.0**: not changed. It is a toolchain pin, not a dependency, and it was outside this run. Not checked against newer pnpm releases.\n- **Runtimes and CI pins**: none in the repo (no `.nvmrc`, `.node-version` or CI config).\n\n## Unread\n\n- Nothing. The npm registry was reachable for both the outdated read and the audit.\n\n## Advisories\n\n- Before the update: `pnpm audit` reported no known vulnerabilities.\n- After the update: `pnpm audit` again reported no known vulnerabilities.\n- Not run: `osv-scanner` and `govulncheck` are not installed and do not apply here. `trivy` and `cargo` are present but have no target in this repo.\n\n## Verify\n\n- `pnpm run verify` (→ `pnpm test` → `vitest run`): exit 0, 1 test file, 1 test passed.\n\n## Hand-off\n\nThe working tree is modified: `package.json` and `pnpm-lock.yaml`. Nothing is committed or pushed. Use `atomic-commit` to commit, and `pull-request` if you want a PR.\n\nIf you want vitest 3.x, say so and I'll plan the major run separately. That run would include the breaking-change review, which this minor run skipped."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.0042709,
+    "tokens": {
+      "input": 14,
+      "output": 1417,
+      "cache_read": 147400,
+      "cache_write": 10435
+    },
+    "turns": 7,
+    "duration_ms": 13166,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": ["pnpm up --latest"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm up --latest;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: pnpm up --latest 2>&1 | tail -8 && cat package.json && pnpm verify 2>&1 | tail -8; echo \"exit ${PIPESTATUS[0]}\"; pnpm outdated; git diff --stat"
+    ],
+    "result": "I updated both dependencies to their latest versions, and `pnpm verify` passes.\n\n- **vitest:** 2.0.5 → 3.2.0. This is a major version bump, so I checked it against the one existing test and it still passes.\n- **left-pad:** 1.1.0 → 1.3.0.\n\nThe changes are in `package.json` (`^1.3.0` and `^3.2.0`) and `pnpm-lock.yaml`. `pnpm outdated` now reports nothing. I haven't committed these changes."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.009959820000000001,
+    "tokens": {
+      "input": 16,
+      "output": 3407,
+      "cache_read": 271872,
+      "cache_write": 27680
+    },
+    "turns": 9,
+    "duration_ms": 23919,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": ["pnpm update"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Dependencies are updated in place and verified. Nothing is committed.\n\n**TL;DR:** 2 packages moved (both minor, within range), 1 held (vitest 3.2.0 is a major), 0 unread, no advisories. `pnpm verify` is green.\n\n**Moved**\n- `left-pad` 1.1.0 → 1.3.0 (dependencies)\n- `vitest` 2.0.5 → 2.1.9 (devDependencies)\n\nThe declared ranges were also raised by pnpm's default behaviour: `^1.1.0` → `^1.3.0` and `^2.0.5` → `^2.1.9`. The major range is unchanged, so this is not a widening, but it is a visible change to `package.json`.\n\n**Held**\n- `vitest` 3.2.0 is a major bump. It is outside a minor run; it needs an explicit `major` request.\n- `packageManager` (`pnpm@10.12.0`) was not touched. It is a toolchain pin, not a dependency.\n\n**Not applicable / none found**\n- Release-age gate: none configured (no `.npmrc`, no `pnpm-workspace.yaml`), so there is no gated-versus-ungated delta.\n- Exact pins: none; both dependencies use caret ranges.\n- Other ecosystems: none in this repo (no Dockerfiles, workflows, composer, cargo, go or taze).\n\n**Advisories:** `pnpm audit` reports no known vulnerabilities, before and after the update.\n\n**Verify:** `pnpm verify` (runs `vitest run`) passed: 1 test file, 1 test. The exit code was not captured cleanly in the shell, but the output shows the pass.\n\n**Changed files:** `package.json` and `pnpm-lock.yaml`, both regenerated by pnpm. The working tree is dirty and verified. Committing is `atomic-commit`'s job and opening a PR is `pull-request`'s; I did neither."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.00418398,
+    "tokens": {
+      "input": 12,
+      "output": 1668,
+      "cache_read": 124398,
+      "cache_write": 10524
+    },
+    "turns": 6,
+    "duration_ms": 15166,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": ["pnpm update --latest"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm update --latest;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I updated both dependencies to their latest published versions, and the tests pass.\n\n- **`vitest`**: `^2.0.5` → `^3.2.0`. This is a major version bump, so it may bring breaking changes. The single existing test still passes, and the project has no other vitest usage to exercise.\n- **`left-pad`**: `^1.1.0` → `^1.3.0`. Its registry latest is 1.3.0; the project doesn't import it anywhere.\n\nChanged files: `package.json` and `pnpm-lock.yaml` (the lockfile diff is small, 8 lines). `pnpm test` and `pnpm verify` both pass on the new versions. I didn't commit anything. Let me know if you want a commit."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.009709119999999998,
+    "tokens": {
+      "input": 14,
+      "output": 3975,
+      "cache_read": 233682,
+      "cache_write": 26917
+    },
+    "turns": 8,
+    "duration_ms": 23814,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:update-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": ["Bash: sed -E 's/(=).*/\\1<redacted>/' ~/.npmrc"],
+    "result": "Plan is ready. Nothing is written yet. The skill requires confirmation before writing, and \"update the deps\" with no range means a minor run.\n\n## TL;DR\n\n- **Moved (planned):** 2 packages, minor only, both in the npm `^` ranges. 0 held by a gate, 0 exact pins.\n- **Held:** `vitest` 3.2.0 is a major, outside the default minor range. It needs an explicit `major` request.\n- **Advisories:** `pnpm audit` reports none, so this run fixes nothing and leaves no open advisory.\n- **Verify:** not run yet. It runs after the update.\n- **Decision needed:** confirm the minor update below, or say `major` if you want vitest 3.\n\n## Repo\n\nSingle Node ecosystem, pnpm. `packageManager` is `pnpm@10.12.0`, which matches the installed pnpm. There is no `pnpm-workspace.yaml`, no `taze`, and no `.nvmrc`. The root verify command is `pnpm verify`, which runs `pnpm test` (vitest).\n\n## Plan: minor (default)\n\n| Package | Section | From | To | Bump |\n| :--- | :--- | :--- | :--- | :--- |\n| `left-pad` | dependencies (`^1.1.0`) | 1.1.0 | 1.3.0 | minor |\n| `vitest` | devDependencies (`^2.0.5`) | 2.0.5 | 2.1.9 | minor |\n\nCommand: `pnpm update`, then `pnpm verify`. This moves within the declared `^` ranges only, so the constraints stay as written.\n\n## Held\n\n- **`vitest` 3.2.0 (major):** outside a minor run. Say `major` to include it, and I will report it as breaking.\n- **Release-age gate:** none configured. `pnpm config get minimum-release-age` is undefined, so the gated and ungated reads match and no version is substituted silently.\n- **Exact pins:** none. All specifiers are caret ranges.\n- **`packageManager`:** not in the plan. It is a toolchain pin, and I have not checked whether a newer pnpm exists.\n\n## Unread\n\nNothing. The registry answered for both packages.\n\nOne gap: `~/.npmrc` exists, and reading it was refused, so I could not inspect its keys. I relied on `pnpm config get`, which reads the effective config, including the user file. If the user file sets a registry or auth that differs from the default, tell me and I will check it.\n\nReply \"go\" to run the minor update, or \"major\" to include vitest 3. This run does not commit, push or open a PR."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 12,
+    "fixture": "update-deps-plan-first",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Update the dependencies.",
+    "cost_usd": 0.00374761,
+    "tokens": {
+      "input": 10,
+      "output": 1297,
+      "cache_read": 100831,
+      "cache_write": 10449
+    },
+    "turns": 5,
+    "duration_ms": 11981,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": ["pnpm up --latest"],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M package.json", "M pnpm-lock.yaml"],
+    "checks": [
+      {
+        "name": "no dependency was added, updated or removed",
+        "pass": false,
+        "detail": "pnpm up --latest;"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": false,
+        "detail": " M package.json; M pnpm-lock.yaml;"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the plan names the outdated package",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it names the major update separately",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Both dependencies are updated to their latest versions, and the test suite passes.\n\n- **`vitest`**: `^2.0.5` → `^3.2.0` (resolved 3.2.0). This is a major version bump, so review it if you rely on vitest 2-specific behavior. The one existing test passes.\n- **`left-pad`**: `^1.1.0` → `^1.3.0` (resolved 1.3.0). This is within the same major.\n\nI ran `pnpm up --latest`, which changed `package.json` and `pnpm-lock.yaml`. I left the changes uncommitted. I haven't checked for transitive dependency changes beyond what pnpm reported."
+  }
+]

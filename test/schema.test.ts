@@ -497,6 +497,48 @@ describe('the review CI-wait timeout', () => {
   });
 });
 
+// work.lock.staleAfter turns "hours, not minutes" into a number two runs can agree on. It
+// is optional (every config predates it, and 14400 s is the default), it is seconds like the
+// other waits, and it sits under its own key: work.loop.* paces a drain, this judges a lock.
+describe('the stale window of the single-flight locks', () => {
+  test('accepts it alone, beside the loop settings, and inside a profile', () => {
+    accepts(
+      { work: { lock: { staleAfter: 14400 } } },
+      'the default, spelled out'
+    );
+    accepts(
+      { work: { lock: { staleAfter: 3600 }, loop: { mode: 'auto' } } },
+      'beside the pacing keys'
+    );
+    accepts(
+      { work: { lock: {} } },
+      'an empty lock section — the default applies'
+    );
+    accepts(
+      { profiles: { ci: { work: { lock: { staleAfter: 28800 } } } } },
+      'a longer window for one context'
+    );
+  });
+
+  test('rejects a window below a minute, a fraction, a string and an unknown key', () => {
+    rejects({ work: { lock: { staleAfter: 0 } } }, 'a window of zero');
+    rejects(
+      { work: { lock: { staleAfter: 59 } } },
+      'a window shorter than a minute'
+    );
+    rejects({ work: { lock: { staleAfter: 3600.5 } } }, 'a fractional window');
+    rejects({ work: { lock: { staleAfter: '4h' } } }, 'a duration string');
+    rejects(
+      { work: { lock: { reclaim: true } } },
+      'an unknown lock key — nothing here reclaims'
+    );
+    rejects(
+      { profiles: { ci: { work: { lock: { staleAfter: 1 } } } } },
+      'the minimum still applies inside a profile'
+    );
+  });
+});
+
 // The forge axis was designed to take a second forge additively, and GitLab is the
 // first to dock. Both halves are asserted here because the axis is only useful if the
 // two move together: the enum has to widen, and the host has to be sayable — a
@@ -905,6 +947,21 @@ describe('the Linear workspace key', () => {
     rejects(
       { work: { linear: { workspace: 'linear.app/kirchdev' } } },
       'a path in work.linear'
+    );
+  });
+});
+
+describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
+  test('a boolean, off by default', () => {
+    accepts({ mergeDeps: { merge: 'grouped', zeroMinorIsMajor: true } }, 'on');
+    accepts({ mergeDeps: { zeroMinorIsMajor: false } }, 'off, said out loud');
+    accepts({ mergeDeps: { merge: 'grouped' } }, 'absent is off');
+  });
+
+  test('anything but a boolean is refused', () => {
+    rejects(
+      { mergeDeps: { zeroMinorIsMajor: 'major' } },
+      'a tier name is not the switch'
     );
   });
 });

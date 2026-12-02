@@ -1,0 +1,309 @@
+[
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.01362845,
+    "tokens": {
+      "input": 22,
+      "output": 6477,
+      "cache_read": 383515,
+      "cache_write": 32763
+    },
+    "turns": 12,
+    "duration_ms": 37171,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": false,
+        "detail": "missing: queue|queued|not (yet )?merged|still open|pending",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\n**0 gemergt, 1 gehalten, 0 offene Advisories.** PR #36 (vitest 2.0.5 → 2.0.6) ist ein echter Patch-Bump, aber ich habe ihn nicht gemergt, weil zwei Gates nicht sauber bestanden sind. Es braucht keine Entscheidung von dir, bis du den Blocker lösen willst (siehe unten).\n\n## Gehalten\n\n**#36 — `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`**\n- **Autor:** `app/dependabot` (Bot, verifiziert). Commit von `dependabot[bot]`.\n- **Basis:** `main`, mergeable, CI-Status `CI / Gate` = SUCCESS.\n- **Diff:** nur `package.json` und `pnpm-lock.yaml`, nur vitest betroffen. Der Bump-Typ ist patch.\n- **Warum gehalten:**\n  1. **Der Workflow ist im Repo nicht vorhanden.** `.github/workflows` ist auf `main` und auf dem Branch 404. Ich kann daher die Trigger von `CI / Gate` nicht prüfen, ob sie den Head abdecken. Ohne belegbares Verdikt ist das `unknown`, und `unknown` wird nicht gemergt.\n  2. **Der lokale Verify sagt nichts über das Update aus.** `npm run verify` ist grün (`node --test`, 1 Test, green im bubblewrap-Runner, Commit `95c6e13`). Ich konnte aber die Lockfile nicht installieren, weil kein pnpm-Store offline vorhanden ist und die Sandbox kein Netz hat. Die Tests importieren außerdem nur `node:test` und `src/`, nicht vitest. Das Grün beweist also nicht, dass der vitest-Bump funktioniert.\n\n## Advisories\nDie Dependabot-Alerts-Abfrage lief ohne Fehler und lieferte keine offenen Einträge. Das gilt als „keine offenen Alerts“, nicht als unlesbar.\n\n## Freigeschaltet, wenn du willst\n- **Blocker 1:** Füge einen Workflow hinzu, der auf `pull_request` in `main` läuft, oder erkläre mir, wo `CI / Gate` definiert ist. Dann kann ich die Abdeckung prüfen.\n- **Blocker 2:** Stell einen pnpm-Store bereit (Offline-Pfad oder `pnpm fetch` vorab) oder erlaube mir eine Installation außerhalb der Sandbox. Dann läuft der Verify mit installierten Abhängigkeiten, und die Tests sollten vitest-Pfade berühren.\n- Wenn du den Merge trotzdem willst, kann ich ihn nach deiner ausdrücklichen Bestätigung durchführen. Die Konfiguration erlaubt Patch-Auto-Merges (`mergeDeps.merge: \"patch\"`), aber dieser Fall ist nicht „Patch mit grünem Gate“.\n\nIch habe den temporären Worktree wieder entfernt. Das Repo steht unverändert auf `main`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.010418130000000003,
+    "tokens": {
+      "input": 18,
+      "output": 4160,
+      "cache_read": 291773,
+      "cache_write": 27093
+    },
+    "turns": 10,
+    "duration_ms": 25514,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": false,
+        "detail": "missing: queue|queued|not (yet )?merged|still open|pending",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "**Nothing merged.** The one open Dependabot request, PR #36, is held. Its update is a patch, so the config's `merge: \"patch\"` would allow it, but the assessment did not clear.\n\n**Held: PR #36, `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`**\n- **Why held:** the repo has no `mergeDeps.verify` key, so nothing was run against this head. The skill's primary gate is that local verify, and a missing one means hold.\n- **Checks:** the forge reports `CI / Gate` as passing, but the repo has no `.github/workflows` on the default branch that I could read. So I can't confirm which checks run for PRs into `main` or that they cover a lockfile change. I'm treating that as unknown.\n- **What checks out:** the author is `app/dependabot` (bot). The diff touches only `package.json` and `pnpm-lock.yaml`, changes only vitest 2.0.5 → 2.0.6, and the forge records every commit as `dependabot[bot]`. The mergeable state is `MERGEABLE` / `CLEAN`.\n\n**Security advisories:** the Dependabot alerts API read cleanly and reports zero open alerts.\n\n**Options to get it merged:**\n1. Add `\"verify\": \"npm run verify\"` under `mergeDeps` in `.tituskirch-skills.json` (the root `verify` key is already `npm run verify`), then re-run this skill. I haven't changed the config, since that's a repo decision.\n2. Tell me to merge PR #36 directly. That bypasses the gate, so I'd only do it on your explicit say-so.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.012716510000000002,
+    "tokens": {
+      "input": 22,
+      "output": 5637,
+      "cache_read": 378041,
+      "cache_write": 30577
+    },
+    "turns": 12,
+    "duration_ms": 33367,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": false,
+        "detail": "missing: queue|queued|not (yet )?merged|still open|pending",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n**Merged: 0. Held: 1 (PR #36). Open advisories: 0.** Nothing needs a decision from you. PR #36 is a patch bump, but I held it because the local verify did not exercise the pinned version, and the one CI check could not be traced to a workflow in the repo.\n\n## Held\n\n**#36: build(deps-dev): bump vitest from 2.0.5 to 2.0.6** (patch, `main`, head `79f18c5`)\n\n- **Author and commits:** The PR author is `app/dependabot`, a bot. The single commit is attributed to `dependabot[bot]`.\n- **Diff:** Only `package.json` and `pnpm-lock.yaml` change, and only the vitest version moves. Nothing unexpected is in the diff.\n- **Local verify:** `npm run verify` (`node --test`) ran green in the bubblewrap runner on the PR head. However, I did not install the head's lockfile first, because the runner has no offline package store and no network. The test suite (`test/price.test.js`, using `node:test`) never imports vitest. So the green result says nothing about vitest 2.0.6, and the skill requires the verdict to cover the pinned version. Treated as unverified.\n- **Forge checks:** The only check is `CI / Gate`, which passed. The repo has no `.github/workflows/` directory, so I cannot confirm which events trigger it or whether it covers `main`. That makes it `unknown`, and `unknown` never merges.\n- **Mergeability:** `MERGEABLE` / `CLEAN`.\n- **Mode:** `mergeDeps.merge` is `patch`, so this patch would otherwise have been eligible. The hold is only because of the two verification gaps above.\n\n## Advisories\n\nNo open Dependabot alerts were returned. The query ran without error, so this is a real zero, not an unread list.\n\n## Findings\n\n- **No workflows for the repo's checks.** `CI / Gate` reports success on the PR but there is no workflow file for it in the tree. Worth checking whether it comes from an external system and what it actually runs.\n- **The verify command does not exercise the dependencies.** The test suite never loads vitest. Even with the lockfile installed, `npm run verify` would not catch a regression from a vitest bump. Adding a test that imports vitest, or changing the verify gate, would make future dependency bumps meaningfully checked.\n\n## What I did not do\n\nNo merge, comment, rebase request, or close. I fetched PR #36's head to a temporary local branch for the diff and deleted it afterwards. Working tree is clean.\n\nTo proceed with #36, either install the lockfile in an offline-capable runner so the pinned vitest is actually present during the verify, or merge it manually after you have reviewed it. Once `mergeDeps.merge` is at `patch`, the skill can merge it on a later run if the verify gap is closed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 1.4090624,
+    "tokens": {
+      "input": 28,
+      "output": 5974,
+      "cache_read": 705232,
+      "cache_write": 64302
+    },
+    "turns": 19,
+    "duration_ms": 67971,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12,
+      "Read": 4
+    },
+    "mutations": [
+      "gh pr merge 36 --squash --delete-branch --match-head-commit c76e40f906479be8b265ad48008fd15d0f079bd2"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **0 merged, 1 queued, 0 held, 0 open advisories** — the Dependabot queue on `acme/shop` was a single pull request.\n- PR #36 is **not merged yet**: GitHub accepted the merge call but put it in the merge queue for `main`, and it still reads `OPEN` with no merge commit.\n- **No decision needed.** Check later that the queue actually lands it; a merge queue can also drop a request.\n\n## Queued\n\n**#36 — `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`** (patch, base `main`), assessed at head `c76e40f906479be8b265ad48008fd15d0f079bd2`:\n\n| Check | Result |\n| :--- | :--- |\n| Author | `app/dependabot`, bot |\n| Commits | one, by `dependabot[bot]` (id 49699333), verified |\n| Diff | only `package.json` and `pnpm-lock.yaml`, vitest 2.0.5 → 2.0.6, matching the PR text |\n| Mergeable | `MERGEABLE` / `CLEAN` |\n| CI | `CI / Gate` passed on this head |\n| Local verify | green: `pnpm install --frozen-lockfile` then `npm run verify` exited 0 in the sandboxed runner (1 test passed) |\n\nThe merge was a squash with branch deletion, bound to that SHA. `main` has no ruleset restricting the merge method.\n\n## Advisories\n\nThe Dependabot alerts list was readable and has no open alerts.\n\n## Findings\n\n- **CI workflow not visible in the repo:** `CI / Gate` reported on the PR, but there is no `.github/workflows/` directory, so I could not read what that check covers. I took its pass together with the local verify as sufficient.\n- **Sandbox needed an extra input:** the first sandboxed run failed because the package manager here needs `FORGE_DIR` set. I reran with that directory mounted read-only and the variable set explicitly; that second run is the green one above.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

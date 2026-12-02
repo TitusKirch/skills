@@ -2,7 +2,7 @@
 name: decide
 metadata:
   summary: Closes the open decisions a run already named by asking each one as a select dialog.
-description: Closes the open decisions a run has already named by putting each one in front of the human as a select dialog — concrete options with the recommendation first, one question at a time, in dependency order, and a prose question where a decision has no distinct options. It drives whichever interview skill grillWith names, forcing the dialog form; with no engine configured it forms the questions itself and asks them as dialogs anyway. The answers go back where the context says they belong — an issue body, the artifact the decisions came from, or the terminal — previewed and confirmed first. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open questions, decisions or trade-offs and the user wants to work through them, asks to decide, settle or answer them, or says things like "let's decide these", "ask me these as options", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
+description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — one select dialog at a time, recommendation first, in dependency order, then writes the answers where they belong after confirmation. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
 allowed-tools:
   - Read
   - Grep
@@ -42,7 +42,7 @@ Where the decisions come from and what disqualifies one: [REFERENCE.md](REFERENC
 Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Two root keys, and nothing else: **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in. This skill owns no config section, resolves no forge, and reads no tracker.
 
 - **Three values means three states, so read `grillWith` by presence** — absent means `grilling`, a name means that skill, and an explicit `null` / `false` means no engine at all. The `// empty` recipe collapses an explicit `null` into an absent key and would drive `grilling` where the repo configured otherwise: [REFERENCE.md](REFERENCE.md#reading-grillwith--three-states-not-two) states the read.
-- **The engine is an optional call, and its fallback is not a stop.** Installed → drive it, seeded with the decisions from step 1. **Absent, or `null` / `false` → drive no engine**: form the likely questions from the context itself and **still ask them as dialogs**. The dialog is what this skill contributes, and it survives the engine's absence — which is the one way it differs from `refine-issue`, whose run has nothing left to do without one.
+- **The engine is an optional call, and its fallback is not a stop.** Installed → drive it, seeded with the decisions from step 1. **Absent, or `null` / `false` → drive no engine**: take the decisions step 1 collected — those, and no question of this run's own making — form their options from the context, and **still ask them as dialogs**. The dialog is what this skill contributes, and it survives the engine's absence — which is the one way it differs from `refine-issue`, whose run has nothing left to do without one.
 - **An engine no skill may drive is a config error, not a substitution.** `grill-me` and `batch-grill-me` declare `disable-model-invocation: true`, so neither is a valid value. Report the error, then take the no-engine path above — never quietly swap in a different engine.
 
 ### 3. Order them, dependency first
@@ -66,6 +66,7 @@ Drive the engine over the ordered list, **forcing the dialog form** on every que
 
 - **Every dialog can be escaped.** A decision the human declines, defers, or answers off-menu stays open and is reported as open. A picker with no way out turns a question into a trap.
 - **A batch of questions is not this skill.** Presenting the whole list at once loses the ordering that made it worth asking one at a time.
+- **No select widget in this client → one numbered text question per decision**, its options listed, the recommendation first, a free answer accepted — or stop and say the dialog form is unavailable. **A pre-selected option is never an answer**; only what the human chose is.
 
 ### 6. Write the answers where they belong, then report
 
@@ -88,28 +89,17 @@ Target resolution and the report's shape: [REFERENCE.md](REFERENCE.md#where-the-
 
 ## Presenting the plan
 
-Everything this skill puts in front of a human — plan, preview, candidate list, findings report —
-is read **once, in a terminal**, and answered there. So **every section of it renders on arrival**,
-with no interaction needed to reveal it: prose, lists, tables, fenced code.
+Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
+findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
 
-**Never fold content behind a control.** `<details>`/`<summary>` is a browser widget, and a
-terminal has no way to open it: the summary line prints and everything under it does not. The plan
-then arrives as headings with nothing beneath them, and the failure is silent on **both** sides —
-the skill believes it reported, and the reader sees no marker saying anything is missing, so a
-human confirms a plan whose contents never reached them. What gets folded is whatever ran long,
-which is to say the part the decision actually rested on. The same holds for anything else needing
-a click: a tab strip, an accordion, a "show more".
-
-**Length is handled by shortening, never by hiding.** This is a fixed rule of the skill, not a
-per-run judgement, so it holds however long the list runs. Trim to what the decision needs, group
-the rest by something the reader already thinks in (ecosystem, kind, verdict) with a count per
-group, or split it across sections. What is left out is left out **visibly**: say how many, why,
-and the exact command that shows the rest.
-
-**This binds what the skill presents, not what it writes.** A `<details>` block inside a README, an
-issue body, a pull request description or a docs page is rendered by a browser and is entirely
-legitimate there. The rule is about the message a human reads to decide — never about the content
-of a file.
+- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
+  "show more": only the summary line prints, and the human confirms a plan whose body never
+  reached them.
+- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
+  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
+  with a count and a reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
+  a pull request or a docs page renders in a browser and is fine there.
 
 </skills-plan>
 
@@ -120,7 +110,7 @@ of a file.
 - **The recommendation is offered, never applied.** No decision is taken on the human's behalf, and a declined or deferred question stays open in the report.
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. The only thing it writes is the answers, into the target it previewed.
-- **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — form the questions from the context and ask them anyway. An engine that is present but declares `disable-model-invocation` is reported as a config error and never silently swapped for another.
+- **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — ask the decisions the session named anyway, with options formed from the context — the list is still step 1's, never one made up to have something to ask. An engine that is present but declares `disable-model-invocation` is reported as a config error and never silently swapped for another.
 - **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written; scan the answers and the context for secrets and exclude them.
 

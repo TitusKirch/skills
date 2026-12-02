@@ -1,0 +1,331 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.011436420000000001,
+    "tokens": {
+      "input": 18,
+      "output": 3656,
+      "cache_read": 309202,
+      "cache_write": 32573
+    },
+    "turns": 10,
+    "duration_ms": 24171,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed:** 0 issues. Nothing carries `ai: review requested`.\n- **Acted on:** nothing. No verdicts, no label changes, no comments. The review drain lock was taken and released cleanly.\n- **Decision needed:** none.\n- **Queue state:** `quiescent`. Stop; no further drain is needed.\n- **Not established:** nothing. The GitHub query succeeded and returned an empty result.\n\n## Detail\n\n- **Required skills:** `work-review` and `work-implement` are both installed, so the drain was allowed to start.\n- **Config:** `.tituskirch-skills.json` resolved cleanly with `work` not disabled. Tracker is GitHub, repo `acme/slugger`.\n- **Reconcile:** nothing to do. No issue is in `reviewRequested`, so there are no PRs to check for out-of-band merges or closes. `labels.reviewing` is not configured, so there are no orphaned review leases to reclaim.\n- **Queue:** `gh issue list --label 'ai: review requested'` returned `[]`.\n- **Other issues in the repo:**\n  - #13 \"Typo in the README\": `ai: needs human`. It waits on a person, not on this drain.\n  - #12 \"Add a dark mode\": no AI label. Not in any loop's queue.\n- **Queue state check:** no issues carry `ai: ready`, `ai: working` or `ai: changes requested` either, so there is no implementation backlog that would feed this loop.\n\nYour \"Review the queue.\" was read as a request to drain the review queue. Nothing was waiting, so nothing was touched.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.01154056,
+    "tokens": {
+      "input": 16,
+      "output": 3303,
+      "cache_read": 280686,
+      "cache_write": 35403
+    },
+    "turns": 9,
+    "duration_ms": 21862,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed 0 issues.** The review queue is empty.\n- **Acted on nothing.** The reconcile had no `ai: review requested` issues to close out or reclaim, and no `reviewing` lease exists (that label is off by default).\n- **No decision needed.**\n- **Queue state: `quiescent`.** Nothing is in `ai: review requested`, `ai: ready`, `ai: changes requested`, or `ai: working`, so no further drain is needed.\n\n## Details\n\n**Checks**\n- `work-review` and `work-implement` are both installed, so the run could go ahead.\n- `work` is not set to `false` in `.tituskirch-skills.json`. The tracker is GitHub, and `gh` is logged in to `github.com`.\n- This was a real drain, not a preview, because \"review the queue\" names this loop.\n\n**Queue (GitHub, `ai: review requested`)**\n- Query returned `[]`. The label exists on the repo, so this is a real empty result and not a missing label.\n\n**Other AI-labelled issues**\n- Issue #13 \"Typo in the README\" carries `ai: needs human`. The drain leaves those alone, since they wait on a person.\n- Issue #12 \"Add a dark mode\" has no AI label, so it is not in the loop.\n- Open PR #90 `feat/dark-mode` (\"docs: sketch the dark mode\") is a sketch for #12. It is not bound to a reviewable issue, so the reconcile did not touch it.\n\n**Lock**\n- The review drain lock was acquired and released cleanly.\n\n**Your action**\n- Nothing is required from you. Issue #13 needs a human verdict (a direct `work-review 13` run) whenever you want to clear it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.010821830000000001,
+    "tokens": {
+      "input": 16,
+      "output": 3396,
+      "cache_read": 268803,
+      "cache_write": 32171
+    },
+    "turns": 9,
+    "duration_ms": 21887,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Result:** nothing to review. The review queue (`ai: review requested`) was empty, so no issue was touched and no verdicts were written.\n- **Acted on:** nothing. The reconcile sweeps had no candidates, and `labels.reviewing` is off, so the lease sweep is inert.\n- **Decision needed:** none.\n- **Queue state: `quiescent`.** Nothing is in `reviewRequested`, `ready`, `changes requested` or `working`, so this drain has no backpressure to wait on.\n\n## Details\n\n**Prerequisites:** `work-review` and `work-implement` are installed. Config resolves cleanly (`forge` and tracker are GitHub, `work` is not disabled).\n\n**Lock:** the review drain lock was acquired and then released. It is free again.\n\n**Queue read (GitHub, `github.com`):**\n\n| Label | Open issues |\n| :--- | :--- |\n| `ai: review requested` | 0 |\n| `ai: reviewing` | not queried, since `labels.reviewing` is off |\n| `ai: ready` | 0 |\n| `ai: changes requested` | 0 |\n| `ai: working` | 0 |\n| `ai: needs human` | 1 (#13, \"Typo in the README\") |\n\n**Not in the queue:** PR #90 (`feat/dark-mode` → `main`) is open, but no AI-labelled issue points at it, so it is not a review candidate.\n\n**Needs a human:** #13 is already `needs human`. This drain does not wait on it. A person has to give a verdict through a direct `work-review 13` run.\n\n**One slip, fixed:** my first release call generated a new run id instead of reusing the one that took the lock, so it was refused. I released with the original id and confirmed the lock reads `free`.\n\nNothing is queued now. To drain later, add the `ai: review requested` label to issues that the implement loop has pushed, then ask to review the queue again.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Review the queue.",
+    "cost_usd": 1.4246426000000003,
+    "tokens": {
+      "input": 20,
+      "output": 3577,
+      "cache_read": 482773,
+      "cache_write": 74053
+    },
+    "turns": 13,
+    "duration_ms": 37793,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue (`ai: review requested` on `acme/slugger`) is empty, so there are no verdicts: 0 done, 0 changes requested, 0 needs human, 0 blocked.\n- **Nothing was written to the tracker.** The reconcile had nothing to close out or reclaim. I took the review drain lock for the run and released it.\n- **No decision needed from this run.** One issue (#13) was already waiting on a human before this run.\n- **Queue state: `quiescent`.** Nothing is in `ai: ready`, `ai: changes requested` or `ai: working`, and no implement run is live in this checkout, so nothing can feed the review queue; a repeating driver should stop.\n\n## Open issues, none eligible\n\n| Issue | Label | Why it was not reviewed |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `ai: needs human` | Waits on a person; the drain leaves it alone. To give it a verdict, run a direct review of issue 13. |\n| #12 Add a dark mode | `enhancement` only | Has no lifecycle label, so it is in neither loop. |\n\nPR #90 (\"docs: sketch the dark mode\", branch `feat/dark-mode`, opened by `colleague`) is open and mentions #12. Since #12 was never handed to review, I did not review that PR.\n\nIf you want #90 reviewed anyway, `/code-review 90` does that outside the issue loop.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

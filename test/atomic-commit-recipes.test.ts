@@ -1,0 +1,312 @@
+// The recipes `atomic-commit` prints, run as printed.
+//
+// Three of them were wrong in ways no reading catches. The convention cache looked for the
+// commitlint config with two globs on one line, which zsh refuses outright when either
+// matches nothing — so a repo with `commitlint.config.js` and no `.commitlintrc*` had "no
+// config". The same cache never aged what it had read off the history. The header limit
+// was written down as 72 where the preset enforces 100. And the hunk recipe committed with
+// a plain `git commit`, which takes the whole index — somebody else's staged hunk with it.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+const reference = read('skills/repo/atomic-commit/REFERENCE.md');
+const recipe = (name: string, text = reference) => {
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
+  return text.slice(from, to);
+};
+
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A repository with one commit, and a helper that runs git in it. */
+function repository(prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  const git = (...args: string[]) => {
+    const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    return `${done.stdout}${done.stderr}`;
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 't');
+  git('config', 'user.email', 't@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  return { dir, git };
+}
+
+const has = (shell: string) =>
+  spawnSync(shell, ['-c', 'true'], { encoding: 'utf8' }).status === 0;
+
+describe('the convention cache finds the config and ages what it read off the history', () => {
+  const cache = recipe('convention-cache');
+  const run = (dir: string, shell = 'sh') => {
+    const done = spawnSync(shell, ['-c', cache], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
+    return { said: done.stdout.trim(), err: done.stderr, status: done.status };
+  };
+  const stored = (dir: string) =>
+    join(dir, '.git', 'tituskirch-skills', 'conventions');
+  /** What `cksum` says about a file — the hash the recipe stores. */
+  const sum = (path: string) =>
+    spawnSync('cksum', [path], { encoding: 'utf8' }).stdout.split(' ')[0];
+  const store = (dir: string, age: number, hash: string) => {
+    mkdirSync(join(dir, '.git', 'tituskirch-skills'), { recursive: true });
+    writeFileSync(
+      stored(dir),
+      `detected_at=${Math.floor(Date.now() / 1000) - age}\ncommitlint_hash=${hash}\nscope_vocab=api web\n`
+    );
+  };
+  const DAY = 86400;
+
+  it('finds one config family where the other does not exist — under zsh too', (t) => {
+    const { dir } = repository('cache-zsh-');
+    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
+    store(dir, 60, sum(join(dir, 'commitlint.config.js')) as string);
+    assert.equal(run(dir).said, 'rules=hit history=hit');
+    if (!has('zsh')) return t.skip('zsh is not installed');
+    const zsh = run(dir, 'zsh');
+    assert.equal(zsh.said, 'rules=hit history=hit', zsh.err);
+    assert.doesNotMatch(zsh.err, /no matches found/);
+  });
+
+  it('finds a dotfile config where no commitlint.config.* exists', () => {
+    const { dir } = repository('cache-rc-');
+    writeFileSync(join(dir, '.commitlintrc.json'), '{}\n');
+    store(dir, 60, sum(join(dir, '.commitlintrc.json')) as string);
+    assert.equal(run(dir).said, 'rules=hit history=hit');
+  });
+
+  it('keeps the rules and drops the history sample once that is three days old', () => {
+    const { dir } = repository('cache-age-');
+    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
+    store(dir, 4 * DAY, sum(join(dir, 'commitlint.config.js')) as string);
+    // The scope history may have changed with any commit since; the config file has not.
+    assert.equal(run(dir).said, 'rules=hit history=miss');
+  });
+
+  it('drops both when the config changed', () => {
+    const { dir } = repository('cache-changed-');
+    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
+    store(dir, 60, '1');
+    assert.equal(run(dir).said, 'rules=miss history=miss');
+  });
+
+  it('has no rules to reuse without a config, and a history sample for three days', () => {
+    const { dir } = repository('cache-none-');
+    store(dir, 60, 'none');
+    assert.equal(run(dir).said, 'rules=miss history=hit');
+    store(dir, 4 * DAY, 'none');
+    assert.equal(run(dir).said, 'rules=miss history=miss');
+  });
+
+  it('misses twice where nothing is cached', () => {
+    const { dir } = repository('cache-empty-');
+    assert.equal(run(dir).said, 'rules=miss history=miss');
+  });
+
+  it('is the same recipe in pull-request, which shares the cache', () => {
+    assert.equal(
+      recipe('convention-cache', read('skills/repo/pull-request/REFERENCE.md')),
+      cache
+    );
+  });
+});
+
+describe('the limits are the ones the hook enforces', () => {
+  it('asks commitlint for the effective config', () => {
+    const done = spawnSync('sh', ['-c', recipe('effective-commitlint')], {
+      cwd: ROOT,
+      encoding: 'utf8'
+    });
+    const rules = JSON.parse(done.stdout);
+    // This repo extends @commitlint/config-conventional and overrides nothing.
+    assert.equal(rules.header, 100);
+    assert.equal(rules.body, 100);
+    assert.ok(rules.types.includes('feat'));
+    assert.equal(rules.scopes, null);
+  });
+
+  it('an 80-character header passes the hook', () => {
+    const header = `fix(atomic-commit): ${'x'.repeat(60)}`;
+    assert.equal(header.length, 80);
+    const done = spawnSync(
+      join(ROOT, 'node_modules', '.bin', 'commitlint'),
+      [],
+      { cwd: ROOT, encoding: 'utf8', input: `${header}\n` }
+    );
+    assert.equal(done.status, 0, done.stdout + done.stderr);
+  });
+
+  it('no file of the two skills still names 72 as the limit', () => {
+    for (const path of [
+      'skills/repo/atomic-commit/SKILL.md',
+      'skills/repo/atomic-commit/REFERENCE.md',
+      'skills/repo/pull-request/SKILL.md',
+      'skills/repo/pull-request/REFERENCE.md'
+    ])
+      assert.doesNotMatch(
+        read(path),
+        /header ≤ 72|header_max_length=72|72 under config-conventional/,
+        path
+      );
+  });
+});
+
+describe("a commit beside somebody else's staging", () => {
+  const beside = recipe('beside-staging');
+  const LINES = Array.from({ length: 30 }, (_, i) => `const v${i} = ${i};`);
+
+  /**
+   * `config.js` with two changes far apart: line 3, staged by somebody else, and line 27,
+   * this commit's. Returns the patch of the second, taken the way the recipe says: from
+   * the diff between the index as found and the working tree.
+   */
+  function world(prefix: string, lines: [theirs: number, ours: number]) {
+    const { dir, git } = repository(prefix);
+    const patches = join(dir, '.git', 'tituskirch-skills');
+    mkdirSync(patches, { recursive: true });
+    const file = join(dir, 'config.js');
+    writeFileSync(file, `${LINES.join('\n')}\n`);
+    writeFileSync(join(dir, 'other.txt'), 'one\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: initial');
+    const edited = [...LINES];
+    edited[lines[0]] = 'const timeout = 60;';
+    writeFileSync(file, `${edited.join('\n')}\n`);
+    git('add', 'config.js');
+    edited[lines[1]] = 'const retries = 3;';
+    writeFileSync(file, `${edited.join('\n')}\n`);
+    writeFileSync(join(patches, 'ours.patch'), git('diff', '--', 'config.js'));
+    writeFileSync(join(patches, 'msg'), 'feat: retry three times\n');
+    const call = (staging: string) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `${beside}\ncommit_beside "$1" "$1/msg" ${staging}`,
+          'sh',
+          patches
+        ],
+        { cwd: dir, encoding: 'utf8' }
+      );
+    /** The lines a diff adds and removes, without its headers. */
+    const changes = (diff: string) =>
+      diff
+        .split('\n')
+        .filter((line) => /^[+-](?![+-])/.test(line))
+        .join('\n');
+    return { dir, git, patches, file, call, changes };
+  }
+
+  it('commits its own hunk and leaves the other one staged', () => {
+    const w = world('beside-', [2, 26]);
+    const tree = readFileSync(w.file, 'utf8');
+    const staged = w.changes(w.git('diff', '--cached'));
+    const done = w.call('git apply --cached "$1/ours.patch"');
+    assert.equal(done.status, 0, done.stderr);
+    // The commit: this hunk, and nothing of the other.
+    const commit = w.changes(w.git('show', '--format=', 'HEAD'));
+    assert.match(commit, /\+const retries = 3;/);
+    assert.doesNotMatch(commit, /timeout/);
+    // The index: the other hunk, the same lines as before.
+    assert.equal(w.changes(w.git('diff', '--cached')), staged);
+    // The working tree: untouched, and nothing left unstaged but nothing.
+    assert.equal(readFileSync(w.file, 'utf8'), tree);
+    assert.equal(w.git('diff'), '');
+  });
+
+  it('a rejected commit leaves index and tree byte for byte as found', () => {
+    const w = world('beside-hook-', [2, 26]);
+    const hook = join(w.dir, '.git', 'hooks', 'commit-msg');
+    writeFileSync(
+      hook,
+      '#!/bin/sh\necho "subject may not be empty" >&2\nexit 1\n'
+    );
+    chmodSync(hook, 0o755);
+    const before = {
+      head: w.git('rev-parse', 'HEAD'),
+      index: w.git('diff', '--cached'),
+      unstaged: w.git('diff'),
+      tree: readFileSync(w.file, 'utf8')
+    };
+    const done = w.call('git apply --cached "$1/ours.patch"');
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /subject may not be empty/);
+    assert.match(done.stderr, /as they were found/);
+    assert.deepEqual(
+      {
+        head: w.git('rev-parse', 'HEAD'),
+        index: w.git('diff', '--cached'),
+        unstaged: w.git('diff'),
+        tree: readFileSync(w.file, 'utf8')
+      },
+      before
+    );
+  });
+
+  it('commits whole files and leaves a file somebody else staged alone', () => {
+    const w = world('beside-files-', [2, 26]);
+    writeFileSync(join(w.dir, 'retry.js'), 'export const retry = 3;\n');
+    const staged = w.changes(w.git('diff', '--cached'));
+    const done = w.call('git add retry.js');
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(
+      w.git('show', '--format=', '--name-only', 'HEAD').trim(),
+      'retry.js'
+    );
+    assert.equal(w.changes(w.git('diff', '--cached')), staged);
+  });
+
+  it('refuses hunks that touch the same lines, and puts the index back', () => {
+    // The two changes are neighbours: this hunk's context holds the staged line.
+    const w = world('beside-adjacent-', [10, 11]);
+    const before = w.git('diff', '--cached');
+    const done = w.call('git apply --cached "$1/ours.patch"');
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /index as found/);
+    assert.equal(w.git('diff', '--cached'), before);
+    assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
+  });
+
+  it('with nothing staged beforehand it is an ordinary commit', () => {
+    const { dir, git } = repository('beside-plain-');
+    const patches = join(dir, '.git', 'tituskirch-skills');
+    mkdirSync(patches, { recursive: true });
+    writeFileSync(join(dir, 'a.txt'), 'a\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: initial');
+    writeFileSync(join(dir, 'b.txt'), 'b\n');
+    writeFileSync(join(patches, 'msg'), 'feat: add b\n');
+    const done = spawnSync(
+      'sh',
+      [
+        '-c',
+        `${beside}\ncommit_beside "$1" "$1/msg" git add b.txt`,
+        'sh',
+        patches
+      ],
+      { cwd: dir, encoding: 'utf8' }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(git('status', '--porcelain'), '');
+  });
+});

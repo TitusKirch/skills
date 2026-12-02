@@ -93,9 +93,13 @@ PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs
 > [!TIP]
 > Run `pnpm check:fix` before pushing — CI will catch what husky missed.
 
+<!-- Keep this block only where the repo releases through release-please and has a CHANGELOG.md. -->
+
 ## 🛣️ Versioning
 
 [Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md).
+
+<!-- Licence and holder are read from the repo's LICENSE file. The line below is the kirchDev default: keep it only where that file names this holder. -->
 
 ## 📄 License
 

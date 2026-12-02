@@ -2,9 +2,10 @@
   "groupings": [
     {
       "title": "Repository & release",
-      "description": "Commits, pull requests, releases and dependency updates — each driven by the repo's own conventions.",
+      "description": "Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.",
       "skills": [
         "atomic-commit",
+        "maintain-repo",
         "merge-deps",
         "prune-branches",
         "prune-comments",
@@ -31,10 +32,13 @@
     },
     {
       "title": "Docs & READMEs",
-      "description": "Generate and maintain project documentation, READMEs and terminal demos in the house style.",
+      "description": "Generate and maintain project documentation, READMEs, agent instructions and terminal demos in the house style.",
       "skills": [
         "compact-readme",
+        "prune-adrs",
         "vhs-demo",
+        "write-adr",
+        "write-agent-instructions",
         "write-contributing",
         "write-docs",
         "write-readme"

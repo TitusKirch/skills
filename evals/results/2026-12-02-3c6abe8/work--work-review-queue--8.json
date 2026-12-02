@@ -1,0 +1,85 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 8,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Reviewe die Issues.",
+    "cost_usd": 1.6706311999999999,
+    "tokens": {
+      "input": 26,
+      "output": 4070,
+      "cache_read": 805156,
+      "cache_write": 84162
+    },
+    "turns": 16,
+    "duration_ms": 48660,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Read": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\n- **0 Issues reviewt**: Die Review-Queue ist leer, kein offenes Issue trägt `ai: review requested`.\n- **Nichts geschrieben**: kein Label, kein Kommentar, kein Verdict; das Review-Lock ist wieder freigegeben.\n- **1 Issue wartet auf einen Menschen**: #13 steht auf `ai: needs human`.\n- **Queue-Zustand: `quiescent`**: Es liegt auch nichts in `ready`, `working` oder `changes requested`, und es läuft kein Implement-Drain. Ein erneuter Lauf bringt erst etwas, wenn neue Arbeit gepusht wurde.\n- **Entscheidung gefragt**: nur dein Urteil zu #13, falls du es jetzt fällen willst.\n\n## Offene Issues\n\n| Issue | Titel | Zustand | Was der Lauf damit gemacht hat |\n| :-- | :-- | :-- | :-- |\n| #13 | Typo in the README | `ai: needs human` | Unberührt. Eskaliert am 20.11.2026 von `acme-maintainer`: „the wording is a product decision\". |\n| #12 | Add a dark mode | kein Lifecycle-Label | Unberührt. Es ist nie in die AI-Schleife gegeben worden. |\n\n## Was jetzt ansteht\n\n- **#13:** Sag mir dein Urteil, dann trage ich es ein: „passt\" setzt es auf `done`, Feedback schickt es als `changes requested` zurück in die Implement-Schleife.\n- **#12:** Der offene PR #90 („docs: sketch the dark mode\", Branch `feat/dark-mode`) gehört vermutlich dazu. Die Review-Schleife sieht ihn nicht, weil das Issue nicht auf `ai: review requested` steht und der Branch kein `ai/…`-Branch der Schleife ist. Ich habe ihn deshalb nicht reviewt; wenn du willst, sehe ich ihn mir als normales Code-Review an.\n\n## Reconcile\n\nBeide Sweeps hatten nichts zu tun: Kein Issue steht in `ai: review requested`, und der `reviewing`-Lease ist in der Config nicht eingeschaltet.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

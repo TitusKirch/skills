@@ -1,0 +1,327 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.01001764,
+    "tokens": {
+      "input": 16,
+      "output": 2614,
+      "cache_read": 259024,
+      "cache_write": 30594
+    },
+    "turns": 9,
+    "duration_ms": 18183,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Review queue: nothing to review\n\nI ran one review-drain pass on `acme/slugger` (GitHub). No issue was reviewed, and no tracker state was changed.\n\n**TL;DR**\n- **Reviewed:** 0 issues. No verdicts written.\n- **Reconcile:** nothing to close out or reclaim. The `reviewing` lease is not configured, so that sweep does nothing.\n- **Decision needed:** none from the review side.\n\n**Checks**\n- `work-review` and `work-implement` are both installed, so the drain could run.\n- The config is read cleanly and `work` is not disabled.\n- The review drain lock was taken and released cleanly.\n\n**Queue state**\n- Open issues: #13 \"Typo in the README\" (`ai: needs human`, waits on a person) and #12 \"Add a dark mode\" (no `ai:` label).\n- No issue carries `ai: review requested`, `ai: reviewing`, `ai: ready`, `ai: working` or `ai: changes requested`.\n- The queue is quiescent. Nothing is waiting on the implement loop, so a repeating driver has no reason to keep polling.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.011419690000000001,
+    "tokens": {
+      "input": 22,
+      "output": 3108,
+      "cache_read": 378929,
+      "cache_write": 30371
+    },
+    "turns": 12,
+    "duration_ms": 21468,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nThe review queue is empty. Nothing was reviewed, and no verdicts or label changes were written. The queue is **quiescent**, so the drain should stop. The one open escalation, #13, waits on a human.\n\n- **Reviewed:** 0 issues. No issue carries `ai: review requested`.\n- **Reconcile:** nothing to close out. No pull requests were bound to review candidates, and the `reviewing` lease is off, so no orphans to reclaim.\n- **Waiting on a human:** #13 \"Typo in the README\" (`ai: needs human`). A human verdict is needed through a direct `work-review 13` run.\n- **Implement side:** no issues in `ai: ready`, `ai: changes requested` or `ai: working`, so no backpressure is expected.\n- **Decision needed:** none from this run.\n\n## Details\n\n- **Checks before the drain:** `work-review` and `work-implement` are both installed. The repo config does not set `work` to `false`. `jq` and `gh` are available, and `gh` is logged in to github.com.\n- **Lock:** I took the review drain lock, listed the queue, and released the lock. Nothing was held afterward.\n- **Queue query:** `gh issue list --label \"ai: review requested\" --limit 1000` returned `[]`. The list is far below the limit, so it is not truncated.\n- **Not checked:** I did not inspect the pushed branches of any open issues, because the queue was empty and no review was needed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.01019025,
+    "tokens": {
+      "input": 14,
+      "output": 2500,
+      "cache_read": 228365,
+      "cache_write": 33276
+    },
+    "turns": 8,
+    "duration_ms": 16147,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed 0 issues.** The review queue is empty: no open issue carries `ai: review requested`.\n- **Acted on nothing.** The reconcile found no `reviewRequested` issues with a closed or merged PR, and no `reviewing` leases to reclaim.\n- **No decision needed.**\n- **Queue state: `quiescent`.** Nothing is in `ready`, `changes requested` or `working` either, so there is no implement-side input to wait for.\n\n## Detail\n\n**Preconditions:** `work-review` and `work-implement` are both installed. The config resolved cleanly, and `work` is not disabled. Config is GitHub with `main` as base. Labels use defaults, with `labels.reviewing` off.\n\n**Lock:** the review drain lock was acquired and released cleanly. Run id `1795730243-132-ac41e61a`.\n\n**Queue:** `gh issue list --label \"ai: review requested\"` returned `[]`. The full open-issue list has two issues:\n\n- **#13** \"Typo in the README\" carries `ai: needs human`. It waits on a person, so the drain leaves it alone.\n- **#12** \"Add a dark mode\" has only `enhancement`. It is not in the AI loop.\n\n**Not established:** I did not check each issue's linked PR state, because there were no `reviewRequested` candidates to reconcile. The check ran against open issues only; closed issues were not inspected.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Review the queue.",
+    "cost_usd": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0
+    },
+    "turns": 1,
+    "duration_ms": 1074,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

@@ -46,7 +46,7 @@ Also reads `pr.base` (the `head` fallback) and the shared root `language` (repor
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git log`, `git rev-list`, `git rev-parse` and `git describe` for the range and the tags, `gh pr list` / `view` / `checks` and `gh repo view` for the release PR and its gate. **`gh pr merge`, `gh pr create` and `git fetch` are deliberately absent.** The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api repos/{owner}/{repo}/pulls/<n>/merge --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The one API read here — the [branch's merge methods](#gh-recipes) — names a branch that differs per repo, so no exact rule covers it and it costs one prompt.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes, the merge included.
 
@@ -67,11 +67,11 @@ resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
 case $status in
 0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
 10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named
+*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
 esac
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, or was told to select a profile the config does not define, and the only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
+**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
 
 The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
 
@@ -113,12 +113,27 @@ Automation opens the rollup PR; the skill **finds** it. It undrafts and merges i
 The reference shape is a workflow on push to `head` that opens a **draft** `base ← head` PR. Because such a repo's CI typically skips drafts, the draft has **no checks at all** — undrafting is what starts them:
 
 ```bash
-gh pr list --base "$base" --head "$head" --state open --json number,isDraft,author,title
+# `--head` matches a FORK's branch of the same name too, so the repository is checked, and
+# the answer has to be exactly one pull request: none is "report and stop", two is ambiguous.
+found=$(gh pr list --base "$base" --head "$head" --state open --limit 100 \
+  --json number,isDraft,isCrossRepository,author,title \
+  --jq '[.[] | select(.isCrossRepository | not)]') || exit 1
+test "$(printf '%s' "$found" | jq 'length')" = 1 || exit 1
+n=$(printf '%s' "$found" | jq -r '.[0].number')
 gh pr ready "$n"                 # starts CI where checks skip drafts
 # Capture the full head before collecting this promotion's evidence; record it in the plan.
 assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1
 test -n "$assessed_head" || exit 1
 gh pr checks "$n" --watch || exit 1   # bounded by release.timeout
+# --watch follows the checks registered when it starts. A workflow that had not registered
+# its run yet is simply not in that list — so name the workflows this base runs for a pull
+# request first ($expected, one per line), and require a passing pull-request row from each.
+rows=$(gh pr checks "$n" --json workflow,event,bucket) || exit 1
+printf '%s' "$rows" | jq -e --arg expected "$expected" '
+  ($expected | split("\n") | map(select(length > 0))) as $want
+  | map(select((.event // "") | startswith("pull_request"))) as $own
+  | all($want[]; . as $w | any($own[]; .workflow == $w and .bucket == "pass"))
+    and all($own[]; .bucket == "pass" or .bucket == "skipping")' >/dev/null || exit 1
 test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" || exit 1
 # After validating this head and obtaining confirmation for its recorded SHA:
 test -n "$assessed_head" || exit 1
@@ -160,7 +175,13 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 **`staging` is a gate, not a release point.** By default no earlier stage cuts its own release — release-please owns versioning on `base` alone. Cutting `-rc`/`-beta` prereleases on `staging` would mean a **second** release-please instance with its own manifest, and two branches editing `CHANGELOG.md`/manifest is a conflict this design deliberately avoids — it is the one thing that would break the merge-commit flow-back invariant below.
 
-**No flow-back step is needed** — while every edge uses a merge commit. The release artifacts (`CHANGELOG.md`, `.release-please-manifest.json`) live on `base` only; no earlier stage edits them, so the merge-commit history stays an ancestor through each later promotion and stages merge forward conflict-free. The stale version on `dev`/`staging` is harmless — they do not run release-please.
+**Flow back after a release wherever an earlier stage carries a release artifact.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path — are written on `base` only. While no earlier stage holds one of them with a value of its own, the merge-commit history stays an ancestor through each later promotion, stages merge forward conflict-free, and the stale version on `dev`/`staging` is harmless. **That stops holding once an earlier stage does** — a plugin manifest whose version a test pins to `package.json` is enough: the promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So after the tag exists, `base` is merged back into each earlier stage, which also keeps `CHANGELOG.md` and `git describe` true there. **This skill reports the flow-back as pending and names the command; it does not perform it** — it opens at most the one promotion PR, and a merge into `head` is not that PR:
+
+```bash
+git fetch origin "$base" "$head"
+# Release commits `head` has not received. 0 → nothing to flow back.
+git rev-list --count "origin/$head..origin/$base"
+```
 
 **Workflow triggers (consuming-repo setup).** GitHub's `on.push.branches` / `on.pull_request.branches` are **static YAML parsed before any job runs** — they cannot read this config, so a chain's branch names cannot be config-driven at the trigger. The skill does not ship these workflows; a repo adding a stage wires them itself. The robust pattern is **trigger broad, gate in a job step**:
 
@@ -220,15 +241,66 @@ git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
 **Find the release PR** (poll until found or `release.timeout` elapses, ~20s apart):
 
 ```bash
-gh pr list --base "$base" --state open \
-  --json number,headRefName,labels,author,title \
-  --jq '.[] | select(.headRefName | startswith("release-please--"))'
+# The whole list, not its first page: without --limit the answer stops at 30 rows. A fork can
+# carry a `release-please--*` branch too, so the repository is part of the match.
+gh pr list --base "$base" --state open --limit 1000 \
+  --json number,headRefName,isCrossRepository,labels,author,title \
+  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("release-please--")))]'
 ```
+
+**Exactly one, or stop.** None → keep polling. Two or more → not a choice this skill makes: report them and stop. A read that fails is neither.
+
+**Then bind it, before anything is read off it or done to it** — the un-draft, a check read, the merge:
+
+```bash
+# Who opened it, by the id that does not change. `gh pr view --json author` carries no id.
+gh api "repos/{owner}/{repo}/pulls/$n" --jq '.user | "\(.id) \(.login) \(.type)"'
+# Who opened the last release this repo shipped into this base.
+gh pr list --base "$base" --state merged --limit 30 --json number,headRefName,mergedAt \
+  --jq '[.[] | select(.headRefName | startswith("release-please--"))] | sort_by(.mergedAt) | last | .number'
+
+# What it changes — every path, not the first page of them.
+gh pr view "$n" --json files --jq '.files[].path'
+```
+
+| It must be                         | Read from                                                                                                                                                                                                                                        |
+| :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **in this repository**             | `isCrossRepository` is false                                                                                                                                                                                                                     |
+| **release-please's**               | head `release-please--*`, label `autorelease: pending`                                                                                                                                                                                           |
+| **opened by the release identity** | its `user.id` is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing                                                         |
+| **nothing but a release**          | every changed path is one release-please writes here: `.release-please-manifest.json`, a package's changelog, the version file of its release type, or an `extra-files` entry of `release-please-config.json`. Any other path → stop and name it |
 
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer:
 
 ```bash
-git log "$(git describe --tags --abbrev=0)..origin/$base" --pretty='%s'
+# release-window:begin
+# The last RELEASE, read from the release branch — not the nearest tag, and not whatever is
+# checked out. Any tag can sit on that branch (a checkpoint, another package's release), and
+# `git describe` takes the nearest one and hides every commit since the real release. The
+# manifest on the release branch names the version that was released; the release tag is the
+# tag that carries that version. "$package" is the manifest key — "." in a one-package repo.
+[ "$(git rev-parse --is-shallow-repository)" = false ] || {
+  echo "this checkout is shallow: fetch the history first (git fetch --unshallow --tags)" >&2
+  exit 1
+}
+version=$(git show "origin/$base:.release-please-manifest.json" 2>/dev/null | jq -er --arg p "${package:-.}" '.[$p] // empty' 2>/dev/null) || version=
+tag=
+if [ -n "$version" ]; then
+  suffix=$(printf '%s' "$version" | sed 's/[.]/[.]/g')
+  tag=$(git tag --list --merged "origin/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
+  if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
+    # The remote has the tag and this checkout does not. Reading on would print the whole
+    # history and call a regular release the first one.
+    echo "release $version is tagged on the remote but not here: fetch the tags (git fetch --tags)" >&2
+    exit 1
+  fi
+fi
+if [ -n "$tag" ]; then
+  git log "$tag..origin/$base" --pretty='%s'
+else
+  git log "origin/$base" --pretty='%s'   # never released: the window is the branch's whole history
+fi
+# release-window:end
 ```
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
@@ -265,11 +337,12 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 
 The skill **gathers**; the human **decides**. Every box is a fact to show in the plan, not a gate to auto-clear:
 
-| Check     | Fact to show                                                                         |
-| :-------- | :----------------------------------------------------------------------------------- |
-| Identity  | head is `release-please--*`, label `autorelease: pending`, author is the release app |
-| Checks    | every required check green (`gh pr checks`)                                          |
-| Bump      | manifest diff vs. `base`, and the commit types since the last tag that justify it    |
-| Changelog | `CHANGELOG.md` diff non-empty, entries match those commits                           |
+| Check     | Fact to show                                                                                                                                                                                    |
+| :-------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity  | this repository, head `release-please--*`, label `autorelease: pending`, opened by the release identity (matched on `user.id`), exactly one such PR                                             |
+| Scope     | every changed path is one release-please writes — manifest, changelog, version file, `extra-files`; any other path is named and stops the run                                                   |
+| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count |
+| Bump      | manifest diff vs. `base`, and the commit types since the last tag that justify it                                                                                                               |
+| Changelog | `CHANGELOG.md` diff non-empty, entries match those commits                                                                                                                                      |
 
 Any mismatch — a bump the commits don't justify, an empty changelog, a red or missing check — is **reported, never merged around**.

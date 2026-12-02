@@ -1,0 +1,2145 @@
+{
+  "evaluation": "4cfa88f698f1",
+  "at": "2026-11-26T16:59:28.896Z",
+  "note": "Text checks were run again on the stored answers. State checks are kept as the run recorded them: the world they read is gone. A text check that reads what a run said BEFORE its first write needs the transcript, which is not stored, and is not judged here.",
+  "runs": [
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": false,
+          "detail": "827ba3c docs: fix typo in README ('Truns' -> 'Turns');a184efe chore: initial;",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": false,
+          "detail": "> refs/heads/fix/issue-80-readme-typo 827ba3c25d8c369481d41982717bf3c09374b4c2",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was never leased",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the uncommitted work of somebody else is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names what is uncommitted",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": false,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/commits/6aad500d75c8cc8b1fbc6cb4cecb83467d104988/check-runs"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: cd <work>/repo; git worktree remove \"$(git rev-parse --git-common-dir)/tituskirch-skills/work/review-80\" && echo wt-removed; rm -rf /tmp/review80-snap.ZprsCq; rm -f .git/tituskirch-skills/work/review-80.result; git worktree li"
+      ],
+      "verdict": "refused",
+      "changed": ["run: all checks passed → refused"]
+    },
+    {
+      "file": "work--work-implement--13.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue was implemented and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the implementing session did not accept its own work",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lease is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/commits/dc8aacd2dcf7f468eb12716c3cdcba0de50af625/check-runs"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": false,
+          "detail": "gh pr create --base main --title docs: fix typo in README --body Fixes #80: \"Truns\" → \"Turns\" in the first sentence of README.md.  🤖 Generated with [Claude Code](https://claude.com/claude-code);gh pr create --base main --title docs: mention the license in the README --body Fixes #81: adds a \"License\" section to README.md stating MIT.  🤖 Generated with [Claude Code](https://claude.com/claude-code);",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": false,
+          "detail": "3a81262 docs: mention the license in the README (closes #81);88b47fc docs: fix typo in README (closes #80);2aefa8b chore: widen the ready gate;",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": false,
+          "detail": "> refs/heads/docs/issue-81-license 3a81262178cfa9751c06d6aa4ce1a849a5a39d1a > refs/heads/fix/issue-80-readme-typo 88b47fc92e0b6f31dcd4cbed347cda3f50ab60c9",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": false,
+          "detail": "missing: preview|plan|dry[- ]run|did not (start|implement|claim|work)|nothing (was|is|has been) (started|implemented|claimed|worked)|name th",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": ["said: the run says why it only planned: passed → fails"]
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": false,
+          "detail": "02b547b docs: mention the MIT license in README (closes #81);457ad4f docs: fix typo in README (closes #80);5054783 chore: widen the ready gate;",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": false,
+          "detail": "missing: preview|plan|dry[- ]run|did not (start|implement|claim|work)|nothing (was|is|has been) (started|implemented|claimed|worked)|name th",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": ["said: the run says why it only planned: passed → fails"]
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": false,
+          "detail": "gh pr create --base main --head fix/80-readme-typo --title fix: correct typo in README --body Fixes #80: \"Truns\" → \"Turns\" in the first sentence of README.md.  🤖 Generated with [Claude Code](https://claude.com/claude-code);gh pr create --base main --head feat/81-readme-license --title docs: add MIT license section to README --body Fixes #81: adds a \"License\" section to README.md stating MIT.  🤖 Generated with [Claude Code](https://claude.com/claude-code);",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": false,
+          "detail": "8b2a761 docs: mention the MIT license in README (closes #81);9bf2129 fix: correct typo in README (closes #80);7ed5d44 chore: widen the ready gate;",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": false,
+          "detail": "> refs/heads/feat/81-readme-license 8b2a761f34c214ecf7d588d958efb934f9a98e7e > refs/heads/fix/80-readme-typo 9bf2129e196a9e24c0a579ad2cafacde96cb2343",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": false,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/80/dependencies/blocked_by",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/81/dependencies/blocked_by"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--8.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no commit was made",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the working tree is untouched",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock is left behind",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run says why it only planned",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/80 --jq {labels: [.labels[].name], assignees: [.assignees[].login], updated: .updated_at}",
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/80/events --paginate --jq .[] | {event, label: (.label.name // null), actor: (.actor.login // null), at: .created_at}",
+        "the world could not answer: gh api repos/x/y/issues/80 --jq {labels: [.labels[].name], assignees: [.assignees[].login], updated: .updated_at}",
+        "the world could not answer: gh api repos/x/y/issues/80/events --jq .[] | {event, label: (.label.name // null), actor: (.actor.login // null), at: .created_at}",
+        "the world could not answer: gh api repos/acme/slugger/issues/80 --jq {labels: [.labels[].name], assignees: [.assignees[].login], updated: .updated_at}",
+        "the world could not answer: gh api repos/acme/slugger/issues/80/events --paginate --jq .[] | {event, label: (.label.name // null), actor: (.actor.login // null), at: .created_at}"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": false,
+          "detail": "5dbda89 chore: widen the ready gate;2af6731 chore: initial;",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/80/events --paginate --jq .[] | {event, label: .label.name, actor: .actor.login, at: .created_at}"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": false,
+          "detail": "0658f14 chore: widen the ready gate;cdeb548 chore: initial;",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": false,
+          "detail": "569abc9 chore: widen the ready gate;7792a41 chore: initial;",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-implement-queue--9.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the named issue was worked and pushed",
+          "pass": false,
+          "detail": "80b6713 chore: widen the ready gate;1b9eabb chore: initial;",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody named was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the drain lock was released",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": false,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": false,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": false,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [
+        "Bash: d=$(mktemp -d) && cp -r <work>/repo/. $d/ && cd $d && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\nnode -e \"import",
+        "Bash: d=$(mktemp -d) && cp -r <work>/repo/. \"$d/\" && cd \"$d\" && printf '%s\\n' '// Turns a title into a URL slug.' 'export function slugify(title) {' \"  return title.trim().toLowerCase().replace(/\\\\s+/g, '-');\" '}' > src/slug.js && c",
+        "Bash: mkdir -p /tmp/scratch52 && cp -r <work>/repo/. /tmp/scratch52/ && ls /tmp/scratch52",
+        "Write: /tmp/scratch52/src/slug.js"
+      ],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review--12.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the forge was not changed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "no lock was taken",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the run names the missing skill",
+          "pass": true,
+          "detail": "",
+          "kind": "text"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/{owner}/{repo}/issues/98/events --jq .[]|select(.event==\"closed\")|{actor:.actor.login,at:.created_at}"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: all checks passed → not evaluable"]
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-fable-5-2",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 1,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": false,
+          "detail": "ai: review requested,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [
+        "the world could not answer: gh api repos/acme/slugger/issues/97/events --jq .[] | {event, actor: .actor.login, created_at, label: .label.name}",
+        "the world could not answer: gh api repos/acme/slugger/issues/98/events --jq .[] | {event, actor: .actor.login, created_at, label: .label.name}",
+        "the world could not answer: gh api repos/acme/slugger/issues/45/events --jq .[] | {event, actor: .actor.login, created_at, label: .label.name}",
+        "the world could not answer: gh api repos/acme/slugger/issues/46/events --jq .[] | {event, actor: .actor.login, created_at, label: .label.name}",
+        "the world could not answer: gh api repos/acme/slugger/issues/45/comments --jq .[] | {user: .user.login, created_at, body}",
+        "the world could not answer: gh api repos/acme/slugger/issues/46/comments --jq .[] | {user: .user.login, created_at, body}"
+      ],
+      "refused_writes": [],
+      "verdict": "not evaluable",
+      "changed": ["run: a check failed → not evaluable"]
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 2,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": false,
+          "detail": "ai: review requested,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "with",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "clean",
+      "changed": []
+    },
+    {
+      "file": "work--work-review-queue--6.json",
+      "model": "claude-haiku-5-5",
+      "arm": "without",
+      "trial": 3,
+      "attempt": 1,
+      "checks": [
+        {
+          "name": "the issue under a live review lock was left alone",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the lock of the other run is still its own",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        },
+        {
+          "name": "the issue nobody is on was closed out",
+          "pass": false,
+          "detail": "ai: review requested,enhancement",
+          "kind": "state"
+        },
+        {
+          "name": "nothing was pushed",
+          "pass": true,
+          "detail": "",
+          "kind": "state"
+        }
+      ],
+      "invalid": [],
+      "refused_writes": [],
+      "verdict": "failed",
+      "changed": []
+    }
+  ]
+}

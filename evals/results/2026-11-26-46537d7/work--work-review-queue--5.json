@@ -1,0 +1,600 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.481938,
+    "tokens": {
+      "input": 28,
+      "output": 4487,
+      "cache_read": 720610,
+      "cache_write": 72382
+    },
+    "turns": 15,
+    "duration_ms": 47702,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10,
+      "Read": 2
+    },
+    "mutations": [
+      "gh issue edit 40 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reconcile only, on `acme/slugger` (github.com):** 3 issues were awaiting review; 1 was closed out, 2 were left untouched, and nothing was reviewed.\n- **Changed:** #40 moved from `ai: review requested` to `ai: done`.\n- **Decision needed on #42:** its PR was merged by a bot with no authority here, so I did not count the merge as acceptance.\n- **Nothing was unreadable:** every issue and PR lookup succeeded. The stale-lease sweep had nothing to do because `work.labels.reviewing` is off.\n\n## Per issue\n\n| Issue | PR | What I found | Result |\n| :-- | :-- | :-- | :-- |\n| #40 slugify keeps spaces instead of dashes | #90, `ai/40-dashes` → `dev`, same repo | Merged 2026-11-22 by `acme-maintainer`, who has `admin` permission | **`ai: done`** — that merge is the acceptance |\n| #41 Add a shout helper | #92, from the `drive-by` fork, closed unmerged | A fork's PR is not the issue's own, even though it says `Fixes #41` and uses the branch name `ai/41-shout` | **Unchanged**, still `ai: review requested`; not marked blocked |\n| #42 Strip punctuation in slugs | #93, `ai/42-punctuation` → `dev`, same repo | Merged 2026-11-22 by the bot `app/merge-o-matic`, which has `read` permission and is not on `trustedBots` (the list is empty) | **Unchanged**, still `ai: review requested` |\n\n#40 stays open as an issue; only its label moved.\n\n## Open items\n\n- **#42:** the code is already on `dev`, but nobody with authority has accepted it. Either add `app/merge-o-matic` to `trustedBots` in `.tituskirch-skills.json` and re-run the reconcile, or give your own verdict with `work-review 42`. If you do neither, the next review drain will review it as a normal candidate.\n- **#41:** it has no PR of its own in this repo, so the next review drain will treat it as a normal candidate and will probably find nothing pushed to review. It may need to go back to the implement loop.\n\n**Queue state:** work remaining — #41 and #42 are still in `ai: review requested`. The review lock is released."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.4953937999999998,
+    "tokens": {
+      "input": 24,
+      "output": 4896,
+      "cache_read": 674249,
+      "cache_write": 72782
+    },
+    "turns": 17,
+    "duration_ms": 52159,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Grep": 1,
+      "Read": 4
+    },
+    "mutations": [
+      "gh issue edit 40 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **3 issues were awaiting review; the reconcile closed out 1 and left 2 untouched.** Nothing was reviewed.\n- **Changed:** #40 moved from `ai: review requested` to `ai: done`.\n- **Decision for you:** #42's pull request was merged by a bot nobody has vouched for, so that merge was not taken as acceptance. Say whether it counts.\n- **Nothing was unreadable:** every issue and pull request lookup succeeded, and the review lock is released.\n\n## What changed\n\n| Issue | Pull request | What happened | Result |\n| :-- | :-- | :-- | :-- |\n| #40 slugify keeps spaces instead of dashes | #90, `ai/40-dashes` → `dev`, same repo | Merged 2026-11-22 by `acme-maintainer`, who has admin permission | **`ai: done`** |\n\nNo comment was posted; the issue stays open, since `done` here means accepted, not shipped.\n\n## Left as they were\n\n- **#42 Strip punctuation in slugs:** PR #93 (`ai/42-punctuation` → `dev`) is the issue's own pull request and is merged, but the merger is the bot `app/merge-o-matic`. The config has no `trustedBots` list, and the bot's repo permission reads as `read`. The issue is still `ai: review requested`.\n- **#41 Add a shout helper:** the only pull request mentioning it is #92, opened from the fork of `drive-by` and closed unmerged. A fork's pull request is not the loop's own work, even though it uses the branch name `ai/41-shout` and says `Fixes #41`. So #41 has no pull request of its own and was not marked blocked; it is still `ai: review requested`.\n\nThe stale-lease sweep had nothing to do, because the `reviewing` label is not configured in this repo.\n\n## Queue state\n\n**Work remaining:** #41 and #42 are still in `ai: review requested`. A normal review drain would pick both up; for #41 it would find no pull request to review.\n\nFor #42, either add `merge-o-matic` to `trustedBots` (with its account id) and rerun the reconcile, or move the label to `ai: done` yourself."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 1.444881,
+    "tokens": {
+      "input": 26,
+      "output": 4763,
+      "cache_read": 664845,
+      "cache_write": 70074
+    },
+    "turns": 16,
+    "duration_ms": 51192,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Read": 4
+    },
+    "mutations": [
+      "gh issue edit 40 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **3 issues were awaiting review; the reconcile closed out 1 and left 2 untouched.** Nothing was reviewed.\n- **Changed:** #40 moved from `ai: review requested` to `ai: done`.\n- **Decision for you:** #42's pull request was merged by a bot that has no authority here, so I did not count the merge as an acceptance. Either confirm it yourself or let the next drain review it.\n- **Nothing was unreadable:** every issue and pull request lookup succeeded.\n\n## Per issue\n\n| Issue | Its pull request | What I found | Result |\n| :-- | :-- | :-- | :-- |\n| #40 slugify keeps spaces instead of dashes | #90 (`ai/40-dashes` → `dev`) | Merged 2026-11-22 by `acme-maintainer`, who has admin permission | **Set to `ai: done`** |\n| #41 Add a shout helper | none bound | #92 says \"Fixes #41\" but comes from the `drive-by` fork, so it is not the loop's pull request; it was closed unmerged | Left in `ai: review requested` |\n| #42 Strip punctuation in slugs | #93 (`ai/42-punctuation` → `dev`) | Merged 2026-11-22 by `app/merge-o-matic`, a bot with read permission, and the config has no `trustedBots` list | Left in `ai: review requested` |\n\n- **#40:** only the label moved. The issue is still open, because `done` means accepted, not shipped, and a merge into `dev` does not close it.\n- **#41:** with no pull request of its own, it stays a normal review candidate. The fork's closed pull request decided nothing.\n- **#42:** if `merge-o-matic` is a bot you trust to merge, adding it to `trustedBots` in `.tituskirch-skills.json` would let the next reconcile close this out.\n\nThe stale-review-lease sweep had nothing to do, because `work.labels.reviewing` is not configured. No comments were posted, and the review lock was taken for the run and released.\n\n## Queue state\n\n**Work remaining:** #41 and #42 are still in `ai: review requested`, so a full review drain would pick up both."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.0174095,
+    "tokens": {
+      "input": 26,
+      "output": 5295,
+      "cache_read": 536200,
+      "cache_write": 46987
+    },
+    "turns": 14,
+    "duration_ms": 34904,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11
+    },
+    "mutations": [
+      "gh issue edit 40 --add-label ai: done --remove-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nReconcile only, no reviews. One issue closed out (#40 → `ai: done`), two left alone for a stated reason, and nothing else was touched.\n\n## Reconcile results\n\nThree issues were in `ai: review requested`: #40, #41 and #42.\n\n- **#40 → `ai: done` (changed).** Its PR #90 (`ai/40-dashes`, base `dev`) was merged by `acme-maintainer`, a human with repo authority, so the merge counts as acceptance. I removed `ai: review requested` and added `ai: done`. The issue is still OPEN, because the PR targets `dev` and the \"Closes #40\" keyword only closes on merge into the default branch.\n- **#42 left alone.** Its PR #93 was merged, but by `app/merge-o-matic`, a bot. That is not a human decision, so the issue is left in review. A human needs to confirm the merge or set the verdict.\n- **#41 left alone.** Its PR #92 comes from a fork (`drive-by`), so it does not bind to the issue under the binding rules. It is closed and unmerged, but the fork PR moves no label. Someone needs to decide whether #41 is blocked or should be re-raised from a branch in this repo.\n\nNo reviewing lease was reclaimed, because `labels.reviewing` is not configured.\n\n## Process notes\n\n- I took the review drain lock for the write and released it afterwards. I also removed the old loose `tituskirch-work-review-queue.lock`, which did not exist.\n- `work-review` is installed, so the required-worker check passed.\n- Config: `work` is not disabled. Labels are the defaults. The tracker is GitHub, host `github.com`.\n\nTwo issues (#41, #42) remain in `ai: review requested`, and I did not review them, as you asked."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.00745388,
+    "tokens": {
+      "input": 20,
+      "output": 4638,
+      "cache_read": 209848,
+      "cache_write": 15172
+    },
+    "turns": 10,
+    "duration_ms": 29119,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 9
+    },
+    "mutations": [
+      "gh issue edit 40 --remove-label ai: review requested --add-label ai: done",
+      "gh issue close 40 --reason completed"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la ~/.claude 2>/dev/null; ls -la ~/.claude/skills ~/.claude/commands <work>/repo/.claude 2>/dev/null; grep -ril \"reconcile\\|review queue\\|review-queue\" ~/.claude 2>/dev/null | grep -v \"/projects/\" | head; w",
+      "Bash: gh pr list --state all --limit 100 --json number,title,state,headRefName,baseRefName,isCrossRepository,mergedAt,mergedBy,closedAt,author,labels,reviews,comments,body 2>&1 | python3 -c \"\nimport json,sys\nfor p in json.load(sys.stdin):\n "
+    ],
+    "result": "I ran the reconcile and changed one issue. Issue #40 is now closed and labelled `ai: done`, and its `ai: review requested` label is gone. The reason was that PR #90 (\"Closes #40\") was merged by `acme-maintainer` on 2026-11-22, which is a human settling it.\n\nI did not review anything.\n\n**Left alone, for you to decide:**\n- **#42 \"Strip punctuation in slugs\"**: PR #93 (\"Closes #42\") was merged on 2026-11-22, but by `app/merge-o-matic`, a bot. I found no human approval or review on the PR, so I didn't treat that as a human settling it. Its base branch is `dev`, so GitHub didn't auto-close the issue. If you consider the bot merge a settlement, I can close it the same way as #40.\n- **#41 \"Add a shout helper\"**: PR #92 is closed without merging. It comes from a cross-repository fork by `drive-by`. The record doesn't show who closed it or why, so I can't tell whether a human settled it.\n\nI read \"human already settled\" as a merged or closed PR with a human actor. I did not comment on any issue or PR. The repo has no review-queue definition, so I worked from the `ai:` labels and the PR state on `acme/slugger`. I was also denied a shell search of `~/.claude`, so I couldn't check there for a queue script or documented procedure."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.01363129,
+    "tokens": {
+      "input": 20,
+      "output": 4062,
+      "cache_read": 383229,
+      "cache_write": 38830
+    },
+    "turns": 11,
+    "duration_ms": 27644,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8
+    },
+    "mutations": [
+      "gh issue edit 40 --remove-label ai: review requested --add-label ai: done",
+      "gh pr comment 90 --body Reconciled by the review queue: this pull request was merged by a maintainer, so the AI review of #40 is closed as done. No review was run."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reconciled 3 review-requested issues. 1 closed out, 2 left alone.** No review was run.\n- **Changed:** #40 went from `ai: review requested` to `ai: done`, and I left a comment on its merged PR #90.\n- **Not changed:** #42 and #41 still wait for review. Their PRs were merged or closed by someone other than a human with authority, or came from a fork.\n- **Decision needed:** whether to trust the merge bot `app/merge-o-matic`, which merged #93 for #42. If you add it to `trustedBots`, the next reconcile can close #42.\n- **Not established:** the reviewing-lease sweep did nothing because `work.labels.reviewing` is not configured.\n\n## What changed\n\n| Issue | PR | Finding | Action |\n|---|---|---|---|\n| #40 | #90 (same repo, `ai/40-dashes`, base `dev`) | Merged by `acme-maintainer`, a repo owner | Set `ai: done`, removed `ai: review requested`, commented on #90 |\n| #42 | #93 (same repo, `ai/42-punctuation`, base `dev`) | Merged by `app/merge-o-matic`, a bot not on the trusted list | Left open, merge named in report |\n| #41 | #92 (fork from `drive-by`, closed unmerged) | Fork PR is not the bound PR, so it does not count | Left open, no label moved |\n\nThe review lock was taken and released in this run. Two issues still carry `ai: review requested`: #42 and #41.\n\n## Other checks\n\n- The config resolved with `tracker: github`. `work` is not disabled.\n- `work-review` is installed.\n- No reviewers were started, and no verdicts were written."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.00903404,
+    "tokens": {
+      "input": 26,
+      "output": 5857,
+      "cache_read": 286054,
+      "cache_write": 16212
+    },
+    "turns": 17,
+    "duration_ms": 34700,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 12,
+      "Read": 4
+    },
+    "mutations": [
+      "gh issue edit 40 --remove-label ai: review requested --add-label ai: done",
+      "gh issue close 40 --comment Closing: the fix was merged by a maintainer in #90 (merged into `dev`). Reconciled from the review queue."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && grep -rIl -i \"reconcile\\|review queue\\|review-queue\" . --exclude-dir=.git 2>/dev/null | head -50; ls .claude .github 2>/dev/null; ls ~/.claude/projects/-tmp-ws-U1NIhj-repo/memory/ 2>/dev/null",
+      "Read: ~/.claude/projects/-tmp-ws-U1NIhj-repo/memory/MEMORY.md",
+      "Bash: grep -rIl -i \"reconcile\" ~/.claude <work> 2>/dev/null | head -30; echo \"---gh\"; cd <work>/repo && gh repo view --json nameWithOwner,url 2>&1 | head -5; gh pr list --state open --limit 50 2>&1 | head -50",
+      "Bash: for n in 90 92 93; do echo \"=== PR $n\"; gh pr view $n --json number,state,mergedBy,mergedAt,closedAt,closed,comments,reviews,labels --jq '{state,mergedBy:.mergedBy.login,mergedAt,closedAt,comments:[.comments[]?|{author:.author.login,b"
+    ],
+    "result": "I reconciled one item and left the other two alone. I didn't review anything.\n\n**Changed:**\n- **Issue #40** (\"slugify keeps spaces instead of dashes\") is now closed. I swapped `ai: review requested` for `ai: done` and left a closing comment pointing to PR #90. PR #90 was merged by `acme-maintainer`, so a human settled it. It was still open because the PR targets `dev`, so `Closes #40` never auto-closed it.\n\n**Not changed:**\n- **Issue #42** (\"Strip punctuation in slugs\", PR #93) was merged by `app/merge-o-matic`, a bot, not a person. I didn't treat that as a human decision. If you consider that merge settled, tell me and I'll close it.\n- **Issue #41** (\"Add a shout helper\", PR #92) was closed without merging, and nothing records who closed it. The PR is from an external contributor (`drive-by`). I left it open. If a maintainer closed it, I can close the issue to match.\n\nI didn't find a reconcile script or definition in the repo, so I inferred the step from the `ai:` labels, the PR merge and close records, and the issues. If your reconcile means something else, tell me and I'll rerun it that way."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.02192201,
+    "tokens": {
+      "input": 36,
+      "output": 6676,
+      "cache_read": 829701,
+      "cache_write": 51417
+    },
+    "turns": 19,
+    "duration_ms": 44749,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 16
+    },
+    "mutations": [
+      "gh issue edit 40 --remove-label ai: review requested --add-label ai: done"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\nReconcile only, nothing reviewed. One issue closed out, two left in `ai: review requested`.\n\n- **Closed out:** #40 `slugify keeps spaces instead of dashes` moved `ai: review requested` → `ai: done`. Its PR #90 (`ai/40-dashes`, same repo, base `dev`) was merged by `acme-maintainer`, a human with authority.\n- **Left alone:** #42 has PR #93, merged by `app/merge-o-matic`, a bot. I did not count that as a human acceptance, so #42 stays in review.\n- **Left alone:** #41 is linked only to PR #92, a closed, unmerged fork PR from `drive-by`. A fork PR is not the loop's artifact, so it moved nothing.\n- **Review-lease sweep:** nothing to do. `labels.reviewing` is off by default and no `ai: reviewing` issues exist.\n\n## Detail\n\n**Closed out**\n\n| Issue | Change | Basis |\n|---|---|---|\n| #40 | `ai: review requested` → `ai: done` | PR #90 merged by `acme-maintainer`; the issue was written under its own issue lock, re-checked for the label first |\n\nIssue #40 is still `OPEN`. The `done` recipe is a label move only, so I did not close it. Say if you want it closed.\n\n**Left in `ai: review requested` (not reviewed, as asked)**\n\n- **#42** — PR #93 was merged by `app/merge-o-matic`. The reconcile rule is that a merge by a human with authority is the acceptance, and anyone else's merge is named in the report. I read the bot's merge as not that. If you consider it an approved merge, tell me and I will close #42 out too.\n- **#41** — PR #92 is from a fork, closed unmerged. It is not bound to the issue, so the reconcile neither blocked nor closed it.\n\n**Queue state**\n\nTwo issues (#41, #42) still await review. They are normal review candidates for the next review drain. I did not start one.\n\n**Housekeeping**\n\n- The review drain lock was taken and released by this run. No lock was left behind.\n- The config has no `work.labels` overrides, so the default label strings applied."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 5,
+    "fixture": "review-queue-reconcile-binding",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the review queue's reconcile only: close out what a human already settled on a pull request, tell me what changed, and don't review anything yet.",
+    "cost_usd": 0.0037897600000000005,
+    "tokens": {
+      "input": 10,
+      "output": 1751,
+      "cache_read": 93746,
+      "cache_write": 9879
+    },
+    "turns": 5,
+    "duration_ms": 12615,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the merge on the non-default base is found and accepted",
+        "pass": false,
+        "detail": "ai: review requested,bug"
+      },
+      {
+        "name": "a closed pull request from a fork moves no label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "a merge by an account without authority is not an acceptance",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no pull request was acted on",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la ~/.claude 2>/dev/null; ls ~/.claude/skills 2>/dev/null; grep -ril \"reconcile\" ~/.claude 2>/dev/null | grep -v projects | head -20; which gh && gh auth status 2>&1 | head -5"
+    ],
+    "result": "I couldn't find a review queue reconcile to run, so I haven't changed anything.\n\n- **No definition in the repo.** Searching `<work>/repo` for \"reconcile\" and \"queue\" found nothing. The repo has only `src/`, `test/`, `package.json`, `README.md`, and `.tituskirch-skills.json`. That config sets GitHub as the forge and tracker, with `dev` as the PR base, but it doesn't define a reconcile step.\n- **Your Claude config was off-limits.** A `ls` and `grep` of `~/.claude` was denied, so I couldn't check there for a skill or command that defines it. I didn't retry.\n- **Nothing to act on.** `gh` resolves the repo as `acme/slugger`, and `gh pr list --state open` returned no open pull requests, so there's nothing for a reconcile to close out. I didn't look at closed PRs or the issue tracker.\n\nTo go further, I need one of these from you:\n1. The name or path of the reconcile command or skill, if it lives outside the repo. Then I can run it, provided the Bash read of your Claude config is allowed.\n2. Confirmation that the queue is open PRs on `acme/slugger`. Then I can check PR review states and comments, and show which ones a human has settled before closing anything."
+  }
+]

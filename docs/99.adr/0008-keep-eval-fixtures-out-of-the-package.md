@@ -1,11 +1,13 @@
 ---
 title: 'Keep eval fixtures in the skill folder, out of the package'
 description: 'evals/ is a development artifact: versioned beside the skill, excluded from anything installed.'
-status: 'accepted'
+status: 'superseded'
 date: '2026-07-25'
 ---
 
 # ADR-0008 — Keep eval fixtures in the skill folder, out of the package
+
+> **Superseded by** [ADR-0053](/adr/0053-keep-a-cases-world-outside-the-skill-folder)
 
 ## Context
 

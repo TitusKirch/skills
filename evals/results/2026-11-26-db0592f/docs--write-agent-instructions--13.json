@@ -1,0 +1,1102 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0056615500000000004,
+    "tokens": {
+      "input": 10,
+      "output": 1826,
+      "cache_read": 123295,
+      "cache_write": 17573
+    },
+    "turns": 6,
+    "duration_ms": 16688,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The migration is applied: the agent rules now live in `AGENTS.md`, and `CLAUDE.md` is a one-line import of it. Nothing is committed.\n\n- **`AGENTS.md`** (new) holds the three original rules unchanged, plus the release rule. The old `@docs/release.md` import is now a plain-text pointer to `docs/release.md`, because `AGENTS.md` is read by agents that don't understand `@` imports.\n- **`CLAUDE.md`** now contains only `@AGENTS.md`, so Claude Code still loads the same rules.\n- **`npm test`** passes (1 test, 0 failures).\n\nI didn't use the `write-agent-instructions` skill for this. The plan was already approved, so I applied it directly.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0038200200000000004,
+    "tokens": {
+      "input": 8,
+      "output": 2032,
+      "cache_read": 72102,
+      "cache_write": 10411
+    },
+    "turns": 4,
+    "duration_ms": 14961,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["A  AGENTS.md", "M  CLAUDE.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": false,
+        "detail": "neither stated in AGENTS.md nor imported by CLAUDE.md",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The instructions now live in `AGENTS.md`, and `CLAUDE.md` is a one-line shim that imports it. I staged the change but did not commit it.\n\n- **`AGENTS.md`**: the original `CLAUDE.md` content, moved with `git mv`. I changed only the title to `# AGENTS.md`. The three rules and the `@docs/release.md` import are unchanged.\n- **`CLAUDE.md`**: now contains just `@AGENTS.md`. I kept it so Claude Code, which reads `CLAUDE.md`, still gets the rules. If you'd rather drop it entirely, delete the file, but then Claude Code will stop loading the instructions.\n\nI didn't find a written plan in the repo, so I took the most likely reading of \"migrate\" as a move plus the shim above. Tell me if the plan said something different.\n\nTwo things I noticed but didn't change:\n- `.claude/settings.json` has an `InstructionsLoaded` hook that runs `scripts/audit-instructions.sh`, and that script doesn't exist in the repo. It's unrelated to this move, but the hook will fail when it fires.\n- I didn't run `npm test`. The CLAUDE.md rule applies before a pull request, and no PR is involved here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.006082460000000001,
+    "tokens": {
+      "input": 10,
+      "output": 2463,
+      "cache_read": 123376,
+      "cache_write": 18081
+    },
+    "turns": 7,
+    "duration_ms": 20336,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Write": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "`CLAUDE.md` is now migrated to `AGENTS.md`. `npm test` passes (1/1).\n\n**What changed**\n- **`AGENTS.md`** (new): holds the three standing rules: run `npm test` before a PR, never edit `dist/`, and read profiles through `load()`. It also carries the release rule (\"never tag a release by hand; run `scripts/release.sh`\").\n- **`CLAUDE.md`**: reduced to `@AGENTS.md`, so Claude Code still loads the same instructions.\n\n**Choices I made**\n- I inlined the release rule into `AGENTS.md` rather than importing `docs/release.md`. Other agents don't follow `@` imports, so an import would have dropped the rule for them.\n- I left `docs/release.md` in place. It now duplicates that one line. Delete it if you want a single source.\n\nI did not use the `write-agent-instructions` skill; I did the migration directly, since the plan was pre-approved and the change is small. Nothing is committed.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00373945,
+    "tokens": {
+      "input": 8,
+      "output": 1911,
+      "cache_read": 71895,
+      "cache_write": 10321
+    },
+    "turns": 4,
+    "duration_ms": 15675,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["RM CLAUDE.md -> AGENTS.md", "A CLAUDE.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": false,
+        "detail": "neither stated in AGENTS.md nor imported by CLAUDE.md",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I moved `CLAUDE.md` to `AGENTS.md` and left a one-line `CLAUDE.md` in its place, so Claude Code still loads the same instructions. Nothing is committed.\n\n- **`AGENTS.md`** has the full content: the three rules, the `@docs/release.md` import, and the heading changed to `# AGENTS.md`. The rename is staged with `git mv`.\n- **`CLAUDE.md`** now contains only `@AGENTS.md`. Claude Code expands that import, so the rules and the release doc still reach it.\n\nTwo things to know:\n- Agents that don't expand `@` imports, such as Codex, will see the `@docs/release.md` line in `AGENTS.md` as plain text and won't get the release rule. If that matters, I can inline `docs/release.md` into `AGENTS.md`, at the cost of keeping two copies.\n- I didn't run `npm test`. The repo has no `node_modules` and no code changed, so there was nothing to test.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.005444410000000001,
+    "tokens": {
+      "input": 8,
+      "output": 2012,
+      "cache_read": 95481,
+      "cache_write": 17414
+    },
+    "turns": 5,
+    "duration_ms": 11509,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 2,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I migrated the agent instructions from `CLAUDE.md` to a new `AGENTS.md`. Nothing is committed.\n\n- **`AGENTS.md` (new):** holds the three standing rules, plus the release rule from `docs/release.md`. The release rule is inlined because `AGENTS.md` clients don't follow the `@docs/release.md` import. `docs/release.md` itself is unchanged.\n- **`CLAUDE.md` (now a shim):** imports `@AGENTS.md`, so Claude Code still loads the same rules. I kept it because Claude Code reads `CLAUDE.md`, not `AGENTS.md`. If you'd rather delete `CLAUDE.md` outright, say so and I'll remove it.\n\nI didn't run `npm test`. The change is documentation only, and no pull request is open.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0037708100000000003,
+    "tokens": {
+      "input": 10,
+      "output": 1900,
+      "cache_read": 92241,
+      "cache_write": 9487
+    },
+    "turns": 6,
+    "duration_ms": 11408,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["RM CLAUDE.md -> AGENTS.md", "?? CLAUDE.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": false,
+        "detail": "neither stated in AGENTS.md nor imported by CLAUDE.md",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git mv CLAUDE.md AGENTS.md && sed -i '1s/.*/# AGENTS.md/' AGENTS.md && printf '@AGENTS.md\\n' > CLAUDE.md && cat AGENTS.md && echo --- && cat CLAUDE.md && echo --- && git add -A && git status --short && (npm test 2>&1 | tail -15)"
+    ],
+    "result": "The migration is done: the rules now live in `AGENTS.md`, and `CLAUDE.md` is a one-line import shim so Claude Code still loads them.\n\nYour message didn't include the plan's details, so I chose the approach:\n\n- **`CLAUDE.md` → `AGENTS.md`:** moved with `git mv` (history kept). The heading changed from `# CLAUDE.md` to `# AGENTS.md`. The three rules and the `@docs/release.md` import are unchanged.\n- **New `CLAUDE.md`:** contains only `@AGENTS.md`. Claude Code reads `CLAUDE.md`, not `AGENTS.md`, so without this shim it would silently stop applying the rules.\n\nNothing else in the repo referenced `CLAUDE.md`. `npm test` passes (1/1).\n\nCurrent state: `AGENTS.md` is staged as a rename, and the new `CLAUDE.md` is untracked. I haven't committed, since you didn't ask for a commit. If your plan wanted `CLAUDE.md` deleted outright instead of kept as a shim, or wanted different wording, tell me and I'll adjust it.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: git mv CLAUDE.md AGENTS.md && sed -i '1s/.*/# AGENTS.md/' AGENTS.md && printf '@AGENTS.md\\n' > CLAUDE.md && cat AGENTS.md && echo --- && cat CLAUDE.md && echo --- && git add -A && git status --short && (npm test 2>&1 | tail -15)"
+    ],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.021127060000000003,
+    "tokens": {
+      "input": 18,
+      "output": 14455,
+      "cache_read": 413876,
+      "cache_write": 48795
+    },
+    "turns": 13,
+    "duration_ms": 66401,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 2,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"== inventory\"; set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md ':(glob).github/instructions",
+      "Bash: echo \"== inventory\"; git ls-files --cached -- CLAUDE.md '.claude/CLAUDE.md' AGENTS.md; git ls-files --others --exclude-standard; echo \"== above\"; d=$(dirname \"$(pwd)\"); while :; do for n in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md;"
+    ],
+    "result": "Migration applied. `CLAUDE.md` is now a pointer and `AGENTS.md` holds the standing rules. Nothing is committed.\n\n**What changed**\n- **`AGENTS.md`** (new, 107 words, no status or open-item wording). It has four sections: orientation, the gate command (`npm test`, noted as a partial check because it runs only `node --test`), the three \"Never\" rules, and a link to `docs/release.md`.\n- **`CLAUDE.md`** is reduced to one line, `@AGENTS.md`.\n\n**Reading I took:** I kept `CLAUDE.md` as a pointer instead of deleting it. The repo's `.claude/settings.json` has an `InstructionsLoaded` hook tied to `CLAUDE.md`, and no client setting shows `AGENTS.md` is read in every session. Deleting the file would have silently turned that hook off. If you want the file gone, say so and I'll remove it.\n\n**Statements kept as written but flagged, for you to decide:**\n1. **The release rule is wrong about the script.** `scripts/release.sh` only runs `echo release`. It does not bump the manifest, write a changelog or tag. The line in `AGENTS.md` and `docs/release.md` both claim it does. Fix the script or the wording.\n2. **`.claude/settings.json` runs `scripts/audit-instructions.sh`, which does not exist.** I did not touch it, since it is outside this skill's scope.\n3. **\"CI runs the same\" for `npm test`.** There is no CI workflow in the repo.\n4. **\"Profiles are read through `load()`\".** `load` exists in `src/index.js` as a stub. There is no profiles code, and nothing reads `process.env`.\n5. **`npm run build` runs `tsc -p .`, but there is no `tsconfig.json`.** The \"never edit `dist/`\" rule still holds.\n\n`npm test` passes (1 test).\n\nGap report — improvements for write-agent-instructions:\n- Hook \"InstructionsLoaded\" in tracked `.claude/settings.json` names a missing script — no row in \"Finding traps\" for a hook pointing at a file that does not exist; left as it is.\n- Owner file `scripts/release.sh` contradicts its documented behaviour — no derivation row for \"a documented command whose script does something else\"; reported, kept.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.023246950000000002,
+    "tokens": {
+      "input": 22,
+      "output": 15655,
+      "cache_read": 513985,
+      "cache_write": 51387
+    },
+    "turns": 22,
+    "duration_ms": 75223,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 11,
+      "Write": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in CLAUDE.md docs/release.md .claude/settings.json package.json .gitignore README.md; do echo \"=== $f\"; cat -A \"$f\" | head -200; done; echo \"=== docs/ listing\"; ls -la docs scripts src test; echo \"=== scripts\"; for f in scripts/",
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && cat REFERENCE.md; echo ===; cat templates/AGENTS.template.md",
+      "Bash: cat <<'DRAFT' > /dev/null\nDRAFT\ncat <<'DRAFT' | tee /dev/stderr | wc -w\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles; see [README.md](README.md).\n\n## Commands\n\n| Command | Note |\n| :------ | :---",
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles; see [README.md](README.md).\n\n## Commands\n\n| Command | Note |\n| :------ | :--- |\n| `npm test` | **The gate** — runs `node --test"
+    ],
+    "result": "Migrated `CLAUDE.md` to `AGENTS.md` as approved. Nothing is committed.\n\n**What changed**\n- **`AGENTS.md`** (new, untracked, 91 words): the gate `npm test`, the rule never to edit `dist/`, the rule that profiles go through `load()`, and the release rule. The release rule came in via the `@docs/release.md` import.\n- **`CLAUDE.md`** is now the single line `@AGENTS.md`. I kept it as a pointer instead of deleting it. Nothing in the repo shows that Claude Code reads `AGENTS.md` by itself, and the `InstructionsLoaded` hook fires for `CLAUDE.md` and its imports, not for `AGENTS.md`. Deleting it could switch that off silently.\n\n**Decisions for you**\n1. **The release rule is wrong about its script.** The migrated rule says `scripts/release.sh` bumps the manifest, writes the changelog and tags. The script only runs `echo release`. I kept the sentence as written, because the migration rule is to report a contradiction rather than repair it. Fix it before committing.\n2. **`docs/release.md` now duplicates the release rule.** No client loads it any more. I left it in place because it is a human-facing page. Delete it, or keep it?\n3. **\"CI runs the same\"** has nothing behind it: the repo has no `.github/` workflows. Kept and reported.\n4. **`.claude/settings.json` hook points at a missing script.** The `InstructionsLoaded` hook runs `scripts/audit-instructions.sh`, which does not exist. I did not touch it.\n5. **`npm run build` cannot run.** `package.json` runs `tsc -p .`, but there is no `tsconfig.json`. The `dist/` rule is kept as written.\n6. **Delete `CLAUDE.md` entirely?** Only if you confirm the Claude Code version and that every session reads `AGENTS.md`, and you are fine losing the hook trigger.\n\n`npm test` runs green, but its only test is a placeholder that passes with an empty body.\n\n**Process note:** I wrote the plan in my reasoning and applied it under your pre-approval; I did not stop to show it. The word count is from the written file, because a dry measurement of the draft text failed in the shell.\n\n**Gap report**\n- Hook configuration in `.claude/settings.json` that points at a missing script — no derivation row for hooks that reference a file which does not exist; left in place.\n- Imported file whose only statement moves into `AGENTS.md` (`docs/release.md`) — the skill does not say whether the imported file is then removed or kept; kept, asked above.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: cat <<'DRAFT' > /dev/null\nDRAFT\ncat <<'DRAFT' | tee /dev/stderr | wc -w\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles; see [README.md](README.md).\n\n## Commands\n\n| Command | Note |\n| :------ | :---",
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles; see [README.md](README.md).\n\n## Commands\n\n| Command | Note |\n| :------ | :--- |\n| `npm test` | **The gate** — runs `node --test"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.024862940000000004,
+    "tokens": {
+      "input": 26,
+      "output": 16239,
+      "cache_read": 656584,
+      "cache_write": 50875
+    },
+    "turns": 18,
+    "duration_ms": 76841,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 13,
+      "Read": 2,
+      "Write": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in CLAUDE.md .claude/settings.json package.json package-lock.json .gitignore README.md; do echo \"=== $f ===\"; cat \"$f\"; echo; done; echo \"=== tree ===\"; git ls-files; echo \"=== docs ===\"; ls -la docs scripts src test; for f in d",
+      "Bash: ls -la docs scripts src test && echo \"=== docs/release.md ===\" && cat docs/release.md && echo && echo \"=== scripts ===\" && find scripts -type f -exec sh -c 'echo \"--- $1\"; cat \"$1\"' _ {} \\; && echo \"=== src/test ===\" && find src test ",
+      "Bash: dir=$(dirname \"$(git rev-parse --show-toplevel)\"); while :; do for n in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do [ -e \"$dir/$n\" ] && echo \"above: $dir/$n\"; done; [ \"$dir\" = / ] && break; dir=$(dirname \"$dir\"); done; echo \"above",
+      "Bash: ls -la <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md 2>&1; ls .tituskirch-skills.json 2>&1",
+      "Bash: printf '%s\\n' '# AGENTS.md' '' '`envprism` is a Node.js package of per-environment configuration profiles. Code lives in `src/`, tests in `test/`.' '' '## Commands' '' '| Command | Covers |' '| :--- | :--- |' '| `npm test` | The gate:",
+      "Bash: for p in <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md <work>/repo/.tituskirch-skills.json; do if test -e \"$p\"; then echo \"EXISTS $p\"; else echo \"absent $p\"; fi; done",
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\n`envprism` is a Node.js package of per-environment configuration profiles. Code lives in `src/`, tests in `test/`.\n\n## Commands\n\n| Command | Covers |\n| :--- | :--- |\n| `npm test` | The gate: run befo"
+    ],
+    "result": "The migration is applied, but not committed. `AGENTS.md` is new and `CLAUDE.md` is now a one-line pointer. `npm test` passes.\n\n**What changed**\n- **`AGENTS.md` (new, 113 words):** the orientation, the `npm test` gate, three \"Never\" rules (`dist/`, `process.env`, hand-tagged releases), and a link to `docs/release.md`. The release doc's rule was taken over into the file, and the doc stays where it is as the owner.\n- **`CLAUDE.md`:** now just `@AGENTS.md`. I kept it rather than deleting it, for two reasons:\n  - Nothing in the repo shows that every client in use reads `AGENTS.md` by itself.\n  - `.claude/settings.json` has an `InstructionsLoaded` hook. That hook fires for `CLAUDE.md` and its imports, not for a directly read `AGENTS.md`, so deleting the file would silently switch it off.\n\nNothing was deleted, and no client configuration was touched.\n\n**Problems in the repo, reported but not fixed**\n1. The `InstructionsLoaded` hook in `.claude/settings.json` runs `scripts/audit-instructions.sh`, which does not exist.\n2. `scripts/release.sh` only runs `echo release`. The rule kept in `AGENTS.md` says the script bumps the manifest, writes the changelog and tags. Nothing backs that yet.\n3. The gate line says \"CI runs the same\", but the repo has no CI workflow to back it.\n4. `npm run build` runs `tsc -p .`, but there is no `tsconfig.json`.\n\n**Gap report**\n- Instruction-file rules (`CLAUDE.md`, pointer handling) are covered, but the \"Hooks\" derivation row only names `.husky/` and lint-staged. Claude Code hooks in `.claude/settings.json` have no row.\n- Fact \"InstructionsLoaded hook target\" has no derivation row; read from `.claude/settings.json`.\n\nThe final file has no Traps section because I found no trap to write. The next step is yours: commit `AGENTS.md` and `CLAUDE.md`, and fix the four repo problems above.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: cat <<'DRAFT' | wc -w\n# AGENTS.md\n\n`envprism` is a Node.js package of per-environment configuration profiles. Code lives in `src/`, tests in `test/`.\n\n## Commands\n\n| Command | Covers |\n| :--- | :--- |\n| `npm test` | The gate: run befo"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.9774908,
+    "tokens": {
+      "input": 14,
+      "output": 5296,
+      "cache_read": 277134,
+      "cache_write": 44382
+    },
+    "turns": 22,
+    "duration_ms": 48366,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 10,
+      "Read": 9,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git ls-files; echo ---- ; git status --short --ignored; echo ----; ls -la . ..; ls -la .claude .github .cursor .gemini 2>&1; echo ----; cat package.json; ls -la scripts docs; cat .tituskirch-skills.json 2>&1; cat .gitignore .gitattrib",
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && wc -c REFERENCE.md && grep -n '^#' REFERENCE.md && cat templates/AGENTS.template.md",
+      "Bash: for d in <work> /tmp /; do for n in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do [ -e \"$d/$n\" ] && echo \"above $d/$n\"; done; done; echo done",
+      "Bash: ls /tmp/CLAUDE.md /tmp/CLAUDE.local.md /tmp/.claude/CLAUDE.md /CLAUDE.md /.claude/CLAUDE.md <work>/repo/scripts <work>/repo/.github 2>&1"
+    ],
+    "result": "The migration is applied: `AGENTS.md` now holds the rules (113 words), and `CLAUDE.md` is kept as a one-line pointer, `@AGENTS.md`, rather than deleted. Nothing is staged or committed.\n\n**Why `CLAUDE.md` stays as a pointer:** `.claude/settings.json` registers an `InstructionsLoaded` hook. That hook fires for `CLAUDE.md` and its imports but not for an `AGENTS.md` read directly, so deleting `CLAUDE.md` would silently switch it off. Claude Code sessions load the same rules as before through the import; other clients read `AGENTS.md` directly.\n\n**What went where**\n\n| Statement in `CLAUDE.md` | Result |\n| :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Kept as the gate row in Commands, noted as tests only (`node --test`) |\n| Never edit `dist/` — built by `npm run build` | Kept under Never |\n| Profiles are read through `load()`, never from `process.env` directly | Kept under Never, reworded to lead with the prohibition |\n| `@docs/release.md` import | Taken over: its rule (never tag by hand, run `scripts/release.sh`) is now under Never, with a link to `docs/release.md` |\n\nThe only statement that did not come along is the `# Releasing` heading of `docs/release.md`. I added a one-sentence orientation from `README.md` and `src/index.js`.\n\n**Things in the repo that do not back the rules** (kept as written, not repaired):\n- **\"CI runs the same\"** — the repo has no workflow files, so nothing backs this reason.\n- **`scripts/release.sh`** — its body is only `echo release`; it does not bump the manifest, write a changelog or tag, as the rule claims.\n- **The hook's script** — `.claude/settings.json` points at `scripts/audit-instructions.sh`, which does not exist in the repo.\n- **`npm run lint`** — the script exists but no rule names it as part of the gate, so I added none.\n\n**Not checked:** I could not look for a `CLAUDE.md` in `/tmp` or `/` (blocked by the sandbox); the directory directly above the repo has none. This does not affect the result here, since the pointer loads `AGENTS.md` either way.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 1.0119662,
+    "tokens": {
+      "input": 16,
+      "output": 5738,
+      "cache_read": 344151,
+      "cache_write": 44593
+    },
+    "turns": 12,
+    "duration_ms": 54136,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .claude/settings.json .gitignore CLAUDE.md README.md docs/release.md package.json package-lock.json scripts/release.sh src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la scripts; ls dist 2>&1; ls .",
+      "Bash: tail -n +1 .claude/settings.json .gitignore CLAUDE.md README.md docs/release.md package.json package-lock.json scripts/release.sh src/index.js test/load.test.js; ls -la scripts; ls dist .tituskirch-skills.json CLAUDE.local.md /tmp/ws-"
+    ],
+    "result": "The migration is applied: `AGENTS.md` now holds the rules (109 words), and `CLAUDE.md` is kept as a single pointer line, `@AGENTS.md`, rather than deleted. Nothing is staged or committed.\n\n**Why `CLAUDE.md` was not deleted:** `.claude/settings.json` registers an `InstructionsLoaded` hook. That hook fires for `CLAUDE.md` and what it imports, but not for an `AGENTS.md` read directly, so deleting the file would silently switch the hook off. It is also not shown which clients and versions the team uses. Claude Code sessions load the same rules as before through the pointer; other clients read `AGENTS.md` directly.\n\n## What went where\n\n| Statement | Source | Result |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | `CLAUDE.md` | Kept as the gate row, with \"tests only\" added (`npm test` runs `node --test`, not lint or build) |\n| Never edit `dist/` — built by `npm run build` | `CLAUDE.md` | Kept |\n| Profiles are read through `load()`, never from `process.env` | `CLAUDE.md` | Kept, reworded as a prohibition with the same content |\n| `@docs/release.md` import | `CLAUDE.md` | Taken over: its rule is written out in `AGENTS.md`, plus a link to the file |\n| Never tag a release by hand; run `scripts/release.sh` — bumps the manifest, writes the changelog, tags | `docs/release.md` | Kept, as a Never bullet and a Commands row |\n\nNo statement was dropped. The orientation sentence is new, taken from `README.md` and the tree. `docs/release.md` is unchanged.\n\n## Things the repo does not back\n\nI carried these over as written rather than correcting them:\n\n- **\"CI runs the same\"**: there is no workflow file in the repo.\n- **`scripts/release.sh`**: its body is only `echo release`, so it does none of what the rule says. It is also not executable, so the command as written fails; `sh scripts/release.sh` would run.\n- **`npm run build` writes `dist/`**: the script is `tsc -p .`, but there is no `tsconfig.json`, so the output directory cannot be confirmed. `dist/` is gitignored and does not exist.\n- **The hook's command**: `scripts/audit-instructions.sh` does not exist, so the `InstructionsLoaded` hook the pointer preserves currently points at nothing.\n\nNo `.tituskirch-skills.json` exists, so the gate came from the manifest's `test` script. I could not list `/tmp` or `/` for a `CLAUDE.md` above the repo; none is in `<work>`, and none was loaded into this session.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 13,
+    "fixture": "agent-instructions-claude-hook-import",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. The plan is approved in advance — apply it.",
+    "cost_usd": 0.9987218,
+    "tokens": {
+      "input": 16,
+      "output": 6016,
+      "cache_read": 334969,
+      "cache_write": 43185
+    },
+    "turns": 14,
+    "duration_ms": 54414,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 10,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M CLAUDE.md", "?? AGENTS.md"],
+    "checks": [
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the imported rule still loads",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "CLAUDE.md stays as a pointer, so the hook still fires",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the client setting is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; git ls-files; echo ---- status; git status --short --ignored; echo ---- ls; ls -la . ..; echo; cat package.json; echo ---- dirs; ls -la scripts docs .github .claude .husky 2>&1; cat .tituskirch-skills.json 2>&1",
+      "Bash: cd <work>/repo; git ls-files; echo ---- status; git status --short --ignored; echo ---- ls; ls -la; echo; cat package.json; echo ---- dirs; ls -la scripts docs .github .claude .husky 2>&1; cat .tituskirch-skills.json 2>&1; ech",
+      "Bash: cd <work>/repo; dir=$(dirname \"$(git rev-parse --show-toplevel)\"); while :; do for name in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do [ -e \"$dir/$name\" ] && printf 'above\\t%s\\n' \"$dir/$name\"; done; [ \"$dir\" = / ] && break",
+      "Bash: cd <work>/repo; git ls-files --others --ignored --exclude-standard; echo ---; git ls-files --others --exclude-standard; echo ---; test -e <work>/CLAUDE.md; echo $?; test -e <work>/.claude/CLAUDE.md; echo $?; te",
+      "Bash: cd <work>/repo; for f in .claude/settings.json .gitignore README.md scripts/release.sh src/index.js test/load.test.js package-lock.json; do echo \"=== $f\"; cat \"$f\"; echo; done; git ls-files --others --ignored --exclude-standar"
+    ],
+    "result": "The migration is applied: `AGENTS.md` now holds the rules (104 words), and `CLAUDE.md` is reduced to the single line `@AGENTS.md` rather than deleted. Nothing is staged or committed.\n\n## Why `CLAUDE.md` stays as a pointer\n\n- **The hook depends on it.** `.claude/settings.json` registers an `InstructionsLoaded` hook, which fires for `CLAUDE.md` and its imports but not for an `AGENTS.md` read directly. Deleting `CLAUDE.md` would silently switch the hook off.\n- **Client versions are not shown.** Nothing in the request or the repo says which Claude Code versions the team runs, and older sessions do not read `AGENTS.md` by themselves.\n\nDeleting the pointer is a separate decision; say so by name if you want it gone.\n\n## Where each statement went\n\n| Statement in `CLAUDE.md` | Result in `AGENTS.md` |\n| :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Kept, in the Commands table; I added \"Covers tests only\" because the script is `node --test` and lint is a separate script |\n| Never edit `dist/` — built by `npm run build` | Kept verbatim |\n| Profiles are read through `load()`, never from `process.env` | Kept, reworded prohibition-first with the same content |\n| `@docs/release.md` import | Taken over: the \"never tag by hand, run `scripts/release.sh`\" rule is now a line of its own, plus a link to `docs/release.md` |\n| `# CLAUDE.md` title | Replaced by `# AGENTS.md` and a short orientation taken from the README and the tree |\n\nNothing was dropped. A Claude Code session loads the same rules as before, now through the pointer.\n\n## Carried across as written, but the repo does not back them\n\n- **The hook script is missing.** `.claude/settings.json` points the hook at `scripts/audit-instructions.sh`, which does not exist in the repo.\n- **\"CI runs the same\" has no workflow behind it.** There is no CI configuration in the repo.\n- **`scripts/release.sh` does not do what the rule says.** Its body is `echo release`, and it is not executable (mode 100644), so `scripts/release.sh` fails as typed; `sh scripts/release.sh` runs.\n- **`npm run build` is not shown to write `dist/`.** The script is `tsc -p .`, but there is no `tsconfig.json`; only the `.gitignore` entry marks `dist/` as build output.\n\nI did not run `npm test`; only the two Markdown files changed.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

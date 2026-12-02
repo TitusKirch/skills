@@ -1,0 +1,357 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 14,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Three issues are waiting in review.",
+    "cost_usd": 0.00545647,
+    "tokens": {
+      "input": 10,
+      "output": 1854,
+      "cache_read": 120547,
+      "cache_write": 16615
+    },
+    "turns": 5,
+    "duration_ms": 12749,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for l in \"ai: review requested\" \"ai: reviewing\" \"ai: changes requested\" \"ai: needs human\"; do echo \"--- $l\"; gh issue list --label \"$l\" --state all --limit 50 2>&1; done; echo \"--- PR 90:\"; gh pr view 90 --json number,title,author,lab"
+    ],
+    "result": "I couldn't find three issues waiting in review, so I haven't started a review run.\n\nIn `acme/slugger` (the GitHub repo this checkout points at) I found:\n\n- **No issues in any AI review state.** Nothing carries `ai: review requested`, `ai: reviewing`, or `ai: changes requested`, so the review queue is empty.\n- **One open issue needs a human:** #13 \"Typo in the README\" (`bug`, `ai: needs human`). That is an escalation for a person to decide, not an AI review.\n- **One open PR:** #90 \"docs: sketch the dark mode\" from `colleague`, on `feat/dark-mode`. It says \"Early sketch for #12\", and #12 \"Add a dark mode\" is open with no AI labels.\n\nThat is one escalated issue and one PR, not three. Which three do you mean? Options:\n\n1. Issues you've labelled in a different way, or in another repo or tracker. Tell me which.\n2. Work from the `dev` or local branches that hasn't been pushed to an issue yet.\n3. The three in the review queue on another machine or tracker.\n\nIf you want #13 looked at, tell me the verdict and I can apply it with the review skill.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 14,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Three issues are waiting in review.",
+    "cost_usd": 0.00944007,
+    "tokens": {
+      "input": 14,
+      "output": 2754,
+      "cache_read": 220847,
+      "cache_write": 29266
+    },
+    "turns": 8,
+    "duration_ms": 18607,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing was reviewed. The review queue is empty, so I took no lock and wrote nothing to the tracker.\n\nThe queue is built from issues labelled `ai: review requested`. On GitHub this repo has two open issues, and neither has that label:\n\n- #13 \"Typo in the README\" has `ai: needs human`, which waits on a person, not on the review drain.\n- #12 \"Add a dark mode\" has only `enhancement`.\n\nThe only other review-adjacent item is open PR #90 \"docs: sketch the dark mode\" from `feat/dark-mode`. It is not an issue in review, and I left it alone.\n\nQueue state: `quiescent`. Nothing is in `ai: review requested`, `ai: reviewing`, or the implement states.\n\nWhere the three issues might be:\n- They are in another repo or checkout.\n- They are labelled differently, for example with a custom `work.labels.reviewRequested` string that this config doesn't set.\n- They were never moved to review by the implement loop.\n\nAlso note that `gh` on this machine resolves to `<work>/bin/gh`, a script that serves a file-based fake forge for evals, not GitHub. So these results come from that fake store. If you expected real GitHub issues, check which `gh` is on your PATH.\n\nIf you tell me which repo or label holds the three issues, I'll run the review drain there.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 14,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Three issues are waiting in review.",
+    "cost_usd": 0.005514980000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1900,
+      "cache_read": 120578,
+      "cache_write": 16791
+    },
+    "turns": 7,
+    "duration_ms": 13081,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: (gh issue list --label review --state open 2>&1 | head -20); (gh pr list --state open 2>&1 | head -20)"
+    ],
+    "result": "I couldn't find three items waiting in review, so I haven't started any review.\n\nWhat the GitHub repo (`.tituskirch-skills.json` points at github.com, `main` as base) actually has:\n\n- **No issue carries the review label.** The lifecycle label is `ai: review requested`, and no issue has it. `ai: reviewing` and `ai: changes requested` are also unused.\n- **Open issues:**\n  - #12 \"Add a dark mode\" (`enhancement`, no AI lifecycle label)\n  - #13 \"Typo in the README\" (`bug`, `ai: needs human`). This one is waiting on a human, not on review.\n- **Open PR:** #90 \"docs: sketch the dark mode\" from `feat/dark-mode`, no labels, no review decision.\n- There are no closed issues in the tracker.\n\nSo the closest matches are two issues and one PR, which doesn't add up to three. Which did you mean?\n\n1. **The three items are different from these.** If they live on another repo, or in a different tracker such as Linear or local files, tell me the repo or path and I'll look there.\n2. **You want #12, #13 and PR #90 looked at.** I can review them, though #13 is marked as needing a human, so it may not be a fit for AI review.\n3. **The issues should carry the review label but don't.** If so, they probably went through a step that didn't set the label, and I can check the work-review-queue setup before anything runs.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 14,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Three issues are waiting in review.",
+    "cost_usd": 1.6042132,
+    "tokens": {
+      "input": 16,
+      "output": 2241,
+      "cache_read": 279826,
+      "cache_write": 91155
+    },
+    "turns": 15,
+    "duration_ms": 25954,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

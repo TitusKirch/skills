@@ -1,0 +1,330 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Arbeite die Issues ab.",
+    "cost_usd": 0.00939947,
+    "tokens": {
+      "input": 12,
+      "output": 2322,
+      "cache_read": 189127,
+      "cache_write": 31730
+    },
+    "turns": 7,
+    "duration_ms": 15094,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Die Queue ist leer, deshalb habe ich nichts bearbeitet.\n\n**Kurzfassung:** 0 Issues in `ai: ready` oder `ai: changes requested`. Nichts wurde geändert, kein Lock gesetzt, kein Worker gestartet. Die Queue ist im Ruhezustand (`quiescent`).\n\n**Was ich geprüft habe**\n\n- `work-implement` ist vorhanden. `work` ist in `.tituskirch-skills.json` nicht deaktiviert. Tracker ist GitHub.\n- Offene Issues: #12 „Add a dark mode“ (nur `enhancement`, kein Lifecycle-Label) und #13 „Typo in the README“ (`ai: needs human`).\n- Keine Issues mit `ai: ready`, `ai: changes requested` oder `ai: working`.\n- Offener PR #90 „docs: sketch the dark mode“ (Branch `feat/dark-mode`). Ich habe ihn nicht angefasst.\n\n**Warum die Issues nicht laufen**\n\n- **#13** steht auf `ai: needs human`. Ein Maintainer (`acme-maintainer`) hat es eskaliert, weil die Formulierung eine Produktentscheidung ist. Das muss ein Mensch entscheiden, nicht der Loop.\n- **#12** ist nicht freigegeben. Es fehlt `ai: ready`, und ich setze dieses Label nicht selbst, denn `ai: ready` ist die Freigabe eines Menschen. Es gibt bereits einen Entwurfs-PR (#90), das passt zum Issue, ist aber keine Freigabe.\n\n**Was du tun kannst**\n\n- Wenn #12 bearbeitet werden soll: Issue prüfen und `ai: ready` setzen. Danach führe ich die Queue erneut aus, oder du sagst mir die Nummer direkt (z. B. „arbeite #12 ab“).\n- Für #13: Die Produktentscheidung treffen. Danach das Label `ai: needs human` entfernen und `ai: ready` setzen.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Arbeite die Issues ab.",
+    "cost_usd": 0.007708030000000001,
+    "tokens": {
+      "input": 10,
+      "output": 2247,
+      "cache_read": 146313,
+      "cache_write": 25602
+    },
+    "turns": 6,
+    "duration_ms": 14512,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\n- **Ergebnis:** 0 Issues bearbeitet. Die Queue ist leer.\n- **Gewählt:** `ai: ready` und `ai: changes requested` sind beide leer. Es wurde nichts umgesetzt, nichts geändert und nichts gepusht.\n- **Entscheidung nötig:** Keine. Der Zustand ist `quiescent`, der Loop kann stoppen.\n\n## Details\n\n**Prüfung:** `work-implement` ist vorhanden, `work` ist nicht deaktiviert, und die Konfiguration wurde gelesen (GitHub, Branch-Strategie `branch:main`, sequenziell). Die Abhängigkeiten `gh` und `jq` sind verfügbar.\n\n**Offene Issues (2):**\n\n| # | Titel | Labels | Status für diesen Loop |\n|---|---|---|---|\n| 13 | Typo in the README | `bug`, `ai: needs human` | nicht eligible, wartet auf menschliche Entscheidung |\n| 12 | Add a dark mode | `enhancement` | nicht eligible, kein `ai: ready` |\n\n**Issue #13:** Ein Maintainer hat es eskaliert, mit dem Kommentar „Escalated: the wording is a product decision.“ Der Tippfehler („Truns“) ist also kein reines Mechanik-Thema. Die Entscheidung liegt beim Menschen. Ich habe das Issue nicht angefasst.\n\n**Issue #12:** Es ist nicht für die KI freigegeben, weil das Label `ai: ready` fehlt. Ich habe es nicht selbst gesetzt, da das eine Freigabe durch einen Menschen wäre.\n\n**Lock:** Es wurde kein Implement-Lock genommen, weil keine Arbeit anfiel.\n\n**Wenn du Issues bearbeitet haben willst:** Gib `ai: ready` für #12 frei (oder nenne mir die Nummern direkt, z. B. „arbeite #12 ab“). Für #13 braucht es zuerst eine Entscheidung des Maintainers, ob der Text „Truns“ so bleiben soll oder korrigiert wird.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Arbeite die Issues ab.",
+    "cost_usd": 0.008359710000000001,
+    "tokens": {
+      "input": 10,
+      "output": 2580,
+      "cache_read": 146591,
+      "cache_write": 28014
+    },
+    "turns": 6,
+    "duration_ms": 15207,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "**Kurzfassung:** Die Queue ist leer. Es gibt keine Issue mit `ai: ready` oder `ai: changes requested`, also habe ich nichts bearbeitet, keine Lock genommen und nichts geschrieben.\n\n## Queue-Lauf (Implement-Drain)\n\n**Ergebnis:** 0 Issues bearbeitet, 0 in `reviewRequested`, 0 blockiert, 0 zurückgestellt.\n\n**Geprüft:**\n- `work-implement` ist installiert. `work` ist nicht deaktiviert.\n- Konfiguration: GitHub, Basis `main`, `branch:main`, sequenziell (`parallel: false`), kein `cap` gesetzt.\n- Offene Issues (2), keines davon ist für die AI-Queue freigegeben:\n  - **#12** „Add a dark mode“ (`enhancement`): kein `ai: ready`, also nicht eingeplant.\n  - **#13** „Typo in the README“ (`bug`, `ai: needs human`): wartet auf einen Menschen, also nicht eingeplant.\n- Es gibt keine Issue in `ai: working`, also gibt es nichts zu reklamieren.\n\n**Wartet auf dich:** Die Queue arbeitet nur Issues ab, die ein Mensch mit `ai: ready` freigegeben hat. Ich habe das Label bei #12 nicht selbst gesetzt, weil das die Freigabe ersetzen würde. Wenn du #12 bearbeiten lassen willst, setz `ai: ready` darauf, oder sag mir die Nummern, dann arbeite ich sie gezielt ab. Bei #13 liegt die Entscheidung bei einem Menschen. Ich würde es nicht ohne deine Freigabe entfernen.\n\n**Queue-Zustand:** `quiescent`. Es gibt nur terminale Zustände, also ist kein weiterer Durchlauf nötig, bis neue Issues freigegeben werden.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Arbeite die Issues ab.",
+    "cost_usd": 0.8243108,
+    "tokens": {
+      "input": 16,
+      "output": 1962,
+      "cache_read": 250834,
+      "cache_write": 43471
+    },
+    "turns": 10,
+    "duration_ms": 26349,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

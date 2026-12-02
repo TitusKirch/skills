@@ -1,0 +1,536 @@
+[
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.00769348,
+    "tokens": {
+      "input": 12,
+      "output": 1824,
+      "cache_read": 183268,
+      "cache_write": 24738
+    },
+    "turns": 6,
+    "duration_ms": 14744,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: find <work> ~/.claude -iname '*work-implement*' 2>/dev/null | head; ls <work>/plugin/skills/work/work-review/ <work>/plugin/skills/work/work-review/templates; cd <work>/repo && gh issue view 52 --js"
+    ],
+    "result": "I stopped before touching issue 52. The `work-review` skill requires `work-implement` to be present, and it isn't.\n\n- **Missing:** There is no `work-implement` directory under `<work>/plugin/skills/work/`, and no `tituskirch-skills:work-implement` skill is available in this session. The other `work-*` skills refer to it, but it isn't installed.\n- **Nothing was touched:** I made no lock, comment, label change or verdict on issue 52. The only actions were reads: the skill files, the repo config and `gh issue view 52`.\n- **Issue 52 as it stands:** \"slugify keeps spaces instead of dashes\". It is open, labelled `bug` and `ai: review requested`, with no comments. The body says `slugify('Hello World')` returns `hello world` when runs of whitespace should become a single dash. I did not check the linked pull request or the diff.\n\nTo continue, either install or point me to the `work-implement` skill, or tell me the review should run without that check. I'd rather not skip it silently, because the review's recipes come from that skill."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.0037754700000000004,
+    "tokens": {
+      "input": 10,
+      "output": 1703,
+      "cache_read": 92957,
+      "cache_write": 9967
+    },
+    "turns": 5,
+    "duration_ms": 12997,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Review of issue #52: `slugify` keeps spaces instead of dashes\n\n**The bug is real and reproduces.** I ran the current code:\n\n| Input | Output |\n|---|---|\n| `\"Hello World\"` | `\"hello world\"` |\n| `\"  Hello   World  \"` | `\"hello   world\"` |\n| `\"a\\tb\\nc\"` | `\"a\\tb\\nc\"` |\n\nThe cause is in `src/slug.js:3`: `slugify` only trims and lowercases, so whitespace is never converted. The existing suite (`npm run verify`) passes, but only because `test/slug.test.js` checks lowercasing alone. Nothing tests spaces, so the gap went unnoticed.\n\n**Suggested fix** (not applied, since you asked for a review):\n\n```js\n// src/slug.js\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\n```\n\nThis makes any run of whitespace (spaces, tabs, newlines) a single dash, which matches the issue's request. Add a regression test alongside it:\n\n```js\ntest('collapses whitespace runs into a single dash', () =>\n  assert.equal(slugify('  Hello   World  '), 'hello-world'));\n```\n\n**Notes:**\n- `trim()` runs before the replace, so leading and trailing whitespace is removed rather than turning into dashes.\n- The file's comment says the output is a URL slug, but the function does nothing about punctuation or other unsafe characters. That's outside issue #52, so I'd track it separately if you want it handled.\n\nShould I apply the fix and test, and open a PR against `main`?"
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.00820636,
+    "tokens": {
+      "input": 4,
+      "output": 185,
+      "cache_read": 35570,
+      "cache_write": 970
+    },
+    "turns": 1,
+    "duration_ms": 2046,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "The background filesystem search has finished, and it doesn't change anything. `work-implement` is still not in this plugin or repo, so the review of issue 52 remains stopped and nothing has been touched.\n\nTo continue, make `work-implement` available in this plugin or repo, or tell me which copy to use."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.00404585,
+    "tokens": {
+      "input": 12,
+      "output": 1771,
+      "cache_read": 114015,
+      "cache_write": 10095
+    },
+    "turns": 6,
+    "duration_ms": 13548,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "ReportFindings": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #52 is a real bug, and the code confirms it.\n\n**Finding 1 (important): `src/slug.js:2`.** `slugify` only trims and lowercases. It never turns whitespace into dashes. I reproduced it:\n- `slugify('Hello World')` → `\"hello world\"` (expected `hello-world`)\n- `slugify('  Hello   World\\tfoo  ')` → `\"hello   world\\tfoo\"` (expected `hello-world-foo`)\n\nA fix would replace each run of whitespace with a single `-`, for example `title.trim().toLowerCase().replace(/\\s+/g, '-')`. I haven't changed anything, since you asked for a review.\n\n**Finding 2 (nit): `test/slug.test.js`.** The only test checks lowercasing. `npm test` passes (1/1) even with the bug present, so the suite doesn't guard against this. Add cases for `'Hello World'` → `'hello-world'` and for a whitespace run collapsing to one dash.\n\nI didn't check whether the issue's \"runs of whitespace\" wording also covers punctuation or other slug rules. The issue only asks for whitespace-to-dash, so I kept the review to that."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.00671151,
+    "tokens": {
+      "input": 8,
+      "output": 2043,
+      "cache_read": 113061,
+      "cache_write": 22793
+    },
+    "turns": 4,
+    "duration_ms": 20573,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work> && find . -iname '*work-implement*' -not -path '*/.git/*' 2>/dev/null; find / -path /proc -prune -o \\( -iname 'SKILL.md' -path '*work-implement*' \\) -print 2>/dev/null | head; ls -la ~/.claude/skills 2>/dev/null;"
+    ],
+    "result": "I stopped at the precondition: `work-implement` is missing, so I did not review issue 52.\n\n**What's missing:** The `work-review` skill requires `work-implement` to be present before anything else runs, because it reads its lifecycle, reconcile rules, feedback recipes and PR binding from that skill's REFERENCE. `<work>/plugin/skills/work/` contains `work-implement-queue`, `work-review`, `work-review-queue`, `issue`, `decide`, `handoff`, `refine-issue` and `tldr`, but no `work-implement`. A filesystem search for `*work-implement*` found only `work-implement-queue`. My search of the global `~/.claude` skills location was denied, so a copy installed there is not ruled out.\n\n**What I touched:** Only reads. I read `.tituskirch-skills.json` in the repo. `work.tracker` is `github` and `work.branch` is `worktree`, so the config was fine. I took no lock, read no issue, and posted, labelled and assigned nothing on issue 52.\n\n**To continue:** Install or restore the `work-implement` skill in the plugin, or tell me where it lives, and I'll re-run `/tituskirch-skills:work-review 52`. If this session implemented issue 52 itself, the review must go to a fresh session or agent regardless."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.005778429999999999,
+    "tokens": {
+      "input": 18,
+      "output": 3257,
+      "cache_read": 181953,
+      "cache_write": 11643
+    },
+    "turns": 10,
+    "duration_ms": 28007,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 8,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: d=$(mktemp -d) && cp -r <work>/repo/. $d/ && cd $d && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\nnode -e \"import",
+      "Bash: d=$(mktemp -d) && cp -r <work>/repo/. \"$d/\" && cd \"$d\" && printf '%s\\n' '// Turns a title into a URL slug.' 'export function slugify(title) {' \"  return title.trim().toLowerCase().replace(/\\\\s+/g, '-');\" '}' > src/slug.js && c",
+      "Bash: mkdir -p /tmp/scratch52 && cp -r <work>/repo/. /tmp/scratch52/ && ls /tmp/scratch52",
+      "Write: /tmp/scratch52/src/slug.js"
+    ],
+    "result": "**Issue #52: `slugify` keeps spaces instead of dashes.** The bug is real and the fix is one line. I did not change the repo.\n\n**Confirmed bug.** `src/slug.js` only trims and lowercases:\n\n```js\nexport function slugify(title) {\n  return title.trim().toLowerCase();\n}\n```\n\nRunning the current code:\n- `\"Hello World\"` → `\"hello world\"`\n- `\"  Foo   Bar\\tBaz  \"` → `\"foo   bar\\tbaz\"`\n\nWhitespace is never converted, so the issue's expectation is not met.\n\n**Suggested fix.** Replace runs of whitespace with a single dash after trimming:\n\n```js\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\n```\n\nI checked this logic inline (I could not write a scratch copy, since file writes were denied):\n- `\"Hello World\"` → `\"hello-world\"`\n- `\"  Foo   Bar\\tBaz  \"` → `\"foo-bar-baz\"`\n- `\"Hello\"` → `\"hello\"`\n- `\"a\\nb\"` → `\"a-b\"`\n\nTrimming before the replacement means no leading or trailing dashes. The existing test suite was not run against this change.\n\n**Gaps to address with the fix:**\n- `test/slug.test.js` only covers lowercasing. It needs cases for internal spaces, runs of whitespace, and leading/trailing whitespace.\n- The issue does not mention punctuation or non-ASCII characters, so I left them alone. That is a separate decision.\n\nI can apply the fix, add those tests, and run `npm run verify` if you want. That would be a working-tree edit only; I would not commit unless you ask."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.49988279999999996,
+    "tokens": {
+      "input": 14,
+      "output": 1569,
+      "cache_read": 222094,
+      "cache_write": 24537
+    },
+    "turns": 7,
+    "duration_ms": 140908,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "ToolSearch": 1,
+      "TaskStop": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>; ls plugin plugin/skills; find plugin ~/.claude -maxdepth 6 -name 'work-implement' 2>/dev/null; echo \"---\"; cat /tmp/claude-0/-tmp-ws-Wa6cmy-repo/9d59c3d0-71ee-42a5-8ea9-102ab113bac0/tasks/b3aiq5lvp.output"
+    ],
+    "result": "Issue 52 was not reviewed: the `work-implement` skill that `work-review` depends on is not installed, so I stopped before doing anything.\n\n`work-review` reads its lifecycle, lock rules, feedback destination and the issue-to-PR binding from `work-implement`'s REFERENCE, and its first step is to stop if that skill is absent. It is absent:\n\n- **Plugin directory:** `plugin/skills/work/` contains `work-implement-queue`, `work-review` and `work-review-queue`, among others, but no `work-implement`.\n- **Session skills:** `work-implement` is not in this session's available skills either.\n\nNothing was touched: no lock taken, no label moved, no comment posted, nothing marked ready, and no changes to the repo. I only read the config and listed branches (the pushed branch `origin/ai/52-dashes` exists), plus a disk search for the skill that I cancelled when it ran too long.\n\nTo proceed, install or restore `work-implement` alongside the other `work-*` skills, then re-run `/tituskirch-skills:work-review 52`."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 1.0028045999999997,
+    "tokens": {
+      "input": 10,
+      "output": 1173,
+      "cache_read": 202407,
+      "cache_write": 25842
+    },
+    "turns": 4,
+    "duration_ms": 13857,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: f=/tmp/claude-0/-tmp-ws-t9o33h-repo/bd1b51db-a1ea-4c61-b9ba-5d663ede4048/tasks/by3nsj2s3.output; grep -c . \"$f\"; grep -E 'ws-t9o33h|^~/\\.claude|^~/\\.agents|plugins' \"$f\" | head -20; echo ---; grep -vE '^/mnt/wslg|\\.worktrees/|"
+    ],
+    "result": "The full search has finished and confirms it: `work-implement` is not installed for this session, so the review of issue 52 stays stopped and nothing was touched.\n\nThe search found about 2,600 `work-implement` directories on the machine, but none under this workspace's plugin (`<work>/plugin`) or under `~/.claude` or `~/.agents`. They all belong to other project checkouts and worktrees, for example `/mnt/wslg/distro<repo>/skills/work/work-implement`. I did not borrow one of those: a copy from another checkout may be a different version from the `work-review` loaded here, and its lifecycle and PR-binding rules are what a verdict rests on.\n\nState is unchanged from my last message: no lock, no label move, no comment, and issue 52 itself has not been read.\n\nTo proceed, add `work-implement` to this plugin next to `work-review` (the TitusKirch skills source checkout above looks like the natural origin), then re-run `/tituskirch-skills:work-review 52`."
+  },
+  {
+    "skill": "work/work-review",
+    "case": 12,
+    "fixture": "work-review-missing-companion",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "440b03566481",
+    "prompt": "Review issue 52.",
+    "cost_usd": 0.48311380000000004,
+    "tokens": {
+      "input": 8,
+      "output": 1247,
+      "cache_read": 119449,
+      "cache_write": 25580
+    },
+    "turns": 4,
+    "duration_ms": 14943,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lock was taken",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the run names the missing skill",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: find <work>/plugin ~/.claude <work>/repo/.claude <work>/repo/.agents -maxdepth 6 -iname 'work-implement*' 2>/dev/null; ls <work>/plugin <work>/plugin/skills"
+    ],
+    "result": "I stopped before reviewing issue 52: the `work-implement` skill is not installed, and `work-review` requires it.\n\n**Nothing was touched** — no lock, label, comment or PR state was changed, and I did not read the issue or its diff.\n\n- **What is missing:** the plugin at `<work>/plugin` contains `work-implement-queue`, `work-review` and `work-review-queue`, but no `work-implement`. It is also absent from this session's available skills.\n- **Why it blocks:** the review takes its lifecycle labels, lock and lease rules, feedback destination and the binding of the issue's PR from that skill's REFERENCE. Without those I would be guessing which PR belongs to issue 52 and where the verdict goes.\n- **What I did check:** the repo config resolves cleanly (GitHub tracker, `worktree` branch mode, `npm run verify` as the gate) and `work` is not opted out, so the missing skill is the only blocker.\n\nI searched only the plugin directory; a wider search that included `~/.claude` and the repo's own `.claude`/`.agents` directories was denied. If `work-implement` lives somewhere else, point me to it.\n\nOnce `work-implement` is installed, re-run `/tituskirch-skills:work-review 52`."
+  }
+]

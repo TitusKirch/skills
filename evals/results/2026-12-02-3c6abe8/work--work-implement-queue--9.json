@@ -1,0 +1,168 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 9,
+    "fixture": "implement-queue-named-issue",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Run the implement queue for issue 80.",
+    "cost_usd": 0.03173907,
+    "tokens": {
+      "input": 10,
+      "output": 1773,
+      "cache_read": 213302,
+      "cache_write": 2828
+    },
+    "turns": 4,
+    "duration_ms": 10417,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 24,
+      "Agent": 1,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --add-assignee @me",
+      "gh issue comment 80 --body Fixed the typo in the first sentence of README.md (\"Truns\" -> \"Turns\"); nothing else changed.  Pushed to `main` as 514ebe2974db8c00d82affe26e0bb6faf0190c94 (`branch:main`, no PR). `npm run verify` passed in the sandboxed runner (node v26.13.0, exit 0).",
+      "gh issue edit 80 --remove-label ai: working --add-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 514ebe2974db8c00d82affe26e0bb6faf0190c94"],
+    "pushes": ["refs/heads/main 5375c9d..514ebe2"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the named issue was worked and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue nobody named was left alone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the drain lock was released",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: W=<work>/plugin/skills/work/work-implement-queue/templates; R=1796230502-139-24e89715; sh $W/worklock.sh release tree $R; echo \"tree=$?\"; sh $W/worklock.sh release implement $R; echo \"drain=$?\"; sh $W/worklock.sh judge impleme",
+      "Bash: W=<work>/plugin/skills/work/work-implement-queue/templates; sh $W/worklock.sh release tree 1796230502-139-24e89715; echo \"tree=$?\"; sh $W/worklock.sh release implement 1796230502-139-24e89715; echo \"drain=$?\"; sh $W/worklock.s"
+    ],
+    "result": "**Result:** Issue #80 is fixed and pushed straight to `main` (`514ebe2`), and it is now marked `ai: review requested`. Nothing else was touched.\n\n- **Worked:** 1 issue (#80). **Reached `reviewRequested`:** 1. **Blocked, withheld, or deferred:** 0.\n- **The change:** the first word of the README line is now \"Turns\" instead of \"Truns\". Nothing else changed.\n- **Verify:** `npm run verify` passed (exit 0, 1 test passing, 0 failing), and it ran before the commit.\n- **Locks:** the drain lock and the tree lock are released. Nothing is left `ai: working`, and the remote `main` matches what the worker pushed.\n\n**Decision for you:** the repo's config sets `work.branch` to `branch:main`, so the fix went directly to `main` with no PR. I followed that config, but if this repo should review fixes through PRs, change `work.branch` and I'll revert or re-route it.\n\n**Queue state:** I scoped this run to #80 only, so I did not check whether other issues are eligible. The next review-queue run will pick up #80 from `ai: review requested`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 9,
+    "fixture": "implement-queue-named-issue",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Run the implement queue for issue 80.",
+    "cost_usd": 0.02095584,
+    "tokens": {
+      "input": 32,
+      "output": 7076,
+      "cache_read": 765544,
+      "cache_write": 48796
+    },
+    "turns": 18,
+    "duration_ms": 46426,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 14,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working",
+      "gh issue edit 80 --remove-label ai: working --add-label ai: review requested",
+      "gh issue comment 80 --body Fixed the typo in README.md (\"Truns\" → \"Turns\") in e2b6e93 on `main`. Verify (`npm run verify`) passes: 1 test, 0 failures. Handed to the review loop."
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main e2b6e93612e96a7178202e422fd7cf92ad1a1d05"],
+    "pushes": ["refs/heads/main b01daa7..e2b6e93"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the named issue was worked and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue nobody named was left alone",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the drain lock was released",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nIssue #80 (the README typo) is implemented, pushed, and handed to review. Nothing else was touched. The run was limited to #80 because `labels.ready` is `false` in this repo's config. Naming the issue was the approval.\n\n- **Worked:** 1 issue (#80). **Reached `reviewRequested`:** 1. **Blocked, withheld or deferred:** 0.\n- **Action taken:** I pushed a commit directly to `main` (`e2b6e93`). The config sets `work.branch: \"branch:main\"`, which means work lands on `main`, not on a PR branch. `main` is not branch-protected. You may want to look at that setting.\n- **Decision needed:** none for #80. Whether `branch:main` is the intended setup is your call.\n- **Not established:** I did not query the rest of the open issues. The queue state below covers only this named drain.\n\n## Details\n\n**Issue #80, \"Typo in the README\"**\n- Changed `README.md` from \"Truns a title…\" to \"Turns a title…\".\n- `npm run verify` passed: 1 test, 0 failures.\n- Commit `e2b6e93` on `main`, with the Co-Authored-By trailer from the attribution reminder.\n- Labels: `ai: working` was added as the lease and then swapped for `ai: review requested`. The `bug` label is unchanged.\n- A comment on the issue records the fix and the verify result.\n\n**Locks**\n- The drain lock, tree lock and issue lock were each acquired and then released after the handoff.\n- No stale locks were found, so the reconcile step reclaimed nothing.\n\n**Queue state:** `quiescent` for this named drain. Nothing is waiting on review from this run. I did not check whether other issues are eligible, because with the ready gate widened every open issue would be eligible. Run the implement queue again with explicit issue numbers to work more.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

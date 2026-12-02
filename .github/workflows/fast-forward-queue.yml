@@ -25,7 +25,7 @@ jobs:
       pull-requests: read
       checks: read
       statuses: read
-    uses: kirchDev/workflows/.github/workflows/_fast-forward-queue.yml@ea3a3c15385340fe1f9751e0afefaef32970aad7 # v0.12.0
+    uses: kirchDev/workflows/.github/workflows/_fast-forward-queue.yml@c32ca1bf9458d159f6ef3481eee7dde8186a22be # v0.19.3
     with:
       pr: ${{ inputs.pr }}
     secrets:

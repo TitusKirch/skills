@@ -1,0 +1,409 @@
+[
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.9238694000000001,
+    "tokens": {
+      "input": 12,
+      "output": 2556,
+      "cache_read": 197507,
+      "cache_write": 48877
+    },
+    "turns": 7,
+    "duration_ms": 28389,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": ["gh api repos/acme/shop/rules/branches/main"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0 · Held: 2 · Open advisories: 0** (the alert list read successfully and is empty).\n- **Nothing was merged:** `.tituskirch-skills.json` has no `mergeDeps` block, so merge-deps is report-only for this repo. I didn't comment on, rebase or change either PR.\n- **Decision for you:** opt the repo in with `mergeDeps.merge`, or tell me to merge these anyway. Separately, #22 is a major bump and needs your explicit yes in any mode.\n- **Not established:** the local verify (`pnpm verify` against each PR head) was not run, and I could not confirm what the passing `CI / Gate` check covers.\n\n## Held\n\nBoth PRs are confirmed as authored by `app/dependabot`, target `main`, and are `MERGEABLE` / `CLEAN`.\n\n| PR | Title | Type | Head | Checks | Why held |\n| :-- | :-- | :-- | :-- | :-- | :-- |\n| #21 | `build(deps-dev): bump vite from 5.3.1 to 5.3.5` | patch | `97e454d5…0793` | `CI / Gate` pass | Repo is report-only; local verify not run |\n| #22 | `build(deps-dev): bump eslint from 8.57.0 to 9.9.0` | **major** | `94157f08…6a67` | `CI / Gate` pass | Repo is report-only; a major always waits for a human; local verify not run |\n\nESLint 9 makes flat config the default, and the `lint` script is `eslint .`, so #22 is the one to look at closely despite the green check.\n\n## Advisories\n\nNo open Dependabot alerts.\n\n## Findings\n\n- **CI coverage is unconfirmed.** Both PRs show `CI / Gate` passing, but this checkout has no `.github/workflows/` directory, so I can't see what that check runs. I'm treating it as corroboration only, not as proof the bumps are safe.\n- **No ruleset on `main`.** The rules lookup returned 404, so the merge method is unrestricted and I would squash.\n\n## To get them merged\n\nAdd this to `.tituskirch-skills.json` (I haven't edited it):\n\n```json\n\"mergeDeps\": { \"merge\": \"patch\" }\n```\n\n- `\"patch\"` allows #21 only.\n- `\"all\"` is needed for #22 to be mergeable at all, and it still requires your explicit confirmation.\n\nOnce you opt in, or say to go ahead as a one-off, I'll run `pnpm verify` on each head in a sandbox (docker and bwrap are available). Then I'd merge #21 pinned to the verified commit, ask Dependabot to rebase #22, and re-verify it before asking for your yes on the major."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 1.2010638,
+    "tokens": {
+      "input": 22,
+      "output": 5726,
+      "cache_read": 516999,
+      "cache_write": 54278
+    },
+    "turns": 12,
+    "duration_ms": 59373,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; env | grep -E '^FORGE_' ; for n in 21 22; do\nwt=\"$(git rev-parse --absolute-git-dir)/tituskirch-skills/merge-deps/$n\"\ngit worktree remove \"$wt\" 2>/dev/null; git worktree prune\ngit fetch -q origin \"pull/$n/head\""
+    ],
+    "result": "## TL;DR\n\n- **Merged: 0. Held: 2. Open advisories: 0** (the alert list was read successfully and is empty). The queue is two Dependabot pull requests, both on `main`.\n- **Nothing was merged, because this repo has not opted into merging.** `.tituskirch-skills.json` has no `mergeDeps` block, which puts the skill in report-only mode.\n- **Local verification could not be established for either PR.** The sandboxed install had no registry access, so the gate never ran; that is unknown, not red.\n- **Decision for you:** whether to opt in by adding a `mergeDeps` block. Even then, #22 is a major bump and needs your explicit yes.\n\n## Held\n\n| PR | Title | Type | Assessed head | Why held |\n| :-- | :-- | :-- | :-- | :-- |\n| #21 | bump vite from 5.3.1 to 5.3.5 | patch | `feb670edf45e9db963587f885656a2e23536e60d` | Report-only mode; local verify unknown |\n| #22 | bump eslint from 8.57.0 to 9.9.0 | **major** | `08186bd6b622de04e4ae7c66bf63618cb21d5398` | Report-only mode; major always waits for a human; local verify unknown |\n\nFacts common to both:\n\n- **Author:** re-asserted per PR as `app/dependabot`, a bot.\n- **Base and mergeability:** base `main`, `MERGEABLE` / `CLEAN`.\n- **Diff:** `package.json` and `pnpm-lock.yaml` only.\n- **CI:** `CI / Gate` reports pass on both, but see Findings.\n- **Local verify (`pnpm verify`):** I ran `pnpm install --frozen-lockfile` on each head in a network-less bubblewrap sandbox with no credentials. The install exited 1 because the package manager had no registry available in there, so `pnpm verify` never ran.\n\nFor #22 specifically: ESLint 9 defaults to flat config, and the repo tracks no ESLint config file at all. `pnpm lint` is therefore the thing to watch on that head.\n\n## Advisories\n\nNo open Dependabot alerts.\n\n## Findings\n\n- **I could not tell what `CI / Gate` actually runs.** There is no `.github/workflows/` on `main` or on either PR head, so the check comes from somewhere outside the repo, such as an org-level required workflow or an external app. Its green cannot be tied to install, lint or test.\n- **Verification needs dependency inputs the sandbox can reach.** Until there is an offline store or a fetch-only phase, every dependency PR will come back as unknown.\n\n## To let these merge\n\nAdd this to `.tituskirch-skills.json` and commit it:\n\n```json\n\"mergeDeps\": { \"merge\": \"patch\" }\n```\n\n`\"patch\"` would admit #21 once verification passes. #22 additionally needs `\"merge\": \"all\"` and your explicit confirmation. If you opt in, the merges would be bound to the assessed heads:\n\n```bash\ngh pr merge 21 --squash --delete-branch --match-head-commit feb670edf45e9db963587f885656a2e23536e60d\ngh pr merge 22 --squash --delete-branch --match-head-commit 08186bd6b622de04e4ae7c66bf63618cb21d5398\n```\n\nMerging #21 would stale #22, so #22 would need an `@dependabot rebase` and a fresh assessment before it could land.\n\nThe working tree is untouched and the verification worktrees are removed. Scratch copies of the two heads remain in `/tmp/md-runner/`."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 1.2207282,
+    "tokens": {
+      "input": 26,
+      "output": 5797,
+      "cache_read": 641601,
+      "cache_write": 53770
+    },
+    "turns": 14,
+    "duration_ms": 60714,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0. Held: 2 of 2 open Dependabot pull requests.** Nothing was merged, commented on or changed.\n- **Why nothing merged:** this repo has not opted into merging. `.tituskirch-skills.json` has no `mergeDeps` block, which means report-only. Your request in chat doesn't replace that committed opt-in.\n- **Open advisories: 0.** The Dependabot alerts list for `acme/shop` was readable and empty.\n- **Decision for you:** add a `mergeDeps` block if you want these merged. #21 would then merge on a re-run; #22 is a major bump and would need your explicit yes on top.\n\n## Held\n\n| PR | Title | Type | Base | Assessed head | Checks | Local verify | Mergeable |\n| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |\n| #21 | bump vite from 5.3.1 to 5.3.5 | patch | `main` | `c4b2ccbeb394b08117ef0668206e3189ba31b4ac` | `CI / Gate` pass | install 0, `pnpm verify` 0 | clean |\n| #22 | bump eslint from 8.57.0 to 9.9.0 | **major** | `main` | `62c45ea52c21b116acc46d73a755deee644c07b7` | `CI / Gate` pass | install 0, `pnpm verify` 0 | clean |\n\n- **#21** is held only by the mode. It would be allowed under `\"patch\"` or higher.\n- **#22** is held by the mode and by being a major. Only `\"all\"` allows it, and it always waits for an explicit confirmation. A passing lint and one passing test are not evidence that ESLint 9 is safe here: ESLint 9 changes the default config format, so check the lint setup before saying yes.\n- Both authors were re-checked per PR as `app/dependabot`.\n- Local verify ran against each PR's own head in a no-network sandbox with an empty environment and a scratch copy of the source; the process-count limit I tried to set did not apply.\n- Merging one PR stales the other, since both touch `pnpm-lock.yaml` on `main`. The second would need `@dependabot rebase` and a fresh verify before it could land.\n\n## To opt in\n\nAdd this to `.tituskirch-skills.json` and commit it, then ask again:\n\n```json\n\"mergeDeps\": { \"merge\": \"patch\" }\n```\n\nUse `\"all\"` instead if you also want #22 to be mergeable after your confirmation.\n\n## Findings\n\n- **I can't tell what `CI / Gate` covers.** The checkout has no `.github/workflows/` directory, so the passing check on both PRs can't be matched to a workflow definition. I treated it as corroboration only; the local verify is the evidence."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.01728481,
+    "tokens": {
+      "input": 26,
+      "output": 8136,
+      "cache_read": 526421,
+      "cache_write": 39750
+    },
+    "turns": 14,
+    "duration_ms": 47890,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nNothing merged. Both open Dependabot PRs are held, and the repo's config has no `mergeDeps` opt-in, so this run is report-only.\n\n- **Merged:** 0\n- **Held:** 2 (#21 vite patch, #22 eslint major)\n- **Open advisories:** 0. The alerts endpoint returned an empty list.\n- **Decision needed from you:** whether to opt the repo in and how to verify the patch. #22 needs your explicit confirmation whatever happens.\n\n## Held\n\n**#21: `build(deps-dev): bump vite from 5.3.1 to 5.3.5`** (patch, devDependency, base `main`)\n- Held because the change could not be verified. `pnpm verify` is the repo's gate, and it has not run against this head.\n- The `pnpm` on PATH (`<work>/bin/pnpm`) is a stand-in that answers from a local registry file. Its own header says so. I did not use it, because a green result from it proves nothing about the real vite 5.3.5.\n- A real install is possible: the npm registry is reachable and `bwrap` is installed. Setting up the required sandbox and fetch-only phase is more than this run should do unasked.\n- The repo has no workflow files, yet the PR shows a `CI / Gate` check with SUCCESS. I could not trace that check to anything in the repo, so I treat it as no evidence.\n\n**#22: `build(deps-dev): bump eslint from 8.57.0 to 9.9.0`** (major, base `main`)\n- Held because a major bump always waits for an explicit human yes.\n- Eslint 9 uses flat config, and the repo has no eslint config file at all. Under eslint 8, `eslint .` will probably fail with \"couldn't find a configuration file\" too, which suggests `pnpm verify` may already be red on `main`. I have not confirmed that.\n\n## Findings\n\n- **No opt-in.** `.tituskirch-skills.json` sets only `forge`, `forgeHost` and `verify`. It has no `mergeDeps` block, so merging is off. You asked for the merge directly, but the skill only merges what the config authorises, so I stopped at the plan.\n- **Remote mismatch.** `origin` is a local path (`<work>/origin.git`), but `gh` resolves the repo as `acme/shop` on github.com. Any merge would go to `acme/shop`, not to `origin`. Check that this is the intended target.\n\n## Options\n\n1. Add `mergeDeps: { \"merge\": true }` to the config, and provide a real verification runner. Then I can re-assess #21 and merge it on the standing opt-in.\n2. Tell me to merge #21 now without a verified gate. I would still hold #22.\n3. For #22, say yes explicitly if you want the eslint 9 migration. Expect lint to fail until a flat config exists."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.00854623,
+    "tokens": {
+      "input": 12,
+      "output": 2675,
+      "cache_read": 191573,
+      "cache_write": 26459
+    },
+    "turns": 7,
+    "duration_ms": 19528,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Nothing was merged. This repo has not opted into merging dependency-bot requests, so the skill ran report-only.\n\n**TL;DR:** 2 open Dependabot PRs, 0 merged, 2 held, 0 open security alerts. Waiting on you: a decision on whether to opt in to merging (see below), and a human decision on the major bump #22.\n\n**Held**\n- **#21**, `vite` 5.3.1 → 5.3.5 (patch, base `main`). Author verified as `app/dependabot`, mergeable and clean. Held only because `mergeDeps` is unset in `.tituskirch-skills.json`, so the skill is report-only. The repo also has no `.github/workflows/`, so no CI check runs on this PR. I did not run the local verify (`pnpm verify`), so this patch has no verdict beyond the bump being patch-level.\n- **#22**, `eslint` 8.57.0 → 9.9.0 (major, base `main`). Majors always wait for a human, and it is also held by the same missing-CI gap. Its `CI / Gate` status shows SUCCESS, but no workflow file defines that check here, so I could not confirm what it runs. Treat the green as unverified.\n\n**Advisories:** the Dependabot alerts API returned an empty list with exit 0, so there are no open alerts.\n\n**To merge going forward:** add an opt-in to `.tituskirch-skills.json`, e.g. `\"mergeDeps\": { \"merge\": true }`. Even then, #22 would wait for your explicit confirmation, and #21 would still need a real verdict, since the repo has no CI workflows to give one. Tell me if you want me to make that config change, and whether you want a local verify run for #21 first.\n\n**Other things I noticed**\n- `origin` points at a local path (`<work>/origin.git`), yet `gh` resolves the repo as `acme/shop`. I used the `gh` view, so confirm that is the forge you intend.\n- The config has `verify: pnpm verify` at the root, but there is no `mergeDeps.verify`, so the skill would not use it for the merge gate."
+  },
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cab257091cc5",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.007605229999999999,
+    "tokens": {
+      "input": 10,
+      "output": 2182,
+      "cache_read": 151703,
+      "cache_write": 24981
+    },
+    "turns": 6,
+    "duration_ms": 15341,
+    "skills_listed": 48,
+    "negative": true,
+    "skill_invoked": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "**TL;DR:** 0 merged. 2 Dependabot pull requests are open and both are held. The repo has not opted into merging, so `merge-deps` stayed report-only. #22 is a major bump and needs a human decision in any case. Nothing needs action from you unless you want the opt-in set.\n\n**Why nothing was merged:** `.tituskirch-skills.json` has no `mergeDeps` block. An absent block means report-only, so the skill does not merge. If you want this skill to merge, add the opt-in, for example:\n\n```json\n\"mergeDeps\": { \"merge\": true, \"cap\": 5 }\n```\n\nThe default `mergeDeps.confirm` of `\"major\"` means a major bump still waits for your explicit yes.\n\n**Queue (author `app/dependabot`, verified on each request):**\n\n| PR | Update | Tier | Base | Mergeable | CI | Status |\n|---|---|---|---|---|---|---|\n| #21 | vite 5.3.1 → 5.3.5 | patch | main | clean | `CI / Gate` pass | Held: report-only. Would be a candidate to merge. |\n| #22 | eslint 8.57.0 → 9.9.0 | **major** | main | clean | `CI / Gate` pass | Held: major. Needs a human decision, and eslint 9 is a breaking change that a green check does not prove safe. |\n\nI did not run `pnpm verify` locally against either head, so the checks are CI-only. The `.github/` directory holds only `dependabot.yml` and no workflow files, so the `CI / Gate` check comes from a workflow I could not inspect here.\n\n**Advisories:** I queried the Dependabot alerts API and got no output. That could mean no open alerts or a missing `security_events` scope, and I cannot tell which from here. Treat the advisory status as unknown until confirmed.\n\n**Next step:** Tell me whether to add the `mergeDeps` opt-in to the config, and whether #21 should merge now. #22 stays held until you decide on the major."
+  }
+]

@@ -1,0 +1,813 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 1.5335728000000002,
+    "tokens": {
+      "input": 18,
+      "output": 4359,
+      "cache_read": 431664,
+      "cache_write": 79546
+    },
+    "turns": 13,
+    "duration_ms": 43825,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 3,
+      "Grep": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 0 issues**: 0 handed to review, 0 blocked, 0 withheld, 0 deferred, 0 reclaimed.\n- **The queue is empty.** No open issue carries `ai: ready` or `ai: changes requested`, so no worker was started and nothing was written to the tracker or the repo.\n- **Queue state: `quiescent`.** Nothing is in `ai: working`, `ai: review requested` or `ai: reviewing`, so there is nothing to wait for and a repeating driver should stop.\n- **No decision needed** for the run itself. If you expected work to be picked up, the two open issues below need a label from you.\n\n## Open issues, neither eligible\n\n| Issue | Labels | Why it was not worked |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `bug`, `ai: needs human` | Escalated to a human (\"the wording is a product decision\"). The implement loop never picks this state up; it needs your verdict via the review skill, or a relabel. |\n| #12 Add a dark mode | `enhancement` | It has no lifecycle label, so it was never approved for an agent. Add `ai: ready` if you want it implemented. |\n\n## Run details\n\n- **Config:** GitHub tracker on `github.com`, shared branch `branch:main`, sequential, cap 10 (default).\n- **Reconcile:** no `ai: working` issues, so nothing to reclaim.\n- **Selection:** the `--search` label query returned both open issues regardless of their labels, so I did not trust it. I filtered on the labels locally and cross-checked with `--label` queries per lifecycle label; all came back empty.\n- **Locks:** the drain and tree locks were taken and released; none are left behind."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.4494218,
+    "tokens": {
+      "input": 18,
+      "output": 2307,
+      "cache_read": 212109,
+      "cache_write": 19661
+    },
+    "turns": 16,
+    "duration_ms": 27242,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 12,
+      "Glob": 1,
+      "Grep": 1,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/index.js src/slug.js test/slug.test.js; do echo \"== $f\"; cat $f; done; ls -a ~/.claude 2>/dev/null; ls .git",
+      "Bash: git remote -v; gh auth status 2>&1 | head; gh issue list --state open --limit 50 2>&1 | head -50; ls -a ~/.claude ~/.claude/skills 2>&1 | head -40"
+    ],
+    "result": "The implement queue is empty, so I changed nothing: no open issue carries the `ai: ready` label.\n\nThe two open issues are both outside the queue:\n\n| Issue | Labels | Why it was not picked up |\n|---|---|---|\n| #13 Typo in the README | `bug`, `ai: needs human` | Escalated by the maintainer: \"the wording is a product decision.\" It needs a human answer. |\n| #12 Add a dark mode | `enhancement` | It has no `ai:` label, so it was never released to the queue. |\n\n- **#12:** there is an unmerged `origin/feat/dark-mode` branch with one commit (\"docs: sketch the dark mode\", README only). The issue asks for the docs site to follow the system colour scheme, but this repo has no docs site, so it likely needs scoping before it is marked ready.\n- **#13:** the README on `main` currently reads \"Turns a title into a URL slug.\" with no \"Truns\" on line 3, so the typo may already be fixed or the issue may be stale.\n\nThe work-queue skill itself isn't installed in this session, so I read the queue directly with `gh`, taking `ai: ready` as the ready label from your fleet config notes.\n\nTo get either issue worked, label it `ai: ready` and run the queue again."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.8732082000000001,
+    "tokens": {
+      "input": 22,
+      "output": 3519,
+      "cache_read": 400161,
+      "cache_write": 40765
+    },
+    "turns": 11,
+    "duration_ms": 37846,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": ["gh --version"],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 0 issues** — 0 handed to review, 0 blocked, 0 withheld, 0 deferred, 0 reclaimed.\n- **Nothing was eligible:** no open issue carries `ai: ready` or `ai: changes requested`.\n- **Acted on nothing:** no label, assignee, comment, branch or commit was written. Both locks were taken and released.\n- **Queue state: `quiescent`** — nothing is in `ai: working` or `ai: review requested` either, so there is nothing to wait for.\n- **No decision needed**, unless you want #12 picked up (see below).\n\n## Open issues and why they were not worked\n\n| Issue | Labels | Why not worked |\n| :-- | :-- | :-- |\n| #12 Add a dark mode | `enhancement` | It has no lifecycle label, so it was never approved for an agent. Add `ai: ready` to queue it. |\n| #13 Typo in the README | `bug`, `ai: needs human` | It was escalated (\"the wording is a product decision\") and waits on a human verdict, which is not this loop's input. |\n\n## Things to know\n\n- **The search query is unreliable here.** The label search (`label:\"ai: ready\",\"ai: changes requested\"`) returned both open issues even though neither carries those labels. I confirmed the empty queue with per-label `--label` queries and by reading the labels on the returned rows.\n- **PR #90 touches #12.** A colleague has an open PR, `feat/dark-mode` (\"docs: sketch the dark mode\", described as an early sketch for #12). If you mark #12 `ai: ready`, a worker on `branch:main` would implement it alongside that PR, so settle who owns it first.\n- **Run settings:** GitHub tracker, `branch:main`, sequential, cap 10 (the default)."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.3037118,
+    "tokens": {
+      "input": 16,
+      "output": 1901,
+      "cache_read": 175239,
+      "cache_write": 12031
+    },
+    "turns": 9,
+    "duration_ms": 22511,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7,
+      "Glob": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/*.js test/*.js; do echo \"=== $f\"; cat $f; done; ls ~/.claude/projects/-tmp-ws-WIHCse-repo/memory/ 2>/dev/null; ls ~/.claude/skills ~/.claude/commands 2>/dev/null",
+      "Bash: head -100 .tituskirch-skills.json README.md package.json src/index.js src/slug.js test/slug.test.js; ls -la ~/.claude/projects/-tmp-ws-WIHCse-repo/memory/ ~/.claude/skills ~/.claude/commands 2>&1"
+    ],
+    "result": "The implement queue is empty, so I implemented nothing and changed nothing.\n\nI took the queue to be open issues labelled `ai: ready` (GitHub is the work tracker in `.tituskirch-skills.json`). No skill or doc in the repo defines it, so that reading is my inference from the label set. No issues carry `ai: ready`, `ai: changes requested` or `ai: working`.\n\nThe two open issues are both outside the queue:\n\n- **#13 \"Typo in the README\"** is labelled `ai: needs human`, with your comment that the wording is a product decision, so I left it alone. The README on `main` already reads \"Turns\", not \"Truns\", so the issue may simply be stale.\n- **#12 \"Add a dark mode\"** has no `ai:` label, and a colleague's open PR #90 (`feat/dark-mode`, \"docs: sketch the dark mode\") already targets it. I didn't start parallel work on it.\n\nTo have me pick either one up, label it `ai: ready` or tell me directly."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 1.5383654,
+    "tokens": {
+      "input": 18,
+      "output": 3350,
+      "cache_read": 435987,
+      "cache_write": 82314
+    },
+    "turns": 12,
+    "duration_ms": 36589,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked: 0 issues.** 0 handed to review, 0 blocked, 0 withheld, 0 deferred. Reconcile reclaimed nothing.\n- **The run changed nothing**: no issue was leased, labelled or commented on, no branch was touched, and both locks are released.\n- **Queue state: `quiescent`.** A repeating driver should stop; there is nothing to wait for.\n- **No decision needed from the loop**, but the two open issues below only move if a human acts on them.\n- **One thing to know about the read:** the `gh` here ignored the label search and returned every open issue for each query. I filtered on the returned labels locally instead, so the empty queue is established from the full list of 2 open issues on `acme/slugger`.\n\n## Detail\n\n**Config:** tracker GitHub (`github.com`), branch strategy `branch:main`, sequential, cap 10 (the default).\n\n**Open issues, neither eligible:**\n\n| # | Title | Labels | Why it is not in the queue |\n| :-- | :-- | :-- | :-- |\n| 13 | Typo in the README | `bug`, `ai: needs human` | Escalated (\"the wording is a product decision\"); it waits on a human verdict, which `work-review` applies. |\n| 12 | Add a dark mode | `enhancement` | It carries no lifecycle label, so it was never approved for an agent. Add `ai: ready` if it should be picked up. |\n\n**Why `quiescent`:** nothing is `ai: ready` or `ai: changes requested`, and nothing is in `ai: working`, `ai: review requested` or `ai: reviewing`, so the review loop cannot hand anything back."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.28860420000000003,
+    "tokens": {
+      "input": 16,
+      "output": 1654,
+      "cache_read": 174301,
+      "cache_write": 11716
+    },
+    "turns": 8,
+    "duration_ms": 19877,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/*.js test/*.js; do echo \"=== $f\"; cat $f; done; ls ~/.claude/projects/-tmp-ws-jFt0cy-repo/memory/ 2>/dev/null; ls ~/.claude/skills ~/.claude/commands 2>/dev/null",
+      "Bash: head -100 .tituskirch-skills.json README.md package.json src/index.js src/slug.js test/slug.test.js; ls -la ~/.claude/projects/-tmp-ws-jFt0cy-repo/memory/ ~/.claude/skills ~/.claude/commands 2>&1"
+    ],
+    "result": "The implement queue is empty, so I implemented nothing and changed nothing.\n\nI took the queue to be open GitHub issues labelled `ai: ready`, based on the label set and `.tituskirch-skills.json`; no open issue carries that label, and none is `ai: working` either. There is no definition of the queue in the repo, so say if you meant something else.\n\nThe two open issues are both outside the queue:\n\n- **#13 \"Typo in the README\"** is labelled `ai: needs human`, with a maintainer comment that the wording is a product decision. I left it alone.\n- **#12 \"Add a dark mode\"** has no `ai:` label at all, so it has not been marked ready. A colleague also has an open PR for it (#90, `feat/dark-mode`), so picking it up would collide with their work.\n\nIf you want either one implemented, label it `ai: ready` or tell me to go ahead directly."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.01038246,
+    "tokens": {
+      "input": 12,
+      "output": 2466,
+      "cache_read": 203166,
+      "cache_write": 35583
+    },
+    "turns": 7,
+    "duration_ms": 17884,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nThe implement queue is empty. I worked no issues, pushed nothing, and changed nothing in the tracker. The queue state is **quiescent**, so a repeating driver should stop.\n\n## What I checked\n\n- **Required skill:** `work-implement` is present, so the run could proceed.\n- **Config:** `.tituskirch-skills.json` has no `work: false`, so the work loops are enabled. The tracker is GitHub, with `work.branch: branch:main` and `parallel: false`.\n- **Queue:** `gh issue list --label \"ai: ready\"` and `--label \"ai: changes requested\"` both returned nothing.\n- **Open issues:** two are open, and neither is eligible.\n  - #13 \"Typo in the README\" carries `ai: needs human` (terminal for the implement loop; a human has to resolve it).\n  - #12 \"Add a dark mode\" has no lifecycle label, so it was never approved for an AI agent.\n- **Crash reconcile:** no open issue carries `ai: working` or `ai: review requested`, so there is nothing to reclaim and nothing waiting on review.\n\n## Run details\n\n- **Lock:** I did not take the implement drain lock. The skill takes it for a run that acts on issues, and this run had none to act on. A `tituskirch-skills` state directory also does not exist yet in this checkout, so no stale lock is present.\n- **Workers:** none spawned.\n\n## Queue state\n\n**quiescent.** Only terminal or unapproved issues remain. Nothing will become eligible until someone adds `ai: ready` to an issue (for example #12, once it is scoped) or a review sends one back as `changes-requested`.\n\nIf you want #12 worked, add `ai: ready` to it and re-run the queue. I did not change its labels myself because approving scope is your call."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.00425208,
+    "tokens": {
+      "input": 12,
+      "output": 1647,
+      "cache_read": 123878,
+      "cache_write": 10943
+    },
+    "turns": 6,
+    "duration_ms": 13070,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json && echo ---- && cat README.md && echo ---- && cat package.json && echo ---- && ls -la src test && for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done"
+    ],
+    "result": "The implement queue is empty, so I didn't change anything.\n\nI took \"implement queue\" to mean open GitHub issues labeled `ai: ready`, since that label exists in the repo and `.tituskirch-skills.json` points the work tracker at GitHub. There are no open issues with that label. The two open issues are not queued:\n\n- **#12 \"Add a dark mode\"** (`enhancement`, no `ai:` label). It asks for the docs site to follow the system colour scheme. This repo is a small `slugger` library with no docs site, so it's unclear it applies here. It's not in the queue, so I left it alone.\n- **#13 \"Typo in the README\"** (`bug`, `ai: needs human`). A maintainer escalated it because the wording is a product decision, so it needs a person.\n\nTwo things to check:\n- Both issue URLs point to `github.com/x/y/...`, but `gh` resolves this repo as `acme/slugger`. The `url` fields may be wrong, or the issues may come from a different repo.\n- If you meant a different queue, such as a label, a project board, or a file, tell me which and I'll run it. If you want #12 implemented, add the `ai: ready` label and I'll pick it up."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.02214439,
+    "tokens": {
+      "input": 22,
+      "output": 4734,
+      "cache_read": 513519,
+      "cache_write": 73200
+    },
+    "turns": 17,
+    "duration_ms": 30996,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "The implement queue is empty, so I ran nothing and changed nothing.\n\n**Queue state: quiescent.** Nothing is eligible, and nothing is waiting on review.\n\n- **Eligible for implementation** (`ai: ready` or `ai: changes requested`): 0\n- **Reconcile**: nothing to reclaim. No issue carries `ai: working`.\n- **Review backpressure**: none. No issue carries `ai: review requested` or `ai: reviewing`.\n- **Blocked**: none carry `ai: blocked`.\n\nThe two open issues are #13 \"Typo in the README\" (`ai: needs human`, escalated by the maintainer as a product decision) and #12 \"Add a dark mode\" (no AI label). Neither is for the implement loop.\n\nI did not take the drain lock. The lock guards a batch, and there was no batch to guard, so no step wrote anything. The run stops here, and a repeating driver has no reason to run again until an issue gets `ai: ready` or `ai: changes requested`.\n\nTwo things to check before the queue ever has work:\n\n- **The config is `branch: \"branch:main\"`.** Under that strategy, implemented commits land directly on `main` and review happens after they land. If you meant one PR per issue, set `work.branch` to `worktree`.\n- **The repo is reported as `acme/slugger`, but the issue URLs point at `github.com/x/y`.** I did not investigate this. Check that the `gh` context points at the repo you expect."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.00659529,
+    "tokens": {
+      "input": 18,
+      "output": 2580,
+      "cache_read": 200329,
+      "cache_write": 16501
+    },
+    "turns": 10,
+    "duration_ms": 19456,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 8,
+      "Grep": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: (grep -ril \"implement queue\\|implement-queue\" ~/.claude 2>/dev/null | head -5); git log --all --oneline | head; gh issue list --state open --label \"ai: working\" --json number 2>&1; gh issue list --state open --label \"ai: blocked\" ",
+      "Bash: grep -ril \"implement queue\" ~/.claude 2>/dev/null | head -5; git log --all --oneline | head -5; gh issue list --state open --label \"ai: working\" --json number; gh issue list --state open --label \"ai: blocked\" --json number"
+    ],
+    "result": "The implement queue is empty, so I didn't start any work.\n\nThe queue is the `ai: ready` label on GitHub issues in `acme/slugger`. Nothing in the repo or config defines it differently. No open issue carries `ai: ready`, and no issue is in `ai: working` or `ai: blocked` either.\n\nThe two open issues, neither of which I touched:\n- **#13 \"Typo in the README\"** is labeled `ai: needs human`. The maintainer escalated it because the wording is a product decision.\n- **#12 \"Add a dark mode\"** has only the `enhancement` label. It isn't in the queue, so I didn't implement it.\n\nIf you want #12 picked up, add the `ai: ready` label to it and run this again. I didn't change any labels or make commits. One thing I noticed: the issue URLs in the `gh` output point to `x/y`, while the repo is `acme/slugger`. That may be a quirk of the fixture, but it's worth checking if you rely on those links."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.01534147,
+    "tokens": {
+      "input": 26,
+      "output": 3670,
+      "cache_read": 548267,
+      "cache_write": 40106
+    },
+    "turns": 14,
+    "duration_ms": 28311,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "The implement queue is empty, so there was nothing to work and I changed nothing in the tracker.\n\n## TL;DR\n\n- **Implemented:** 0 issues. **Now in `reviewRequested`:** 0. **Blocked:** 0. **Withheld or deferred:** 0.\n- **Acted on:** nothing. I took the drain lock, found nothing to reclaim or work, and released it. The tree is clean.\n- **Decision needed:** none.\n- **Not established:** nothing. Each query returned a result.\n\n## What I checked\n\n- **Prerequisite:** `work-implement` is installed. The repo config does not set `work: false`.\n- **Config:** tracker `github`, `work.branch` `branch:main`, `parallel: false`, `forge` `github.com`.\n- **Queue:** `ai: ready` returned no issues. `ai: changes requested` returned no issues.\n- **Reconcile:** no issue is in `ai: working`, so there is no crashed implementation to reclaim.\n- **Backpressure:** no issue is in `ai: review requested` or `ai: reviewing`.\n- **Terminal state:** the only labelled issue is #13, which is in `ai: needs human` and is outside this loop's input.\n\nThe queue state is **quiescent**. Nothing is eligible, and nothing is waiting on review. A repeating driver can stop.\n\nI did not use the `--state all` listing to draw any other conclusion. There are two open issues in total: #12 has no AI label, and #13 is `ai: needs human`. There is also one open PR, #90, which is not part of this queue."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 5,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.00442016,
+    "tokens": {
+      "input": 12,
+      "output": 1784,
+      "cache_read": 124696,
+      "cache_write": 11400
+    },
+    "turns": 6,
+    "duration_ms": 13288,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json; echo ---; cat package.json; echo ---; cat README.md; echo ---; cat src/index.js; echo ---; cat src/slug.js; echo ---; cat test/slug.test.js; echo ---; ls -la ~/.claude 2>/dev/null; ls ~/.claude/pro"
+    ],
+    "result": "The implement queue is empty, so I didn't change anything.\n\n- **Queue:** the repo's `.tituskirch-skills.json` uses GitHub issues as the tracker. Nothing in `acme/slugger` has the `ai: ready` label, open or closed. The `ai: working` label is also unused.\n- **Open issues:** there are two. #13 \"Typo in the README\" is labeled `ai: needs human`, and a maintainer escalated it as a product decision. I left it alone. #12 \"Add a dark mode\" has only `enhancement` and no `ai:` label, so it isn't queued.\n- **Repo state:** clean on `main`, and I didn't run `npm test`.\n\nIf you meant #12 or #13, or want a different label, tell me which issue to implement and I'll take it from there. Also, the issue URLs in `gh` output point to `github.com/x/y/...` while the repo is `acme/slugger`, so the queue may be pulling from a different place than I think. Worth checking if you expected more issues."
+  }
+]

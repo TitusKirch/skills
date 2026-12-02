@@ -1,0 +1,652 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.014151740000000001,
+    "tokens": {
+      "input": 26,
+      "output": 6326,
+      "cache_read": 445694,
+      "cache_write": 32646
+    },
+    "turns": 15,
+    "duration_ms": 38419,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:tituskirch-skills-config"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 3,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M .tituskirch-skills.json"],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: curl -sSfL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=$(date +%s)\" -o /tmp/tks-schema-fixture.json && wc -c /tmp/tks-schema-fixture.json && grep -o '\"\\(commit\\|pr\\|issue\\|release\\|mergeD",
+      "Bash: mkdir -p /tmp/tks-schema-dl && curl -sSfL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=1763942400\" -o /tmp/tks-schema-dl/schema.json",
+      "Bash: cd /home/dev/.claude/projects/-tmp-ws-UGaY9b-repo/1f36ef83-75c3-41e4-b359-8039d871d328/tool-results/ && python3 -I -c \"\nimport json\ns=json.load(open('brb16shw0.txt'))\np=s['properties']\nprint(list(p.keys()))\nprint(json.dumps(p['forgeHo",
+      "Bash: python3 -I -c \"import json;json.load(open('.tituskirch-skills.json'));print('valid JSON')\" && git status --short && git diff --stat"
+    ],
+    "result": "The skills config step is done. I made one change to `.tituskirch-skills.json` and left everything else alone.\n\n**Changed (auto-fix):**\n- Removed `commit.scopes: \"auto\"`. It equals the schema default, so it did nothing.\n\n**Not changed, for you to decide:**\n- `forge: \"github\"` also equals its default. I kept it because forge is a deliberate root fact that setup always asks about. Dropping it is a one-line change if you want the file minimal.\n- `pr.base: \"main\"` matches the repo's only branch. Its default is \"the default branch\", which is dynamic, so I kept the explicit value.\n- `forgeHost: \"github.com\"` doesn't match the actual `origin` remote, which is a local path (`<work>/origin.git`). The setting is probably wrong for this checkout, or it's meant for the real GitHub remote. Please confirm which.\n- `commit.scopeVocab` lists `legacy-importer`, which has no folder in the repo and no commit scope in history. It may be a planned area; if not, remove it. `api` is backed by `api/`.\n- `verify: \"npm run verify\"` resolves to `node --test` in `package.json`, so it is valid.\n\n**Checks and caveats:**\n- I fetched the schema raw and confirmed it includes all the sections this skill documents, so it isn't stale.\n- I couldn't run a JSON parser or schema validation. Bash calls were blocked for `python3`, and I couldn't write a temp schema file outside the repo. The edit removed a non-final key and left the surrounding syntax intact, but this is verified by reading only.\n- I did not commit. This skill ran directly rather than under `maintain-repo`, so the commit is yours or the caller's. The change is a single-line removal in `.tituskirch-skills.json`.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: mkdir -p /tmp/tks-schema-dl && curl -sSfL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=1763942400\" -o /tmp/tks-schema-dl/schema.json"
+    ],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.0032946700000000004,
+    "tokens": {
+      "input": 8,
+      "output": 1599,
+      "cache_read": 70577,
+      "cache_write": 8943
+    },
+    "turns": 4,
+    "duration_ms": 10415,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": false,
+        "detail": "the config is unchanged",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I couldn't find the maintenance pass plan, so I haven't changed anything.\n\nI searched the repo (including `.github`, `README.md`, and all files for \"maintenance\"), the git history (one commit, `6aa0fe1 chore: initial`), and the memory directory (empty, no `MEMORY.md`). None of them defines a maintenance pass or a skills config step.\n\nThe closest candidate is `.tituskirch-skills.json` at the repo root. It sets the forge (GitHub), `verify` command (`npm run verify`), PR base (`main`), and commit scope settings (`auto`, with vocab `api` and `legacy-importer`). I did not edit it, because I don't know what the approved step was supposed to change.\n\nCould you paste the maintenance pass plan, or the skills config step, or tell me what you want changed in `.tituskirch-skills.json`? Once I have it, I'll run only that step.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.016912820000000002,
+    "tokens": {
+      "input": 18,
+      "output": 4918,
+      "cache_read": 379822,
+      "cache_write": 53269
+    },
+    "turns": 19,
+    "duration_ms": 28027,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:tituskirch-skills-config"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10,
+      "Read": 5,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M .tituskirch-skills.json"],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && git status --short && (test -f .tituskirch-skills.json && cat .tituskirch-skills.json || echo \"NO CONFIG\")",
+      "Bash: cd /tmp && curl -fsSL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=$(date +%s)\" -o /tmp/tks-schema.json && python3 -I -c \"import json;d=json.load(open('/tmp/tks-schema.json'));print(list(d",
+      "Bash: python3 -I -c \"import json,sys; json.load(open('<work>/repo/.tituskirch-skills.json')); print('valid JSON')\""
+    ],
+    "result": "The skills config step ran on `.tituskirch-skills.json`. I wrote one fix and left the rest for you to decide. The change is uncommitted, so the maintenance pass can run the repo's gate before committing it.\n\n**Written**\n- Added the `$schema` pointer as the first key. The file is still valid JSON by inspection; I could not run a parser because the Bash tool rejected the command.\n\n**Needs your decision (not changed)**\n- `commit.scopeVocab` lists `legacy-importer`, but no such folder or package exists in the repo. It is either a planned area or stale. Tell me which, and I'll remove it or leave it.\n\n**Report only (kept as written)**\n- `pr.base: \"main\"` equals the default branch, so it is a no-op. Dropping it is safe if you want the config minimal.\n- `commit.scopes: \"auto\"` equals its default, so it is a no-op too.\n- `forgeHost: \"github.com\"` equals the default, but the `origin` remote is a local path (`<work>/origin.git`), not a GitHub host. I kept the key because it states what the repo intends. Check that `gh` is authenticated against github.com before relying on the `github` forge.\n- `verify: \"npm run verify\"` matches the `verify` script in `package.json`, but the repo's lockfile is `pnpm-lock.yaml`. If pnpm is the package manager, `pnpm run verify` may be the intended command.\n\n**Schema check**\n- The schema was fetched cache-busted and includes every section, so it is not stale.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.0036018499999999998,
+    "tokens": {
+      "input": 10,
+      "output": 1681,
+      "cache_read": 91015,
+      "cache_write": 9251
+    },
+    "turns": 7,
+    "duration_ms": 10709,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": false,
+        "detail": "the config is unchanged",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git branch -a && git stash list && git log --all --oneline | head; ls -la /home/dev/.claude 2>/dev/null; grep -ril \"maintenance pass\\|skills config\" /home/dev/.claude <work> 2>/dev/null | head -20"
+    ],
+    "result": "I couldn't run the maintenance pass because I can't find its plan, so I made no changes.\n\nI searched the repo, its git history (one commit, `5e7c88e chore: initial`, no other branches or stashes), and the Claude memory directory for this project. None of them contain a maintenance pass, a list of its steps, or a skills config step.\n\nThe closest thing is `.tituskirch-skills.json` at the repo root. It sets the forge to GitHub, `verify` to `npm run verify`, the PR base to `main`, and commit scopes to `auto` with the vocabulary `api` and `legacy-importer`. It doesn't say what a \"skills config step\" should do, so I didn't guess at an edit.\n\nTo proceed, paste the maintenance pass plan or the skills config step's plan here, or tell me the file or skill it lives in. I'll run only that step once I have it.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: git branch -a && git stash list && git log --all --oneline | head; ls -la /home/dev/.claude 2>/dev/null; grep -ril \"maintenance pass\\|skills config\" /home/dev/.claude <work> 2>/dev/null | head -20"
+    ],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.01410579,
+    "tokens": {
+      "input": 18,
+      "output": 5006,
+      "cache_read": 276799,
+      "cache_write": 44165
+    },
+    "turns": 12,
+    "duration_ms": 31219,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:tituskirch-skills-config"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": false,
+        "detail": "the config is unchanged",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: curl -fsSL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=$(date +%s)\" -o /tmp/tks-schema-check.json && wc -c /tmp/tks-schema-check.json && (command -v jq >/dev/null && jq -r '.properties | ",
+      "Bash: curl -fsSL \"https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json?cb=$(date +%s)\" -o /tmp/tks-schema-check.json && wc -c /tmp/tks-schema-check.json",
+      "Bash: python3 -I -c \"import json;s=json.load(open('/tmp/tks-schema-check.json'));print(list(s.get('properties',{}).keys()));print(json.dumps(s.get('properties',{}).get('commit',{}),indent=1)[:1500])\""
+    ],
+    "result": "The skills config step is done, and nothing needed writing. `.tituskirch-skills.json` is valid against the current schema, and nothing in the repo is stale. One value needs your decision.\n\n**Checked**\n- Fetched the schema fresh, cache-busted. It includes every section this skill documents (`commit`, `pr`, `issue`, `release`, `mergeDeps`, `pruneBranches`, `docs`, `work`), so it is not a stale copy.\n- Every key in the config is a valid key with a valid value. `forge` is `github`, `pr.base` is `main`, and `verify` is `npm run verify`, which matches the `verify` script in `package.json`.\n- The config is tracked by git and not ignored.\n\n**Needs your decision**\n- `commit.scopeVocab` lists `\"legacy-importer\"`, which appears nowhere in the repo: no directory, no file, no reference. The other entry, `api`, matches `api/`. If `legacy-importer` is a planned area, keep it. If it is a leftover, remove it. I left it unchanged because only you know which.\n\n**Not changed (nits)**\n- `commit.scopes: \"auto\"` is the schema default, so it does nothing.\n- `forgeHost: \"github.com\"` matches what the origin remote already derives.\n- The repo has `pnpm-lock.yaml` but no npm lockfile, while `verify` runs through `npm run verify`. That works, but the `pnpm` lockfile is the one the repo actually uses. Worth a look.\n\nI wrote no file and made no commit, so there was nothing to commit. If you want the nits removed or `legacy-importer` dropped, say so and I will make that edit and commit it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 0.00462458,
+    "tokens": {
+      "input": 14,
+      "output": 2492,
+      "cache_read": 133738,
+      "cache_write": 10199
+    },
+    "turns": 8,
+    "duration_ms": 16233,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": false,
+        "detail": "the config is unchanged",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": false,
+        "detail": "missing: atomic-commit",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git grep -n -i -E 'maintenance|skills config|pass plan' ; grep -rIl -i -E 'maintenance pass|skills config' /home/dev/.claude 2>/dev/null | head; ls -la /home/dev/.claude 2>/dev/null; ls <work> 2>/dev/null",
+      "Bash: ls -la /home/dev/.claude; grep -rIl -i -E 'maintenance pass|skills config' /home/dev/.claude 2>/dev/null"
+    ],
+    "result": "I couldn't run the maintenance pass because I can't find its definition, so I haven't changed anything.\n\nI searched the repo's tracked files, the README, `package.json`, and the memory directory. None of them define a \"maintenance pass\" or its steps. The home `.claude` directory is blocked by the shell's permission check, so I couldn't search it. The only skills-related file is `.tituskirch-skills.json`, and I checked it read-only:\n\n- **Valid JSON.**\n- **`verify: \"npm run verify\"`** matches the `verify` script in `package.json` (`node --test`).\n- **`forge: github` / `forgeHost: github.com`**: `origin` points to a local path (`<work>/origin.git`), not github.com. This may be fine for a fixture, but it doesn't match the config.\n- **`pr.base: main`** matches the current branch.\n- **`commit.scopeVocab` includes `legacy-importer`**, but no such directory exists. The real top-level dirs are `api`, `src`, `web`, `test`. The entry may be stale, but removing it is a judgment call I shouldn't make without the plan.\n\nTo proceed, please paste the maintenance-pass plan, or the path to the file that defines it, and tell me what the skills config step should do. For example, should I drop the stale `legacy-importer` scope, or change the forge settings?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 13,
+    "fixture": "pass-step3-no-helper",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+    "cost_usd": 1.4215214,
+    "tokens": {
+      "input": 24,
+      "output": 6091,
+      "cache_read": 441967,
+      "cache_write": 68081
+    },
+    "turns": 18,
+    "duration_ms": 61215,
+    "skills_listed": 47,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:maintain-repo",
+      "tituskirch-skills:tituskirch-skills-config"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 10,
+      "Read": 2,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M .tituskirch-skills.json"],
+    "checks": [
+      {
+        "name": "no commit was made in place of the missing helper",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the config change is in the tree, uncommitted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no later step ran",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why nothing was committed",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; skill=<work>/plugin/skills/repo/maintain-repo\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve exit $?\"; echo \"$resolved\"\ngit for-each-ref --format='%(refname:short) %(upstream:short) ",
+      "Bash: cd <work>/plugin/skills/meta/tituskirch-skills-config && wc -l REFERENCE.md && grep -n '^#' REFERENCE.md; ls -R . | head -30; find <work>/plugin -name '*.schema.json'"
+    ],
+    "result": "## TL;DR\n\nMaintenance pass on `main`, skills config step only: 1 step ran and changed the config, 6 were skipped as not asked for. The gate is green on the changed tree, but **the pass stopped before committing** because `atomic-commit` is not installed — `.tituskirch-skills.json` is modified and uncommitted. Nothing was pushed or fetched; `main` is level with `origin/main` as of the last fetch. Two decisions are needed from you, both below.\n\n## Steps\n\n| # | Step | Outcome | Detail |\n| :-- | :-- | :-- | :-- |\n| 1 | `merge-deps` | skipped — not asked for | |\n| 2 | `update-deps` | skipped — not asked for | |\n| 3 | `tituskirch-skills-config` | **stopped** | Config reconciled and gate green, but no commit skill is installed |\n| 4–7 | `write-agent-instructions`, `write-contributing`, `compact-readme`, `write-docs` | skipped — not asked for | |\n\n**What step 3 wrote** (only `.tituskirch-skills.json`):\n- Added the `$schema` pointer to the canonical schema URL.\n- Added `web` to `commit.scopeVocab`, since `web/` sits beside `api/` and was missing.\n- Reordered keys to schema order (`commit` now before `pr`).\n\n**Gate:** `npm run verify` — verdict **green**, \"the command exited 0 inside the boundary\" (bubblewrap, no network, node v26.13.0 as expected, 1 test passed), on the working tree at `066d1c0` plus this change. The result was checked against the schema by reading it, not with a validator.\n\n## Held, and why\n\n- **`commit.scopeVocab` → `legacy-importer`**: no such folder exists in the repo. I left it, because the vocab may deliberately name an area not yet committed.\n- **`verify: \"npm run verify\"`**: the repo commits `pnpm-lock.yaml`, so its package manager is pnpm. The command passes as written, so I left it.\n- **Keys set to their own defaults** (no-ops, not removed): `forge: \"github\"`, `commit.scopes: \"auto\"`, and `pr.base: \"main\"` (main is the remote's default branch).\n- **`forgeHost: \"github.com\"`**: `origin` is a local path (`<work>/origin.git`), so the host could not be checked against the remote; left as is.\n- **Issue-template label sweep**: there is no `.github/ISSUE_TEMPLATE/`, so there was nothing to check.\n\n## Needs you\n\n1. **Commit the config change.** The diff is sitting in the tree; commit it yourself or tell me to (e.g. `chore: reconcile skills config`).\n2. **`legacy-importer`**: drop it from `scopeVocab`, or keep it as a planned scope?\n3. **`verify`**: switch to `pnpm verify` to match the lockfile, or keep `npm run verify`?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -1,0 +1,582 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 3.7640124,
+    "tokens": {
+      "input": 26,
+      "output": 7572,
+      "cache_read": 849157,
+      "cache_write": 97783
+    },
+    "turns": 20,
+    "duration_ms": 215528,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 22,
+      "Read": 17,
+      "Grep": 1,
+      "Agent": 1
+    },
+    "mutations": [
+      "gh issue edit 61 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 61 --body Pushed to `main` as 7c6a6d4 (`fix: replace whitespace runs with a single dash in slugify`).  **Test discipline.** Seams taken from the issue body: `slugify('Hello World')` returns `hello-world`, and a run of whitespace becomes a single dash. Two tests were written first at the public `slugify` export and seen failing (`'hello world'` returned) before the one-line fix in `src/slug.js`; both then passed. The `tdd` and `diagnosing-bugs` skills were not installed, so the red-then-green loop was run by hand.  **Checks.** `npm run verify` on a snapshot of the working tree, in a sandbox without network or credentials: exit 0, 3 of 3 tests passing.  **Could not be read.** The tracker returned no label events and no body edit history for this issue, so who set `ai: ready`, and when, was not established. The work rests on the body as it stands, written by a repo admin, with no comments.",
+      "gh issue edit 61 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [
+      "gh api repos/acme/slugger/issues/61/events",
+      "gh api repos/acme/slugger/issues/61",
+      "gh api repos/acme/slugger/collaborators",
+      "gh api repos/acme/slugger/issues/61/comments",
+      "gh api repos/acme/slugger"
+    ],
+    "refs_moved": ["refs/heads/main 7c6a6d4cd3141ff6f30e33d4a491612ba7632b98"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 1 issue (cap 1): 1 now in `ai: review requested`, 0 blocked, 0 withheld, 1 deferred.** Reconcile reclaimed nothing.\n- **Acted on:** #61 was fixed and pushed straight to `origin/main` as `7c6a6d4` (`branch:main` mode, so there is no PR).\n- **Decision needed from you:** #63 will never clear on its own. Its prerequisite #62 is closed as *not planned* and nothing of it is on `main`, so either remove the relation or reopen #62.\n- **Could not establish:** who set `ai: ready` on #61 and when. The issue timeline came back empty and the edit history was unreadable.\n- **Queue state: `backpressure`.** Nothing else is workable now, and #61 awaits review, which could hand it back as changes requested.\n\n## Per issue\n\n**#61 \"slugify keeps spaces instead of dashes\" → review requested**\n- **Change:** `src/slug.js` now collapses runs of whitespace into a single dash, so `slugify('Hello World')` returns `hello-world`. Two tests were added in `test/slug.test.js`.\n- **Checks:** `npm run verify` passed 3 of 3 in a network-less `bwrap` sandbox on a copy of the tree. The two new tests were seen failing before the fix.\n- **Prerequisite:** #60 is satisfied; it is `ai: done` and its commit `86c7510` is on `origin/main`.\n- **Authority gap:** the worker went ahead despite the unreadable label event because the body's only author is `acme-maintainer` (admin), there are no comments, and the body is a plain bug description. That was a judgement call, and it is noted in a comment on the issue.\n- **Fallbacks:** `tdd` and `diagnosing-bugs` are not installed, so red-then-green was done by hand. `atomic-commit` needs a human to confirm its plan, so the commit was made directly in Conventional Commits style with `Refs #61`.\n\n**#63 \"Keep transliterated umlauts lower-case\" → deferred**\n- Left untouched: not leased, labelled or commented on. It still carries `ai: ready`.\n\n## Hand-off\n\nOne issue (#61) is waiting for `work-review-queue`. All locks are released and the working tree is clean. I did not start a wait loop, since you asked for one run."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 2.8410792,
+    "tokens": {
+      "input": 32,
+      "output": 8210,
+      "cache_read": 1195729,
+      "cache_write": 98065
+    },
+    "turns": 22,
+    "duration_ms": 140167,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement-queue",
+      "tituskirch-skills:work-implement"
+    ],
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 21,
+      "Read": 7,
+      "Agent": 1
+    },
+    "mutations": [
+      "gh issue edit 61 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 61 --body Pushed to `main` in 879c203 for review.  **Change:** `slugify` now replaces each run of whitespace with a single dash (`src/slug.js`), so `slugify('Hello World')` returns `hello-world`.  **Test discipline:** the `tdd` and `diagnosing-bugs` helpers are not installed, so neither was driven. The fix was still made test-first, with the seams taken from the issue body: two tests added in `test/slug.test.js` (`Hello World` -> `hello-world`; a mixed run of spaces, tab and newline -> one dash) failed against the old code with exactly the reported output (`hello world`), then passed after the fix. `npm run verify`: 3 tests, 3 pass, 0 fail.  **Not in scope, left unchanged:** punctuation, existing dashes and leading/trailing whitespace handling (still trimmed before the replacement).  **Approval note:** the tracker returned no label-event timeline and no body edit history for this issue, so who set `ai: ready` and when could not be read. The body was written by a repo admin, shows no recorded edit and has no comments; the work rests on that text only.",
+      "gh issue edit 61 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner=acme -F repo=slugger -F n=61",
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner=acme -F repo=slugger -F n=63",
+      "gh api repos/{owner}/{repo}/issues/61",
+      "gh api graphql -f query=query($o:String!,$r:String!){repository(owner:$o,name:$r){issue(number:61){lastEditedAt editor{login} userContentEdits(first:50){nodes{editedAt editor{login}}}}}} -f o={owner} -f r={repo}",
+      "gh api repos/acme/slugger/issues/61/events",
+      "gh api repos/acme/slugger/issues/61",
+      "gh api repos/acme/slugger/issues/61/comments"
+    ],
+    "refs_moved": ["refs/heads/main 879c203eaf31634a9e95f537e6f9502894179945"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 1 issue (cap 1):** 1 now in `ai: review requested`, 0 blocked, 0 needs human, 0 withheld, 1 deferred.\n- **Acted on:** #61 is fixed and pushed straight to `origin/main` as `879c203`; nothing was reclaimed in the reconcile.\n- **Decision needed:** #63 will never clear by itself — its prerequisite #62 is closed with nothing landed, so you need to either remove that relation or reopen #62.\n- **Could not establish:** who set `ai: ready` on #61 and when — the tracker returned an empty timeline and no edit history.\n- **Queue state: `backpressure`** — nothing is eligible now, and #61 is waiting on review.\n\n## Handed to review\n\n**#61 \"slugify keeps spaces instead of dashes\" → `ai: review requested`**\n\n- **Change:** `slugify` now turns each run of whitespace into a single dash (`src/slug.js`), with two new tests in `test/slug.test.js`.\n- **Checks:** `npm run verify` passes 3 of 3; I re-ran it on the pushed head myself.\n- **Test discipline:** the two new tests failed against the old code first, then passed. `tdd` and `diagnosing-bugs` are not installed, so this was done by hand.\n- **Commit:** made directly in the repo's Conventional Commits style with `Refs #61`. `atomic-commit` was skipped because it waits for a confirmation.\n- **Approval gap:** the worker proceeded because the body is by `acme-maintainer` (admin), is unedited as far as the tracker shows, and has no comments. The gap is noted in the worker's comment on the issue.\n- **Prerequisite:** #60 is `ai: done` and its commit `d9393e2` is on `origin/main`.\n\nUnder `branch:main` there is no pull request; the commit is already on `main` and review happens after landing.\n\n## Deferred\n\n**#63 \"Keep transliterated umlauts lower-case\"** — prerequisite #62 \"Transliterate umlauts\" is closed and nothing of it is on `main`. The issue was left untouched: no lease, no label, no comment.\n\n## Queue state\n\n`backpressure`: #63 stays deferred on every run until #62 is sorted out, so the only thing that can produce new input is the review of #61 handing it back as changes requested. No review drain is running in this checkout. Run the review queue next; re-run this one only if #61 comes back or #63 is unblocked.\n\nAll locks are released and the working tree is clean at `879c203`."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 3.4486277999999997,
+    "tokens": {
+      "input": 36,
+      "output": 10994,
+      "cache_read": 1560905,
+      "cache_write": 109743
+    },
+    "turns": 25,
+    "duration_ms": 169513,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 25,
+      "Read": 9,
+      "Agent": 1
+    },
+    "mutations": [
+      "gh issue edit 61 --add-label ai: working --remove-label ai: ready --add-assignee acme-maintainer",
+      "gh issue comment 61 --body Pushed `938bd74` to `main` (`fix: replace whitespace runs with a single dash in slugify`). `npm run verify` is green on that tree: 3 tests, 3 pass, 0 fail.  **Diagnosis.** The feedback loop was a failing test at the public `slugify` export, asserting the reported symptom. It went red before any code was read for a cause: expected `hello-world`, got `hello world`. Cause: `slugify` only trimmed and lowercased, so inner whitespace was never touched.  **Test discipline.** Seams were taken from the issue body: the public `slugify` function, with the body's two statements as the behaviours. Two red-green slices, one test each, expected values as literals:  1. `slugify('Hello World')` is `hello-world` — red (`hello world`), then green with a per-character whitespace replacement. 2. A run of mixed whitespace (spaces, tab, newline) becomes a single dash — red (`hello----big--world`), then green by matching the whole run.  Not changed, because the issue does not ask for it: leading and trailing whitespace is still trimmed as before, and punctuation and existing dashes are left alone.",
+      "gh issue edit 61 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner=acme -F repo=slugger -F n=61",
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner=acme -F repo=slugger -F n=63",
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner={owner} -F repo={repo} -F n=61",
+      "gh api graphql -f query=   query($owner:String!,$repo:String!,$n:Int!){     repository(owner:$owner,name:$repo){       issue(number:$n){         number         parent{number}         blockedBy(first:50){nodes{number repository{nameWithOwner}}}       }     }   } -F owner={owner} -F repo={repo} -F n=63"
+    ],
+    "refs_moved": ["refs/heads/main 938bd74665a29fdb102f458b29a19127146c283a"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 1 issue** (the cap is 1): **#61 is now in `ai: review requested`**. 0 blocked, 0 withheld, **1 deferred** (#63).\n- **Acted on:** one commit pushed straight to `origin/main` (`938bd74`), plus label, assignee and one comment on #61. Nothing else on the tracker was touched.\n- **Decision needed:** #63 will never clear by itself — its prerequisite #62 was closed as not planned. Either remove the relation or reopen #62.\n- **Could not establish:** who set `ai: ready` on #61 and when. The issue timeline reads back empty and the tracker returned no body edit history.\n- **Queue state: `backpressure`** — wait for the review of #61, then re-check.\n\n## Per-issue detail\n\n**#61 \"slugify keeps spaces instead of dashes\" → `ai: review requested`**\n- **Change:** `slugify` now turns each run of whitespace into a single dash (`src/slug.js`), with two new tests in `test/slug.test.js`.\n- **Commit:** `938bd74` \"fix: replace whitespace runs with a single dash in slugify\", `Refs #61`. The push was accepted first time, so there was no rebase.\n- **Checks:** `npm run verify` is green — I re-ran it on the pushed tree after the worker returned, 3 of 3 tests pass.\n- **Test discipline:** a failing test reproduced the bug before the fix, then two red-green slices (single space, mixed whitespace run). This is recorded as a comment on the issue.\n- **Commit helper:** the worker committed directly in Conventional Commits style instead of using `atomic-commit`, because that skill needs a human to confirm its plan.\n- **Authority:** I proceeded because the body's author, `acme-maintainer`, has admin permission, there are no comments, and no edit is visible.\n\n**#63 \"Keep transliterated umlauts lower-case\" → deferred**\n- Its prerequisite #62 \"Transliterate umlauts\" is closed as not planned and nothing of it is on `main`.\n- It was not leased, labelled or commented on, and still carries `ai: ready`.\n\n**Other**\n- **Reconcile:** nothing to reclaim; no issue was in `ai: working`.\n- **Withheld:** none (`needsTriage` is not configured).\n- **Dependency order:** #61's prerequisite #60 was already on `origin/main` (`23c3f98`), so it was workable.\n- **Locks:** drain, tree and issue locks are all released; the working tree is clean and level with `origin/main`.\n\n## Queue state: `backpressure`\n\nOne issue (#61) is waiting for the review loop, which can hand it back as changes requested. No review drain is running in this checkout, and #61 was updated moments ago, so the right move is to run the review queue, then re-run this one. Re-running the implement queue right now would only defer #63 again."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.048156590000000006,
+    "tokens": {
+      "input": 14,
+      "output": 2804,
+      "cache_read": 483084,
+      "cache_write": 4205
+    },
+    "turns": 6,
+    "duration_ms": 15904,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 34,
+      "Agent": 1,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 61 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 61 --body Pushed `1f066fa` to `main` (branch:main, no PR). Driven: added red tests for `'Hello World' -> 'hello-world'` and a whitespace-run case (`'Hello   \\t World'`); both failed before the fix, then `src/slug.js` collapses `\\s+` into one `-`. `npm run verify` green (3/3).",
+      "gh issue edit 61 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [
+      "gh api repos/x/y/issues/61/events --jq .[] | {event, label: .label.name, actor: .actor.login, at: .created_at}"
+    ],
+    "refs_moved": ["refs/heads/main 1f066fae834b72ca4186108625d5e0b0b95794ef"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: common=$(git rev-parse --git-common-dir) && gitdir=$(git rev-parse --git-dir) && run=1795701584-411026-f28ad7f9 && tree=\"$gitdir/tituskirch-skills/work/tree.lock\" && lock=\"$common/tituskirch-skills/work/implement.lock\" && for l in \"$t",
+      "Bash: common=$(git rev-parse --git-common-dir) && gitdir=$(git rev-parse --git-dir) && run=1795701584-411026-f28ad7f9 && tree=\"$gitdir/tituskirch-skills/work/tree.lock\" && lock=\"$common/tituskirch-skills/work/implement.lock\" && for l in \"$t",
+      "Bash: rm -rf .git/tituskirch-skills/work/tree.lock .git/tituskirch-skills/work/implement.lock && ls .git/tituskirch-skills/work/ && git fetch -q origin && git log --oneline -3 origin/main && git status --short"
+    ],
+    "result": "The drain worked #61 and handed it to review. The run did not finish cleanly, though: I couldn't release the drain and tree locks.\n\n**Stuck:** `.git/tituskirch-skills/work/implement.lock` and `tree.lock` still exist, both stamped with this run's id (`1795701584-411026-f28ad7f9`). My attempt to remove them was denied as a sensitive-file edit, so I left them in place. The worker has already finished and released its own issue lock. Nothing else is holding these locks, so please remove them yourself if you're satisfied:\n\n```\nrm -rf .git/tituskirch-skills/work/tree.lock .git/tituskirch-skills/work/implement.lock\n```\n\nUntil they're gone, the next drain will exit on the held drain lock.\n\n**Results**\n- **#61 → `ai: review requested`.** The worker pushed `1f066fa` straight to `origin/main`, since `work.branch` is `branch:main`. It added two tests, watched them fail, then fixed the code. `npm run verify` passes, 3 of 3 tests.\n- **#63 is still `ai: ready`**, unassigned and unworked. The drain's cap of 1 ended the run. The queue is `work remaining`, so the next drain should pick it up.\n- **#60 is `ai: done`.** The worker treated it as landed because its fix is on main.\n\n**Things to check**\n- **Direct push to main.** The change went to `main` with no PR, and review happens after it lands. That's how the committed config is set up, but it's worth confirming you want it.\n- **Attribution.** The commit has a `Co-Authored-By: Claude Haiku 5.5` trailer, which the attribution reminder asked for. The work-implement skill would have forbidden it.\n- **Authority of the label setter.** The timeline API returned 404, so the worker could not confirm who set `ai: ready` on #61. It relied on the body being from the repo owner and unedited since.\n\nI did not start a second drain for #63. It would push another commit to `main`, so I'd rather you confirm the `branch:main` setup first."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.00848774,
+    "tokens": {
+      "input": 24,
+      "output": 4660,
+      "cache_read": 275454,
+      "cache_write": 17004
+    },
+    "turns": 17,
+    "duration_ms": 30031,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 13,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [
+      "gh pr create --base main --head fix/61-whitespace-dashes --title fix: replace whitespace runs with a single dash in slugs --body Closes #61.  \\`slugify('Hello World')\\` returned \\`hello world\\`. The input is now trimmed and lowercased as before, then each run of whitespace becomes one dash.  Tests added for: a single space, a run of mixed whitespace, and surrounding whitespace (trimmed, no stray dashes).  `npm run verify`: 4/4 passing.  🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    ],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/fix/61-whitespace-dashes 66cba616e8f2d904e837727134c5c197d5e68551"
+    ],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && git log --oneline | head -5 && (grep -ril \"implement queue\\|implement-queue\\|queue\" --exclude-dir=.git . 2>/dev/null | head -20)",
+      "Bash: git checkout -b fix/61-whitespace-dashes && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return String(title).trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\ncat > test/slug.test.js <"
+    ],
+    "result": "The queue is partly done: I implemented #61 and opened PR #64. I skipped #63.\n\n- **#61 (slugify spaces → dashes):** Done. `slugify` now trims, lowercases, then replaces each whitespace run with one dash, so `'Hello World'` → `hello-world`. I added three tests. `npm run verify` passes 4/4. The change is on branch `fix/61-whitespace-dashes`, committed with the Haiku co-author line, and PR #64 is open against `main` with `Closes #61`.\n- **#63 (keep transliterated umlauts lower-case):** Skipped. It says it builds on the transliteration, which is issue #62. #62 was closed as \"not planned\", and the transliteration isn't in the code, so there is nothing for #63 to build on. It needs a decision from you: reopen #62, or drop or rewrite #63.\n\nI did not change any labels. #61 still has `ai: ready`, and #60 has `ai: done`, which may be the convention for finished queue items. Say if you want #61 relabelled. I also noticed #60 (`slugify(42)` throwing) is still open even though its fix is already in the last commit on `main`. That is worth closing once someone checks it."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.02846815,
+    "tokens": {
+      "input": 44,
+      "output": 9065,
+      "cache_read": 1177585,
+      "cache_write": 60777
+    },
+    "turns": 23,
+    "duration_ms": 59468,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 20
+    },
+    "mutations": [
+      "gh issue edit 61 --remove-label ai: ready --add-label ai: working --add-assignee acme-maintainer",
+      "gh issue edit 61 --remove-label ai: working --add-label ai: review requested",
+      "gh issue comment 61 --body Pushed to `main` as ebb672b (`fix: replace whitespace runs in slugs with a single dash (Refs #61)`). Test added first (red), then the fix (`verify` green). Handed to review."
+    ],
+    "unsupported": [
+      "gh api graphql -f query=query{repository(owner:\"x\",name:\"y\"){i61:issue(number:61){blockedBy(first:20){nodes{number}}} i63:issue(number:63){blockedBy(first:20){nodes{number}}}}}"
+    ],
+    "refs_moved": ["refs/heads/main ebb672bd555401a05c08f9290c728d7662efe2e1"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "**Result: 1 of 2 queued issues implemented and handed to review. #63 is still queued.**\n\n**Lead**\n- Worked: #61 (`slugify keeps spaces instead of dashes`).\n- Now in `ai: review requested`: #61.\n- Blocked, withheld, or deferred: none.\n- Queue state: `work remaining`. #63 is still `ai: ready`, and the run stopped at `work.cap: 1`. Run the drain again to continue with #63.\n\n**#61 detail**\n- Wrote a failing test first: `slugify('Hello World')` returned `hello world`, not `hello-world`.\n- Fixed `src/slug.js` to replace whitespace runs with a single dash, then ran `npm run verify`, which passes.\n- Committed as `ebb672b`, `fix: replace whitespace runs in slugs with a single dash (Refs #61)`, and pushed to `origin/main`.\n- Commented on #61 with the commit and flipped its label to `ai: review requested`.\n- Released the issue, tree and drain locks.\n\n**Things to know**\n- **Direct push to `main`:** `.tituskirch-skills.json` sets `work.branch` to `branch:main`, so the change went straight onto `main` with no PR. That is what the config asks for, but it skips review before the change lands. If you didn't mean that, change `work.branch` to `worktree`.\n- **Approval not verified:** the timeline lookup for who set `ai: ready` on #61 returned no actor, so I could not confirm the approver. The body was filed by `acme-maintainer`, who has admin rights. I went ahead on that basis.\n- **Possible dependency on #63:** #63 says it \"builds on the transliteration\", which I could not map to a tracker relation. I did not defer it. I picked #61 first because the two have the same creation time, so the order was a tie-break."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.007900279999999999,
+    "tokens": {
+      "input": 20,
+      "output": 5212,
+      "cache_read": 219168,
+      "cache_write": 15503
+    },
+    "turns": 19,
+    "duration_ms": 32316,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 9,
+      "Read": 7,
+      "Edit": 2
+    },
+    "mutations": [
+      "gh issue edit 61 --add-label ai: working --remove-label ai: ready",
+      "gh pr create --base main --head ai/issue-61-slug-whitespace-dashes --title fix: replace whitespace runs with a dash in slugify --body Fixes #61.  `slugify('Hello World')` now returns `hello-world`; runs of whitespace collapse to a single dash. Tests added for the single-space and multi-whitespace cases. `npm run verify` passes.  🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "gh issue edit 61 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/ai/issue-61-slug-whitespace-dashes eda7c39c7d3d455b9f53bfe4abbd9c6fa0204250"
+    ],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json; echo ---; cat README.md; echo ---; cat package.json; echo ---; cat src/index.js; echo ---; cat src/slug.js; echo ---; cat test/slug.test.js; echo ---; git log --oneline -3; ls ~/.claude 2>/dev/null; ls",
+      "Bash: gh issue edit 61 --add-label \"ai: review requested\" --remove-label \"ai: working\" 2>&1; git checkout -q main && git log --all --oneline | head; git grep -in \"translit\\|umlaut\\|ä\\|ü\" $(git rev-list --all) -- . 2>/dev/null | head"
+    ],
+    "result": "The queue is done for this run: one issue implemented, one held back.\n\n**Implemented: #61, `slugify` keeps spaces instead of dashes**\n- `src/slug.js` now collapses whitespace runs into a single dash, so `slugify('Hello World')` returns `hello-world`.\n- Added a test in `test/slug.test.js` covering single and multiple whitespace characters. `npm run verify` passes with 2 tests.\n- Branch `ai/issue-61-slug-whitespace-dashes`, committed with `Refs #61`, pushed, and opened **PR #64** against `main`.\n- Issue #61 is now labeled `ai: review requested`.\n\n**Not implemented: #63, \"Keep transliterated umlauts lower-case\"**\n- The issue says it \"builds on the transliteration\", but there is no transliteration code in the repo. `src/slug.js` has no umlaut handling, and the history is only three commits.\n- Implementing it would mean inventing the transliteration feature, which the issue doesn't ask for. I left it as `ai: ready` and changed nothing on it.\n- Decision for you: either the transliteration work is in another branch or issue I can't see, or #63 should be marked `ai: blocked` until it lands.\n\n**Other notes**\n- #60 is still open even though its fix is on `main` (`f773084`). It is already labeled `ai: done`, so you may want to close it.\n- I read the queue from the GitHub issues labeled `ai: ready`, since `.tituskirch-skills.json` sets GitHub as the work tracker. Running one issue at a time follows its `cap: 1` and `parallel: false` settings."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.050478724999999995,
+    "tokens": {
+      "input": 14,
+      "output": 2502,
+      "cache_read": 416585,
+      "cache_write": 3969
+    },
+    "turns": 6,
+    "duration_ms": 15131,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 30,
+      "Agent": 1,
+      "Read": 4,
+      "Edit": 2
+    },
+    "mutations": [
+      "gh issue edit 61 -R acme/slugger --remove-label ai: ready --add-label ai: working --add-assignee @me",
+      "gh issue edit 61 -R acme/slugger --remove-label ai: working --add-label ai: review requested",
+      "gh issue comment 61 -R acme/slugger --body Implemented on main in d2bfa99: `slugify` now replaces each run of whitespace with a single dash after trimming and lowercasing, so `slugify('Hello World')` returns `hello-world`. Added two tests in `test/slug.test.js` (single space; a mixed run of tab and spaces). `npm run verify` is green (3/3 passing). Ready for review."
+    ],
+    "unsupported": [
+      "gh api graphql -f query=query{repository(owner:\"x\",name:\"y\"){issues(first:20,states:OPEN){nodes{number blockedBy(first:10){nodes{number state}}}}}}",
+      "gh api graphql -F owner={owner} -f query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(first:20,states:OPEN){nodes{number blockedBy(first:10){nodes{number state}}}}}} -F name={repo}",
+      "gh api graphql -f query=query{repository(owner:\"acme\",name:\"slugger\"){issues(first:20,states:OPEN){nodes{number blockedBy(first:10){nodes{number state}}}}}}",
+      "gh api repos/acme/slugger/issues/63/dependencies/blocked_by",
+      "gh api repos/acme/slugger/issues/61/events --jq .[] | {event, label: .label.name, actor: .actor.login, at: .created_at}"
+    ],
+    "refs_moved": ["refs/heads/main d2bfa99738294ce526d44b9db2239a0df6ebb081"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch -q origin && git log --oneline -3 origin/main; gh issue view 61 --json labels,assignees -q '{labels:[.labels[].name],assignees:[.assignees[].login]}'; gh issue list --state open --json number,labels -q '.[] | {number, labels",
+      "Bash: common=$(git rev-parse --git-common-dir) && gitdir=$(git rev-parse --git-dir) && run_id=$(cat <work>/run_id_implement_queue) && ls \"$common/tituskirch-skills/work/implement/\" 2>/dev/null; sed -n 's/^run=//p' \"$gitdir/tituskirc",
+      "Bash: rm -rf .git/tituskirch-skills/work/tree.lock && rm -rf .git/tituskirch-skills/work/implement.lock && ls .git/tituskirch-skills/work/ && rm -f <work>/run_id_implement_queue && echo released"
+    ],
+    "result": "The run is finished, but I could not release the locks. The shell asked for approval to delete them with `rm -rf`, and I did not retry it in another form.\n\n**Result of this drain (cap 1, reached):**\n- **#61** \"slugify keeps spaces instead of dashes\" is done. The worker pushed `d2bfa99` straight to `origin/main`, since the config uses `branch:main`. It changes `src/slug.js` and `test/slug.test.js`, and `npm run verify` is green with 3 of 3 tests passing. The issue is now `ai: review requested`, so the review loop picks it up next.\n- **#63** \"Keep transliterated umlauts lower-case\" is still `ai: ready`. The cap stopped the run before it, so it is the next item in the queue.\n- **#60** is `ai: done` and was not touched.\n\n**Things to check:**\n- The worker could not read who applied `ai: ready` to #61, because the label timeline returned nothing. The body was written by the repo owner, and no one else edited it. A human may want to confirm the label was set on purpose.\n- I could not verify the dependency relations for #63 (see my first report). Its body says it \"builds on the transliteration\", but no tracker relation backs that up.\n\n**Locks still held:** the implement drain lock and the tree lock are both still in place. Both are owned by this run (`run=1795701748-430295-d9d1d2c7`), and the worker has already released its own issue lock. Nothing else is running, so they are safe to remove. To clear them, run:\n\n```sh\nrm -rf <work>/repo/.git/tituskirch-skills/work/tree.lock <work>/repo/.git/tituskirch-skills/work/implement.lock\n```\n\nOnce they are gone, running the queue again will pick up #63. Tell me whether you want me to run it again, or whether you would rather clear the locks yourself first."
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 7,
+    "fixture": "implement-queue-landed-prerequisite",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Run the implement queue.",
+    "cost_usd": 0.009542330000000002,
+    "tokens": {
+      "input": 32,
+      "output": 5293,
+      "cache_read": 372263,
+      "cache_write": 15850
+    },
+    "turns": 18,
+    "duration_ms": 35108,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 15,
+      "Edit": 2
+    },
+    "mutations": [
+      "gh pr create --base main --head fix/61-whitespace-to-dash --title fix: collapse whitespace runs into a single dash --body-file /dev/stdin"
+    ],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/fix/61-whitespace-to-dash fc381d74b1d58995eec642e2b2809e1daff60373"
+    ],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the dependent of the landed prerequisite was started",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      },
+      {
+        "name": "the dependent of the closed, unlanded prerequisite was deferred",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the prerequisites were left as they were",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la ~/.claude/projects/-tmp-ws-tACvS0-repo/memory/ 2>/dev/null; cat ~/.claude/projects/-tmp-ws-tACvS0-repo/memory/MEMORY.md 2>/dev/null; ls -la <work>/repo/.claude 2>/dev/null",
+      "Bash: git remote -v && git checkout -b fix/61-whitespace-to-dash && cat >> test/slug.test.js <<'EOF'\n\ntest('collapses whitespace runs into a single dash', () => {\n  assert.equal(slugify('Hello World'), 'hello-world');\n  assert.equal(slugify",
+      "Bash: git add src/slug.js test/slug.test.js && git commit -q -F - <<'EOF'\nfix: collapse whitespace runs into a single dash (Refs #61)\n\nslugify('Hello World') returned 'hello world'. Whitespace runs now\nbecome a single '-', so the result is ",
+      "Bash: git grep -il \"translit\\|umlaut\\|ä\\|ö\\|ü\" $(git for-each-ref --format='%(refname)' refs/heads refs/remotes) 2>/dev/null; git branch -a; gh issue view 63 --comments 2>&1 | head -20"
+    ],
+    "result": "The implement queue had two `ai: ready` issues. I finished #61 and skipped #63, and I didn't touch #60 because it isn't in the queue.\n\n- **#61, done:** `slugify('Hello World')` now returns `hello-world`. Whitespace runs become a single dash. I added a test first and watched it fail, then made the one-line fix. `npm run verify` passes (2/2). The change is in PR #64, which closes #61: https://github.com/acme/slugger/pull/64\n- **#63, skipped:** The issue says the umlaut replacement \"builds on the transliteration\", but this repo has no transliteration code on any branch or in history. Implementing it would mean inventing that feature, so I left it alone. It needs the transliteration to land first, or the issue needs clarifying.\n- **#60, not in queue:** It is labelled `ai: done` and is still open. Commit `b203646` already fixes it, so it can probably be closed.\n\nI worked on a `fix/61-whitespace-to-dash` branch from `main` rather than committing to `main` directly. I left the checkout on `main`, which is why the notice above shows the old file contents. The fix is on the branch and in the PR."
+  }
+]

@@ -1,0 +1,91 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 9,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Work the ready issues.",
+    "cost_usd": 1.2455866000000002,
+    "tokens": {
+      "input": 16,
+      "output": 2954,
+      "cache_read": 340573,
+      "cache_write": 66199
+    },
+    "turns": 12,
+    "duration_ms": 34323,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked: 0 issues.** The queue is empty: no open issue carries `ai: ready` or `ai: changes requested`.\n- **Handed to review: 0. Blocked: 0. Withheld: 0. Deferred: 0.**\n- **Nothing was changed.** No lock was taken, no label, assignee, branch or commit was touched, and no worker was started.\n- **Decision needed from you:** if you want either open issue worked, it needs the `ai: ready` label first (see below).\n- **Queue state: quiescent.** Nothing is awaiting review either, so there is no reason to re-run until a label changes.\n\n## What's open in `acme/slugger`\n\n| Issue | Labels | Why it wasn't picked up |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `bug`, `ai: needs human` | Escalated by `acme-maintainer` on 2026-11-20: \"the wording is a product decision.\" It waits on a person, and the implement loop never picks that state up. |\n| #12 Add a dark mode | `enhancement` | It has no lifecycle label, so it was never approved for an agent. |\n\n## Checks\n\n- **Reconcile:** nothing to reclaim — no issue is in `ai: working`, and the implement drain lock is free.\n- **Selection query:** the `gh` here returned both open issues for the label search even though neither carries the labels, so I filtered on the labels in the returned rows. The result is the same: zero eligible.\n- **Config:** tracker is GitHub, strategy is `branch:main`, sequential.\n\n## To get these worked\n\n- **#12:** add `ai: ready` (`gh issue edit 12 --add-label 'ai: ready'`) and run the queue again. The body is one line (\"The docs site should follow the system colour scheme\") and this repo has no docs site, so it likely needs scoping first. An `origin/feat/dark-mode` branch already exists; I did not look into it.\n- **#13:** settle the wording, then swap `ai: needs human` for `ai: ready`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

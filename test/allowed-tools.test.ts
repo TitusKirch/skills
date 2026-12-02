@@ -15,7 +15,17 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, branchFilesOf } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
@@ -85,7 +95,7 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
  * A permission rule is a command-prefix match, so `Bash(sh:*)` matches `sh -c '<anything>'`
  * and `Bash(find:*)` matches `find . -exec <anything> \;`. A scoped rule headed by one of
  * these is a blanket `Bash` spelled differently — it reads as a narrowing in review and
- * grants arbitrary execution in fact, which is the one outcome ADR-0017 exists to prevent.
+ * grants arbitrary execution in fact, which is the one outcome ADR-0043 refuses.
  * Each entry names the mechanism, so the list can be argued with rather than trusted.
  *
  * This is a floor, not a proof of confinement. It catches the primitives whose *purpose*
@@ -95,10 +105,12 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
  * scoped form from being a fiction.
  *
  * *Runs a command* is the line, and writing a file is deliberately on the other side of it.
- * `curl -o <path>` writes anywhere, which is the two-step shape that put `git config` in
- * EXEC_CAPABLE_SUBCOMMANDS below — but the step it arms is one *something else* has to
- * fire, and by that reading `printf`, `mkdir`, `cat`, `git add` and `git apply` are all
- * exec routes too, along with Write and Edit. A model that catches `curl` catches nearly
+ * `curl -o <path>` writes anywhere, and so do `git log`, `git diff`, `git show` and
+ * `git rev-list` through `--output=<file>` — `git log` with the text of a commit message.
+ * That is the two-step shape that put `git config` in EXEC_CAPABLE_SUBCOMMANDS below — but
+ * the step it arms is one *something else* has to fire, and by that reading `printf`,
+ * `mkdir`, `cat`, `git add` and `git apply` are all exec routes too, along with Write and
+ * Edit. A model that catches `curl` catches nearly
  * every grant here, so this list keeps the narrower one and the floor is documented rather
  * than widened. Raising it is an ADR's decision, not an entry.
  */
@@ -186,6 +198,8 @@ const EXEC_CAPABLE_SUBCOMMANDS: Record<string, string> = {
 const EXEC_CLEARED: Record<string, string> = {
   'command -v':
     'prints where a command would be found; the -v form runs nothing',
+  'git --no-optional-locks status':
+    'reads the tree without refreshing the index; the one global option is fixed in the prefix, so no `-c` can follow it in the position where `git` reads configuration, and `status` takes no command as an argument',
   'git add': 'stages paths; takes no command as an argument',
   'git apply': 'applies a patch to the tree; takes no command as an argument',
   'git branch':
@@ -201,21 +215,22 @@ const EXEC_CLEARED: Record<string, string> = {
     'writes a commit object from a tree; takes no command as an argument',
   'git describe': 'prints the nearest tag; takes no command as an argument',
   'git diff':
-    'prints a diff; the exec routes on `git` are global options (`-c`, `--exec-path`) that sit before the subcommand, where this prefix cannot reach them',
+    'prints a diff; the exec routes on `git` are global options (`-c`, `--exec-path`) that sit before the subcommand, where this prefix cannot reach them. `--output=<file>` writes the diff to a file — a write, not an exec route, as under `git log`',
   'git for-each-ref':
     'prints refs through a format string, which is interpolated and never executed',
   'git fsck': 'checks object connectivity; takes no command as an argument',
   'git log':
-    'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ',
+    'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ. `--output=<file>` writes them to a file instead — a write, not an exec route, so this list does not rule it out and a skill that writes nothing leaves the grant off',
   'git ls-files': 'reads the index and prints paths; writes nothing',
   'git merge-base': 'prints a common ancestor; takes no command as an argument',
   'git reflog': 'prints the ref log; takes no command as an argument',
   'git remote':
     'lists and edits remote entries; takes no command as an argument, and the URL it stores is fetched by a command that asks',
-  'git rev-list': 'prints revisions; takes no command as an argument',
+  'git rev-list':
+    'prints revisions; takes no command as an argument. `--output=<file>` creates that file — a write, not an exec route, as under `git log`',
   'git rev-parse': 'prints revisions and repository paths; writes nothing',
   'git show':
-    'prints objects; like `git log` it needs an explicit `--ext-diff` to reach even a configured external differ',
+    'prints objects; like `git log` it needs an explicit `--ext-diff` to reach even a configured external differ, and like `git log` its `--output=<file>` is a write rather than an exec route',
   'git status':
     'prints the working-tree state; takes no command as an argument',
   'git symbolic-ref':
@@ -225,7 +240,7 @@ const EXEC_CLEARED: Record<string, string> = {
   'git worktree':
     'adds, lists and removes linked worktrees; takes no command as an argument',
   'gh api':
-    "sends one API request; `gh`'s exec routes are top-level (`gh <alias>`, `gh extension exec`), which a subcommand prefix cannot reach",
+    "sends one API request; `gh`'s exec routes are top-level (`gh <alias>`, `gh extension exec`), which a subcommand prefix cannot reach. What the request *does* is a separate gate — SENDS_A_REQUEST below — because a prefix here covers every method",
   'gh auth': 'reads and stores credentials; same top-level-only exec routes',
   'gh issue': 'works on issues; same top-level-only exec routes',
   'gh label': 'works on labels; same top-level-only exec routes',
@@ -373,7 +388,7 @@ const NOT_A_COMMAND = new Set([
  *
  * The narrowest prefix covering a skill's calls is not always a subcommand — `pull-request`
  * drives `git branch` only as `--show-current`, `prune-comments` `git symbolic-ref` only as
- * `--short` — and ADR-0017 records that a flag is the **more brittle anchor**, sound only
+ * `--short` — and the frontmatter contract in skills/README.md records that a flag is the **more brittle anchor**, sound only
  * where the call has a single shape, which is a property of the call site rather than of
  * the rule. So the gate *accepts* a flag-anchored rule and never *requires* one: it demands
  * a narrowing only where the next token is a plain subcommand word, which is where the
@@ -439,8 +454,100 @@ const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
   }
 };
 
-/** The command prefix inside a scoped rule: `Bash(git diff:*)` → `git diff`. */
-const prefixOf = (tool: string) => /^Bash\((.+):\*\)$/.exec(tool)?.[1] ?? '';
+/**
+ * The command inside a scoped rule: `Bash(git diff:*)` → `git diff`, and an exact rule
+ * `Bash(gh api user --jq .login)` → the whole command it names.
+ */
+const prefixOf = (tool: string) =>
+  /^Bash\((.+?)(?::\*)?\)$/.exec(tool)?.[1] ?? '';
+
+/** A rule with no wildcard matches one command string and nothing else. */
+const isExact = (tool: string) => /^Bash\([^*]+\)$/.test(tool);
+
+/**
+ * Commands that carry a request to somewhere else, where the *arguments* decide whether it
+ * reads or writes. `gh api repos/{owner}/{repo}/pulls/1/merge --method PUT` merges a pull
+ * request and `curl -X DELETE <url>` deletes whatever answers — so a prefix rule on any of
+ * these pre-approves the write along with the read it was written for, and a prefix at an
+ * endpoint (`Bash(gh api user:*)`) does not help, because the method comes after it.
+ *
+ * That is a different question from EXEC_CAPABLE's. Nothing here runs a command; what it
+ * reaches is the forge, which is where the skills promise that a write asks.
+ */
+const SENDS_A_REQUEST = ['gh api', 'glab api', 'curl', 'wget'];
+
+const sendsARequest = (tool: string) =>
+  SENDS_A_REQUEST.find((entry) => startsWith(prefixOf(tool), entry));
+
+/**
+ * Prefix rules on a request command that survive anyway, each with why no exact command
+ * could stand in for it. Empty, and meant to stay that way: an entry is a pre-approved
+ * write surface someone decided to keep, so it costs a written reason.
+ */
+const UNANCHORED_REQUESTS: Record<string, string> = {};
+
+/**
+ * Tools and commands that change a file, the index or a ref by design. A skill granting
+ * any of them writes; a skill granting none is read-only, and the gate below holds it to
+ * that. Each entry says what the command changes, so the list can be argued with.
+ */
+const WRITES_BY_DESIGN: Record<string, string> = {
+  Write: 'writes a file',
+  Edit: 'rewrites part of a file',
+  NotebookEdit: 'rewrites a notebook cell',
+  Bash: 'a blanket grant runs any command, the writing ones included',
+  'git add': 'stages paths into the index',
+  'git apply': 'applies a patch to the tree or the index',
+  'git commit': 'records a commit',
+  'git commit-tree': 'writes a commit object',
+  'git branch': 'creates, renames and deletes branch refs',
+  'git worktree': 'adds and removes linked worktrees',
+  'git remote': 'adds and edits remote entries',
+  'git symbolic-ref': 'rewrites a symbolic ref',
+  mkdir: 'creates directories'
+};
+
+/** Spellings under a writing command that only read — which is why a skill anchors there. */
+const READS_UNDER_A_WRITER = [
+  'git branch --show-current',
+  'git worktree list',
+  'git remote get-url',
+  'git symbolic-ref --short'
+];
+
+/**
+ * Commands that print, and write a file instead when an option of their own says so.
+ *
+ * This is not the redirect: Claude Code asks for `git log > file` whatever the rule says,
+ * because it reads the redirection separately. `--output=<file>` is an argument like any
+ * other, a prefix rule covers it, and a native run confirms the file appears unprompted.
+ * So a prefix on one of these is a write grant in a skill that otherwise holds none.
+ */
+const WRITES_THROUGH_AN_OPTION: Record<string, string> = {
+  'git log':
+    "`--output=<file>` writes the log there, with the text of a commit message — in a repo that takes outside contributions, somebody else's text",
+  'git diff': '`--output=<file>` writes the diff there',
+  'git show': '`--output=<file>` writes the object there',
+  'git rev-list': '`--output=<file>` creates that file'
+};
+
+/** What a skill grants that writes by design, if anything. */
+const writesWith = (skill: string) =>
+  allowedTools(skill).find((tool) => {
+    if (WRITES_BY_DESIGN[tool]) return true;
+    const prefix = prefixOf(tool);
+    if (!prefix || READS_UNDER_A_WRITER.some((r) => startsWith(prefix, r)))
+      return false;
+    return Object.keys(WRITES_BY_DESIGN).some((w) => startsWith(prefix, w));
+  });
+
+/** Skills that grant no way to write, by name, so a change of class is a visible diff. */
+const READ_ONLY = [
+  'meta/validate-skills',
+  'repo/maintain-repo',
+  'repo/release',
+  'work/tldr'
+];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */
 const tokens = (prefix: string) => prefix.split(/\s+/).filter(Boolean);
@@ -746,16 +853,231 @@ describe('the scoped form is what a new skill inherits', () => {
         );
   });
 
-  test('a scoped Bash rule carries the `:*` prefix form the permission rules use', () => {
+  test('a scoped Bash rule is a `:*` prefix or one exact command, never a wildcard in between', () => {
     for (const skill of skills())
       for (const tool of allowedTools(skill)) {
         if (!tool.startsWith('Bash(')) continue;
-        assert.match(
-          tool,
-          /^Bash\([^()]+:\*\)$/,
-          `${skill}: "${tool}" should read \`Bash(<command prefix>:*)\`, the form .claude/settings.json rules use`
+        assert.ok(
+          /^Bash\([^()*]+:\*\)$/.test(tool) || /^Bash\([^()*]+\)$/.test(tool),
+          `${skill}: "${tool}" should read \`Bash(<command prefix>:*)\` or, with no \`*\` at all, name one exact command — a \`*\` anywhere else matches arguments nobody read`
         );
       }
+  });
+});
+
+describe('a skill that writes nothing pre-approves nothing that can', () => {
+  // A read-only skill is the one place a write grant is pure surface: nothing in its job
+  // needs it, so the only thing it adds is a file written without a prompt by a run that
+  // was told it would only read. A skill that already writes — a commit, a cache, a page —
+  // has that prompt-free write by design, and one more route to it changes nothing.
+
+  test('the read-only skills are exactly the ones named here', () => {
+    assert.deepEqual(
+      skills()
+        .filter((skill) => !writesWith(skill))
+        .sort(),
+      [...READ_ONLY].sort(),
+      'a skill gained or lost its only writing grant — update READ_ONLY, and check its other grants against the rule below'
+    );
+  });
+
+  test('none of them grants a prefix on a command that writes through an option', () => {
+    for (const skill of READ_ONLY)
+      for (const tool of allowedTools(skill)) {
+        const prefix = prefixOf(tool);
+        // An exact rule names one command string: it cannot carry the option.
+        if (!prefix || isExact(tool)) continue;
+        const reaches = Object.keys(WRITES_THROUGH_AN_OPTION).find((w) =>
+          startsWith(prefix, w)
+        );
+        assert.ok(
+          !reaches,
+          `${skill}: "${tool}" lets a skill that writes nothing write a file — ${WRITES_THROUGH_AN_OPTION[reaches ?? '']}. Grant the exact command it drives, or let the read ask`
+        );
+      }
+  });
+
+  test('none of them grants a status that refreshes the index', () => {
+    // `git status` rewrites `.git/index` when the stat cache is out of date — a write no
+    // working-tree diff shows. `--no-optional-locks` reads without it, and that is the form
+    // a skill that writes nothing grants.
+    for (const skill of READ_ONLY)
+      for (const tool of allowedTools(skill)) {
+        const prefix = prefixOf(tool);
+        if (!prefix) continue;
+        assert.ok(
+          !startsWith(prefix, 'git status'),
+          `${skill}: "${tool}" may refresh the index — grant "git --no-optional-locks status" instead`
+        );
+      }
+    // …and the form is one the skills actually show, not just one they grant.
+    for (const skill of READ_ONLY) {
+      if (
+        !allowedTools(skill).some(
+          (tool) => prefixOf(tool) === 'git --no-optional-locks status'
+        )
+      )
+        continue;
+      const shown = prosePaths(skill).some((path) =>
+        readFileSync(path, 'utf8').includes('git --no-optional-locks status')
+      );
+      assert.ok(
+        shown,
+        `${skill} grants the lock-free status and never shows it`
+      );
+    }
+  });
+
+  test('the lock-free status leaves a stale index alone, where the plain one rewrites it', () => {
+    // The acceptance for the rule above, on a checkout whose stat cache is out of date: a
+    // tracked file with the same content and another timestamp.
+    const dir = mkdtempSync(join(tmpdir(), 'status-index-'));
+    try {
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), 'same\n');
+      git('add', 'a.txt');
+      git(
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        'commit',
+        '-qm',
+        'init'
+      );
+      const index = () =>
+        createHash('sha256')
+          .update(readFileSync(join(dir, '.git', 'index')))
+          .digest('hex');
+      const stale = () => {
+        const then = new Date(Date.now() - 86_400_000 * (1 + Math.random()));
+        utimesSync(join(dir, 'a.txt'), then, then);
+      };
+
+      stale();
+      const before = index();
+      const quiet = git('--no-optional-locks', 'status', '--porcelain');
+      assert.equal(quiet.status, 0, quiet.stderr);
+      assert.equal(quiet.stdout, '', 'the tree is clean');
+      assert.equal(index(), before, 'the lock-free status rewrote the index');
+
+      // The control: on the same stale checkout the plain form does write. Without it the
+      // line above could hold because nothing needed refreshing.
+      const plain = git('status', '--porcelain');
+      assert.equal(plain.stdout, '');
+      assert.notEqual(
+        index(),
+        before,
+        'a plain status no longer refreshes the index'
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the reader tells a writing grant from a reading one', () => {
+    // Without this the two tests above could pass because nothing was recognised.
+    const writes = (tool: string) => {
+      if (WRITES_BY_DESIGN[tool]) return true;
+      const prefix = prefixOf(tool);
+      return (
+        !READS_UNDER_A_WRITER.some((r) => startsWith(prefix, r)) &&
+        Object.keys(WRITES_BY_DESIGN).some((w) => startsWith(prefix, w))
+      );
+    };
+    for (const tool of [
+      'Write',
+      'Bash',
+      'Bash(git commit:*)',
+      'Bash(git branch:*)',
+      'Bash(mkdir:*)'
+    ])
+      assert.ok(writes(tool), `${tool} writes`);
+    for (const tool of [
+      'Read',
+      'Bash(git branch --show-current:*)',
+      'Bash(git worktree list:*)',
+      'Bash(git status:*)',
+      'Bash(git log:*)'
+    ])
+      assert.ok(!writes(tool), `${tool} only reads by design`);
+  });
+
+  test('each entry says what it changes, so no list can be padded to pass', () => {
+    for (const [name, reason] of [
+      ...Object.entries(WRITES_BY_DESIGN),
+      ...Object.entries(WRITES_THROUGH_AN_OPTION)
+    ])
+      assert.ok(reason.trim().length >= 12, `${name}: say what it writes`);
+  });
+});
+
+describe('a request to the forge is pre-approved as one exact command', () => {
+  // A prefix rule cannot tell `gh api <path>` from `gh api <path> --method DELETE`: the
+  // method follows the prefix, and a permission rule matches what comes first. So the
+  // read a skill needs is granted as the whole command, which matches that string and
+  // nothing else, and a call whose arguments vary per repo is left to ask.
+
+  test('no skill grants a prefix on a command that sends a request', () => {
+    for (const [skill, tool] of scopedRules()) {
+      const sends = sendsARequest(tool);
+      if (!sends || isExact(tool)) continue;
+      assert.ok(
+        UNANCHORED_REQUESTS[`${skill} ${tool}`],
+        `${skill}: "${tool}" pre-approves every \`${sends}\` request under that prefix, writes included — the method and the body come after it. Grant the one exact command the skill drives, or drop the rule and let the call ask`
+      );
+    }
+  });
+
+  test('and every named exception is a prefix that skill still grants', () => {
+    for (const [key, reason] of Object.entries(UNANCHORED_REQUESTS)) {
+      const [skill, tool] = [
+        key.slice(0, key.indexOf(' ')),
+        key.slice(key.indexOf(' ') + 1)
+      ];
+      assert.ok(
+        allowedTools(skill).includes(tool) && !isExact(tool),
+        `UNANCHORED_REQUESTS lists "${key}", which that skill no longer grants as a prefix — drop the entry`
+      );
+      assert.ok(
+        reason.trim().length >= 40,
+        `${key}: say why no exact command could stand in for the prefix`
+      );
+    }
+  });
+
+  test('the reader tells a prefix from an exact command', () => {
+    // Without this the check above could pass because it stopped recognising either form.
+    for (const rule of [
+      'Bash(gh api:*)',
+      'Bash(gh api user:*)',
+      'Bash(glab api:*)',
+      'Bash(curl:*)'
+    ]) {
+      assert.ok(sendsARequest(rule), `${rule} sends a request`);
+      assert.ok(!isExact(rule), `${rule} is a prefix`);
+    }
+    assert.ok(isExact('Bash(gh api user --jq .login)'));
+    assert.ok(sendsARequest('Bash(gh api user --jq .login)'));
+    assert.equal(sendsARequest('Bash(gh pr list:*)'), undefined);
+    assert.equal(sendsARequest('Bash(git log:*)'), undefined);
+  });
+
+  test('an exact rule is a command the skill shows, character for character', () => {
+    // An exact rule that differs from the recipe by one flag pre-approves nothing: the
+    // call the skill actually types asks, and the grant sits there claiming otherwise.
+    for (const [skill, tool] of scopedRules()) {
+      if (!isExact(tool)) continue;
+      const command = prefixOf(tool);
+      assert.ok(
+        prosePaths(skill).some((file) =>
+          body(readFileSync(file, 'utf8')).includes(command)
+        ),
+        `${skill}: "${tool}" names a command its SKILL.md, REFERENCE.md and branch files never show in exactly that form`
+      );
+    }
   });
 });
 
@@ -839,7 +1161,7 @@ describe('the frontmatter contract teaches rules its own gate accepts', () => {
   //
   // Only this file is read. An ADR records what was decided on its date and is refined by
   // a later record rather than edited, so ADR-0005's `Bash(git:*) Bash(gh:*)` stays as
-  // written and ADR-0017 carries the correction — a template to copy is a different thing
+  // written and ADR-0043 carries the correction — a template to copy is a different thing
   // from a record of a decision, and only the template has to hold today.
   test('the contract shows rules at all, so an unreadable file cannot pass', () => {
     assert.ok(
@@ -886,7 +1208,7 @@ describe('the frontmatter contract teaches rules its own gate accepts', () => {
 });
 
 describe('a grant is no broader than the calls the skill drives', () => {
-  // The rule this makes mechanical is ADR-0017's: *a grant is written at the narrowest
+  // The rule this makes mechanical is the frontmatter contract's: *a grant is written at the narrowest
   // prefix that covers every call the skill makes*. Four grants were narrowed under it and
   // every one rested on review — nothing stopped the next author widening any of them back,
   // which is the shape a claim in prose always fails in.
@@ -895,7 +1217,7 @@ describe('a grant is no broader than the calls the skill drives', () => {
   // get-url`, where the narrowing lands on a subcommand. `git branch --show-current` and
   // `git symbolic-ref --short` land on a *flag*, and pinning those would mean demanding a
   // flag anchor wherever a skill's calls share one — which is `jq -er`, `printf %s`,
-  // `mkdir -p`, `head -1` and twenty more, the brittle sweep ADR-0017 declined by saying a
+  // `mkdir -p`, `head -1` and twenty more, the brittle sweep that contract declines by saying a
   // flag anchor holds only where the call has a single shape, a property of the call site
   // rather than of the rule. So the flag-anchored half stays a review matter, deliberately,
   // and this gate says so rather than implying it covers all four.
@@ -918,6 +1240,10 @@ describe('a grant is no broader than the calls the skill drives', () => {
   test('every scoped rule is one the skill is shown driving', () => {
     for (const [skill, tool] of scopedRules()) {
       if (UNDEMONSTRATED[`${skill} ${tool}`]) continue;
+      // An exact rule is held to the stricter check below: the command has to appear in
+      // the prose character for character, which a token comparison cannot establish
+      // across quoted arguments.
+      if (isExact(tool)) continue;
       const prefix = tokens(prefixOf(tool));
       assert.ok(
         calls(skill).some((c) => drives(c, prefix)),

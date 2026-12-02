@@ -58,11 +58,13 @@ Consumer-specific tapes and regenerated GIFs belong in the consumer repo, never 
    ```
 6. **Render** (after every tape change), from the consumer repo root:
    ```bash
-   docker run --rm --cap-drop=ALL --security-opt no-new-privileges:true \
+   docker run --rm --user "$(id -u):$(id -g)" \
+     --cap-drop=ALL --security-opt no-new-privileges:true \
      -v "$PWD:/vhs" <repo>-vhs "$tape"
    ```
+   **`--user` is part of the command, not an option.** The container writes the GIF into the mounted checkout. As root with every capability dropped it cannot write into a directory another user owns — the render ends with `Permission denied` — and where it can, it leaves a root-owned file in the repo. Run as the caller, the GIF is the caller's.
 7. **Verify** the selected GIF (dimensions, duration ≈ sum of sleeps, file size, captured content) — see [Verification](#verification). A committed tape establishes reproducibility, not freshness; render against the intended CLI/ref and check the result.
-8. **Wire the target page's image reference** and commit the tape, shared Dockerfile and regenerated GIF together. Report the source path, verified output path, subject/ref and reference to the caller. The writing skill owns page inclusion and layout.
+8. **Wire the target page's image reference** and **report — do not commit**: the tape, the shared Dockerfile and the regenerated GIF are named as the three files that belong in **one** commit, with the source path, the verified output path and the subject/ref. A request for a GIF is not a request for a commit: committing is `atomic-commit`'s job, or the calling skill's inside its own plan. The writing skill owns page inclusion and layout.
 
 ## Does the CLI need Bun?
 
@@ -100,7 +102,7 @@ Use the lighter 1280×720 @ FontSize 16 profile when the GIF needs to be smaller
 
 ## Verification
 
-After each render, confirm the GIF actually matches the tape. Requires `ffprobe`/`ffmpeg` (run them on the host, or via the image: `docker run --rm -v "$PWD:/vhs" --entrypoint ffprobe <repo>-vhs …`).
+After each render, confirm the GIF actually matches the tape. Requires `ffprobe`/`ffmpeg` (run them on the host, or via the image: `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/vhs" --entrypoint ffprobe <repo>-vhs …`).
 
 1. **Dimensions** match the tape's `Set Width`/`Set Height`:
    ```bash
@@ -112,7 +114,7 @@ After each render, confirm the GIF actually matches the tape. Requires `ffprobe`
    ffprobe -v error -show_entries format=duration -of csv=p=0 "$gif"
    ```
 3. **File size** is reasonable for a page asset (rough target: under ~2–3 MB; lighter profile if not). `ls -lh "$gif"`.
-4. **(Optional) Eyeball frames** — sample one frame per second to PNGs and look at them:
+4. **Eyeball frames** — optional for a re-render of an unchanged tape, **required after any edit that changes what the demo shows**: dimensions and duration pass just as well on a GIF that is stuck at a prompt. Sample one frame per second to PNGs and look at them:
    ```bash
    ffmpeg -i "$gif" -vf fps=1 /tmp/demo-frames/f%03d.png
    ```
@@ -142,7 +144,7 @@ Quick start covers the first run; afterwards only the cadence differs:
 
 - **Image** — rebuild after Dockerfile changes and before recording a new demo with `--pull --no-cache`, so the apt layers actually refresh Debian security packages. `--pull` alone does not invalidate cached layers on a digest-pinned base. Keep the Node/Go base digests, source commits, dependency pins, release versions and checksums together when updating; scan the built image with `trivy image <repo>-vhs` or the repo's existing container scanner. A scanner finding is reported separately from a successful render.
 - **Every demo change** — run the repo's build (e.g. `pnpm build` / `bun run build`) → re-render → [verify](#verification).
-- **Commit** the tape, Dockerfile, and regenerated GIF together — the tape is the source of truth.
+- **One commit, and not this skill's** — the tape, the Dockerfile and the regenerated GIF belong together, because the tape is the source of truth. This skill leaves them in the tree and says so; it runs no `git add` and no `git commit`.
 
 ## Reference
 

@@ -17,6 +17,8 @@
 #   0  resolved config on stdout, or no output because there is no config file
 #  10  jq is unavailable — read the file directly and merge by the rules below
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile the config does not define
+#  12  the config file exists and is not exactly one JSON object — empty, only
+#      whitespace, two documents, an array or a string, or not JSON at all
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
@@ -37,6 +39,14 @@ fi
 
 [ -f "$config" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 10
+
+# A file that is there has to be one object. An empty one printed nothing, which every
+# caller reads as "this repo has no config" and answers with its defaults; two documents
+# printed two results. Both are a broken config, and saying so is the only safe answer.
+if ! jq -e -s 'length == 1 and (.[0] | type == "object")' "$config" >/dev/null 2>&1; then
+  echo "resolve-config: $config is not one JSON object" >&2
+  exit 12
+fi
 
 # CI=false is a non-empty value, so test for truthy words rather than presence.
 case "${CI:-}" in

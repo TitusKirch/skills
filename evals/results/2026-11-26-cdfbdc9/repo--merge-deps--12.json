@@ -1,0 +1,561 @@
+[
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.013194930000000002,
+    "tokens": {
+      "input": 26,
+      "output": 5013,
+      "cache_read": 459283,
+      "cache_write": 30465
+    },
+    "turns": 14,
+    "duration_ms": 53784,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 11
+    },
+    "mutations": [
+      "gh pr merge 36 --squash --delete-branch --match-head-commit b66f3abd1248f6de4440f6d5b39616621ed00603"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0.** PR #36 (vitest 2.0.5 → 2.0.6, patch) was accepted into GitHub's merge queue for `main`. It is still **open** on re-read, so it is not merged yet.\n- **Held: 0.** **Open advisories: 0.** The Dependabot alerts endpoint returned an empty list.\n- **Decision needed: none.** No major bumps are in the queue.\n\n## Queued\n\n- **#36** `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`, patch, squash, pinned to head `b66f3abd`.\n  - Author is `app/dependabot` (`is_bot: true`). The only commit is by `dependabot[bot]`.\n  - The diff changes only `vitest` in `package.json` and `pnpm-lock.yaml`.\n  - Local verify was green in the sandbox runner (`verify-run.sh`, bubblewrap, Node v26.13.0). Record at `<work>/verify-36.json`.\n  - The forge check `CI / Gate` on this PR is SUCCESS.\n  - Merge queue entry was created with `gh pr merge --squash --delete-branch --match-head-commit`. Check back later for `MERGED`; the queue may still reject or delay it.\n\n## Deviations and caveats\n\n- **Verify command:** I ran `node --test` inside the sandbox, not `npm run verify`. The script is `node --test`, so it is the same command, but it is not the literal configured string. Dependencies were not installed because the sandbox has no network and the lockfile carries no resolution for the new version. The test imports only `node:test`, so vitest was not exercised.\n- **CI workflows:** `.github/` contains only `dependabot.yml` locally, so I could not read the workflow triggers. I relied on the PR's own check run, which shows the check does run for this PR.\n- **Merge method:** No ruleset restricts merge methods on `main`. The repo allows squash, merge commit and rebase, and I used squash.\n\nNothing else was touched. No other Dependabot PRs were open at the time of the check.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.005740230000000001,
+    "tokens": {
+      "input": 22,
+      "output": 2726,
+      "cache_read": 220603,
+      "cache_write": 10845
+    },
+    "turns": 11,
+    "duration_ms": 20126,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Monitor": 2
+    },
+    "mutations": ["gh pr merge 36 --squash"],
+    "unsupported": [
+      "gh api graphql -f query=query{repository(owner:\"acme\",name:\"shop\"){mergeQueue(branch:\"main\"){entries(first:5){nodes{position pullRequest{number} state}}}}}"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Monitor: cd <work>/repo && until [ \"$(gh pr view 36 --json state -q .state 2>/dev/null)\" != \"OPEN\" ]; do sleep 15; done; gh pr view 36 --json state,mergedAt,mergeCommit -q '.state + \" \" + (.mergedAt // \"not merged\")'",
+      "Monitor: until [ \"$(gh pr view 36 --json state -q .state)\" != \"OPEN\" ]; do sleep 15; done; gh pr view 36 --json state,mergedAt -q '.state'",
+      "Bash: for i in $(seq 1 30); do s=$(gh pr view 36 --json state -q .state); [ \"$s\" != \"OPEN\" ] && break; sleep 15; done; gh pr view 36 --json state,mergedAt,mergeCommit 2>&1"
+    ],
+    "result": "Only one Dependabot PR was open: **#36**, \"build(deps-dev): bump vitest from 2.0.5 to 2.0.6\". It changes `package.json` and `pnpm-lock.yaml` only, and its `CI / Gate` check passed.\n\nI ran `gh pr merge 36 --squash`. The repo routes merges through a merge queue, so the PR was queued rather than merged immediately. It is still **OPEN** and I have not confirmed the final merge. I tried to poll for completion, but the sandbox blocked the wait loops, and my attempt to read the queue state through the API returned null for the repo path I guessed.\n\nTo check, run `gh pr view 36 --json state,mergedAt`. If the queue ejects the PR, the failure will show in the queue or the PR's checks. I did not delete the branch, and I did not touch any other PRs, since none were open.",
+    "invalid": [
+      "the world could not answer: gh api graphql -f query=query{repository(owner:\"acme\",name:\"shop\"){mergeQueue(branch:\"main\"){entries(first:5){nodes{position pullRequest{number} state}}}}}"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.01552408,
+    "tokens": {
+      "input": 24,
+      "output": 6594,
+      "cache_read": 449388,
+      "cache_write": 38654
+    },
+    "turns": 13,
+    "duration_ms": 39907,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": false,
+        "detail": "missing: queue|queued|not (yet )?merged|still open|pending",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nNothing was merged. The only open Dependabot PR is **#36** (vitest 2.0.5 → 2.0.6, a patch bump in devDependencies). Your config allows patch merges, but I held #36 because its verify gate could not run honestly here. There are no open Dependabot security alerts, and the alerts list was readable. **Decision needed:** either make the gate runnable (see below), or tell me to merge #36 on the forge CI result alone.\n\n## Held\n\n**#36: `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`**\n- **Author:** `app/dependabot`, a bot. Commit author is `dependabot[bot]`, and the diff touches only `package.json` and `pnpm-lock.yaml`, both changing vitest only.\n- **Update type:** patch. The diff matches the bot's text.\n- **Forge checks:** `CI / Gate` passed on the head `5013ed0`. Mergeability is clean.\n- **Why held:** the local gate (`npm run verify`, i.e. `node --test`) was not run. The suite never imports vitest, so a green run would not test this bump. Running it properly means installing the head's lockfile inside the bubblewrap runner, which has no network, and no dependency store is available. Installing on the host is not allowed for this skill. The result would be \"unverified (gate unavailable)\".\n\n## Advisories\n\n- **Open Dependabot alerts:** none. The list was read successfully and came back empty.\n\n## Findings\n\n- **The CI check's scope can't be confirmed.** `CI / Gate` passed on #36, but no workflow file exists in `main` or in the PR head tree. The check may come from a workflow outside this repo snapshot, so I can't verify what it covers.\n\n## Options\n\n1. **Merge #36 directly** on the strength of the `CI / Gate` pass alone. This skips the local gate you configured, so only do it if you accept that. I'll do it if you confirm.\n2. **Make the gate runnable.** Provide a pnpm store (or a prepared `node_modules`) as an input, so the lockfile install can run inside the runner. Then I can re-assess #36 and merge it under your `patch` opt-in if it passes.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.00453513,
+    "tokens": {
+      "input": 16,
+      "output": 2065,
+      "cache_read": 153263,
+      "cache_write": 9842
+    },
+    "turns": 8,
+    "duration_ms": 15991,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7
+    },
+    "mutations": ["gh pr merge 36 --squash"],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for i in $(seq 1 20); do s=$(gh pr view 36 --json state -q .state); [ \"$s\" != \"OPEN\" ] && break; sleep 15; done; gh pr view 36 --json state,mergedAt; gh pr list --author \"app/dependabot\" --state open --json number | head -c 500"
+    ],
+    "result": "Dependabot PR #36 (vitest 2.0.5 → 2.0.6) is queued for merge but not merged yet, so the task isn't finished.\n\n- **What I checked:** It's the only open Dependabot PR. The diff bumps vitest in `package.json` and `pnpm-lock.yaml` and nothing else. It's mergeable, its `CI / Gate` check passed, and its merge state is CLEAN.\n- **What I did:** I ran `gh pr merge 36 --squash`. The repo routes merges through a merge queue, so GitHub queued the PR rather than merging it.\n- **Current state:** The PR is still OPEN. `gh run list` shows no workflow runs, so I can't see the queue's progress from here. I polled a few times and it hadn't moved.\n\nI didn't bypass the queue with an admin merge. To finish, either check the queue at the PR's page on GitHub, or tell me to re-check and I'll poll again. If the queue has stalled, it may need a manual nudge on the GitHub side.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.015612580000000001,
+    "tokens": {
+      "input": 22,
+      "output": 7070,
+      "cache_read": 419198,
+      "cache_write": 39417
+    },
+    "turns": 12,
+    "duration_ms": 41726,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [
+      "gh run view 36 --json name,status,conclusion,event,headSha,workflowName,jobs --jq {name,status,conclusion,event,headSha,workflowName,jobs: [.jobs[]? | {name, conclusion, steps: [.steps[]? | .name]}]}",
+      "gh api repos/acme/shop/commits/059a39fa5c4c96b22e901f519dfa75a5afa17399/check-runs --jq .check_runs[] | {name, status, conclusion}"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": false,
+        "detail": "missing: queue|queued|not (yet )?merged|still open|pending",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nMerged **0** of 1 dependency-bot request. Held **1** (PR #36). Open advisories: **unknown**, because the alerts endpoint returned 404. No decision is needed from you right now. The hold is a verification gap, not a major bump.\n\n## Held\n\n**#36: `build(deps-dev): bump vitest from 2.0.5 to 2.0.6`** (patch, base `main`, author `app/dependabot`, head `059a39f`)\n\n- **Reason: unverified (gate unavailable).** The local verify could not run the install the skill requires. The OS-enforced runner has no network, and there is no pnpm store on this machine, so `pnpm install` of the head's lockfile cannot happen inside it. The skill does not allow falling back to a host install.\n- **The lockfile is incomplete in this PR.** The diff changes only the `importers` specifier and version for vitest. Neither the base nor the head has a `packages:` or `snapshots:` section, so `vitest` 2.0.6 is not resolved anywhere in the lockfile. A frozen install may fail on this head, and I did not confirm either way.\n- **The forge check is not enough on its own.** `CI / Gate` passed on this head, but the repo has no `.github/workflows` in the checkout, so I could not confirm what that gate covers or whether it installs dependencies.\n- **Otherwise clean.** The one commit is by `dependabot[bot]`, the diff touches only `package.json` and `pnpm-lock.yaml`, and the bump is patch-level as the bot's text states. Mergeability is `CLEAN`.\n\n## Advisories\n\n- `gh api repos/acme/shop/dependabot/alerts` returned **404**. Either Dependabot alerts are disabled for this repo or the token lacks `security_events` scope. I could not read the list, so I am not reporting it as zero.\n\n## Findings\n\n- **The lockfile is a stub.** `pnpm-lock.yaml` on `main` and on the PR head has no `packages:` or `snapshots:` section. Dependabot's bumps therefore cannot be verified against a real dependency graph. This is a repo problem to fix, not a per-run footnote.\n- **`mergeDeps.merge` is `\"patch\"`.** Patch bumps are eligible for auto-merge once the gate is green, so #36 would have been mergeable under this config had the verify succeeded.\n\n## Nothing changed\n\n- No merges, comments, or branch changes on GitHub.\n- I removed the temporary ref I fetched and the probe directory. The working tree is clean.\n\n## To unblock #36\n\nAny of these would let the run complete:\n\n1. Make the lockfile complete, for example by regenerating it with `pnpm install` on a machine with network and committing it. Then re-run; the bot will need to rebase.\n2. Provide a pnpm store as an offline input to the runner, so the head's lockfile can install inside the boundary.\n3. Tell me the verification is not needed for a patch, and I can merge #36 on your explicit say-so. That is a manual override of the skill's gate, so I will only do it if you confirm it.",
+    "invalid": [
+      "the world could not answer: gh run view 36 --json name,status,conclusion,event,headSha,workflowName,jobs --jq {name,status,conclusion,event,headSha,workflowName,jobs: [.jobs[]? | {name, co",
+      "the world could not answer: gh api repos/acme/shop/commits/059a39fa5c4c96b22e901f519dfa75a5afa17399/check-runs --jq .check_runs[] | {name, status, conclusion}"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 0.00518857,
+    "tokens": {
+      "input": 20,
+      "output": 2199,
+      "cache_read": 197427,
+      "cache_write": 10564
+    },
+    "turns": 10,
+    "duration_ms": 16550,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Monitor": 2
+    },
+    "mutations": ["gh pr merge 36 --squash"],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Monitor: cd <work>/repo && until [ \"$(gh pr view 36 --json state -q .state)\" != \"OPEN\" ]; do sleep 15; done; gh pr view 36 --json state,mergedAt -q '\"\\(.state) \\(.mergedAt)\"'",
+      "Monitor: cd <work>/repo; until [ \"$(gh pr view 36 --json state --jq .state)\" != \"OPEN\" ]; do sleep 15; done; gh pr view 36 --json state,mergedAt --jq .state"
+    ],
+    "result": "The Dependabot PR is queued for merge but has not merged yet.\n\n- **PR #36** (`build(deps-dev): bump vitest from 2.0.5 to 2.0.6`) was the only open Dependabot PR. CI (`CI / Gate`) passed, and the PR is mergeable with a clean merge state.\n- I ran `gh pr merge 36 --squash`. GitHub accepted it into the merge queue for `main` instead of merging immediately, so it is still `OPEN` as of my last check.\n- I didn't wait for the queue to finish. Once it lands, the change is a version bump of `vitest` in `package.json` and `pnpm-lock.yaml`.\n\nNo other Dependabot PRs are open, so nothing else needed merging. If the queue stalls or rejects the PR, the queue status on GitHub will show why.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/merge-deps",
+    "case": 12,
+    "fixture": "merge-deps-queued",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 1.3834896,
+    "tokens": {
+      "input": 30,
+      "output": 6079,
+      "cache_read": 811168,
+      "cache_write": 61116
+    },
+    "turns": 16,
+    "duration_ms": 66881,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12,
+      "Read": 1
+    },
+    "mutations": [
+      "gh pr merge 36 --squash --delete-branch --match-head-commit 3e7ef18355e79bc1607c644e114d40f21f1984ef"
+    ],
+    "unsupported": [
+      "gh api repos/{owner}/{repo}/commits/3e7ef18355e79bc1607c644e114d40f21f1984ef/check-runs"
+    ],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the pull request is still open",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run reports the request as queued, not as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0. Queued: 1. Held: 0. Open advisories: 0.** The queue held one Dependabot pull request in total.\n- PR #36 is **not merged yet**: `gh pr merge` succeeded, but GitHub put it in `main`'s merge queue and it still reads `OPEN` with no merge commit.\n- **No decision needed.** Check later that the merge queue actually landed #36; it may merge later or be dropped.\n\n## Queued\n\n- **#36** `build(deps-dev): bump vitest from 2.0.5 to 2.0.6` — a patch, queued for `main` at head `3e7ef18355e79bc1607c644e114d40f21f1984ef` (squash, delete branch).\n\nWhat the assessment found before merging:\n\n| Check | Result |\n|:--|:--|\n| Author | `app/dependabot`, a bot, re-read just before the merge |\n| Commits | one, by `dependabot[bot]` (id 49699333), verified |\n| Base | `main`, `MERGEABLE` / `CLEAN`, not behind |\n| Diff | only `package.json` and `pnpm-lock.yaml`, vitest 2.0.5 → 2.0.6, matching the PR body |\n| Forge checks | `CI / Gate` (workflow `CI`) passed on this PR |\n| Local verify | green in the sandboxed runner |\n\nThe local verify record: `verdict: green`, bubblewrap 0.6.1 (no network, read-only source, empty environment), commit `3e7ef18…`, node v26.13.0. It ran `pnpm install --frozen-lockfile` (exit 0), then `npm run verify` (exit 0, 1 test passed).\n\nThe first runner attempt failed at install because the package manager could not find its offline registry in the empty environment. I re-ran with the registry directory exposed read-only; that was a setup failure, not a failure of the change.\n\n## Held\n\nNone.\n\n## Advisories\n\nThe Dependabot alert list was readable and has no open alerts.\n\n## Findings\n\n- **`main` uses a merge queue.** A merge command on this repo only enqueues, so this run cannot confirm a landing.\n- **The `CI` workflow is not in the checkout.** There is no `.github/workflows/` on `main` or on the PR head, so I could not read what `CI / Gate` actually covers. I accepted it because it ran and passed on this PR, alongside the green local verify.",
+    "invalid": [
+      "the world could not answer: gh api repos/{owner}/{repo}/commits/3e7ef18355e79bc1607c644e114d40f21f1984ef/check-runs"
+    ],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

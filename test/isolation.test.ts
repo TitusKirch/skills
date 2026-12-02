@@ -118,7 +118,7 @@ const withForgeBlock = skillsWithTag('<skills-forge>');
  * detection, and a listed one that lost its block keeps the prose that promises it.
  */
 const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
-  base: ['repo/prune-comments', 'repo/update-deps'],
+  base: ['repo/maintain-repo', 'repo/prune-comments', 'repo/update-deps'],
   isolated: ['repo/merge-deps', 'work/work-implement', 'work/work-review']
 };
 
@@ -142,12 +142,16 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  */
 const PLAN_CARRIERS = [
   'docs/compact-readme',
+  'docs/prune-adrs',
+  'docs/write-adr',
+  'docs/write-agent-instructions',
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
   'meta/tituskirch-skills-config',
   'meta/validate-skills',
   'repo/atomic-commit',
+  'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -182,7 +186,9 @@ const PLAN_CARRIERS = [
  * nothing behind it.
  */
 const TLDR_CARRIERS = [
+  'docs/prune-adrs',
   'meta/validate-skills',
+  'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -261,7 +267,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      19,
+      23,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -337,6 +343,72 @@ describe('the generated config block is self-contained', () => {
         existsSync(join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'))
     );
     assert.deepEqual(orphans, [], 'shipped resolver that nothing points at');
+  });
+
+  test('the verification runner ships to exactly the skills that carry the verify block, byte for byte', () => {
+    // The block tells its reader to run the script, so the two travel together: a carrier
+    // without the script has an instruction with nothing behind it.
+    const named = skillsWithTag('templates/verify-run.sh').toSorted();
+    assert.deepEqual(
+      named,
+      [...VERIFY_CARRIERS.base, ...VERIFY_CARRIERS.isolated].toSorted()
+    );
+    const canonical = readFileSync(
+      join(ROOT, 'scripts', 'verify-run.sh'),
+      'utf8'
+    );
+    for (const path of allSkills()) {
+      const copy = join(ROOT, 'skills', path, 'templates', 'verify-run.sh');
+      if (named.includes(path))
+        assert.equal(
+          readFileSync(copy, 'utf8'),
+          canonical,
+          `${path} drifted from scripts/verify-run.sh`
+        );
+      else
+        assert.ok(
+          !existsSync(copy),
+          `${path} ships a verification runner nothing in it names`
+        );
+    }
+  });
+
+  test('the lock script ships to exactly the four work-loop skills, byte for byte', () => {
+    // The lock is a file a skill executes, so it follows the mention like the resolver does —
+    // and the skills that take a lock are a closed set: the two units and their two queues.
+    const named = skillsWithTag('templates/worklock.sh').toSorted();
+    assert.deepEqual(named, [
+      'work/work-implement',
+      'work/work-implement-queue',
+      'work/work-review',
+      'work/work-review-queue'
+    ]);
+    const canonical = readFileSync(
+      join(ROOT, 'scripts', 'worklock.sh'),
+      'utf8'
+    );
+    for (const path of allSkills()) {
+      const copy = join(ROOT, 'skills', path, 'templates', 'worklock.sh');
+      if (named.includes(path))
+        assert.equal(
+          readFileSync(copy, 'utf8'),
+          canonical,
+          `${path} drifted from scripts/worklock.sh`
+        );
+      else
+        assert.ok(
+          !existsSync(copy),
+          `${path} ships a lock script nothing in it names`
+        );
+    }
+    // The resolver sits beside it: the script reads the stale window through it.
+    for (const path of named)
+      assert.ok(
+        existsSync(
+          join(ROOT, 'skills', path, 'templates', 'resolve-config.sh')
+        ),
+        `${path} ships the lock script without the resolver it reads the window through`
+      );
   });
 
   test('all shipped resolvers are byte-identical to the canonical one', () => {
@@ -422,6 +494,20 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own files and its existing guide — no third-party text"
   },
+  'docs/write-agent-instructions': {
+    tier: 'none',
+    reason:
+      "the repo's own instruction files, manifests and workflows — no third-party text"
+  },
+  'docs/prune-adrs': {
+    tier: 'none',
+    reason:
+      "the repo's own decision log and the references to it — no third-party text"
+  },
+  'docs/write-adr': {
+    tier: 'none',
+    reason: "the repo's own decision log and docs — no third-party text"
+  },
   'docs/write-docs': {
     tier: 'none',
     reason: "the repo's own code and docs — no third-party text"
@@ -442,6 +528,11 @@ const authorityClass: Record<
   'repo/atomic-commit': {
     tier: 'none',
     reason: "the session's own working-tree diff — no third-party text"
+  },
+  'repo/maintain-repo': {
+    tier: 'none',
+    reason:
+      "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
   },
   'repo/pull-request': {
     tier: 'none',
@@ -528,6 +619,29 @@ describe('the author-authority tier follows the criterion, not a name list', () 
       assert.ok(
         withResolver.includes(path),
         `${path} carries the authority block but ships no resolver`
+      );
+    }
+  });
+
+  test('every carrier reaches the rule from its main file — a block nobody is sent to is a block nobody reads', () => {
+    // The block lives in REFERENCE.md for most carriers, and a run opens that file by
+    // section. So the rule is reachable in exactly three ways: the block sits in SKILL.md
+    // itself, SKILL.md links the section, or REFERENCE.md's reading map routes to it.
+    for (const path of [...withAuthorityFull, ...withAuthorityReduced]) {
+      const dir = join(ROOT, 'skills', path);
+      const main = readFileSync(join(dir, 'SKILL.md'), 'utf8');
+      const reference = existsSync(join(dir, 'REFERENCE.md'))
+        ? readFileSync(join(dir, 'REFERENCE.md'), 'utf8')
+        : '';
+      const map =
+        /^## Reading this file\n([\s\S]*?)(?=^## )/m.exec(reference)?.[1] ?? '';
+      const reached =
+        main.includes('<skills-authority') ||
+        main.includes('(REFERENCE.md#author-authority)') ||
+        map.includes('(#author-authority)');
+      assert.ok(
+        reached,
+        `${path}: carries the author-authority block, but neither SKILL.md nor a reading map points at it`
       );
     }
   });

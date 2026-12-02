@@ -12,7 +12,7 @@ set -euo pipefail
 # excludes evals/: a linked skill must be as self-contained as a published one. Both
 # forms apply per destination: each one gets its own whole-folder link or link tree.
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 
 # shellcheck source=scripts/skills-lib.sh
 . "$REPO/scripts/skills-lib.sh"
@@ -33,55 +33,104 @@ for dest in "${SKILL_LINK_DESTS[@]}"; do
   esac
 done
 
-# A per-entry link tree we built holds only symlinks; a user's own skill dir holds
-# real files. That difference is how we tell a tree we may rebuild from a directory
-# we must not touch. An empty dir counts as ours.
-dir_is_link_tree() {
-  local dir="$1" strays
-  [ -d "$dir" ] || return 1
-  strays="$(find "$dir" -mindepth 1 -maxdepth 1 ! -type l)"
-  [ -z "$strays" ]
+# Ownership is proven, never assumed from a name — see "whose entry is it?" in
+# scripts/skills-lib.sh. A target is free to write when nothing is there, when it is this
+# checkout's own link or link tree for exactly this skill, or when it is an empty
+# directory. Anything else — a user's own skill, another clone's link, a tree with one
+# foreign entry — is somebody else's install, and replacing it would make the client load
+# a different skill.
+target_is_free_or_ours() { # <target>
+  local target="$1"
+  [ -e "$target" ] || [ -L "$target" ] || return 0 # nothing there yet
+  if [ -L "$target" ]; then skill_link_is_ours "$target" "$REPO"; return; fi
+  [ -d "$target" ] || return 1
+  [ -z "$(find "$target" -mindepth 1 -maxdepth 1 -print -quit)" ] && return 0 # an empty dir
+  skill_tree_is_ours "$target" "$REPO"
 }
 
 # Link one skill: whole-folder when it has no dev artifacts, else entry by entry so
-# the artifact stays behind.
+# the artifact stays behind. Only called once the preflight proved the target ours.
 link_skill() {
   local src="$1" name="$2" target="$3" entry
 
   if ! skill_has_dev_artifacts "$src"; then
-    if [ -e "$target" ] && [ ! -L "$target" ]; then
-      echo "skip $name — $target exists and is not a symlink" >&2
-      return
-    fi
+    [ -d "$target" ] && [ ! -L "$target" ] && rm -r -- "$target" # our tree, now a whole link
     ln -sfn "$src" "$target"
     echo "linked $name -> $src"
     return
   fi
 
-  if [ -L "$target" ]; then
-    rm -f "$target" # replace a prior whole-folder symlink with the link tree
-  elif [ -e "$target" ] && ! dir_is_link_tree "$target"; then
-    echo "skip $name — $target exists and is not a link tree we created" >&2
-    return
-  fi
+  [ -L "$target" ] && rm -f "$target" # our whole-folder link, replaced by the link tree
   mkdir -p "$target"
+  # Drop our own entries the source no longer has, then (re)link every current one.
+  while IFS= read -r entry; do
+    [ -e "$src/$(basename "$entry")" ] || rm -f "$entry"
+  done < <(find "$target" -mindepth 1 -maxdepth 1 -type l)
   while IFS= read -r entry; do
     ln -sfn "$src/$entry" "$target/$entry"
   done < <(skill_install_entries "$src")
   echo "linked $name -> $src (dev artifacts excluded)"
 }
 
-# Read the skill list once, then replay it per destination — discovery shells out to
-# the generator, and every destination gets the same set. Collected with read rather
-# than mapfile, which bash 3.2 (still /bin/bash on macOS) does not have.
+# Read the skill list once, and only from a discovery that succeeded: a failing
+# generator must stop the run before any destination is created, not leave two empty
+# directories behind an exit 0. Collected with read rather than mapfile, which bash 3.2
+# (still /bin/bash on macOS) does not have.
+listing="$(skills_md_paths "$REPO")" || { echo "error: skill discovery failed — nothing linked" >&2; exit 1; }
+[ -n "$listing" ] || { echo "error: skill discovery found no skills — nothing linked" >&2; exit 1; }
 skill_mds=()
 while IFS= read -r skill_md; do
-  skill_mds+=("$skill_md")
-done < <(skills_md_paths "$REPO")
+  [ -n "$skill_md" ] && skill_mds+=("$skill_md")
+done <<<"$listing"
+
+# Preflight every destination before writing to any: one conflict anywhere leaves both
+# installations exactly as they were.
+conflicts=()
+for dest in "${SKILL_LINK_DESTS[@]}"; do
+  for skill_md in "${skill_mds[@]}"; do
+    src="$(dirname "$REPO/$skill_md")"
+    target="$dest/$(basename "$src")"
+    target_is_free_or_ours "$target" || conflicts+=("$target (wanted -> $src, has -> $(readlink -f "$target" 2>/dev/null || echo "$target"))")
+  done
+done
+if [ "${#conflicts[@]}" -gt 0 ]; then
+  echo "error: these targets hold another install of the same name; nothing was linked:" >&2
+  printf '  %s\n' "${conflicts[@]}" >&2
+  echo "Remove or rename them (or run skills:unlink from the checkout that owns them), then re-run." >&2
+  exit 1
+fi
+
+# What this checkout linked under a name that is no skill any more — a skill that was
+# renamed or removed — goes first: its link points at nothing now, and nothing else would
+# ever take it away.
+is_current_skill() { # <name>
+  local skill_md
+  for skill_md in "${skill_mds[@]}"; do
+    [ "$(basename "$(dirname "$skill_md")")" = "$1" ] && return 0
+  done
+  return 1
+}
+drop_former() { # <dest>
+  local entry name
+  [ -d "$1" ] || return 0
+  while IFS= read -r entry; do
+    name="$(basename "$entry")"
+    is_current_skill "$name" && continue
+    if skill_link_is_ours "$entry" "$REPO"; then
+      rm -f -- "$entry"
+    elif skill_tree_is_ours "$entry" "$REPO"; then
+      rm -r -- "$entry"
+    else
+      continue
+    fi
+    echo "removed $name (no longer a skill of this repo)"
+  done < <(find "$1" -mindepth 1 -maxdepth 1)
+}
 
 for dest in "${SKILL_LINK_DESTS[@]}"; do
   mkdir -p "$dest"
   echo "$dest:"
+  drop_former "$dest"
   for skill_md in "${skill_mds[@]}"; do
     src="$(dirname "$REPO/$skill_md")"
     name="$(basename "$src")"

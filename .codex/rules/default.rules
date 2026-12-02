@@ -8,23 +8,29 @@
 # Verify after editing:
 #   codex execpolicy check --pretty --rules .codex/rules/default.rules -- <command>
 #
-# Verify the two files still ban the same set:
-#   pnpm check:policy
+# Verify the two files still ban the same set: test/policy-parity.test.ts, part of
+# pnpm test, which also asks this engine natively when the codex CLI is installed.
 #
-# Two differences from .claude/settings.json are deliberate, because the rule
+# Three differences from .claude/settings.json are deliberate, because the rule
 # languages differ rather than the intent:
 #
-#   Claude Code matches a prefix of the command *string*; a prefix_rule below
-#   matches whole argv *tokens*. So an open-ended ban such as
-#   "Bash(aws iam delete-:*)" — every delete verb, present and future — has no
+#   Claude Code matches a pattern against the command *string*; a prefix_rule
+#   below matches whole argv *tokens*. So an open-ended ban such as
+#   "Bash(aws iam delete-*)" — every delete verb, present and future — has no
 #   equivalent here, and the aws iam rule enumerates the verbs AWS ships today
 #   instead. That enumeration is a snapshot, and no rule closes the rest.
+#
+#   A prefix_rule reads the leading tokens only. "git push --force origin dev"
+#   is forbidden here; "git push origin dev --force" matches no rule and is
+#   left to prompt. Claude's pattern takes a wildcard in the middle, so that
+#   file denies the flag in either position. test/policy-parity.test.ts names
+#   the Claude rules with no counterpart here, each with this reason.
 #
 #   Neither language normalises flag order or case, so a command is banned only
 #   in the spellings written down. "rm -rf /" and "rm -fr /" are both here;
 #   "rm -r -f /" and "redis-cli FlushAll" are not, and enumerating permutations
 #   never ends. Both files list the same spellings — that parity is what
-#   pnpm check:policy proves; it is not a claim that the set is complete.
+#   test/policy-parity.test.ts proves; it is not a claim that the set is complete.
 
 # ─────────────────────────── git: work and history ───────────────────────────
 

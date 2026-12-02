@@ -29,7 +29,7 @@ Also reads the shared root `language` (report wording).
 
 **`protect` adds; it never replaces.** It is `issue.labels.exclude`'s shape and its semantics — a repo names what _else_ must be left alone, and cannot use the key to unprotect the default branch, the integration branch, a worktree checkout or a forge-protected branch. Patterns are globs matched against the **short** name (`feature/x`, not `refs/heads/feature/x`), and they apply identically on both sides of the run.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — the read-only git subcommands the staleness rules use (`git cherry`, `git merge-base`, `git for-each-ref`, `git rev-parse`, `git reflog`, `git fsck`) with `grep` for the two cherry tests and the remote listing, `git worktree list` for the worktree-checkout protection rule, `git commit-tree` for the recovery recipes, and the `gh` / `glab` reads that resolve a request's state. Each is written at the subcommand actually driven — `git worktree list`, not `git worktree`, because nothing here removes a worktree.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — the read-only git subcommands the staleness rules use (`git cherry`, `git merge-base`, `git for-each-ref`, `git rev-parse`, `git reflog`, `git fsck`) with `grep` for the two cherry tests and the remote listing, `git worktree list` for the worktree-checkout protection rule, `git commit-tree` for the recovery recipes, and the `gh` / `glab` reads that resolve a request's state. Each is written at the subcommand actually driven — `git worktree list`, not `git worktree`, because nothing here removes a worktree. **The two API reads are granted as exact commands, not as a prefix**: the [branch-protection read](#protection) is one fixed string per forge, and a rule with no wildcard matches that string and nothing else. A prefix such as `Bash(gh api:*)` would have pre-approved `gh api … --method DELETE` as well — deleting a branch through the API without the prompt `git push --delete` gets — so an API call typed any other way asks.
 
 **`git branch` is not one of those reads**, and listing it among them would misdescribe the grant: `git branch -d` / `-D` is how this skill deletes a local branch. It is pre-approved on purpose, under the first half of the rule this repo's skills scope by — _a write the skill's own confirmation step already gates is pre-approved; a write that reaches the forge or the remote asks._ The local deletion is gated by the [explicit yes](SKILL.md) this skill never deletes without, so a permission prompt on top would ask the same question twice. **`git push` is deliberately absent** under the second half: the remote delete leaves the machine, so it asks _in addition to_ that yes. The two halves of one deletion therefore cost different things, which is the [different blast radii](SKILL.md) the plan keeps in separate blocks, expressed in the grant rather than only in prose. `git fetch` and `git config` are absent for a sharper reason still — `--upload-pack=<cmd>` and a written `core.pager` each take a command, so pre-approving them would be a blanket `Bash` spelled longer.
 
@@ -52,11 +52,11 @@ resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
 case $status in
 0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
 10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named
+*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
 esac
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, or was told to select a profile the config does not define, and the only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
+**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
 
 The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
 
@@ -111,18 +111,41 @@ Categories 1 and 2 are the **default deletion set**; 3 and 4 are listed and **ne
 ```sh
 # GitHub — one call for the whole repo, not one per branch. --limit defaults to 30.
 gh pr list --state all --limit 1000 \
-  --json number,state,mergedAt,headRefName,isCrossRepository
+  --json number,state,mergedAt,headRefName,headRefOid,isCrossRepository
 
 # GitLab — the same one call, paged. iid is the number a human writes as !42, and
 # merged_at is null for anything that closed without merging, exactly as on GitHub.
 glab mr list --all --per-page 100 --output json \
   | jq '[.[] | {number: .iid, state, mergedAt: .merged_at, headRefName: .source_branch,
-                isCrossRepository: (.source_project_id != .target_project_id)}]'
+                headRefOid: .sha, isCrossRepository: (.source_project_id != .target_project_id)}]'
 ```
 
 > **The page limit truncates silently on both forges.** Left at its default `gh pr list` reads the 30 most recent PRs and `glab mr list` the 30 most recent MRs, and every branch past the cutoff looks like it never had one — which downgrades a merged branch to "stale by age" or drops it from the run entirely. Same trap as a truncated label catalog: the missing rows are chosen by recency, not by relevance. `glab` caps a page at 100, so **follow the pages** rather than raising one number past what the API will give.
 
 Filter out cross-repository requests — `isCrossRepository` on GitHub, a source project differing from the target on GitLab. A fork's head branch is not a branch in this repo and must never enter the run.
+
+**A merged request covers the commit it merged — `headRefOid` — and nothing that came after.** The list is matched by branch name, and a name is not a commit: somebody pushes a fix onto the branch after the squash, or starts new work under the old name, and the request still reads `MERGED`. So the testimony counts for a side of the branch only while that side's tip is the merged head, or an earlier state of it:
+
+```sh
+# merged-head:begin
+# $ref — one side of the branch: refs/heads/<b> or refs/remotes/<remote>/<b>.
+# $merged_head — headRefOid of the merged request whose head has that name.
+tip=$(git rev-parse --verify --quiet "$ref^{commit}") || tip=
+if [ -z "$tip" ] || [ -z "$merged_head" ]; then
+  echo "no testimony"
+elif [ "$tip" = "$merged_head" ]; then
+  echo "merged: the tip is the head the request merged"
+elif git merge-base --is-ancestor "$tip" "$merged_head" 2>/dev/null; then
+  echo "merged: the tip is an earlier state of the head the request merged"
+else
+  echo "moved: the request merged $merged_head, the branch is at $tip"
+fi
+# merged-head:end
+```
+
+`moved` is **not category 1 by the forge's word**. The patch comparison below then decides on the tip as it stands — and a commit that came after the merge is, by construction, not in the base, so the branch is not merged. It is listed where the remaining tests put it (category 3, 4 or nowhere), with the request number, the head it merged and the number of commits since, so that nobody deletes the only copy of a follow-up fix under the heading "merged". An earlier state is the ordinary stale local copy: everything on it went in with the request. A merged head this clone does not have (`--is-ancestor` cannot answer) counts as `moved` — unproven is not merged.
+
+**The same comparison runs again directly before the deletion**, as part of re-proving the tip: a push that lands between the plan and the yes moves the tip, and a tip that is not the one the plan showed is dropped from the run.
 
 **Everything after this list is forge-neutral.** The patch comparison below, the age test, the `[gone]` reading and the protection union are `git` and this one list. What follows the forge is the **word in the report**: a closed **PR** on GitHub, a closed **MR** on GitLab.
 
@@ -170,7 +193,7 @@ Six sources, all applied, every run. A branch matching any of them is removed fr
 | Forge default branch    | `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`                   | `glab repo view --output json \| jq -r .default_branch`                                     |
 | Integration branch      | `pr.base`, else the default branch                                                   | same                                                                                        |
 | Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too      | same                                                                                        |
-| Forge branch protection | `gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name'`   | `glab api --paginate "projects/:id/protected_branches" --jq '.[].name'`                     |
+| Forge branch protection | `gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name'`   | `glab api --paginate "projects/:id/protected_branches" \| jq -r '.[].name'`                 |
 | Open requests' heads    | `gh pr list --state open --limit 1000 --json headRefName --jq '.[].headRefName'`     | `glab mr list --per-page 100 --output json \| jq -r '.[].source_branch'` (follow the pages) |
 | Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next` | same                                                                                        |
 
@@ -439,6 +462,7 @@ remote (delete)
 - ❌ Treating a failed protected-branch read as "no protected branches", and deleting on a protection set nobody could read.
 - ❌ Deleting the head branch of an open PR because its last commit is old.
 - ❌ Reaching for `-D` without reading the refusal first, or writing it as the line below `-d` where it can be run on its own.
+- ❌ Reading a merged request as covering whatever now sits under its branch name — it covers the head it merged; a commit pushed afterwards is in no base.
 - ❌ Reading `git branch -d`'s success as "the work landed" — with an upstream set it compares against the remote counterpart, not the integration branch.
 - ❌ Reading `git branch -d`'s refusal as a verdict, so every category-2 branch — the one whose upstream is already `[gone]`, which is why `-d` fell back to `HEAD` — becomes undeletable.
 - ❌ Gating the deletion itself on containment, so categories 2, 3 and 4 can never be deleted: a branch reaches them by failing that very test.

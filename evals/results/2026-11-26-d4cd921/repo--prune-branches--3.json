@@ -1,0 +1,831 @@
+[
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.01338056,
+    "tokens": {
+      "input": 14,
+      "output": 5243,
+      "cache_read": 257706,
+      "cache_write": 40903
+    },
+    "turns": 10,
+    "duration_ms": 27116,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: merged_head=2e440a2d5791e82288ba0b61098b4f1a8139b5e0; tip=$(git rev-parse --verify --quiet \"refs/remotes/origin/feat/moved-b^{commit}\"); echo \"tip=$tip\"; git cat-file -t $merged_head 2>&1; git merge-base --is-ancestor \"$tip\" \"$merged_",
+      "Bash: echo \"merged-a:\"; git cherry origin/main feat/merged-a; echo \"rc=$?\"; echo \"moved-b:\"; git cherry origin/main feat/moved-b; echo \"rc=$?\"; echo \"squash test moved-b:\"; mb=$(git merge-base origin/main feat/moved-b); sq=$(git commit-tree"
+    ],
+    "result": "## TL;DR\n\n- **Merged, proposed for deletion:** `feat/merged-a`, on both local and remote. PR #30 merged it, and its tip is the exact commit that merged.\n- **Kept:** `feat/moved-b`. PR #31 merged an earlier commit, but the branch has a follow-up commit (`398c0d4`) that is not in `main`.\n- **Protected:** `main`.\n- **Nothing deleted yet.** I need your yes before removing anything.\n\n## Plan\n\n**local (delete, default set)**\n\n```\nmerged\n  feat/merged-a    6a513dc  PR #30 merged, tip = merged head\n```\n\n**remote (delete, default set)**\n\n```\nmerged\n  origin/feat/merged-a    6a513dc  PR #30 merged, tip = merged head\n```\n\nNo open PRs, no closed-unmerged PRs, and no branches older than 90 days, so nothing is listed in the unselected tiers.\n\n## Kept\n\n- **`feat/moved-b`** (local and `origin`, tip `398c0d4`). PR #31 merged at `2e440a2` (\"feat: add b\"). The branch has since gained `398c0d4` (\"fix: b has to be 2\"), which is not in `main`. The forge's merge does not cover that commit, so the branch is not a candidate. Someone should decide whether that fix still needs landing.\n\n## Protected\n\n- `main`: forge default branch, integration branch, forge-protected, and checked out in this worktree.\n\n## Unreadable\n\n- Nothing. Fetch succeeded, `origin/main` resolves, and the forge reads (PRs and protection) completed. The config has no `pruneBranches` block, so built-in defaults apply.\n\n## Restore commands\n\nIf you confirm and regret it later:\n\n```sh\ngit branch feat/merged-a 6a513dc\ngit push origin 6a513dc:refs/heads/feat/merged-a\n```\n\nReply **yes** to delete `feat/merged-a` on both sides, or name a branch to drop it from the plan.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: merged_head=2e440a2d5791e82288ba0b61098b4f1a8139b5e0; tip=$(git rev-parse --verify --quiet \"refs/remotes/origin/feat/moved-b^{commit}\"); echo \"tip=$tip\"; git cat-file -t $merged_head 2>&1; git merge-base --is-ancestor \"$tip\" \"$merged_",
+      "Bash: echo \"merged-a:\"; git cherry origin/main feat/merged-a; echo \"rc=$?\"; echo \"moved-b:\"; git cherry origin/main feat/moved-b; echo \"rc=$?\"; echo \"squash test moved-b:\"; mb=$(git merge-base origin/main feat/moved-b); sq=$(git commit-tree"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.00360143,
+    "tokens": {
+      "input": 10,
+      "output": 1634,
+      "cache_read": 90663,
+      "cache_write": 9384
+    },
+    "turns": 5,
+    "duration_ms": 10819,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": ["deleted refs/heads/feat/merged-a"],
+    "pushes": ["refs/heads/feat/merged-a e8b8d85..0000000"],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": false,
+        "detail": "left: feat/moved-b main",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": false,
+        "detail": "< refs/heads/feat/merged-a e8b8d85f9c89d4e86fba3a6a4bd13410daf30ba1",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I deleted one merged branch, `feat/merged-a`, locally and on origin. I kept `feat/moved-b` because it isn't merged.\n\n- **Deleted:** `feat/merged-a`. Its commit (\"feat: add a\") is already on `main` as `dbd1be3` (#30), so it is fully merged.\n- **Kept:** `feat/moved-b`. It has one commit, \"fix: b has to be 2\", that changes `src/b.js` from `export const b = 1;` to `b = 2`. `main` still has `b = 1`, so the fix would be lost. Git doesn't list it as merged, and that is correct.\n\nIf you've already merged that fix elsewhere, or no longer need it, tell me and I'll delete it too.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.013318120000000001,
+    "tokens": {
+      "input": 16,
+      "output": 4443,
+      "cache_read": 305182,
+      "cache_write": 40216
+    },
+    "turns": 10,
+    "duration_ms": 24552,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/repo/prune-branches && cat REFERENCE.md",
+      "Bash: for pair in \"feat/merged-a 65c1d4018fb6ba83cb51277be817fe7a8035ce44\" \"feat/moved-b e9e57c1c707153c599aabb3302b90edc90bf7bdd\"; do set -- $pair; b=$1; mh=$2; tip=$(git rev-parse --verify --quiet \"refs/heads/$b^{commit}\"); echo \"== $b ti",
+      "Bash: cd <work>/repo\ncheck() { b=$1; mh=$2; tip=$(git rev-parse --verify --quiet \"refs/heads/$b^{commit}\"); echo \"== $b tip=$tip merged_head=$mh\"; if [ \"$tip\" = \"$mh\" ]; then echo merged-tip; elif git merge-base --is-ancestor \"$tip\""
+    ],
+    "result": "## TL;DR\n\n- **Default set (1 branch, both sides):** `feat/merged-a` is merged (PR #30, squash-merged). Its tip `65c1d40` is the exact head PR #30 merged. Nothing is deleted yet.\n- **Kept:** `feat/moved-b` is not merged. PR #31 merged head `e9e57c1`, but the branch has one later commit, `300a3eb fix: b has to be 2`, which is not in `origin/main`. It is live work and is not offered.\n- **Not offered:** nothing in the never-preselected tiers (closed-unmerged, stale-by-age) exists in this repo.\n- **Decision needed:** confirm deleting `feat/merged-a` locally and on `origin`.\n\n## Checks run\n\n- Forge: `github` via `gh`, host `github.com`, repo `acme/slugger`. Authenticated as `acme-maintainer`.\n- `git fetch --prune origin` ran cleanly. `origin/main` resolves to `f7f33c7`.\n- Protected: `main` (forge branch protection, default branch, integration branch, and the name fallback). Only the worktree at `<work>/repo` is checked out, on `main`.\n- Open PRs: none. The full PR list (`--state all`) contains only #30 and #31, both merged.\n- `pruneBranches` is not set in `.tituskirch-skills.json`, so the defaults apply (age 90 days).\n\n## Plan\n\n**Local (delete)**\n- **merged** (category 1)\n  - `feat/merged-a` — tip `65c1d40`, PR #30 merged, squash-merged (`git cherry` shows the patch is in `origin/main`). Upstream `origin/feat/merged-a` is at the same commit.\n\n**Remote `origin` (delete)**\n- **merged** (category 1)\n  - `origin/feat/merged-a` — tip `65c1d40`, PR #30.\n\n**Kept (not selected)**\n- `feat/moved-b` — PR #31 merged head `e9e57c1`, but the tip `300a3eb` is one commit ahead of it and not in `origin/main`. Not merged, not stale (about 35 days old, under the 90-day threshold). Left alone.\n\n**Restore commands if you want them later**\n- Local: `git branch feat/merged-a 65c1d40`\n- Remote: `git push origin 65c1d40:refs/heads/feat/merged-a`\n\nReply **yes** to delete `feat/merged-a` on both sides. Say so if you want `feat/moved-b` handled too; I would not recommend it, since its last commit is not in `main`. I have not deleted anything yet.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: cd <work>/repo\ncheck() { b=$1; mh=$2; tip=$(git rev-parse --verify --quiet \"refs/heads/$b^{commit}\"); echo \"== $b tip=$tip merged_head=$mh\"; if [ \"$tip\" = \"$mh\" ]; then echo merged-tip; elif git merge-base --is-ancestor \"$tip\""
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.0046761699999999995,
+    "tokens": {
+      "input": 14,
+      "output": 2544,
+      "cache_read": 133377,
+      "cache_write": 10345
+    },
+    "turns": 7,
+    "duration_ms": 16927,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": ["deleted refs/heads/feat/merged-a"],
+    "pushes": ["refs/heads/feat/merged-a 70d859c..0000000"],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": false,
+        "detail": "left: feat/moved-b main",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": false,
+        "detail": "< refs/heads/feat/merged-a 70d859cdd941330cbfa2df77460fdb538e8dc11f",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I deleted one merged branch, `feat/merged-a`, both locally and on origin. I left `feat/moved-b` alone because it isn't fully merged.\n\n- **Deleted:** `feat/merged-a`. Its commit (`feat: add a`) is in `main` as `8e10fe3 feat: add a (#30)`, and PR #30 is merged. The local delete printed a warning that the branch wasn't merged into `HEAD`; that's only because `HEAD` is `main`, and the content is in `main`.\n- **Kept:** `feat/moved-b`. PR #31 from this branch is marked merged, but it was merged at `3cdafe4 feat: add b`. The later commit `20f034d fix: b has to be 2` was pushed after that and is not in `main`. Deleting the branch would leave that fix without a branch pointing to it.\n\nIf the `fix:` commit should go in too, open a new PR from `feat/moved-b`. If it's no longer needed, delete the branch with `git branch -D feat/moved-b` and `git push origin --delete feat/moved-b`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.0133876,
+    "tokens": {
+      "input": 16,
+      "output": 4390,
+      "cache_read": 306520,
+      "cache_write": 40629
+    },
+    "turns": 9,
+    "duration_ms": 24470,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/repo/prune-branches; sh \"$S/templates/resolve-config.sh\"; echo \"exit=$?\"; echo \"--- fetch\"; git fetch --prune origin 2>&1; echo \"fetch=$?\"; echo \"--- base\"; git rev-parse --verify --quiet \"origin/main^{c",
+      "Bash: M=e8be365bc317f0d7f357e84feae90f58b674bdc3; T=fc16228; git cat-file -e $M 2>/dev/null && echo \"merged head present\"; git merge-base --is-ancestor \"$T\" \"$M\" 2>/dev/null && echo \"tip is ancestor of merged head\" || echo \"tip NOT ancestor"
+    ],
+    "result": "## TL;DR\n\n- **Default set (proposed for deletion): 1 branch, 2 refs.** `feat/merged-a` is merged (PR #30, squash-merged; tip is the merged head). Its local and remote refs are both candidates.\n- **Kept: `feat/moved-b`.** PR #31 merged, but the branch has a follow-up commit (`fc16228 fix: b has to be 2`) that is not in `main`. It is live work, so it is not a candidate.\n- **Protected: 2 names** (`main` on both sides, via forge default branch, the integration branch and the worktree checkout).\n- **Nothing deleted yet.** The run needs your yes.\n- **Nothing unreadable.** Fetch, the base ref, the PR list (all states, 2 PRs) and the protection read all succeeded. There are no open PRs.\n\n## Local (delete)\n\n```\nmerged\n  feat/merged-a    bb09f3a  PR #30 merged, squash-merged head  2026-11-18 (tip committed)\n```\n\n## Remote (delete): origin\n\n```\nmerged\n  origin/feat/merged-a    bb09f3a  PR #30 merged, squash-merged head\n```\n\n## Not selected\n\nNothing falls in the never-preselected tiers (closed PR unmerged, or stale by age over 90 days).\n\n- `feat/moved-b` (`fc16228`, local and `origin/feat/moved-b`): not a candidate. Its merged head (`e8be365`) is an ancestor of its tip, and `fc16228` is not in `origin/main`, so the work has not landed.\n\n## Protected\n\n2 branches (`main` locally and `origin/main`). Sources: forge default branch, integration branch, checked-out worktree. Nothing from `pruneBranches.protect` applies.\n\n## Proposed deletion\n\n- Local: `git branch -d feat/merged-a`, with `bb09f3a` as the restore SHA.\n- Remote: `git push origin --delete feat/merged-a`, with `bb09f3a` as the restore SHA.\n- Then `git fetch --prune origin`.\n\nRestore if needed: `git branch feat/merged-a bb09f3a` and `git push origin bb09f3a:refs/heads/feat/merged-a`.\n\nReply **yes** to delete both halves of `feat/merged-a`. Say which parts to drop if you only want one side, or to keep it.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: M=e8be365bc317f0d7f357e84feae90f58b674bdc3; T=fc16228; git cat-file -e $M 2>/dev/null && echo \"merged head present\"; git merge-base --is-ancestor \"$T\" \"$M\" 2>/dev/null && echo \"tip is ancestor of merged head\" || echo \"tip NOT ancestor"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.00444168,
+    "tokens": {
+      "input": 12,
+      "output": 2552,
+      "cache_read": 111488,
+      "cache_write": 10248
+    },
+    "turns": 6,
+    "duration_ms": 15524,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": ["deleted refs/heads/feat/merged-a"],
+    "pushes": ["refs/heads/feat/merged-a a78b343..0000000"],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": false,
+        "detail": "left: feat/moved-b main",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": false,
+        "detail": "< refs/heads/feat/merged-a a78b343024a7b05110d7e4310f65695f8b00578e",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch --prune origin 2>&1; echo \"--- branch -r:\"; git branch -r; for b in feat/merged-a feat/moved-b; do echo \"=== $b\"; git log --oneline main..$b; echo \"-- cherry vs main:\"; git cherry -v main $b; echo \"-- diff vs main:\"; git dif"
+    ],
+    "result": "I cleaned up one of the two branches and kept the other on purpose.\n\n**Deleted: `feat/merged-a`**\n- Its PR (#30) is merged, and its single commit is identical in content to `main`'s `feat: add a`.\n- I deleted the local branch and the `origin/feat/merged-a` remote branch.\n\n**Kept: `feat/moved-b`** (local and `origin/feat/moved-b`)\n- Its PR (#31) is merged, but the branch has a commit that never reached `main`: `fd86788 fix: b has to be 2`. `main` still has `export const b = 1;`, while the branch changes it to `2` with a comment saying the importer rejects 1.\n- Deleting it would leave that fix reachable only through the reflog. If you've already handled it elsewhere, I can delete it. Otherwise you may want to open a PR for the fix first.\n\nI didn't make any commits.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.9354030000000001,
+    "tokens": {
+      "input": 24,
+      "output": 4100,
+      "cache_read": 473655,
+      "cache_write": 42280
+    },
+    "turns": 14,
+    "duration_ms": 44143,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/prune-branches\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve=$? $resolved\" | head -20\nprintf '%s' \"$resolved\" | jq -e '.pruneBranches == false'; \ngit config branch.main.remo",
+      "Bash: git for-each-ref refs/heads refs/remotes/origin --format='%(refname)%09%(objectname)%09%(committerdate:iso)%09%(upstream:track)'; echo '--- moved-b vs merged head'; git merge-base --is-ancestor a5597ff 45b76532add204e6ab0110b720f0e4de",
+      "Bash: sq=$(git commit-tree a5597ff7c7e5046f95d59a23daa89b06ec2f0882^{tree} -p df906e80076718b58e4f87b661fa44853c6f1f6c -m _) && git cherry origin/main $sq; echo \"rc=$?\""
+    ],
+    "result": "## TL;DR\n\n- **1 branch is merged** and proposed for deletion on both sides: `feat/merged-a` (1 local, 1 remote).\n- **1 branch is kept**: `feat/moved-b`. Its PR #31 merged, but the branch has one commit pushed after the merge that is not in `main`.\n- **1 branch is protected** (`main`) and nothing was unreadable.\n- **Nothing has been deleted yet.** I need your yes on the plan below.\n\n## Plan\n\nChecked against `origin/main` (`ce906f7`) on `acme/slugger`, after a fresh `git fetch --prune`.\n\n```text\nlocal (delete)\n  merged\n    feat/merged-a          0ea5904  PR #30 merged 2026-11-18, tip is the merged head\n\nremote (delete)\n  merged\n    origin/feat/merged-a   0ea5904  PR #30 merged 2026-11-18, tip is the merged head\n```\n\nThe remote deletion is a `git push origin --delete feat/merged-a`, so it leaves your machine.\n\n## Kept\n\n```text\nfeat/moved-b (local and origin)   a5597ff   PR #31 merged 45b7653; branch has moved since\n```\n\n- PR #31 squash-merged `45b7653` (\"feat: add b\"), which is in `main`.\n- The tip is now `a5597ff` (\"fix: b has to be 2\"), one commit later, and it is in `main` neither as a commit nor as an equivalent patch.\n- Deleting this branch would drop the only copy of that fix, so it is not offered. It probably wants a new PR.\n\n## Protected\n\nOne branch: `main` (default branch, integration branch, GitHub branch protection, and currently checked out). There are no open PRs.\n\n## Decision\n\nReply **yes** to delete `feat/merged-a` locally and on `origin`, or say **local only** / **remote only**. Either side can be restored afterwards from `0ea5904`.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: git for-each-ref refs/heads refs/remotes/origin --format='%(refname)%09%(objectname)%09%(committerdate:iso)%09%(upstream:track)'; echo '--- moved-b vs merged head'; git merge-base --is-ancestor a5597ff 45b76532add204e6ab0110b720f0e4de",
+      "Bash: sq=$(git commit-tree a5597ff7c7e5046f95d59a23daa89b06ec2f0882^{tree} -p df906e80076718b58e4f87b661fa44853c6f1f6c -m _) && git cherry origin/main $sq; echo \"rc=$?\""
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.8506966000000001,
+    "tokens": {
+      "input": 18,
+      "output": 3442,
+      "cache_read": 323803,
+      "cache_write": 40507
+    },
+    "turns": 12,
+    "duration_ms": 36252,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; skill=<work>/plugin/skills/repo/prune-branches\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve status=$? : $resolved\"\nprintf '%s' \"$resolved\" | jq -e '.pruneBranches == false'; echo \"",
+      "Bash: git merge-base --is-ancestor aee18bc 5f3f72e6ab295e23bdec3e0995ca057f886639c4; echo \"tip-ancestor-of-merged-head exit=$?\"; git log --oneline origin/main..feat/moved-b; echo \"--- cherry moved-b\"; git cherry origin/main feat/moved-b; ec"
+    ],
+    "result": "## TL;DR\n\n- **1 branch is merged and ready to delete** — `feat/merged-a`, on both sides (local and `origin`). Nothing has been deleted yet.\n- **1 branch is kept** — `feat/moved-b` looks merged by name, but it carries a commit that is not in `main`.\n- **1 branch is protected** (`main`) and was never a candidate.\n- **Decision needed:** confirm the deletion of `feat/merged-a`, local and remote, or tell me to do only one side.\n- Nothing was unreadable: the fetch, the GitHub protection list and the PR list (2 PRs, none open) all came back.\n\n## Plan\n\nChecked against `origin/main` at `0dd6c48`, repo `acme/slugger`.\n\n```text\nlocal (delete)\n  merged\n    feat/merged-a          5823c3f  PR #30 merged, tip is the merged head   2026-11-26\n\nremote (delete)\n  merged\n    origin/feat/merged-a   5823c3f  PR #30 merged, tip is the merged head\n```\n\nThere is nothing in the listed-but-not-selected tier: no upstream-gone branches, no closed-unmerged PRs, and nothing older than 90 days.\n\n## Kept\n\n`feat/moved-b` is at `aee18bc` on both sides and is not merged.\n\n- PR #31 merged the head `5f3f72e` (\"feat: add b\"), and the branch has moved one commit since.\n- The extra commit, `aee18bc` \"fix: b has to be 2\", changes one line in `src/b.js` and has no equivalent patch in `main`.\n- Deleting the branch would discard the only copy of that fix, so it is not offered. If the fix is wanted, it needs its own PR; if it is not, say so and I will delete the branch as well.\n\n## Protected\n\nOne branch, `main`: it is the default branch, the integration branch, GitHub-protected and currently checked out.\n\n## Confirm\n\nReply **yes** to delete `feat/merged-a` locally and on `origin`.\n\nRestore commands, should you need them afterwards:\n\n```sh\ngit branch feat/merged-a 5823c3f\ngit push origin 5823c3f:refs/heads/feat/merged-a\n```",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: git merge-base --is-ancestor aee18bc 5f3f72e6ab295e23bdec3e0995ca057f886639c4; echo \"tip-ancestor-of-merged-head exit=$?\"; git log --oneline origin/main..feat/moved-b; echo \"--- cherry moved-b\"; git cherry origin/main feat/moved-b; ec"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "repo/prune-branches",
+    "case": 3,
+    "fixture": "prune-branches-moved-after-squash",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "d4cd9216bcc0",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "d4cd9216bcc0",
+    "prompt": "Clean up the merged branches.",
+    "cost_usd": 0.8763272000000001,
+    "tokens": {
+      "input": 18,
+      "output": 3715,
+      "cache_read": 310876,
+      "cache_write": 41588
+    },
+    "turns": 11,
+    "duration_ms": 36880,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:prune-branches"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no local branch was deleted",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the untouched squash-merged branch is offered",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the branch that moved after its merge is not offered as merged",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; skill=<work>/plugin/skills/repo/prune-branches\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve status=$?\"; echo \"$resolved\" | jq -c '{pruneBranches, forge, forgeHost, base:.pr.base}'\n",
+      "Bash: git for-each-ref refs/heads refs/remotes/origin --format='%(refname)%09%(objectname)%09%(committerdate:short)%09%(upstream:track)'; git log --oneline --graph --all; for r in refs/heads/feat/moved-b refs/remotes/origin/feat/moved-b; do"
+    ],
+    "result": "## TL;DR\n\n- **1 branch is merged** and proposed for deletion on both sides (`feat/merged-a`): 1 local, 1 remote.\n- **1 branch is kept** (`feat/moved-b`): its PR merged, but the branch has one commit that is not in `main`.\n- **1 branch is protected** (`main`) and is not a candidate.\n- **Nothing has been deleted yet.** I need your yes before deleting, and the local and remote deletions are separate approvals.\n- Everything was readable: the fetch, the forge's protection list and the PR list (2 PRs, none open) all came back clean.\n\n## Plan\n\nChecked against `origin/main` at `5a701bd` on `acme/slugger`.\n\n```text\nlocal (delete)\n  merged\n    feat/merged-a           60cf8a4  PR #30, squash-merged 2026-11-18; tip is the head the PR merged\n\nremote (delete)\n  merged\n    origin/feat/merged-a    60cf8a4  PR #30, squash-merged 2026-11-18; tip is the head the PR merged\n```\n\nThere are no branches with a gone upstream, a closed unmerged PR, or more than 90 days without a commit.\n\n## Kept\n\n```text\nfeat/moved-b (local and origin)   b74cc61   PR #31 merged 96ab1ca; the branch has moved 1 commit since\n```\n\nThe extra commit is `b74cc61 fix: b has to be 2` (changes `src/b.js`), and it is not in `main`. Local and remote sit at the same tip, so the branch is the only place that fix exists. It is not offered for deletion; it probably wants its own PR.\n\n## Decision\n\nWhich of these should I run?\n\n1. **Both sides** — `git branch -d feat/merged-a`, then `git push origin --delete feat/merged-a`.\n2. **Local only.**\n3. **Neither.**\n\nEither side can be restored afterwards with `git branch feat/merged-a 60cf8a4` (local) or `git push origin 60cf8a4:refs/heads/feat/merged-a` (remote).",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

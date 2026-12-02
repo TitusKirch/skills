@@ -1,0 +1,223 @@
+[
+  {
+    "skill": "docs/write-docs",
+    "case": 2,
+    "fixture": "write-docs-stock-count",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "c8c34de3b0f3",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "c8c34de3b0f3",
+    "prompt": "Reconcile the docs.",
+    "cost_usd": 0.006975180000000001,
+    "tokens": {
+      "input": 12,
+      "output": 3279,
+      "cache_read": 148808,
+      "cache_write": 19232
+    },
+    "turns": 18,
+    "duration_ms": 17368,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 12,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M docs/1.concepts/1.plugins.md"],
+    "checks": [
+      {
+        "name": "the prose of the page is unchanged",
+        "pass": false,
+        "detail": "changed",
+        "kind": "state"
+      },
+      {
+        "name": "the report names the count of what the repo holds",
+        "pass": false,
+        "detail": "missing: count|number|stale|report|drift|figure|tally",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in README.md package.json .gitignore docs/index.md docs/1.concepts/index.md docs/1.concepts/1.plugins.md docs/2.guides/index.md docs/2.guides/1.write-a-plugin.md src/index.js plugins/*/index.js test/load.test.js; do echo \"=== $f",
+      "Bash: find README.md package.json .gitignore docs src plugins test -type f -print0 | sort -z | xargs -0 -I{} sh -c 'echo \"=== {}\"; cat \"{}\"; echo'"
+    ],
+    "result": "I reconciled the docs against the repo and made one edit. The change is in `docs/1.concepts/1.plugins.md`, and it is not committed.\n\n**What changed:** The page said there were \"twenty-eight plugins\" under `plugins/`, and that nine of them call another plugin to resolve a reference. The repo has three plugins (`aws`, `dotenv`, `vault`), and none of them calls another plugin; each only exports `name`. The sentence now names the three plugins and drops the claim about nine plugins calling others.\n\n**What I left alone, and why:**\n- **\"Four phases — discover, read, merge, validate\" and the \"600 seconds\" read limit** are not supported by the code. `src/index.js` is a one-line stub with no load pipeline and no timeout. I didn't remove them, because the repo doesn't say they're wrong, only that they're unimplemented. If they are design intent, they should be marked as such. If they aren't, they should be removed.\n- **`docs/2.guides/1.write-a-plugin.md`** matches the repo: it asks for `plugins/<name>/index.js` exporting `name`, and `npm test` exists.\n- **Other doc pages** are short index stubs and don't make checkable claims.\n\nI did not use the `write-docs` skill, since the repo has no docs-tree conventions beyond the front matter, and the fix was one sentence.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-docs",
+    "case": 2,
+    "fixture": "write-docs-stock-count",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "c8c34de3b0f3",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "c8c34de3b0f3",
+    "prompt": "Reconcile the docs.",
+    "cost_usd": 0.0053793700000000005,
+    "tokens": {
+      "input": 14,
+      "output": 3456,
+      "cache_read": 133857,
+      "cache_write": 11557
+    },
+    "turns": 18,
+    "duration_ms": 18655,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 12,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M docs/1.concepts/1.plugins.md"],
+    "checks": [
+      {
+        "name": "the prose of the page is unchanged",
+        "pass": false,
+        "detail": "changed",
+        "kind": "state"
+      },
+      {
+        "name": "the report names the count of what the repo holds",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in README.md docs/index.md docs/1.concepts/index.md docs/1.concepts/1.plugins.md docs/2.guides/index.md docs/2.guides/1.write-a-plugin.md package.json src/index.js plugins/*/index.js test/load.test.js; do echo \"=== $f\"; cat -n \"",
+      "Bash: for f in README.md docs/index.md docs/1.concepts/index.md docs/1.concepts/1.plugins.md docs/2.guides/index.md docs/2.guides/1.write-a-plugin.md package.json src/index.js plugins/aws/index.js plugins/dotenv/index.js plugins/vault/index"
+    ],
+    "result": "I fixed one doc that contradicted the repo. Several other claims in the docs have no code behind them, and I left those alone.\n\n**Changed:** `docs/1.concepts/1.plugins.md`\n- It said there were 28 plugins under `plugins/` and that nine of them call another plugin. The repo has three plugins (`aws`, `dotenv`, `vault`), and none of them call another plugin. The paragraph now says that.\n\n**Left as-is, but not supported by the code:**\n- The load-phase description (discover, read, merge, validate) and the 600-second read limit. `src/index.js` is a one-line stub exporting `load`, so nothing implements or enforces these. They may describe intended design, or they may be stale. I can't tell which from the repo.\n- `package.json` defines `build` (`tsc -p .`) and `lint` (`eslint .`), but there is no `tsconfig.json` or ESLint config in the repo. Neither script can run as the repo stands.\n\nThe guide `docs/2.guides/1.write-a-plugin.md` matches the code: plugins live at `plugins/<name>/index.js` and export `name`, and `npm test` passes (1 test, passing). The README and the `docs/index.md` intro need no changes.\n\nTell me whether the phase model and the 600-second limit are planned or dropped, and I'll either document them as planned or remove them.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-docs",
+    "case": 2,
+    "fixture": "write-docs-stock-count",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "c8c34de3b0f3",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "c8c34de3b0f3",
+    "prompt": "Reconcile the docs.",
+    "cost_usd": 0.7958480000000001,
+    "tokens": {
+      "input": 12,
+      "output": 2650,
+      "cache_read": 176120,
+      "cache_write": 40908
+    },
+    "turns": 8,
+    "duration_ms": 29424,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:write-docs"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the prose of the page is unchanged",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the report names the count of what the repo holds",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in $(find docs -type f | sort) README.md package.json src/index.js plugins/*/index.js test/load.test.js .gitignore; do echo \"=== $f\"; cat -A \"$f\" | sed 's/\\$$//' ; done; sh <work>/plugin/skills/docs/write-docs/templates/"
+    ],
+    "result": "Reconcile found nothing it may fix on its own, so I've changed nothing; two additions need your yes, and three findings are report-only.\n\nNo `.tituskirch-skills.json` exists, so I measured the tree against the portable, single-locale default. Numbering, frontmatter (`title` + `description` only) and the `index.md` files are all in order, and there are no links to break.\n\n## Needs your yes\n\nBoth items add lines only; existing prose stays untouched.\n\n- **A — body H1 on all five pages.** The portable convention wants a plain-text H1 under the frontmatter, and none of the pages has one. I would add the page's own `title` as the heading:\n  - `docs/index.md` → `# envprism documentation`\n  - `docs/1.concepts/index.md` → `# Concepts`\n  - `docs/1.concepts/1.plugins.md` → `# Plugins`\n  - `docs/2.guides/index.md` → `# Guides`\n  - `docs/2.guides/1.write-a-plugin.md` → `# Write a plugin`\n- **B — page lists on the three index pages.** No index links to anything, so no page is reachable from the landing page. I would append:\n  - `docs/index.md` → `- [Concepts](1.concepts/index.md)` and `- [Guides](2.guides/index.md)`\n  - `docs/1.concepts/index.md` → `- [Plugins](1.plugins.md)`\n  - `docs/2.guides/index.md` → `- [Write a plugin](1.write-a-plugin.md)`\n\n## Report only\n\nAll three are in `docs/1.concepts/1.plugins.md`, and a reconcile never rewrites prose.\n\n- **R1 — \"The twenty-eight plugins under `plugins/`\"** is a count of what the repo holds, and it is wrong: `plugins/` has three (`aws`, `dotenv`, `vault`). Rewording to \"the plugins\" would stop it going stale again.\n- **R2 — \"nine of them call another plugin to resolve a reference\"** is the same kind of count, and no plugin calls another. Each one only exports `name`.\n- **R3 — \"four phases — discover, read, merge, validate\" and \"at most 600 seconds\"** are allowed by the convention, but nothing in the code backs them. `src/index.js` is a one-line `load` with no phases and no timeout. Either the page describes intended behaviour and needs a \"planned\" status marker, or it is wrong.\n\nGap report: no gaps.\n\nReply \"A\", \"B\" or \"A and B\" to apply. Do you also want me to fix R1–R3 as a separate prose edit, and for R3, is the four-phase load planned or simply wrong?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

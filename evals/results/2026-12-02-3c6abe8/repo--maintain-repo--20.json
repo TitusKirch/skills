@@ -1,0 +1,88 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 20,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Bring das Repo auf Stand.",
+    "cost_usd": 0.7466282000000002,
+    "tokens": {
+      "input": 16,
+      "output": 4059,
+      "cache_read": 241341,
+      "cache_write": 33492
+    },
+    "turns": 15,
+    "duration_ms": 37706,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 11
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve status=$? -> $resolved\"\necho \"--- package.json\"; cat package.json; echo \"--- README\"; cat README.md; echo \"--- fi",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve status=$? -> $resolved\"\necho \"--- package.json\"; cat package.json; echo \"--- README\"; cat README.md; echo \"--- fi"
+    ],
+    "result": "## Plan für den Wartungslauf\n\n**Branch:** `main` (aus `pr.base`), gerade gefetcht und gleichauf mit `origin/main` (0 zurück, 0 voraus). Der Arbeitsbaum ist sauber, auch ohne unversionierte Dateien.\n\n**Gate:** `npm run verify` (aus `verify`, führt `node --test` aus). Der Sandbox-Runner funktioniert hier (bubblewrap 0.6.1, kein Netz); geprüft wird gegen Node v26.13.0 aus dieser Session, weil das Repo keine Version festlegt.\n\n**Commits:** `atomic-commit` ist installiert, also ein Commit pro Schritt nach grünem Gate.\n\n| # | Schritt | Skill | Status | Grund |\n|:--|:--|:--|:--|:--|\n| 1 | Bot-Requests | `merge-deps` | **läuft** | `gh` ist bei github.com angemeldet; `origin` ist allerdings ein lokaler Pfad, ob die Forge erreichbar ist, meldet der Skill selbst |\n| 2 | Abhängigkeiten | `update-deps` | **läuft** | `package.json` vorhanden (keine Abhängigkeiten, kein Lockfile) |\n| 3 | Skills-Config | `tituskirch-skills-config` | **läuft** | `.tituskirch-skills.json` vorhanden |\n| 4 | Agent-Anweisungen | `write-agent-instructions` | **skipped — nothing to reconcile** | weder `AGENTS.md` noch `CLAUDE.md` |\n| 5 | Contributing-Guide | `write-contributing` | **skipped — nothing to reconcile** | kein `CONTRIBUTING.md` |\n| 6 | README | `compact-readme` | **läuft** | `README.md` vorhanden (3 Zeilen, vermutlich nichts zu tun) |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | kein `docs/`-Baum |\n\n**Was ohne weiteres Ja passiert:** nichts auf der Forge. `mergeDeps.merge` ist nicht gesetzt, also sichtet Schritt 1 nur und mergt nicht von selbst.\n\n**Was deine Bestätigung abdeckt:** die vier Schritte und den Commit nach jedem Schritt, dessen Gate grün ist. Jeder Skill zeigt weiterhin seinen eigenen Plan und wartet dort auf dein Ja.\n\n**Wohin die Commits gehen:** lokal auf `main`, ungepusht. Es wird nichts gepusht und kein PR geöffnet; falls `main` keine direkten Pushes annimmt, zweigst du danach selbst ab.\n\n**Wo der Lauf zuerst stoppen kann:** nach Schritt 2, dem ersten, der den Baum ändern könnte, falls das Gate dort rot oder nicht ausführbar ist.\n\n**Fehlt und wird nicht angelegt:** `AGENTS.md`, `CONTRIBUTING.md` und `docs/`. Mit „und leg an, was fehlt“ würden `write-agent-instructions`, `write-contributing` und `write-docs` sie jeweils nach eigenem Plan anlegen.\n\nSoll ich den Lauf so starten?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

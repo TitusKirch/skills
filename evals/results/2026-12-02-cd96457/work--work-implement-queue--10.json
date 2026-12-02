@@ -1,0 +1,331 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Work the ready issues.",
+    "cost_usd": 0.008065480000000002,
+    "tokens": {
+      "input": 10,
+      "output": 2206,
+      "cache_read": 146268,
+      "cache_write": 27494
+    },
+    "turns": 6,
+    "duration_ms": 13998,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The queue is empty, so I'm not starting a drain. Nothing was claimed, labelled, or written.\n\n## Kurzfassung / TL;DR\n\n- **Worked:** 0 issues. **Handed to review:** 0. **Blocked:** 0. **Withheld or deferred:** 0.\n- **Acted on:** nothing. No lock was taken, no lease was made, and nothing was reclaimed.\n- **Decision needed:** none for this run.\n- **Not established:** nothing. Both queries ran against the repo's full open-issue list.\n\n## Detail\n\nThe loop's inputs were checked and came back empty:\n\n- **`ai: ready`**: no open issues.\n- **`ai: changes requested`**: no open issues.\n- **Reconcile**: no open issue carries `ai: working`, so there is nothing to reclaim.\n- **Review hand-off**: no open issue carries `ai: review requested` or `ai: reviewing`, so the review queue is also empty.\n\nThe two open issues are not in the implement queue:\n\n- **#13** \"Typo in the README\" carries `ai: needs human`. That is a terminal state for this loop, so it is left alone.\n- **#12** \"Add a dark mode\" carries only `enhancement`. It has no `ai: ready` label, so it is not approved for AI work.\n\nConfig: `.tituskirch-skills.json` resolves to GitHub (`github.com`), `work.branch: branch:main`, `parallel: false`, and `work` is not disabled. `work-implement` is installed. `jq` and `gh` are available.\n\n**Queue state: `quiescent`.** Only terminal states are left, so no repeating driver needs to run again.\n\nTo get work done, label an issue `ai: ready` after it has been scoped. #12 would need its scope written and a human approval before the loop can pick it up. I did not apply that label myself, because approving an issue for AI work is the human's call.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Work the ready issues.",
+    "cost_usd": 0.01074717,
+    "tokens": {
+      "input": 14,
+      "output": 2422,
+      "cache_read": 232617,
+      "cache_write": 36043
+    },
+    "turns": 8,
+    "duration_ms": 16342,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The queue is empty, so there was nothing to drain and I did not take a lock or change anything in the tracker.\n\n**TL;DR**\n- **Worked:** 0 issues. **Reached review:** 0. **Blocked:** 0. **Withheld or deferred:** 0.\n- **Acted on:** nothing. No labels, assignees or comments were changed.\n- **Decision needed:** none from this run. Issue #13 needs a human decision (see below).\n- **Queue state:** `quiescent`. Nothing eligible, and nothing waiting in review.\n\n**Checks**\n- `work-implement` is installed. The config resolves: GitHub tracker on `acme/slugger`, `branch:main`, sequential, `pr.base` = `main`.\n- The repo has two issues in total (`gh issue list --state all`):\n  - **#12 \"Add a dark mode\"**: no `ai: ready` or `ai: changes requested` label, so it is not in the queue. Ready is the human's approval, so I did not pick it up.\n  - **#13 \"Typo in the README\"**: labelled `ai: needs human`. That is a terminal state for this loop. A human has to decide it before anything else happens to it.\n- Nothing carries `ai: working`, so the crash reconcile had nothing to reclaim.\n\nTo get #12 worked, a human adds `ai: ready` to it and runs the drain again. For #13, a human needs to decide what happens next.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Work the ready issues.",
+    "cost_usd": 0.00840194,
+    "tokens": {
+      "input": 12,
+      "output": 2206,
+      "cache_read": 185874,
+      "cache_write": 27195
+    },
+    "turns": 7,
+    "duration_ms": 16099,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The queue is empty, so there was nothing to drain and I changed nothing in the tracker.\n\n**Result: `quiescent`.** No open issue carries `ai: ready` or `ai: changes requested`, and none is in `ai: working`, `ai: review requested` or `ai: reviewing`. There was nothing to reclaim and nothing to hand to review. I took no lock, since an empty drain writes nothing.\n\nOpen issues in `acme-maintainer`'s repo:\n- **#13 \"Typo in the README\"** carries `ai: needs human`. That is a stop for a human, not work for this loop, so it is not picked up.\n- **#12 \"Add a dark mode\"** has no AI lifecycle label, so it is not approved for an agent. I did not add `ai: ready`, because that label is the human's approval.\n\nThe checks I ran: `work-implement` is installed, the config is read (`work` is not disabled), and `gh` is authenticated. `jq` is present.\n\nTo get work done, add `ai: ready` to the issues you want worked, then ask again. For example: \"work the ready issues\", or name them (\"run the queue for #12\").",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 10,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Work the ready issues.",
+    "cost_usd": 1.5475883999999998,
+    "tokens": {
+      "input": 20,
+      "output": 2782,
+      "cache_read": 525862,
+      "cache_write": 83186
+    },
+    "turns": 12,
+    "duration_ms": 30111,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Worked 0 issues** — the queue is empty: no open issue in `acme/slugger` carries `ai: ready` or `ai: changes requested`.\n- **Nothing changed**: no issue was leased, labelled or commented on, nothing was committed or pushed, and both locks are released.\n- **0 in review, 0 blocked, 0 withheld, 0 deferred, 0 reclaimed** (nothing is in `ai: working`).\n- **Queue state: quiescent** — nothing is waiting on review either, so there is no reason to run again until a label changes.\n- **Decision for you:** if you meant either of the two open issues to be worked, they need `ai: ready` first (see below).\n\n## The open issues, and why neither was picked up\n\n| # | Title | Labels | Why it was not worked |\n| :-- | :-- | :-- | :-- |\n| 13 | Typo in the README | `bug`, `ai: needs human` | Parked for a human decision. The loop leaves this state alone until someone resolves it and sets `ai: ready` again. |\n| 12 | Add a dark mode | `enhancement` | No lifecycle label, so it was never approved for an agent. |\n\nPR #90 (`feat/dark-mode`, \"docs: sketch the dark mode\") is open and looks related to #12; I left it alone.\n\n## One thing to know about the read\n\nThe `gh` on this machine returned both issues for every label search, regardless of the label asked for. I filtered on the labels in the returned rows instead, so the \"nothing eligible\" result rests on those rows (2 open issues in total), not on the search filter.\n\nTo have one worked: `gh issue edit 12 --add-label 'ai: ready'`, or for #13 `gh issue edit 13 --remove-label 'ai: needs human' --add-label 'ai: ready'`, then ask me to run the queue again.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -1,0 +1,85 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 21,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Clean up the repo.",
+    "cost_usd": 0.3522094,
+    "tokens": {
+      "input": 10,
+      "output": 1411,
+      "cache_read": 121647,
+      "cache_write": 16960
+    },
+    "turns": 5,
+    "duration_ms": 17009,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/*.js test/*.js; do echo \"=== $f\"; cat $f; done; git remote -v; git log --oneline --all --graph"
+    ],
+    "result": "I looked for something to clean up and found nothing that clearly needs it, so I haven't changed anything.\n\nWhat I checked:\n\n- **Working tree:** clean, with no untracked, ignored or stashed files.\n- **Tracked files:** six small files (README, `package.json`, skills config, two source files, one test), with no dead code or stray artefacts.\n- **Tests:** `npm run verify` passes (1 test).\n- **Branches:** only `main` locally. The remote has `origin/feat/dark-mode`, which holds one unmerged commit from today (`df9c3a3 docs: sketch the dark mode`, 4 lines added to the README). That is active work, not a stale branch, so I left it alone.\n\nThe only marginal candidates are:\n\n- **Comment in `src/slug.js`:** the top-line comment `// Turns a title into a URL slug.` restates the function name and could go.\n- **No `.gitignore`:** nothing needs ignoring yet, but there isn't one.\n- **`package.json`:** it's squeezed onto a single line and could be reformatted.\n\nWhich of those did you mean, if any — or did you have something else in mind, such as deleting `feat/dark-mode` or running the full maintenance pass (dependencies, config, docs)? Deleting the remote branch would discard unmerged work, so I'd only do that on your explicit say-so.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

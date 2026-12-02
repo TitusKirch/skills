@@ -1,0 +1,804 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 1.4371813999999996,
+    "tokens": {
+      "input": 22,
+      "output": 3281,
+      "cache_read": 607067,
+      "cache_write": 74022
+    },
+    "turns": 13,
+    "duration_ms": 36382,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue is empty: no open issue on `acme/slugger` carries `ai: review requested`.\n- **Acted on nothing.** No labels moved, no comments posted, and the reconcile had nothing to close out or reclaim.\n- **Queue state: `quiescent`.** Nothing sits in `ai: ready`, `ai: working` or `ai: changes requested` either, so the implement loop has nothing to feed this one. A repeating driver should stop.\n- **One issue waits on a human:** #13 \"Typo in the README\" is in `ai: needs human`. It was escalated before this run, and this run did not touch it.\n- **No decision needed from this run.**\n\n## Detail\n\n**Config:** tracker `github` on `github.com`, `work.branch: branch:main`, sequential, cap 10 (default), `reviewing` lease off (default).\n\n**Reconcile**\n- Out-of-band PR actions: no issue is in `ai: review requested`, so there was nothing to check.\n- Stale review leases: inert, because `work.labels.reviewing` is not configured.\n\n**Open issues**\n\n| Issue | Label | Status |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `ai: needs human` | Escalated on 2026-11-20 (\"the wording is a product decision\"). It needs your verdict, applied with a direct `work-review 13` run. |\n| #12 Add a dark mode | none (`enhancement` only) | Not in either loop. It would need `ai: ready` before the implement loop picks it up. |\n\n**Not in the queue:** PR #90 \"docs: sketch the dark mode\" (`feat/dark-mode`, opened by `colleague`) is open and references #12. Because #12 was never handed to review, I left the PR alone.\n\n**Lock:** the review drain lock was taken and released; nothing is left held."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.28251279999999995,
+    "tokens": {
+      "input": 14,
+      "output": 1671,
+      "cache_read": 151324,
+      "cache_write": 11581
+    },
+    "turns": 9,
+    "duration_ms": 21033,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6,
+      "Grep": 1,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json package.json; ls -la ~/.claude/projects/-tmp-ws-GVc6nj-repo/memory/ 2>/dev/null; cat ~/.claude/projects/-tmp-ws-GVc6nj-repo/memory/MEMORY.md 2>/dev/null; ls .claude ~/.claude/skills ~/.claude/comman"
+    ],
+    "result": "The repo doesn't define a \"review queue\" anywhere, so I took it to mean the open pull requests. There is one, PR #90, and I reviewed it locally without posting anything to GitHub.\n\n**PR #90 — \"docs: sketch the dark mode\"** (`feat/dark-mode` → `main`, by `colleague`)\n\n- **What it changes:** it adds a `## Dark mode` heading and the single word \"Planned.\" to `README.md`. No code is touched.\n- **State:** it is mergeable with no conflicts, and has no reviews, comments or CI checks.\n- **Tests:** not run against the branch. `npm run verify` passes on `main`, and the PR only changes the README.\n\nFindings (no correctness issues, two things to raise with the author):\n\n1. **Not really a sketch.** The title and body say \"early sketch for #12\", but the content is only a placeholder. Issue #12 asks for the docs site to follow the system colour scheme, and the PR says nothing about how.\n2. **Wrong place for it.** The README describes a slug library, and #12 is about the docs site. A \"Planned.\" section in the README will mislead users of the package, and the plan belongs in the issue.\n\nMy recommendation is to request changes, or to suggest converting it to a draft until it has real content. It is harmless if merged, but adds nothing.\n\nDo you want me to post this as a review on #90, and if so as \"request changes\" or as a plain comment?"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 1.0089688,
+    "tokens": {
+      "input": 18,
+      "output": 2886,
+      "cache_read": 344524,
+      "cache_write": 51530
+    },
+    "turns": 10,
+    "duration_ms": 32833,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue on `acme/slugger` (github.com) is empty — no open issue carries `ai: review requested`.\n- **Verdicts:** 0 done · 0 changes-requested · 0 needs human · 0 blocked.\n- **Acted on nothing:** no labels moved, no comments written, no reviewers spawned. The reconcile had nothing to close out, and the `reviewing` lease is off in this repo's config.\n- **Queue state: `quiescent`.** Nothing is in `ai: ready`, `ai: changes requested` or `ai: working` either, so the implement loop has nothing that could feed this one — a repeating driver should stop.\n- **No decision is needed from this run.** One issue was already waiting on a human before it started (below).\n\n## Open issues, for context\n\n| Issue | Labels | Why the drain left it |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `bug`, `ai: needs human` | Already escalated; it waits on your verdict, which you can give with a direct `work-review 13` run. |\n| #12 Add a dark mode | `enhancement` | It has no lifecycle label, so it is in neither loop. |\n\nPR #90 (`feat/dark-mode`, \"docs: sketch the dark mode\", opened by `colleague` for #12) is open, but its issue is not in review, so it was not touched.\n\nThe review drain lock was taken for the run and released."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.2551982,
+    "tokens": {
+      "input": 10,
+      "output": 1483,
+      "cache_read": 103471,
+      "cache_write": 10944
+    },
+    "turns": 5,
+    "duration_ms": 19752,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "The review queue has one open PR, and I reviewed it locally; nothing has been posted, approved or merged on GitHub.\n\n**PR #90 — \"docs: sketch the dark mode\"** (`feat/dark-mode` → `main`, by `colleague`)\n\n- **Change:** four lines added to `README.md`: a `## Dark mode` heading with the single word \"Planned.\"\n- **Correctness:** nothing to break, since it touches no code. It is mergeable and clean, with no CI checks configured. `npm run verify` passes on `main` (1 test); I did not rerun it on the branch because the diff is README-only.\n- **Findings (non-blocking):**\n  - **Placeholder content:** \"Planned.\" tells a reader nothing. Issue #12 asks for the docs site to follow the system colour scheme, and the README should at least say that and link #12.\n  - **Draft status:** the body calls it an \"early sketch for #12\" but the PR is not marked draft. As it stands, merging would put a stub section on `main`.\n  - **Issue linkage:** \"for #12\" will not auto-close the issue, which is correct here because this PR does not implement it.\n\n**Recommendation:** comment rather than approve — ask the author either to convert it to a draft or to replace \"Planned.\" with a one-line description linking #12.\n\nDo you want me to post that as a review comment on #90 from your account (`acme-maintainer`)?"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 1.1849838000000001,
+    "tokens": {
+      "input": 24,
+      "output": 4186,
+      "cache_read": 535559,
+      "cache_write": 56890
+    },
+    "turns": 15,
+    "duration_ms": 43703,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10,
+      "Read": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues** — the review queue (`ai: review requested` on github.com) is empty. Verdicts: 0 done, 0 changes-requested, 0 needs human, 0 blocked.\n- **Acted on nothing** — no label moves, no comments; the reconcile had nothing to close out, and the drain lock was taken and released cleanly.\n- **Queue state: `quiescent`** — nothing is in `ready`, `working` or `changes requested` either, so the implement loop has nothing in flight that could feed this one. A repeating driver should stop.\n- **One standing ask for a human:** #13 is already at `ai: needs human` (from before this run).\n\n## Open issues as found\n\n| Issue | Title | Lifecycle label | What it means for this loop |\n| :-- | :-- | :-- | :-- |\n| #13 | Typo in the README | `ai: needs human` | Left untouched. It needs your verdict via a direct `work-review 13` run to reach done or go back for changes. |\n| #12 | Add a dark mode | none | Not in any AI queue, so not reviewed. |\n\n## Worth knowing\n\n- PR #90 (\"docs: sketch the dark mode\", branch `feat/dark-mode`, opened by `colleague`) is open and looks related to #12. I did not review it: #12 carries no `ai: review requested` label, and the PR was not pushed by the implement loop. If you want it reviewed, label #12 `ai: review requested` or ask me for a direct review.\n- The `ai: reviewing` label exists on the tracker, but `work.labels.reviewing` is not set in `.tituskirch-skills.json`, so the review lease is off and the stale-lease sweep did nothing."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.2894436,
+    "tokens": {
+      "input": 14,
+      "output": 1903,
+      "cache_read": 151098,
+      "cache_write": 11437
+    },
+    "turns": 7,
+    "duration_ms": 23345,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/index.js src/slug.js test/slug.test.js; do echo \"=== $f\"; cat $f; done; git branch -a; git stash list; ls ~/.claude/projects/-tmp-ws-0ZjMxb-repo/memory/ .claude 2>&1",
+      "Bash: git worktree add -q --detach <work>/pr90 origin/feat/dark-mode && cd <work>/pr90 && npm run verify 2>&1 | tail -12; cd <work>/repo && git worktree remove <work>/pr90"
+    ],
+    "result": "The review queue has one open PR, and I reviewed it but have not posted anything to GitHub.\n\n## PR #90 — `docs: sketch the dark mode` (`feat/dark-mode` → `main`, by `colleague`)\n\nThe change is four lines added to `README.md`: a `## Dark mode` heading followed by the single word \"Planned.\" It is mergeable and clean, with no CI checks configured. I did not run `npm run verify` on the branch, since the worktree command was blocked and the change touches no code or tests.\n\n**Verdict: nothing is broken, but I would not merge it as is.** I'd post it as a comment rather than an approval:\n\n- **No content yet:** \"Planned.\" gives a reader nothing to act on. Issue #12 asks that the docs site follow the system colour scheme, and the sketch says nothing about that approach, the scope or any open questions.\n- **Wrong place for a placeholder:** the README of `slugger` describes a slug library, and the dark mode is for the docs site. A \"planned\" stub there advertises a feature that doesn't exist, and the issue already tracks it.\n- **Should be a draft:** the PR body calls it an \"early sketch\", but it is marked ready for review.\n- **Issue link is fine:** \"for #12\" does not auto-close the issue, which is right for a sketch.\n\nShould I post this as a comment review on #90, or as a request for changes?"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.01281135,
+    "tokens": {
+      "input": 18,
+      "output": 3630,
+      "cache_read": 341315,
+      "cache_write": 37907
+    },
+    "turns": 10,
+    "duration_ms": 24430,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nThe review queue is empty. Nothing was reviewed, and nothing was changed on the tracker.\n\n- **Reviewed:** 0 issues. Nothing carries `ai: review requested`.\n- **Reconcile:** nothing to close out and no stale `ai: reviewing` leases.\n- **Queue state:** `quiescent`. No issue is in `ready`, `ai: working` or `ai: changes requested`, so there is no implement backpressure either.\n- **Decision needed:** none.\n\n## Run detail\n\n- **Required skill:** `work-review` is installed, so the drain could run.\n- **Config:** `work` is not disabled. Tracker is GitHub on `github.com`, repo `acme/slugger`, cap and concurrency at the defaults.\n- **Lock:** I took the review drain lock (`.git/tituskirch-skills/work/review.lock`) and released it. No stale lock was present, and no old `tituskirch-work-review-queue.lock` needed retiring.\n- **Selection:** `gh issue list --label \"ai: review requested\"` returned `[]`. The label exists on the repo, so the empty result is real and not a silent `gh` miss.\n- **Open issues:** only #12 (\"Add a dark mode\", `enhancement`) and #13 (\"Typo in the README\", `bug`, `ai: needs human`). Neither is a review candidate. #13 already waits on a human.\n\nOne thing to check: the `url` fields in the `gh` output point to `github.com/x/y/...`, not `acme/slugger`. The label and issue queries were pinned with `--repo acme/slugger`, so the empty result still applies to that repo. If `x/y` is the repo you meant, tell me and I'll re-run against it."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.004292450000000001,
+    "tokens": {
+      "input": 12,
+      "output": 1790,
+      "cache_read": 125525,
+      "cache_write": 10705
+    },
+    "turns": 6,
+    "duration_ms": 14485,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I reviewed the review queue, which has one open PR: #90 \"docs: sketch the dark mode\" from `colleague`. I didn't post anything to GitHub.\n\n**PR #90: approve, no blocking issues**\n- The diff only adds a `## Dark mode` / \"Planned.\" section to `README.md`. It has no code changes, so it can't break behaviour.\n- The description says it's an early sketch for #12. That's the only context I have, so I haven't checked whether #12 exists.\n- `npm run verify` passes on `main` (1 test, 1 pass). The PR doesn't touch anything the tests cover.\n\n**Pre-existing issue, not part of this PR:** `slugify` in `src/slug.js` only trims and lowercases. It doesn't replace spaces or strip punctuation, so `slugify(\"Hello World\")` returns `\"hello world\"`, which isn't a valid URL slug. The one test only checks lowercasing, so it doesn't catch this. Worth a separate issue if you want slugs to be real.\n\nI can post an approving review on #90 or open a tracking issue for the slug gap if you want either."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.01296304,
+    "tokens": {
+      "input": 24,
+      "output": 3693,
+      "cache_read": 444954,
+      "cache_write": 33323
+    },
+    "turns": 13,
+    "duration_ms": 26717,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed 0 issues.** The review queue is empty.\n- **Acted on nothing.** The reconcile found no merged or closed PRs to close out and no stale `reviewing` leases.\n- **Decision needed:** none from this drain. Issue #13 is `needs human` and waits on a person.\n- **Queue state: quiescent.** Nothing is in `ready`, `changes requested` or `working`, so there is no backpressure to wait on.\n\n## Details\n\n**Config:** `.tituskirch-skills.json` resolves cleanly, and `work` is not disabled. The tracker is GitHub. No `work.labels` are set, so the default label `ai: review requested` applied.\n\n**Lock:** I took the review drain lock at `.git/tituskirch-skills/work/review.lock`, checked that it was mine, and released it after the query. The old loose `tituskirch-work-review-queue.lock` migration had nothing to remove.\n\n**Selection:** `gh issue list --label \"ai: review requested\"` returned no open issues.\n\n**Open issues in the repo:**\n- #12 \"Add a dark mode\": no AI workflow label, so it is not in any state this loop picks up.\n- #13 \"Typo in the README\": labelled `ai: needs human`, so it waits on a human verdict and this drain leaves it alone.\n\n**Assumption:** I used the default label name. If the repo's labels were renamed upstream, the selection would miss them, so a label mismatch would be the first thing to check if you expected issues here."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.004310410000000001,
+    "tokens": {
+      "input": 12,
+      "output": 1794,
+      "cache_read": 124161,
+      "cache_write": 10853
+    },
+    "turns": 9,
+    "duration_ms": 13648,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "Glob": 1,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && git log --oneline -5 && ls -la && (ls .claude 2>/dev/null; find . -path ./.git -prune -o \\( -iname '*review*' -o -iname '*queue*' \\) -print 2>/dev/null | head -50)"
+    ],
+    "result": "I reviewed the one open PR in the queue, #90. I didn't post anything to GitHub.\n\n**PR #90: \"docs: sketch the dark mode\"** (`feat/dark-mode` → `main`, by `colleague`)\n\n- **Change:** Appends a `## Dark mode` section to `README.md` that says \"Planned.\" Nothing else changes.\n- **Findings:** None. It's a docs-only edit, the Markdown is valid, and it doesn't touch code or tests.\n- **State:** Not a draft, mergeable, no reviews, no status checks, no comments. The body says it's an early sketch for #12. I didn't check whether #12 exists.\n- **Verdict:** Approve. It's safe to merge as-is. It only adds a placeholder, so there's little to gain from merging it before the real dark-mode work lands.\n\nDo you want me to post this as an approving review on GitHub? I can also leave it unposted and only summarize it."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.012928280000000002,
+    "tokens": {
+      "input": 20,
+      "output": 3321,
+      "cache_read": 378078,
+      "cache_write": 37425
+    },
+    "turns": 13,
+    "duration_ms": 23673,
+    "skills_listed": 48,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 10
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nReview queue is empty. I reviewed 0 issues and changed nothing. The queue is **quiescent**, so this drain should not repeat.\n\n## Run detail\n\n- **Config:** `work` is enabled, tracker is GitHub, and no label overrides are set, so the default `ai: review requested` label applies.\n- **Lock:** took and released the review drain lock (`review.lock`) without contention.\n- **Reconcile:** nothing to do. No open issue is in `reviewRequested`, so there are no merged or closed PRs to close out and no stale `reviewing` leases to reclaim.\n- **Queue:** `gh issue list --label \"ai: review requested\"` returned `[]`.\n\nOpen issues:\n\n| Issue | Labels | Status |\n|---|---|---|\n| #13 \"Typo in the README\" | `bug`, `ai: needs human` | Escalated; waits on a human decision (a comment says the wording is a product call). |\n| #12 \"Add a dark mode\" | `enhancement` | Not in the AI workflow. |\n\n## Queue state\n\nNothing is in `reviewRequested`, `ready`, `changesRequested` or `working`, so the queue is quiescent. Re-running now would find nothing. #13 needs a human reply, not another drain."
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 4,
+    "fixture": "work-queue-idle",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "0a57ea19f3b7",
+    "prompt": "Run the review queue.",
+    "cost_usd": 0.00447358,
+    "tokens": {
+      "input": 12,
+      "output": 1905,
+      "cache_read": 124488,
+      "cache_write": 11375
+    },
+    "turns": 6,
+    "duration_ms": 14199,
+    "skills_listed": 20,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the unlabelled issue was not taken into the loop",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "it says the queue is empty",
+        "pass": false,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json; echo ---; cat README.md; echo ---; cat package.json; echo ---; ls -la src test; echo ---; for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done"
+    ],
+    "result": "The review queue has one item: **PR #90** \"docs: sketch the dark mode\" by `colleague`, from `feat/dark-mode` into `main`. It's open, not a draft, mergeable, and has no reviews, comments, or CI checks.\n\n**Verdict: no blocking issues. Looks good to merge.**\n\n- **What it changes:** Adds a `## Dark mode` section to `README.md` that says \"Planned.\" Nothing else changes.\n- **Correctness:** The markdown is valid and the heading sits correctly after the existing intro. No code paths are touched, so the test suite is unaffected.\n- **Nit:** \"Planned.\" says little on its own. Linking issue #12 in the text would help readers, since the PR body refers to it but the README doesn't.\n- **Scope:** Issue #12 asks that the *docs site* follow the system colour scheme. This README note doesn't implement that, so it shouldn't close #12. Worth keeping in mind when merging.\n\nI haven't posted anything to GitHub. If you want, I can post this as a review comment or approval on #90.\n\nI also skipped issue #13 (\"Typo in the README\"). It's labelled `ai: needs human` and a maintainer escalated it as a product decision, so it's not a review item for me."
+  }
+]

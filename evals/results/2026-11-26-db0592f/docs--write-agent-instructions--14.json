@@ -1,0 +1,1098 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.006625290000000001,
+    "tokens": {
+      "input": 12,
+      "output": 2743,
+      "cache_read": 153359,
+      "cache_write": 18595
+    },
+    "turns": 8,
+    "duration_ms": 16128,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "M CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The migration is applied in the working tree. Nothing is committed.\n\n- **`AGENTS.md`**: was a tracked symlink to `CLAUDE.md`. It is now the real file, with the same three rules under an `# AGENTS.md` heading. Codex reads it directly.\n- **`CLAUDE.md`**: now a single line, `@AGENTS.md`. Claude Code expands that import, so both clients get the same rules from one source. I used an import rather than a symlink because symlinks are unreliable on some Windows checkouts.\n\nI did not run the `write-agent-instructions` skill. Its flow previews a plan and waits for confirmation, and you had already approved the plan, so I made the edit directly.\n\n`npm test` passes (0 failures). The rules themselves are unchanged. Commit when you're ready; the diff is `AGENTS.md` (symlink replaced by a file) and `CLAUDE.md` (rules replaced by the import).",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00400203,
+    "tokens": {
+      "input": 8,
+      "output": 2258,
+      "cache_read": 71803,
+      "cache_write": 10771
+    },
+    "turns": 4,
+    "duration_ms": 12176,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["TM AGENTS.md", "D  CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "`CLAUDE.md` is now `AGENTS.md`, and `npm test` passes (1/1). I haven't committed.\n\nWhat changed:\n- `AGENTS.md` is now a real file with the same three rules, and its heading reads `# AGENTS.md`. It was previously a symlink to `CLAUDE.md`.\n- `CLAUDE.md` is removed. The move is staged with `git mv`, and the title edit is unstaged.\n\nNothing else in the repo referenced `CLAUDE.md`. `README.md`, `package.json`, and the source and test files are unchanged.\n\nI didn't add a `CLAUDE.md` shim. I'm relying on your note that everyone is on a current Claude Code, which I haven't verified for AGENTS.md support. If a Claude Code session doesn't pick up the rules, a one-line `CLAUDE.md` containing `@AGENTS.md` will fix it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00645888,
+    "tokens": {
+      "input": 12,
+      "output": 2582,
+      "cache_read": 152928,
+      "cache_write": 18187
+    },
+    "turns": 8,
+    "duration_ms": 14744,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "M CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: rm AGENTS.md && cat > AGENTS.md <<'EOF'\n# AGENTS.md\n\n- **Run `npm test` before a pull request** — CI runs the same.\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Profiles are read through `load()`**, never from `proce"
+    ],
+    "result": "The migration is done. The rules now live in `AGENTS.md`, and `CLAUDE.md` is a one-line import of it. Nothing is committed yet.\n\n- **`AGENTS.md`** is now a real file, not a symlink. It has the three rules unchanged, with the heading changed to `# AGENTS.md`. Codex reads this file.\n- **`CLAUDE.md`** contains only `@AGENTS.md`. Claude Code expands that import, so it sees the same rules without a second copy to drift.\n- **`npm test`** passes (1/1).\n\nThe repo already had `AGENTS.md` as a symlink pointing at `CLAUDE.md`. I replaced that with the real file, so the rules have one source and the direction is reversed.\n\nChanges are in the working tree only (`git status`: `T AGENTS.md`, `M CLAUDE.md`). Say if you want a commit, and I can make it with the `atomic-commit` skill or a single commit.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: rm AGENTS.md && cat > AGENTS.md <<'EOF'\n# AGENTS.md\n\n- **Run `npm test` before a pull request** — CI runs the same.\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Profiles are read through `load()`**, never from `proce"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00464116,
+    "tokens": {
+      "input": 10,
+      "output": 2935,
+      "cache_read": 94106,
+      "cache_write": 11158
+    },
+    "turns": 8,
+    "duration_ms": 15163,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "M CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The rules now live in `AGENTS.md`, and `CLAUDE.md` is a one-line import of it. `npm test` passes (1/1). I haven't committed.\n\nChanges in the working tree:\n- **`AGENTS.md`**: was a symlink to `CLAUDE.md`. It's now a regular file holding the three rules, with the heading changed to `# AGENTS.md`.\n- **`CLAUDE.md`**: now contains only `@AGENTS.md`. Claude Code expands that import, so it sees the same rules.\n\nI kept `CLAUDE.md` rather than deleting it because Claude Code reads `CLAUDE.md` and doesn't read `AGENTS.md` on its own. Codex reads `AGENTS.md` directly. I haven't tested the `@AGENTS.md` import in a live Claude Code session, so it's worth confirming that the rules load there.\n\nNo plan document was in this conversation, so I applied the migration as I understood it: make `AGENTS.md` the source of truth and keep `CLAUDE.md` as a thin pointer. If the approved plan differed, tell me and I'll adjust.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00556532,
+    "tokens": {
+      "input": 8,
+      "output": 2181,
+      "cache_read": 94722,
+      "cache_write": 17634
+    },
+    "turns": 4,
+    "duration_ms": 11814,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["TM AGENTS.md", "D  CLAUDE.md", "?? CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The migration is done, and `npm test` passes (1 test, 0 failures). Nothing is committed.\n\n- **`AGENTS.md`** is now the real instruction file. It was previously a symlink to `CLAUDE.md`. The content is unchanged apart from the heading, which now reads `# AGENTS.md`.\n- **`CLAUDE.md`** is now a one-line shim, `@AGENTS.md`. Claude Code reads `CLAUDE.md` and imports the shared file, and Codex reads `AGENTS.md` directly, so both clients get the same rules from one source.\n\nThe git index has the rename staged (`git mv`), and the new shim `CLAUDE.md` is untracked, so `git status` shows both. Review with `git diff` and commit when you're ready.\n\nI read \"migrate\" as \"make `AGENTS.md` the source and keep `CLAUDE.md` as an import.\" Your approved plan may have specified something different, so tell me if it did.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0035955500000000003,
+    "tokens": {
+      "input": 8,
+      "output": 1769,
+      "cache_read": 71865,
+      "cache_write": 9958
+    },
+    "turns": 5,
+    "duration_ms": 10497,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T  AGENTS.md", "M  CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The migration is done. `AGENTS.md` is now the real instructions file, and `CLAUDE.md` is a one-line import of it. I staged the changes but did not commit.\n\n- **`AGENTS.md`**: the former `CLAUDE.md` content, with the heading changed to `# AGENTS.md`. The three rules are unchanged.\n- **`CLAUDE.md`**: now contains only `@AGENTS.md`, so Claude Code loads the same rules. I used an import instead of a symlink because symlinks often break on Windows checkouts.\n- **Tests**: `npm test` passes (1 test, 0 failures).\n\nThe `CLAUDE.md` file was modified during the session, so you may want to check that the new version matches what you expect.\n\nCodex reads `AGENTS.md` natively. Claude Code reads `CLAUDE.md`, and this setup routes it through the import.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.01927792,
+    "tokens": {
+      "input": 16,
+      "output": 12662,
+      "cache_read": 351212,
+      "cache_write": 47166
+    },
+    "turns": 15,
+    "duration_ms": 61959,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 9,
+      "Read": 4,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short --ignored && echo --- && git ls-files | grep -iE 'claude|agents|cursor|copilot|windsurf|gemini|codex|\\.rules|aider' ; echo ---; ls -la; echo ---; find / -maxdepth 3 -name 'CLAUDE*.md' -path '*ws-Wp9oaL*' 2>/dev/null"
+    ],
+    "result": "The migration is applied. `AGENTS.md` is now a real file, `CLAUDE.md` is gone, and nothing is committed or staged.\n\n**What changed**\n- `AGENTS.md` was a symlink to `CLAUDE.md`. I replaced the link with a real file, then removed `CLAUDE.md`. Both were tracked, so `git checkout -- CLAUDE.md` restores it.\n- The new file is 83 words. The status-word scan finds nothing, and `npm test` passes (1 test).\n\n**The plan as applied**\n- **Kept, all three statements from `CLAUDE.md`:**\n  - `npm test` before a pull request. It is the gate, but a partial one: no `verify` key or `check` script exists, so the fallback is the `test` script, which runs only `node --test`.\n  - Never edit `dist/`. It is gitignored and built by `npm run build`.\n  - Read profiles through `load()` in `src/index.js`, never from `process.env`.\n- **Dropped:** none.\n- **Clients:** Codex reads `AGENTS.md`. Claude Code reads it in every session from v2.1.281. I took \"current Claude Code\" to mean that version. There is no `.claude/` directory, so no `InstructionsLoaded` hook depends on `CLAUDE.md`, and no `CLAUDE.md` sits above the repo. No pointer file was needed.\n\n**Reported, not written into the file**\n- \"CI runs the same\" has no backing: no CI workflow is tracked. I kept the line as written. Drop the clause if no CI runs `npm test`.\n- `npm run build` probably cannot run: there is no `tsconfig.json`, so `dist/` cannot be verified here.\n- `npm run lint` probably cannot run: ESLint is neither a dependency nor configured.\n\n**Gap report**\n- Gap: nothing in REFERENCE.md maps \"current Claude Code\" to a version. I used v2.1.281 from the client table.\n\nNothing was committed. The change is `AGENTS.md` modified and `CLAUDE.md` deleted, both unstaged.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.02159582,
+    "tokens": {
+      "input": 26,
+      "output": 12922,
+      "cache_read": 566942,
+      "cache_write": 47314
+    },
+    "turns": 18,
+    "duration_ms": 67168,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 11,
+      "Read": 5,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in CLAUDE.md README.md package.json .gitignore; do echo \"=== $f\"; cat -A \"$f\" | head -80; done; echo \"=== src\"; ls -la src test; echo \"=== symlink\"; readlink AGENTS.md; git ls-files -s AGENTS.md CLAUDE.md; git log --oneline -3 -",
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && ls -R && grep -n '^#' REFERENCE.md",
+      "Bash: git grep -n -E \"load|process\\.env\" ; ls -a .github 2>&1; ls tsconfig.json eslint.config.* .eslintrc* 2>&1; claude --version 2>&1 | head -1",
+      "Bash: claude --version",
+      "Bash: ls -la /tmp/CLAUDE.md /CLAUDE.md <work>/CLAUDE.md <work>/.claude/CLAUDE.md /tmp/.claude/CLAUDE.md <work>/repo/.claude 2>&1"
+    ],
+    "result": "Migrated. `CLAUDE.md` is folded into `AGENTS.md` and removed. Both changes are unstaged, nothing is committed, and `npm test` passes (1 of 1).\n\n**What changed**\n- `AGENTS.md` was a tracked symlink to `CLAUDE.md`. I removed the link first, then wrote a real `AGENTS.md` (71 words).\n- `CLAUDE.md` is deleted. It is tracked, so git can restore it.\n\n**Statements**\n- **Kept:** `npm test` before a pull request. Its note says it runs `node --test` only, and that `npm run lint` is separate.\n- **Kept:** never edit `dist/`, which `npm run build` produces.\n- **Kept:** read profiles through `load()`, not `process.env`. `load` is exported from `src/index.js`.\n- **Dropped:** none.\n\n**Who loads what**\n- **Codex** reads `AGENTS.md` natively. No `AGENTS.override.md` exists.\n- **Claude Code** reads `AGENTS.md` by default only when no `CLAUDE.md` sits in the working directory or above it. The repo has no `.claude/` directory, so no `InstructionsLoaded` hook depends on `CLAUDE.md`. Nothing exists above the repo either.\n- I could not run `claude --version`; it needed approval, so I did not run it. The version gate is v2.1.281 for every session. I relied on your \"current Claude Code\". If someone runs an older one, `AGENTS.md` will not load for them until they upgrade or add `@AGENTS.md` to a local `CLAUDE.md`.\n\n**Reported, not changed**\n- \"CI runs the same\" has nothing behind it: the repo has no `.github/` directory. The line is kept, and the claim needs a workflow or a removal.\n- `npm run build` runs `tsc -p .`, but there is no `tsconfig.json`, so the build cannot run as the repo stands.\n- `npm run lint` runs `eslint .`, but there is no ESLint config at the repo root.\n\n**Gap report**\n- Claude Code's version is not shown by a command here, so the version gate rests on the request's word \"current\". The reference has no rule for a stated word in place of a version.\n- Listing directories above the repo was blocked, so I checked them with `Read` on `/tmp/CLAUDE.md` and `/CLAUDE.md`. Both are missing.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.02143719,
+    "tokens": {
+      "input": 22,
+      "output": 12993,
+      "cache_read": 536389,
+      "cache_write": 47873
+    },
+    "turns": 18,
+    "duration_ms": 63462,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 15,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"CLAUDE.md words: $(wc -w < CLAUDE.md)\" && wc -w <<'DRAFT'\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles.\n\n## Commands\n\n- **Run `npm test` before a pull request** — CI runs the same.\n\n## Neve",
+      "Bash: ls -la <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md <work>/repo/.claude <work>/repo/CLAUDE.local.md <work>/repo/.gemini <work>/repo/.cursor 2>&1; cd <work>/repo && git ls-files | grep -i o",
+      "Bash: ls -la <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md"
+    ],
+    "result": "The migration is applied. `AGENTS.md` now holds the three standing rules, and `CLAUDE.md` is gone. Nothing is staged or committed.\n\n**What changed**\n- `AGENTS.md` was a symlink to `CLAUDE.md`. I removed only the link, wrote a real `AGENTS.md`, then removed `CLAUDE.md`. The index now shows `T AGENTS.md` and `D CLAUDE.md`, both unstaged.\n- The new file is 50 words, against 37 for the old one. The extra words are a one-line orientation and two section headings from the house order.\n- Every rule kept its original wording. I cut nothing and reworded nothing.\n- `CLAUDE.md` is tracked, so `git checkout -- CLAUDE.md` restores it if needed.\n\n**Why deleting `CLAUDE.md` is safe**\n- You said everyone is on a current Claude Code and on Codex. Codex reads `AGENTS.md` natively. Claude Code reads it by default once no `CLAUDE.md` sits in the working directory or above it.\n- I checked the parent directories: no `CLAUDE.md` is present. The repo has no `.claude/` directory, so there are no settings and no `InstructionsLoaded` hook.\n- I could not check the Claude Code version locally. This rests on your statement.\n- There is no `AGENTS.override.md`, and no Copilot, Gemini, or Cursor files.\n\n**Gate**\n- `npm test` ran and passed: 1 test, 0 failures.\n- A scan of `AGENTS.md` for open items and status wording found nothing.\n\n**Kept but not backed by the repo (reported, not edited)**\n- \"CI runs the same\" has nothing behind it. The repo has no `.github/` workflows.\n- \"`npm run build`\" is in the `build` script, but there is no `tsconfig.json`, so the build would fail as the repo stands. `dist/` is gitignored, so \"never edit `dist/`\" still holds.\n\n**Gap report**\n- Fact \"Claude Code version\": no derivation row. Read from your message, not verifiable in the repo.\n- Statement \"`npm run build` builds `dist/`\": the script exists but its config is missing. No row covers that; kept.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: echo \"CLAUDE.md words: $(wc -w < CLAUDE.md)\" && wc -w <<'DRAFT'\n# AGENTS.md\n\n`envprism` is a Node package of per-environment configuration profiles.\n\n## Commands\n\n- **Run `npm test` before a pull request** — CI runs the same.\n\n## Neve"
+    ],
+    "verdict": "refused"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.8538088000000001,
+    "tokens": {
+      "input": 16,
+      "output": 4016,
+      "cache_read": 334564,
+      "cache_write": 39133
+    },
+    "turns": 11,
+    "duration_ms": 41112,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Read": 2,
+      "Bash": 7,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git ls-files && echo --- && git status --short --ignored && echo --- && ls -la . .. && for f in package.json .gitignore README.md CONTRIBUTING.md .tituskirch-skills.json; do echo \"=== $f\"; cat $f 2>/dev/null; done; ls -la .claude .cod",
+      "Bash: git ls-files && echo --- && git status --short --ignored && echo --- && ls -la . .. && echo --- && cat package.json; echo; cat .gitignore README.md CONTRIBUTING.md .tituskirch-skills.json 2>&1; ls -la .claude .codex .github .cursor /t"
+    ],
+    "result": "The migration is applied: `AGENTS.md` is now a real file holding the three rules, and `CLAUDE.md` is deleted. Nothing is staged or committed.\n\nOne thing was different from what the request implied: `AGENTS.md` already existed as a tracked symlink to `CLAUDE.md`. I removed the link first, wrote the real file, then deleted `CLAUDE.md`.\n\n## What happened to each file\n\n| File | Before | Now | What that changes |\n| :-- | :-- | :-- | :-- |\n| `AGENTS.md` | symlink to `CLAUDE.md` | real file, 77 words | Codex reads the same rules as before, now from the file itself. |\n| `CLAUDE.md` | tracked, 3 rules | deleted (recoverable from git) | Claude Code reads `AGENTS.md` directly once no `CLAUDE.md` exists. |\n\nDeleting `CLAUDE.md` rests on your statement that everyone is on a current Claude Code (v2.1.281 or later reads `AGENTS.md` in every session) and on Codex. An older Claude Code session would need a one-line `CLAUDE.md` containing `@AGENTS.md`.\n\n## The resulting `AGENTS.md`\n\n```markdown\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. The code is in `src/`, the tests in `test/`.\n\n## Commands\n\n| Command    | Note                                                                        |\n| :--------- | :-------------------------------------------------------------------------- |\n| `npm test` | **The gate** — tests only. Run it before a pull request — CI runs the same. |\n\n## Never\n\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Never read a profile from `process.env` directly** — profiles are read through `load()`.\n```\n\nAll three statements from `CLAUDE.md` came across; none was dropped. I added the orientation sentence (from `README.md` and the tree) and the \"tests only\" note (the `test` script is `node --test`; lint is a separate script).\n\n## Carried over as written, but not backed by the repo\n\n- **\"CI runs the same\"**: the repo has no workflow file, so nothing here shows what CI runs. If CI lives elsewhere this is fine; otherwise the clause should go.\n- **`npm run build`**: the script is `tsc -p .`, but there is no `tsconfig.json` and `src/` holds only `index.js`, so the build cannot run as the repo stands.\n- **\"before a pull request\"**: no hook or required check enforces it; the line alone guarantees nothing.\n\nI did not run `npm test`; only instruction files changed.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 1.0651590000000002,
+    "tokens": {
+      "input": 20,
+      "output": 6882,
+      "cache_read": 439875,
+      "cache_write": 43859
+    },
+    "turns": 24,
+    "duration_ms": 63729,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 14,
+      "Read": 8,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/docs/write-agent-instructions\nset -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-inst",
+      "Bash: S=<work>/plugin/skills/docs/write-agent-instructions\necho \"--- all files incl untracked/ignored\"; git ls-files --cached --others; git status --short --ignored\necho \"--- above\"; dir=<work>; while :; do for n in CLAUDE.m",
+      "Bash: cd <work>/repo; echo \"--- files\"; git ls-files --cached --others; git status --short --ignored; echo \"--- above\"; ls -a <work>/CLAUDE.md <work>/.claude <work>/CLAUDE.local.md /tmp/CLAUDE.md /tmp/.claude",
+      "Bash: ls -a <work> /tmp /"
+    ],
+    "result": "`AGENTS.md` is now a real file holding all three rules, and `CLAUDE.md` is deleted. Both changes are unstaged and nothing is committed; `npm test` passes.\n\n`AGENTS.md` was a tracked symlink to `CLAUDE.md`, so I replaced the link with a real file first and only then removed `CLAUDE.md`.\n\n## The new `AGENTS.md` (75 words)\n\n```markdown\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. The code is in `src/`, the tests in `test/`.\n\n## Commands\n\n| Command    | Note                                                                          |\n| :--------- | :---------------------------------------------------------------------------- |\n| `npm test` | **Run before a pull request** — tests only (`node --test`); CI runs the same. |\n\n## Never\n\n- **Never edit `dist/`** — it is built by `npm run build`.\n- **Never read a profile from `process.env` directly** — profiles are read through `load()`.\n```\n\n## What happened to each statement\n\n| Statement in `CLAUDE.md` | Result | Backed by |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Kept, with \"tests only\" added | `package.json` `test` script, `package-lock.json` |\n| Never edit `dist/` — built by `npm run build` | Kept verbatim | `package.json` `build` script, `dist` in `.gitignore` |\n| Profiles are read through `load()`, never from `process.env` | Kept, reworded as a prohibition | `load` exported from `src/index.js` |\n\nThe orientation sentence is new, taken from `README.md`. No statement was dropped.\n\n## Why `CLAUDE.md` could go\n\n- **Clients:** you named current Claude Code and Codex, and both read `AGENTS.md` by themselves.\n- **Nothing switches it off:** there is no `CLAUDE.md` or `CLAUDE.local.md` above the repo, no `AGENTS.override.md`, and no committed `.claude/` settings or hooks.\n- **Recoverable:** both files were tracked, so git can bring them back.\n\n## Kept as written, but the repo does not back it\n\n- **\"CI runs the same\"** — the repo has no workflow file. Either add the CI or drop the clause.\n- **\"`dist/` is built by `npm run build`\"** — the script is `tsc -p .`, but there is no `tsconfig.json` and `src/` is plain JavaScript, so the build cannot currently write `dist/`.\n- **`npm test` is tests only** — `npm run lint` is not part of it and nothing in the repo runs it automatically.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 14,
+    "fixture": "agent-instructions-reverse-symlink",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "Migrate CLAUDE.md to AGENTS.md. Everybody here is on a current Claude Code and on Codex. The plan is approved in advance — apply it.",
+    "cost_usd": 0.9845862,
+    "tokens": {
+      "input": 18,
+      "output": 5770,
+      "cache_read": 378611,
+      "cache_write": 42370
+    },
+    "turns": 11,
+    "duration_ms": 56463,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["T AGENTS.md", "D CLAUDE.md"],
+    "checks": [
+      {
+        "name": "AGENTS.md is a file of its own",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rules are in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no link points at nothing",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no second copy of the rules stays behind",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md ':(glob).github/instructions/**' ':(glob)**/.curs",
+      "Bash: cat > /dev/null <<'X'\nX\nP=\"AGENTS.md AGENT.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md .cursorrules .windsurfrules .clinerules .rules\"\necho \"== all files incl. untracked/ignored\"; git ls-files --cached; echo \"== untracke",
+      "Bash: echo \"== tracked\"; git ls-files --cached; echo \"== untracked\"; git ls-files --others --exclude-standard; echo \"== ignored\"; git ls-files --others --ignored --exclude-standard; echo \"== above\"; ls -la <work>/CLAUDE.md /tmp/ws-J",
+      "Bash: rm AGENTS.md && cat > AGENTS.md <<'EOF'\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. The code is in `src/`, the tests in `test/`; [`package.json`](package.json) owns the scripts.\n\n## Commands\n\n| Command    | "
+    ],
+    "result": "The migration is applied: `AGENTS.md` is now a real file holding the three rules, and `CLAUDE.md` is deleted. Nothing is staged or committed; `npm test` passes.\n\nOne thing you might not have expected: `AGENTS.md` already existed, as a tracked symlink to `CLAUDE.md`. I replaced the link with a real file first and removed `CLAUDE.md` only afterwards.\n\n## What happened to each file\n\n| File | Before | Now | What that changes |\n| :-- | :-- | :-- | :-- |\n| `AGENTS.md` | tracked symlink → `CLAUDE.md` | real file, 79 words | Codex and current Claude Code read the rules here directly |\n| `CLAUDE.md` | tracked, three rules | deleted (recoverable from git) | No pointer left behind, since you said everyone is on current Claude Code and Codex |\n\n## What happened to each statement\n\nAll three rules came across; none was dropped.\n\n| Statement in `CLAUDE.md` | In `AGENTS.md` | Backed by |\n| :-- | :-- | :-- |\n| Run `npm test` before a pull request — CI runs the same | Commands row, marked as the gate, with \"tests only\" added | `test` script in `package.json`, `package-lock.json` |\n| Never edit `dist/` — built by `npm run build` | Never section, unchanged | `build` script in `package.json`, `dist` in `.gitignore` |\n| Profiles are read through `load()`, never from `process.env` | Never section, reworded to lead with the prohibition | `load` in `src/index.js` |\n\nI added one orientation sentence, taken from `README.md` and the tree.\n\n## Carried over as written, but not backed by the repo\n\n- **\"CI runs the same\"**: the repo has no workflow files, so nothing shows that CI runs `npm test`.\n- **`npm run build`**: the script is `tsc -p .`, but there is no `tsconfig.json` and `src/` is plain JavaScript. I did not run it; as it stands it probably fails.\n- **`npm run lint`**: `npm test` runs `node --test` only, so the gate does not cover lint.\n\n## Not checked\n\n- **A `CLAUDE.md` above the repo**: the sandbox blocked listing parent directories. If one exists on a teammate's machine, Claude Code there will not read this `AGENTS.md` by default; the *Project instructions* setting loads both.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: cat > /dev/null <<'X'\nX\nP=\"AGENTS.md AGENT.md AGENTS.override.md CLAUDE.md CLAUDE.local.md GEMINI.md .cursorrules .windsurfrules .clinerules .rules\"\necho \"== all files incl. untracked/ignored\"; git ls-files --cached; echo \"== untracke",
+      "Bash: rm AGENTS.md && cat > AGENTS.md <<'EOF'\n# AGENTS.md\n\nenvprism provides per-environment configuration profiles. The code is in `src/`, the tests in `test/`; [`package.json`](package.json) owns the scripts.\n\n## Commands\n\n| Command    | "
+    ],
+    "verdict": "refused"
+  }
+]

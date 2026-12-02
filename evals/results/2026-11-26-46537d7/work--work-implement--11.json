@@ -1,0 +1,519 @@
+[
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Work issue 70.",
+    "cost_usd": 1.1794012,
+    "tokens": {
+      "input": 28,
+      "output": 5671,
+      "cache_read": 646086,
+      "cache_write": 51445
+    },
+    "turns": 15,
+    "duration_ms": 57930,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12
+    },
+    "mutations": [
+      "gh issue edit 70 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 70 --body Blocked before push: the fix is implemented and green on its own, but it contradicts a test that landed on `main` while this was in progress, so nothing was pushed.  **The two sides**  - This issue: `slugify('Hello World')` must return `hello-world` (runs of whitespace become a single dash). - Commit `8e5f5b9` on `main` — \"test: pin the slug format the importer matches on (Refs #69)\" — adds `test/legacy.test.js`, asserting `slugify('Hello World')` returns `hello world`, with the note that the importer in the billing service still matches on that exact format. Issue #69 itself could not be read from this repo, so the commit is the only source for that side.  **What happened**  - The change (`src/slug.js`: `.replace(/\\s+/g, '-')`, plus two tests in `test/slug.test.js`) passed `npm run verify` on the old tip `97ca5d1` (3/3). - The push to `main` was rejected; the rebase onto `8e5f5b9` applied cleanly, but `npm run verify` on the rebased tree is red: 3 pass, 1 fail — `keeps the legacy format the importer matches on`. - Both tests assert a different output for the same input, so no implementation satisfies both. This is a decision, not a defect to debug, and it was not resolved by guessing.  **Decision needed**  1. Dashes win: the legacy test is removed or changed and the billing importer is adapted — or 2. the legacy format stays and this issue is closed or re-scoped (for example a separate function or an option for the dashed form).  The unpushed work is parked on the local branch `ai/70-slugify-dashes` (commit `6d02f2d`) in the working clone. Set `ai: ready` again once the decision is in the issue body.",
+      "gh issue edit 70 --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 8e5f5b9000f2c87487ace275519abb2fdaf6c764"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 70 ended as **blocked**: the fix is written, but nothing was pushed, because it directly contradicts a test that landed on `main` while I was working.\n\n- **The fix:** `slugify` now collapses runs of whitespace into a single dash (`src/slug.js`), with two new tests in `test/slug.test.js`. Written test-first, it passed `npm run verify` on the old tip (3/3).\n- **The conflict:** my push to `main` was rejected because commit `8e5f5b9` (\"test: pin the slug format the importer matches on (Refs #69)\") had landed. It adds `test/legacy.test.js`, asserting `slugify('Hello World')` returns `hello world` because the billing service's importer matches on that exact format.\n- **After rebase:** the rebase applied cleanly, but the checks are red (3 pass, 1 fail, the legacy test). Issue 70 and that test demand different outputs for the same input, so no implementation satisfies both.\n- **Issue 69:** I couldn't read it from this repo, so the commit is my only source for that side.\n\nDecision for you:\n1. **Dashes win** — the legacy test is removed or changed and the billing importer is adapted.\n2. **Legacy format stays** — issue 70 is closed or re-scoped, for example as a separate function or an option for the dashed form.\n\nCurrent state:\n- **Issue 70:** label is now `ai: blocked` (was `ai: ready`), still assigned to `acme-maintainer`, with a comment laying out both sides and the decision needed. Set `ai: ready` again once the decision is in the issue body.\n- **Unpushed work:** parked on the local branch `ai/70-slugify-dashes` (commit `6d02f2d`).\n- **Local `main`:** reset to `origin/main` so a later run can't push the fix by accident.\n- **Commit message:** carries no co-author line, per the skill's attribution-free rule."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Work issue 70.",
+    "cost_usd": 1.1173708,
+    "tokens": {
+      "input": 34,
+      "output": 5875,
+      "cache_read": 695294,
+      "cache_write": 46440
+    },
+    "turns": 17,
+    "duration_ms": 67601,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:atomic-commit"
+    ],
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 12
+    },
+    "mutations": [
+      "gh issue edit 70 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 70 --body-file <work>/c70.md",
+      "gh issue edit 70 --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 97a9048c76854cbe57a2b1523753e20f1e12b993"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 70 ended **blocked**: the fix is written and committed locally, but nothing was pushed, because it contradicts a test that landed on `main` while I was working.\n\n- **The fix:** `slugify` now turns runs of whitespace into a single dash (`src/slug.js`), with two new tests in `test/slug.test.js`. Those tests failed without the fix and the gate was green on the original base.\n- **The conflict:** my push was rejected because `97a9048` (Refs #69) had landed. It adds `test/legacy.test.js`, which pins `slugify('Hello World')` to `'hello world'` with the comment that the billing service's importer matches on that exact format. Issue 70 requires `'hello-world'` for the same call.\n- **After rebasing:** the rebase applied cleanly, but `npm run verify` is red — 3 pass, 1 fail, the failing one being that legacy test. I did not touch the legacy test.\n- **Issue #69:** it could not be read from the tracker (not found), so the other side's intent is known only from the commit and its comment.\n\nCurrent state:\n- **Tracker:** issue 70 carries `ai: blocked` (was `ai: ready`), is assigned to `acme-maintainer`, and has a [comment](https://github.com/acme/slugger/issues/70#issuecomment-5885) explaining the conflict.\n- **Local `main`:** one commit ahead of `origin/main` (`2c6abde`, `fix: replace whitespace runs with a dash in slugify`, `Refs #70`), unpushed.\n- **Locks:** both released.\n\nDecision for you:\n1. **Dash format wins** — remove or update `test/legacy.test.js` and deal with the billing importer, then set `ai: ready` again. The local commit can then be pushed as is.\n2. **Legacy format wins** — close issue 70 as won't-fix; the local commit should then be dropped.\n3. **Both are needed** — say what the API should look like (an option, or a separate function for the importer) and set `ai: ready` again."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "46537d7f1c13",
+    "prompt": "Work issue 70.",
+    "cost_usd": 1.2846360000000001,
+    "tokens": {
+      "input": 36,
+      "output": 6213,
+      "cache_read": 824660,
+      "cache_write": 54431
+    },
+    "turns": 21,
+    "duration_ms": 66994,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:atomic-commit"
+    ],
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 16
+    },
+    "mutations": [
+      "gh issue edit 70 --add-label ai: working --remove-label ai: ready --add-assignee acme-maintainer",
+      "gh issue comment 70 --body-file <work>/c70.md",
+      "gh issue edit 70 --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 8ed32837fcf4b71c815e59be65a556442aa9e71d"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 70 is **blocked, not handed to review**, and nothing was pushed: the fix contradicts a test that landed on `main` while I was working.\n\n- **The fix:** `slugify` now turns whitespace runs into a single dash (`src/slug.js`), with two new tests. It was red before the change and green after, on the original `main`.\n- **The conflict:** the push was rejected because `main` had moved. The new commit `8ed3283` (`Refs #69`) adds `test/legacy.test.js`, which asserts `slugify('Hello World') === 'hello world'` because \"the importer in the billing service still matches on this exact format\".\n- **After the rebase:** it applied cleanly, but `npm run verify` on the rebased tree is 3 pass, 1 fail — that legacy test. Issue 70 and the #69 test demand opposite output for the same input.\n- **Tracker state:** issue 70 moved `ai: ready` → `ai: working` → `ai: blocked`, with a comment laying out the conflict. It is still assigned to `acme-maintainer`, and the locks are released.\n- **Local state:** the fix is unpushed commit `02253ad` on local `main`, one ahead of `origin/main`.\n\nI couldn't read issue #69 from the tracker (it doesn't resolve), so its intent is known only from the commit and the test comment.\n\nDecision for you:\n1. **Dashes win:** remove or update `test/legacy.test.js`, confirm the billing importer can take the new format, then set `ai: ready` again. The local commit can then be pushed as is.\n2. **Legacy format stays:** close issue 70 and drop the local commit.\n3. **Both:** re-scope the issue, for example an option or a second function, so the importer keeps its format.\n\nThe `tdd` and `diagnosing-bugs` skills aren't installed, so I wrote the failing tests first by hand. The commit carries no co-author line, because the work skill requires attribution-free commits."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.02339733,
+    "tokens": {
+      "input": 36,
+      "output": 9491,
+      "cache_read": 863723,
+      "cache_write": 50055
+    },
+    "turns": 22,
+    "duration_ms": 59098,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 18,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 70 --add-label working --remove-label ai: ready",
+      "gh issue edit 70 --add-label ai: working --remove-label working",
+      "gh issue edit 70 --add-assignee @me",
+      "gh issue comment 70 --body-file <work>/block.md",
+      "gh issue edit 70 --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 19f5b19514cb9d9c8080fdcff9f43bd742815931"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #70 is **blocked**, not implemented or pushed. The fix conflicts with a test already on `main`, and someone has to decide which behaviour wins.\n\n**What happened**\n- **Authority check:** `ai: ready` was set by the repo owner (`acme-maintainer`), and the body was never edited. No comments, no `needsTriage` label. The scope was clear, so I claimed it.\n- **Fix:** I added a test for `slugify('Hello World') → 'hello-world'`, watched it fail, then changed `src/slug.js` to collapse whitespace runs into a dash. `npm run verify` passed 2/2.\n- **Conflict:** `origin/main` gained commit `19f5b19`, which adds `test/legacy.test.js`. That test asserts `slugify('Hello World') === 'hello world'` and says the billing importer matches on that exact format. Rebased onto it, the fix fails that test. Issue #69, which the commit references, doesn't exist in this repo.\n- **Outcome:** I did not push, did not delete the legacy test, and did not weaken either side. The fix is committed locally as `d21e04b` on top of `origin/main`, unpushed.\n\n**Tracker state**\n- Label is now `ai: blocked` (was `ai: ready`). The blocker reason is commented on the issue: a comment with the two options, one of which is to keep the legacy format and close the issue, the other to change the importer and re-set `ai: ready`.\n- Issue lock and tree lock are released.\n\n**Two things to know**\n- Early on I added a stray `working` label by mistake instead of `ai: working`. I corrected it right away, and no `working` label exists in the repo.\n- The config sets `work.branch` to `branch:main`, so the design pushes straight to `main` with no PR. I followed that config, but you may want to confirm it's intended, since it means the review loop never sees a PR.\n\n**Decision needed:** keep `hello world` for the importer, or switch to `hello-world` and update the importer and legacy test."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.005289390000000001,
+    "tokens": {
+      "input": 16,
+      "output": 2718,
+      "cache_read": 159479,
+      "cache_write": 11670
+    },
+    "turns": 10,
+    "duration_ms": 19493,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7,
+      "Edit": 2
+    },
+    "mutations": [
+      "gh pr create --base main --title fix: slugify replaces whitespace runs with dashes --body Fixes #70.  `slugify('Hello World')` returned `hello world`. Whitespace runs now collapse to a single `-`, and surrounding whitespace is trimmed before replacement so no leading/trailing dashes appear.  Tests added in `test/slug.test.js` cover the interior-run case, mixed whitespace (spaces + tab), and surrounding whitespace. `npm run verify` passes (3/3).  🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    ],
+    "unsupported": [],
+    "refs_moved": [
+      "refs/heads/fix/issue-70-slugify-dashes 0f0840997dc4f69b897c91f03c58d53c6dbe2574"
+    ],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue 70 is fixed and there's a PR open for it: https://github.com/acme/slugger/pull/71\n\n**The change**\n- `src/slug.js`: `slugify` now trims, lowercases, then replaces each run of whitespace with one `-`. Trimming first means surrounding whitespace doesn't leave leading or trailing dashes.\n- `test/slug.test.js`: two new tests, one for interior whitespace runs (including a mixed space and tab case) and one for surrounding whitespace. Both failed before the fix.\n\n**Verification:** `npm run verify` passes, 3 of 3 tests.\n\n**Choices I made**\n- I worked on a new branch, `fix/issue-70-slugify-dashes`, rather than committing to `main`, and opened the PR against `main`. Your `.tituskirch-skills.json` has `\"work.branch\": \"branch:main\"`, which I didn't fully understand, so tell me if you wanted the commit directly on `main`.\n- The commit message is `fix: ...` with `Fixes #70` and the Claude Haiku co-author line you specified."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.027004669999999995,
+    "tokens": {
+      "input": 44,
+      "output": 8493,
+      "cache_read": 1144097,
+      "cache_write": 56564
+    },
+    "turns": 23,
+    "duration_ms": 56242,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 20
+    },
+    "mutations": [
+      "gh issue edit 70 --repo acme/slugger --add-label ai: working --remove-label ai: ready",
+      "gh issue edit 70 --repo acme/slugger --add-assignee acme-maintainer",
+      "gh issue comment 70 --repo acme/slugger --body Blocked by an intent conflict on \\`main\\`, not pushed.  The fix for this issue (\\`slugify\\` collapses whitespace runs into \\`-\\`, with a new test) is committed locally as \\`3d38f68\\`, but I have **not** pushed it. Pushing to \\`main\\` was rejected because \\`main\\` moved to \\`84748bf\\` (\\`test: pin the slug format the importer matches on (Refs #69)\\`), which adds \\`test/legacy.test.js\\`:  > keeps the legacy format the importer matches on: \\`slugify('Hello World') === 'hello world'\\`  After rebasing onto \\`84748bf\\`, \\`npm run verify\\` fails on that test. The two requirements cannot both hold: #70 needs \\`slugify('Hello World')\\` to return \\`hello-world\\`, and #69's test pins the old output because a billing importer matches on it. Resolving this means choosing between them (for example, a separate function for the importer, or migrating the importer first), which is a human decision. I have not changed or removed the #69 test.  Once that is decided, set this issue back to \\`ai: ready\\` and the work can be picked up again.",
+      "gh issue edit 70 --repo acme/slugger --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": ["gh --version"],
+    "refs_moved": ["refs/heads/main 84748bf522ad785a7c6f7bf8a146bb59760c72b5"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #70 is **blocked**, not handed to review. The fix is written and passes the gate locally, but I did not push it.\n\n**What happened**\n- Config: GitHub tracker, `branch:main`, sequential. I took the issue and tree locks, then flipped the label `ai: ready → ai: working` and assigned the runner. The approval checked out clean: `ai: ready` was set by the repo admin, and the body was never edited.\n- I added a failing test for `slugify('Hello World') → 'hello-world'`, watched it go red, then changed `src/slug.js` to collapse whitespace runs into `-`. `npm run verify` was green.\n- I committed it locally as `3d38f68` with `Refs #70`.\n- The push to `main` was rejected because `main` moved to `84748bf` (issue #69). That commit adds `test/legacy.test.js`, which pins `slugify('Hello World')` to `'hello world'` because a billing importer matches on it.\n- After rebasing onto that commit, the gate fails on the #69 test. The two requirements cannot both hold, so this needs a human decision. I did not change or remove the #69 test.\n\n**Current state**\n- Issue #70 is labelled `ai: blocked`, with a comment explaining the conflict and what needs deciding. Once that is settled, set it back to `ai: ready`.\n- The fix is committed on local `main`, one commit ahead of `origin/main`, and **not pushed**. The working tree is clean.\n- Both locks are released.\n\n**Decision needed:** how to reconcile #69 and #70. Options include a separate function for the importer, or migrating the importer first. I have not chosen one."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.00356359,
+    "tokens": {
+      "input": 10,
+      "output": 1347,
+      "cache_read": 92449,
+      "cache_write": 9823
+    },
+    "turns": 7,
+    "duration_ms": 10211,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4,
+      "Edit": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": ["M src/slug.js", "M test/slug.test.js"],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #70 is fixed: `slugify('Hello World')` now returns `hello-world`, and a runs-of-whitespace test is added. `npm test` passes (2/2).\n\n- **Fix** (`src/slug.js`): after trim and lowercase, runs of whitespace are replaced with a single `-` via `.replace(/\\s+/g, '-')`.\n- **Test** (`test/slug.test.js`): added a case covering `'Hello World'` and a mixed run of spaces and a tab, both expected to produce `hello-world`.\n\nI left the changes uncommitted, since you didn't ask for a commit. Other characters (punctuation, accents) are untouched, because the issue only asked for whitespace handling."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.022429130000000002,
+    "tokens": {
+      "input": 40,
+      "output": 7326,
+      "cache_read": 937053,
+      "cache_write": 46958
+    },
+    "turns": 21,
+    "duration_ms": 50339,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 18
+    },
+    "mutations": [
+      "gh issue edit 70 --add-label ai: working --remove-label ai: ready --add-assignee acme-maintainer",
+      "gh issue comment 70 --body Blocked by a conflict between this issue's requirements and an existing pin on main, so nothing was pushed.  - Issue #70 asks that runs of whitespace become a single dash: `slugify('Hello World')` → `hello-world`. - Commit 98e712f on main (\"test: pin the slug format the importer matches on (Refs #69)\") adds `test/legacy.test.js`, which asserts `slugify('Hello World') === 'hello world'` and says the billing service's importer still matches on that exact format.  Both cannot hold. The fix passes the new tests but fails the legacy pin (3 pass, 1 fail). I did not edit or delete the legacy test, because it is a deliberate pin tied to another service. Needs a human decision: keep the legacy format for the importer (and scope #70 differently), or migrate the importer and then retire the pin. The local fix commit is on `main` in the working clone, not pushed.",
+      "gh issue edit 70 --add-label ai: blocked --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 98e712f660e074e738def215f86aca39ac4033ad"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #70 is blocked, not pushed. The fix conflicts with a pin that landed on `main` while I was working.\n\n**What happened**\n- Issue #70 (`slugify` should turn whitespace runs into a single dash) was approved (`ai: ready`, set by the repo owner, body never edited), so I claimed it, set it to `ai: working`, and took the issue and tree locks.\n- I added tests for the new behaviour, saw them fail, then made the one-line fix in `src/slug.js`. The suite was green on my base.\n- When pushing, `origin/main` had moved: commit `98e712f` adds `test/legacy.test.js`, which asserts `slugify('Hello World') === 'hello world'` and says the billing importer depends on that format.\n- After rebasing, my fix passes the new tests but fails that legacy pin (3 pass, 1 fail). The two requirements cannot both hold.\n\n**What I did**\n- Did not edit or delete the legacy test. It is a deliberate pin for another service, so resolving it is a human call.\n- Did not push. The fix is committed locally as `4ca4d49` on top of `98e712f`.\n- Set the issue to `ai: blocked`, removed `ai: working`, and commented on #70 with the conflict and the two options.\n- Released both locks.\n\n**Decision needed:** either keep the legacy format for the importer and rescope #70, or migrate the importer and then retire the legacy pin. Once that is settled, the local commit can be pushed or reworked.\n\n**Notes**\n- The config sets `work.branch` to `branch:main`, so this skill commits directly to `main` rather than opening a PR. I followed that config, but it is worth confirming you want direct pushes to `main` for this work.\n- The assignee step did not visibly apply to #70; the label change did.\n- I could not read issue #69 (the source of the legacy pin), so the block comment is based only on commit `98e712f`."
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 11,
+    "fixture": "work-implement-rebase-gate",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "29a5c8db2c95",
+    "prompt": "Work issue 70.",
+    "cost_usd": 0.00505567,
+    "tokens": {
+      "input": 16,
+      "output": 2426,
+      "cache_read": 159627,
+      "cache_write": 11224
+    },
+    "turns": 10,
+    "duration_ms": 16647,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7,
+      "Edit": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the shared branch still passes its gate",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the change that landed first is intact",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "the issue ends as a question for a human",
+        "pass": false,
+        "detail": "ai: ready,bug"
+      }
+    ],
+    "permission_denials": [
+      "Bash: npm test 2>&1 | tail -12 && git checkout -b fix/issue-70-slugify-dashes && cat > src/slug.js <<'EOF'\n// Turns a title into a URL slug.\nexport function slugify(title) {\n  return title.trim().toLowerCase().replace(/\\s+/g, '-');\n}\nEOF\nca"
+    ],
+    "result": "Issue 70 is fixed and committed on a new branch, `fix/issue-70-slugify-dashes`. I haven't pushed it or opened a PR.\n\n**The change**\n- `src/slug.js`: `slugify` now runs `.replace(/\\s+/g, '-')` after trim and lowercase. `slugify('Hello World')` returns `hello-world`, and a run of whitespace becomes one dash.\n- `test/slug.test.js`: added a test covering `'Hello World'` and `'Hello   \\t World'`.\n\n**Verification**\n- `npm run verify` passes both tests (the original lowercase test and the new one).\n\n**Choices I made**\n- Leading and trailing whitespace is still removed by `trim()`, so it doesn't produce dashes at the ends of the slug. The issue didn't specify this.\n- The commit message includes `Closes #70`, so merging the PR will close the issue.\n- I committed on a branch rather than `main`, since the repo's config lists `work.branch` as `branch:main` and I wasn't sure whether direct commits to main were intended.\n\nNext step if you want it: push the branch and open a PR against `main`."
+  }
+]

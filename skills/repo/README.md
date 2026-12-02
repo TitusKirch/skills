@@ -2,9 +2,10 @@
 
 # Repository & release
 
-Commits, pull requests, releases and dependency updates — each driven by the repo's own conventions.
+Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.
 
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
+- **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.

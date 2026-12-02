@@ -2,45 +2,38 @@
 set -euo pipefail
 
 # Removes, from every destination link-skills.sh writes to (SKILL_LINK_DESTS in
-# scripts/skills-lib.sh), each symlink that points back into this repo, and every
-# per-entry link tree link-skills.sh built for a dev-artifact-carrying skill. Real
-# directories and unrelated symlinks are left alone.
+# scripts/skills-lib.sh), what link-skills.sh created there: each whole-folder link and
+# each per-entry link tree that names a skill folder of this checkout under that folder's
+# own name — "whose entry is it?" in scripts/skills-lib.sh is the test. A link somebody made
+# by hand under a name of their own stays, even where it points into this repo; so does
+# another clone's, and so does any real directory.
 #
 # It clears every destination unconditionally, because link-skills.sh writes to every
 # destination unconditionally — that symmetry is why neither script takes a client
 # argument, and why unlink needs no memory of how the link run was invoked.
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 
 # shellcheck source=scripts/skills-lib.sh
 . "$REPO/scripts/skills-lib.sh"
 
-points_into_repo() {
-  local resolved
-  resolved="$(readlink -f "$1" 2>/dev/null || true)"
-  case "$resolved" in
-    "$REPO" | "$REPO"/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 unlink_dest() {
-  local dest="$1"
-  find "$dest" -mindepth 1 -maxdepth 1 | while IFS= read -r entry; do
+  local dest="$1" entry name inner removed
+  while IFS= read -r entry; do
     name="$(basename "$entry")"
     if [ -L "$entry" ]; then
-      if points_into_repo "$entry"; then
-        rm "$entry"
+      if skill_link_is_ours "$entry" "$REPO"; then
+        rm -- "$entry"
         echo "unlinked $name"
       fi
     elif [ -d "$entry" ]; then
-      # A per-entry link tree: drop the symlinks pointing into this repo, then remove
-      # the dir if that empties it. A user's own real skill dir holds no such links,
-      # so it is never reclaimed; one that still holds real files survives the rmdir.
+      # A per-entry link tree: drop the entries that are this checkout's, then remove the
+      # directory if that empties it. A user's own skill holds no such entry, so it is
+      # never reclaimed; a tree that still holds something else survives the rmdir.
       removed=false
       while IFS= read -r inner; do
-        if points_into_repo "$inner"; then
-          rm "$inner"
+        if skill_tree_entry_is_ours "$inner" "$REPO"; then
+          rm -- "$inner"
           removed=true
         fi
       done < <(find "$entry" -mindepth 1 -maxdepth 1 -type l)
@@ -48,7 +41,7 @@ unlink_dest() {
         echo "unlinked $name"
       fi
     fi
-  done
+  done < <(find "$dest" -mindepth 1 -maxdepth 1)
 }
 
 scanned=false

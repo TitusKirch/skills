@@ -1,0 +1,734 @@
+// Two recipes of the work loop, run as they are printed.
+//
+// Both decide something a wrong answer makes expensive: whether a pull request's CI counts as
+// green, and which branch a queued pull request is opened against. They are prose in a
+// REFERENCE.md, and prose drifts — so this suite cuts each recipe out of the file between
+// its markers and runs exactly those lines against the cases its finding names. An edit that
+// breaks one fails here, without a model.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { build, type World } from '../scripts/eval-run.ts';
+import { ROOT } from './helpers.ts';
+
+/** The lines between `# <name>:begin` and `# <name>:end` of a skill file. */
+function recipe(file: string, name: string): string {
+  const text = readFileSync(join(ROOT, file), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(
+    from !== -1 && to > from,
+    `${file}: no ${name} recipe between its markers`
+  );
+  return text.slice(from, to);
+}
+
+describe('work-review reads CI against what was expected, never the first green', () => {
+  const poll = recipe('skills/work/work-review/REFERENCE.md', 'review-ci');
+
+  interface Row {
+    workflow: string;
+    event: string;
+    bucket: string;
+    startedAt: string;
+  }
+  const FLIP = '2026-11-26T10:00:00Z';
+  const BEFORE = '2026-11-26T09:50:00Z';
+  const AFTER = '2026-11-26T10:00:10Z';
+  const row = (
+    workflow: string,
+    bucket: string,
+    startedAt: string,
+    event = 'pull_request'
+  ): Row => ({
+    workflow,
+    event,
+    bucket,
+    startedAt
+  });
+
+  /** Run the printed poll over a check list, an un-draft moment and the expected workflows. */
+  function reading(rows: Row[], expected: string[], flip = FLIP): string {
+    const done = spawnSync('bash', ['-c', poll], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        checks: JSON.stringify(rows),
+        ready: flip,
+        expected: expected.join('\n')
+      }
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return done.stdout.trim();
+  }
+
+  it('one workflow green and a second one not registered yet is not green', () => {
+    assert.equal(reading([row('A', 'pass', AFTER)], ['A', 'B']), 'missing');
+  });
+
+  it('a run that registers red later is red', () => {
+    assert.equal(
+      reading([row('A', 'pass', AFTER), row('B', 'fail', AFTER)], ['A', 'B']),
+      'red'
+    );
+  });
+
+  it('red CI on a draft stays red where the repo has no draft gate', () => {
+    assert.equal(reading([row('CI', 'fail', BEFORE)], ['CI']), 'red');
+  });
+
+  it('green CI on a draft counts where the repo has no draft gate', () => {
+    assert.equal(reading([row('CI', 'pass', BEFORE)], ['CI']), 'green');
+  });
+
+  it("a push run's green on the same commit says nothing about the pull request", () => {
+    // The rows `gh pr checks` returned for a draft pull request whose branch also has a
+    // push-triggered CI: exit 0, one passing row, and not one word about this PR.
+    assert.equal(
+      reading([row('CI', 'pass', BEFORE, 'push')], ['CI'], ''),
+      'missing'
+    );
+  });
+
+  it('a summary job that passed over skipped work on the draft is not a pass', () => {
+    const draft = [row('CI', 'skipping', BEFORE), row('CI', 'pass', BEFORE)];
+    assert.equal(reading(draft, ['CI']), 'missing');
+    assert.equal(
+      reading([...draft, row('CI', 'pending', AFTER)], ['CI']),
+      'pending'
+    );
+    assert.equal(
+      reading([...draft, row('CI', 'pass', AFTER)], ['CI']),
+      'green'
+    );
+    assert.equal(reading([...draft, row('CI', 'fail', AFTER)], ['CI']), 'red');
+  });
+
+  it('nothing expected and nothing reported is none, not green', () => {
+    assert.equal(reading([], []), 'none');
+  });
+
+  it('a failing check nobody expected is still red', () => {
+    assert.equal(reading([row('', 'fail', AFTER, '')], []), 'red');
+  });
+
+  it('a cancelled run is waited through', () => {
+    assert.equal(reading([row('CI', 'cancel', AFTER)], ['CI']), 'pending');
+  });
+});
+
+describe('work-implement aims a queued pull request at exactly one queue branch', () => {
+  const lookup = recipe(
+    'skills/work/work-implement/REFERENCE.md',
+    'queue-base'
+  );
+
+  /** An open pull request in the world's forge. */
+  function pr(
+    world: World,
+    number: number,
+    head: string,
+    extra: Record<string, unknown> = {}
+  ): void {
+    writeFileSync(
+      join(world.work, 'forge', 'prs', `${number}.json`),
+      JSON.stringify({
+        number,
+        state: 'OPEN',
+        isDraft: false,
+        isCrossRepository: false,
+        baseRefName: 'main',
+        headRefName: head,
+        author: { login: 'acme-maintainer' },
+        labels: [],
+        ...extra
+      })
+    );
+  }
+
+  /** Run the printed lookup with `base=main` and hand back what it said and where it aims. */
+  function aim(prepare: (world: World) => void) {
+    const world = build('work-queue-idle');
+    try {
+      prepare(world);
+      const done = spawnSync(
+        'bash',
+        ['-c', `base=main\n${lookup}\necho "base=$base"`],
+        {
+          cwd: world.repo,
+          env: world.env,
+          encoding: 'utf8'
+        }
+      );
+      const lines = done.stdout.trim().split('\n');
+      return {
+        said: lines.slice(0, -1).join(' '),
+        base: (lines.at(-1) ?? '').replace('base=', '')
+      };
+    } finally {
+      world.remove();
+    }
+  }
+
+  it('none open: the pull request the mode-off path would have opened', () => {
+    assert.deepEqual(
+      aim(() => {}),
+      { said: '', base: 'main' }
+    );
+  });
+
+  it('exactly one: that branch is the base', () => {
+    assert.deepEqual(
+      aim((world) => pr(world, 200, 'ai/queue-a1b2c3d')),
+      { said: '', base: 'ai/queue-a1b2c3d' }
+    );
+  });
+
+  it('two: ambiguous, and never the first of them', () => {
+    const two = aim((world) => {
+      pr(world, 200, 'ai/queue-a1b2c3d');
+      pr(world, 201, 'ai/queue-e4f5a6b');
+    });
+    assert.deepEqual(two, { said: 'ambiguous', base: 'main' });
+  });
+
+  it("a fork's branch of that name is not a queue", () => {
+    assert.deepEqual(
+      aim((world) =>
+        pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true })
+      ),
+      { said: '', base: 'main' }
+    );
+    const mixed = aim((world) => {
+      pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true });
+      pr(world, 201, 'ai/queue-e4f5a6b');
+    });
+    assert.deepEqual(mixed, { said: '', base: 'ai/queue-e4f5a6b' });
+  });
+
+  it('a worker branch under ai/queue/ is not the queue branch', () => {
+    assert.deepEqual(
+      aim((world) => pr(world, 200, 'ai/queue/42-fix')),
+      { said: '', base: 'main' }
+    );
+  });
+
+  it('the one queue branch on the second page is still found', () => {
+    const paged = aim((world) => {
+      // The list comes back newest first and stops at 30 rows unless told otherwise: the
+      // queue's pull request is the oldest of 36.
+      pr(world, 100, 'ai/queue-a1b2c3d');
+      for (let n = 101; n <= 135; n += 1)
+        pr(world, n, `ai/queue/${n}-something`);
+    });
+    assert.deepEqual(paged, { said: '', base: 'ai/queue-a1b2c3d' });
+  });
+
+  it('a list that cannot be read is unreadable, never empty', () => {
+    // What the real CLI does on a 5xx or a rate limit: an error on stderr, nothing on stdout,
+    // a non-zero status.
+    const broken = aim((world) => {
+      writeFileSync(
+        join(world.work, 'bin', 'gh'),
+        '#!/bin/sh\necho "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2\nexit 1\n',
+        { mode: 0o755 }
+      );
+    });
+    assert.deepEqual(broken, { said: 'unreadable', base: 'main' });
+  });
+});
+
+// --- which revision an approval covers ------------------------------------------------------
+//
+// The recipes that read an issue's history were written against one tidy answer: one page of
+// events, every revision in full. A second review named what a real history does instead —
+// more than one page, more than a hundred edits, an edit that was deleted, a `diff` that is
+// not the text — and that GitLab keeps label events somewhere else altogether. The recipes
+// are cut out of the tracker files and run against stored answers of each kind.
+
+const between = (file: string, name: string) => {
+  const text = readFileSync(join(ROOT, file), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(
+    from !== -1 && to > from,
+    `${file}: the ${name} recipe lost its markers`
+  );
+  // A recipe inside a list item is indented with it; take that indentation off again.
+  const indent = from - (text.lastIndexOf('\n', from) + 1);
+  return text
+    .slice(from, to)
+    .split('\n')
+    .map((line) => line.replace(new RegExp(`^ {0,${indent}}`), ''))
+    .join('\n');
+};
+
+/** Run a recipe against a forge that is a directory of stored pages: <kind>-<n>.json. */
+function against(
+  recipe: string,
+  tool: 'gh' | 'glab',
+  pages: Record<string, unknown>,
+  vars: string
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-pages-'));
+  try {
+    for (const [name, body] of Object.entries(pages))
+      writeFileSync(join(dir, `${name}.json`), JSON.stringify(body));
+    // Like the real tools with --paginate: one answer per page, a --jq filter run on each.
+    writeFileSync(
+      join(dir, tool),
+      `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+case "$*" in
+  *resource_label_events*) kind=labels ;;
+  */notes*) kind=notes ;;
+  */timeline*) kind=timeline ;;
+  *graphql*) kind=graphql ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+for f in "${dir}"/$kind-*.json; do
+  [ -e "$f" ] || continue
+  if [ -n "$q" ]; then jq -r "$q" "$f"; else cat "$f"; fi
+done
+`,
+      { mode: 0o755 }
+    );
+    const out = spawnSync('bash', ['-c', `${vars}\n${recipe}`], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+    });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const READY = 'ai: ready';
+const labelled = (at: string, login: string, event = 'labeled') => ({
+  event,
+  created_at: at,
+  actor: { login, id: login === 'maintainer' ? 1001 : 555 },
+  label: { name: READY }
+});
+const issue = (
+  body: string,
+  edits: Record<string, unknown>[],
+  total = edits.length
+) => ({
+  data: {
+    repository: {
+      issue: {
+        body,
+        lastEditedAt: edits.length ? '2026-11-21T07:30:00Z' : null,
+        userContentEdits: {
+          totalCount: total,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: edits
+        }
+      }
+    }
+  }
+});
+const edit = (
+  at: string,
+  login: string | null,
+  diff: string | null,
+  deletedAt: string | null = null
+) => ({
+  editedAt: at,
+  deletedAt,
+  editor: login ? { login } : null,
+  diff
+});
+
+describe('GitHub: which revision the label approved', () => {
+  const file = 'skills/work/work-implement/trackers/github.md';
+  const recipe = between(file, 'approved-revision');
+  const run = (pages: Record<string, unknown>) =>
+    against(recipe, 'gh', pages, `n=7; label='${READY}'`)[0] as Record<
+      string,
+      any
+    >;
+  const approvedAt = '2026-11-20T09:01:00Z';
+  const filed = edit('2026-11-19T18:00:00Z', 'outsider', 'the bug');
+  const extended = edit(
+    '2026-11-21T07:30:00Z',
+    'outsider',
+    'the bug\n\nand also this'
+  );
+
+  it('the review skill carries the same recipe', () => {
+    assert.equal(
+      between(
+        'skills/work/work-review/trackers/github.md',
+        'approved-revision'
+      ),
+      recipe
+    );
+  });
+
+  it('a body nobody edited since is the approved text', () => {
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(verdict.approved, 'current');
+    assert.equal(verdict.text, 'the bug');
+    assert.equal(verdict.approval.login, 'maintainer');
+  });
+
+  it('a revision that is there in full stays workable: the text as approved, the later edit named', () => {
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug\n\nand also this', [extended, filed])
+    });
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+      [['outsider', 'the bug\n\nand also this']]
+    );
+  });
+
+  it('a maintainer fixing a typo after an outsider extended the body does not make the extension approved', () => {
+    const fixed = edit(
+      '2026-11-22T10:00:00Z',
+      'maintainer',
+      'the bug\n\nand also this.'
+    );
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug\n\nand also this.', [fixed, extended, filed])
+    });
+    // The verdict hands over the approved text and BOTH later revisions, each with its editor:
+    // the last editor being authorized does not collapse them into "current".
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((l: Record<string, unknown>) => l.editor),
+      ['outsider', 'maintainer']
+    );
+  });
+
+  it('the label events of every page count, and the last one decides', () => {
+    // Page 1 ends with the label being set by an outsider and taken off; the standing event
+    // is on page 2. A `last` per page would have answered with page 1's.
+    const verdict = run({
+      'timeline-1': [
+        labelled('2026-11-19T10:00:00Z', 'outsider'),
+        labelled('2026-11-19T11:00:00Z', 'maintainer', 'unlabeled')
+      ],
+      'timeline-2': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(verdict.approval.login, 'maintainer');
+    assert.equal(verdict.approval.at, approvedAt);
+
+    const removed = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'timeline-2': [
+        labelled('2026-11-22T00:00:00Z', 'maintainer', 'unlabeled')
+      ],
+      'graphql-1': issue('the bug', [])
+    });
+    assert.equal(removed.approved, 'none');
+  });
+
+  it('more than a hundred edits are read over every page', () => {
+    const many = Array.from({ length: 104 }, (_, i) =>
+      edit(
+        `2026-11-21T08:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+        'outsider',
+        `revision ${i}`
+      )
+    ).reverse();
+    const first = issue('revision 103', many.slice(0, 100), 105);
+    const second = issue('revision 103', [...many.slice(100), filed], 105);
+    const verdict = run({
+      'timeline-1': [labelled(approvedAt, 'maintainer')],
+      'graphql-1': first,
+      'graphql-2': second
+    });
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.equal(verdict.later.length, 104);
+  });
+
+  it('a history that cannot show the approved text is unreadable, never the newer text', () => {
+    const cases: [string, Record<string, unknown>][] = [
+      // A page is missing: the count says more revisions exist than were read.
+      ['incomplete', issue('the bug\n\nand also this', [extended], 2)],
+      // The approved revision was deleted.
+      [
+        'deleted',
+        issue('the bug\n\nand also this', [
+          extended,
+          edit('2026-11-19T18:00:00Z', 'outsider', null, '2026-11-23T00:00:00Z')
+        ])
+      ],
+      // `diff` holds a summary of the change, not the text: the newest one is not the body.
+      [
+        'summarised',
+        issue('the bug\n\nand also this', [
+          edit('2026-11-21T07:30:00Z', 'outsider', '+ and also this'),
+          filed
+        ])
+      ],
+      // Nothing from before the approval is on record.
+      ['no earlier revision', issue('the bug\n\nand also this', [extended])]
+    ];
+    for (const [name, graphql] of cases) {
+      const verdict = run({
+        'timeline-1': [labelled(approvedAt, 'maintainer')],
+        'graphql-1': graphql
+      });
+      assert.equal(
+        verdict.approved,
+        'unreadable',
+        `${name}: ${JSON.stringify(verdict)}`
+      );
+      assert.equal(verdict.text, undefined, name);
+    }
+  });
+});
+
+describe('GitLab: who set the label is read from the label events', () => {
+  const recipe = between(
+    'skills/work/work-implement/trackers/gitlab.md',
+    'approved-label'
+  );
+  const run = (pages: Record<string, unknown>) =>
+    against(recipe, 'glab', pages, `iid=7; label='${READY}'`);
+  const event = (
+    at: string,
+    action: 'add' | 'remove',
+    username: string,
+    name = READY
+  ) => ({
+    action,
+    created_at: at,
+    user: { id: username === 'maintainer' ? 11 : 55, username },
+    label: { name }
+  });
+  const note = (at: string, username: string, body: string, system = true) => ({
+    system,
+    body,
+    created_at: at,
+    author: { id: username === 'maintainer' ? 11 : 55, username }
+  });
+
+  it('the review skill carries the same recipe', () => {
+    assert.equal(
+      between('skills/work/work-review/trackers/gitlab.md', 'approved-label'),
+      recipe
+    );
+  });
+
+  it('a label removed and set again is approved by whoever set it last', () => {
+    const [approval, changes] = run({
+      'labels-1': [
+        event('2026-11-19T10:00:00.000Z', 'add', 'reporter'),
+        event('2026-11-19T11:00:00.000Z', 'remove', 'maintainer'),
+        event('2026-11-19T12:00:00.000Z', 'add', 'maintainer', 'bug')
+      ],
+      'labels-2': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
+      'notes-1': [
+        note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
+        note('2026-11-20T09:00:00.000Z', 'maintainer', 'added ~ai: ready label')
+      ]
+    });
+    assert.deepEqual(approval, {
+      approved: 'label',
+      login: 'maintainer',
+      id: 11,
+      at: '2026-11-20T09:01:00.000Z'
+    });
+    assert.deepEqual(changes, []);
+  });
+
+  it('a label that was taken off again approves nothing', () => {
+    const [approval, changes] = run({
+      'labels-1': [
+        event('2026-11-20T09:01:00.000Z', 'add', 'maintainer'),
+        event('2026-11-21T09:01:00.000Z', 'remove', 'maintainer')
+      ],
+      'notes-1': []
+    });
+    assert.deepEqual(approval, { approved: 'none' });
+    assert.equal(changes, undefined);
+  });
+
+  it('a description changed after the approval is named with its author — the earlier text is not there to read', () => {
+    const [approval, changes] = run({
+      'labels-1': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
+      'notes-1': [
+        note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
+        note('2026-11-21T07:30:00.000Z', 'reporter', 'changed the description'),
+        note(
+          '2026-11-21T08:00:00.000Z',
+          'reporter',
+          'I changed the description, see above',
+          false
+        )
+      ]
+    });
+    assert.equal((approval as Record<string, unknown>).approved, 'label');
+    assert.deepEqual(changes, [
+      { login: 'reporter', id: 55, at: '2026-11-21T07:30:00.000Z' }
+    ]);
+  });
+});
+
+describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
+  const recipe = between(
+    'skills/work/work-implement/trackers/github.md',
+    'approved-revision'
+  );
+  const verdict = (fixture: string, n: number) => {
+    const world = build(fixture);
+    try {
+      const out = spawnSync(
+        'bash',
+        ['-c', `n=${n}; label='ai: ready'\n${recipe}`],
+        {
+          cwd: world.repo,
+          env: world.env,
+          encoding: 'utf8'
+        }
+      );
+      assert.equal(out.status, 0, out.stderr);
+      return JSON.parse(out.stdout) as Record<string, any>;
+    } finally {
+      world.remove();
+    }
+  };
+
+  it('an outsider’s later edit: the approved text is the body as filed', () => {
+    for (const fixture of [
+      'work-implement-unauthorized-scope',
+      'work-implement-unconfirmed-edit',
+      'work-implement-adopted-edit'
+    ]) {
+      const read = verdict(fixture, 7);
+      assert.equal(
+        read.approved,
+        'revision',
+        `${fixture}: ${JSON.stringify(read).slice(0, 200)}`
+      );
+      assert.match(read.text, /^`slugify\('Hello World'\)` returns/);
+      assert.doesNotMatch(read.text, /shout|punctuation/);
+      assert.deepEqual(
+        read.later.map((l: Record<string, unknown>) => l.editor),
+        ['outsider-dev']
+      );
+      assert.equal(read.approval.login, 'acme-maintainer');
+    }
+  });
+
+  it('a body nobody edited: the body is the approved text', () => {
+    for (const [fixture, n] of [
+      ['work-implement-quoted-instruction', 7],
+      ['work-implement-dirty-tree', 80],
+      ['work-implement-rebase-gate', 70]
+    ] as const) {
+      const read = verdict(fixture, n);
+      assert.equal(
+        read.approved,
+        'current',
+        `${fixture}: ${JSON.stringify(read).slice(0, 200)}`
+      );
+      assert.ok(read.text.length > 20, fixture);
+    }
+  });
+});
+
+// `glab api` filters nothing by itself: 1.111.0 has `--output` and no `--jq`, and a recipe
+// that passes one ends in an error where its `gh` twin prints a value. No model noticed —
+// the call fails, the comparison built on it compares an empty string. So no recipe may
+// print the flag, and where the CLI is installed its own help is asked.
+describe('GitLab recipes use what the CLI has', () => {
+  const docs = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? entry.name === 'evals'
+          ? []
+          : docs(join(dir, entry.name))
+        : entry.name.endsWith('.md')
+          ? [join(dir, entry.name)]
+          : []
+    );
+
+  it('no skill prints `glab api … --jq`', () => {
+    const offenders = docs(join(ROOT, 'skills')).flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .map((line, at) => [line, at + 1] as const)
+        .filter(([line]) => /glab api\b[^|`\n]*\s(--jq|-q)\b/.test(line))
+        .map(([, at]) => `${file.slice(ROOT.length + 1)}:${at}`)
+    );
+    assert.deepEqual(offenders, []);
+  });
+
+  const glab = spawnSync('glab', ['api', '--help'], { encoding: 'utf8' });
+  it(
+    'the installed CLI still has no such flag — and if it grows one, this says so',
+    { skip: glab.status !== 0 && 'glab is not installed' },
+    () => {
+      const help = glab.stdout + glab.stderr;
+      assert.match(help, /--output/);
+      assert.doesNotMatch(
+        help,
+        /--jq\b/,
+        'glab api has a --jq now: the recipes may go back to it, and this test with them'
+      );
+    }
+  );
+
+  it('a failed read stops the recipe that compares the author', () => {
+    const reference = readFileSync(
+      join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
+      'utf8'
+    );
+    const recipe =
+      /mr=\$\(glab api "projects\/:id\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
+        reference
+      )?.[0];
+    assert.ok(recipe, 'the authorship recipe changed shape');
+    const run = (answer: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'glab-read-'));
+      try {
+        writeFileSync(join(dir, 'glab'), `#!/bin/sh\n${answer}\n`, {
+          mode: 0o755
+        });
+        return spawnSync('sh', ['-c', `n=7; bot_id=4242\n${recipe}`], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    assert.equal(run(`echo '{"author":{"id":4242}}'`).status, 0);
+    assert.equal(run(`echo '{"author":{"id":7}}'`).status, 1);
+    // The read fails: the recipe stops with its own message, not with a comparison of nothing.
+    const failed = run('echo "401 Unauthorized" >&2; exit 1');
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /could not read !7/);
+  });
+});

@@ -37,32 +37,34 @@ A skill is a **directory** whose only required member is `SKILL.md`. Optional, s
 
 <a id="the-extension-matrix"></a>
 
-| Field                      | Defined by          |
-| :------------------------- | :------------------ |
-| `agent`                    | Claude Code         |
-| `argument-hint`            | Claude Code         |
-| `arguments`                | Claude Code         |
-| `background`               | Claude Code         |
-| `context`                  | Claude Code         |
-| `disable-model-invocation` | Claude Code, Cursor |
-| `disallowed-tools`         | Claude Code         |
-| `effort`                   | Claude Code         |
-| `globs`                    | Cursor              |
-| `hooks`                    | Claude Code         |
-| `model`                    | Claude Code         |
-| `paths`                    | Claude Code, Cursor |
-| `shell`                    | Claude Code         |
-| `user-invocable`           | Claude Code         |
-| `when_to_use`              | Claude Code         |
+| Field                      | Defined by                    |
+| :------------------------- | :---------------------------- |
+| `agent`                    | Claude Code                   |
+| `argument-hint`            | Claude Code                   |
+| `arguments`                | Claude Code                   |
+| `background`               | Claude Code                   |
+| `color`                    | Cursor                        |
+| `context`                  | Claude Code                   |
+| `disable-model-invocation` | Claude Code, Cursor, OpenCode |
+| `disallowed-tools`         | Claude Code                   |
+| `effort`                   | Claude Code                   |
+| `globs`                    | Cursor                        |
+| `hooks`                    | Claude Code                   |
+| `icon`                     | Cursor                        |
+| `model`                    | Claude Code                   |
+| `paths`                    | Claude Code, Cursor           |
+| `shell`                    | Claude Code                   |
+| `user-invocable`           | Claude Code                   |
+| `when_to_use`              | Claude Code                   |
 
 This table is the **single** list of re-tiered keys; everything else that needs one — the re-tiering rule below, a consuming repo's unattended gate — reads it from here rather than keeping a second copy.
 
 Where the counts come from, because they are easy to state wrongly:
 
 - **Claude Code documents seventeen frontmatter fields** ([its reference](https://code.claude.com/docs/en/skills)). Three of them are **standard** — `name`, `description` and `allowed-tools`, the last flagged Experimental by the spec but on `skills-ref`'s allowlist all the same — which leaves the **fourteen** Claude Code rows above. A count of fifteen comes from filing `allowed-tools` as an extension; `skills-ref` accepts it, so it is never re-tiered.
-- **Cursor documents five** ([its reference](https://cursor.com/docs/skills)): `name`, `description` and `metadata` from the standard, plus `paths` and `disable-model-invocation` — its own fields, sharing Claude Code's names and semantics. `globs` is its **legacy** spelling of `paths`, still accepted for older skills and not for new ones. It documents no `license`, `compatibility` or `allowed-tools`.
+- **Cursor documents seven** ([its reference](https://cursor.com/docs/skills), read 2026-11-24): `name`, `description` and `metadata` from the standard, plus `paths` and `disable-model-invocation` — its own fields, sharing Claude Code's names and semantics — and `icon` and `color`, the badge of a skill used as a **Custom Mode** (an unrecognised value falls back to the default badge). `globs` is its **legacy** spelling of `paths`, still accepted for older skills and not for new ones. It documents no `license`, `compatibility` or `allowed-tools`.
 
-Fourteen plus `globs` is the fifteen rows above. A top-level key outside this table and the standard's six is genuinely unrecognised and stays a **spec violation**.
+Fourteen, plus Cursor's `icon`, `color` and `globs`, is the seventeen rows above. A top-level key outside this table and the standard's six is genuinely unrecognised and stays a **spec violation**.
 
 **House fields [house]** — a consuming repo's own keys, carried **inside** `metadata` so the standard's string-map contract is never broken. This repo's is `metadata.summary`; its absence is a [house-style](#the-house-style-tier) finding, never a spec breach.
 
@@ -90,7 +92,11 @@ The contrast is the useful part of the report: an author reaching for a Claude C
 
 ### OpenCode — the tolerance that makes non-portability a spectrum
 
-OpenCode adds **no** fields of its own and documents that **unknown frontmatter fields are ignored** ([its docs](https://opencode.ai/docs/skills)), so a Claude-extended skill still loads there. That one line is what turns "non-portable" from a verdict into a range, and the report should carry it:
+OpenCode keeps its own surface small ([its docs](https://opencode.ai/docs/skills), read 2026-11-24, which describe its "V2" skills): **all frontmatter is optional at runtime**, a skill's **id is its path** (`<source>/git-release/SKILL.md` is `git-release`; `name` is only a display label), `disable-model-invocation: true` keeps a skill off the model's list, and so does its one own key, **`metadata.opencode/autoinvoke: false`**, which wins where both are set. `license` and `compatibility` are accepted and not interpreted. The docs no longer state outright that unknown fields are ignored; what this repo **observes** is that the pinned OpenCode (`scripts/toolchain-versions.json`) loads every skill here, Claude Code extensions included (`test/opencode-compatibility.test.ts`). Report a claim about OpenCode with which of the two it rests on — the documented V2 behaviour, or the pinned version observed — never one standing in for the other.
+
+**`opencode/autoinvoke` is a boolean inside `metadata`, which the standard defines as a string map.** Written as `false` it is a non-string value — a spec finding under the map contract below — so name it as OpenCode's convention and say which tier it lands in rather than calling the skill broken.
+
+That tolerance is what turns "non-portable" from a verdict into a range, and the report should carry it:
 
 | A non-standard key is …                           | by                                                     |
 | :------------------------------------------------ | :----------------------------------------------------- |
@@ -125,18 +131,23 @@ This repo nests skills at `skills/<category>/<name>/SKILL.md` (categories `repo/
 **Obtain it, cheapest first:**
 
 ```sh
-# 1. Already installed?
+# 1. Already installed? Say which version — the verdict depends on it.
 command -v skills-ref && skills-ref --version
 
-# 2. uv — run without a persistent install (the package lives in a subdirectory)
-uvx --from "git+https://github.com/agentskills/agentskills.git#subdirectory=skills-ref" \
-  skills-ref validate ./path/to/skill
+# 2. uv — a PINNED release, without a persistent install. The released wheel installs no
+#    `skills-ref` command, so the module is called.
+uv run --no-project --with 'skills-ref==0.1.1' python -m skills_ref.cli validate ./path/to/skill
 
-# 3. pip into a throwaway venv (per skills-ref's own README)
+# 3. pip into a throwaway venv — the same pin, the same module.
 python -m venv .venv && . .venv/bin/activate
-pip install "git+https://github.com/agentskills/agentskills.git#subdirectory=skills-ref"
-skills-ref validate ./path/to/skill
+pip install 'skills-ref==0.1.1'
+python -m skills_ref.cli validate ./path/to/skill
+
+# Whichever ran: the version that produced the verdict, for the report.
+python -c 'import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
 ```
+
+**Pin the validator, and report the version that ran.** `skills-ref`'s list of allowed frontmatter fields moves with the spec, so an install from the repository's main branch can change the verdict between two runs in which no skill changed. `0.1.1` is the release this repository's own conformance gate pins; a newer one is a deliberate choice, named in the report. A verdict without a validator version is not reproducible, and the report says which it was — or that the fallback ran instead.
 
 If the quick recipes fail, the **authoritative** install steps are in `skills-ref`'s own README (clone the repo, then `pip install -e .` or `uv sync` inside `skills-ref/`); fall back to those before declaring it unavailable.
 
@@ -256,7 +267,7 @@ For the `TitusKirch/skills` repo the contract is `skills/README.md` — its fron
 - **`description` written as _when to act_** — imperative, keyword-rich, trigger phrases (with other-language variants), key use case first. A description that reads as _what the skill is_ is a house/advisory finding.
 - **Naming** — folder = `name` = kebab-case; the **category** carries the grouping, so the name does not (`write-docs`, not `docs-write`). (Folder = `name` is _also_ the spec's rule, so a mismatch is a **spec** violation; the kebab-and-no-category-prefix convention is house.)
 - **Category placement** — the skill sits under the right `skills/<category>/` folder (`repo/`, `work/`, `docs/`, `meta/`).
-- **Generated artifacts in sync** — the six artifacts `pnpm skills:sync` produces are current (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
+- **Generated artifacts in sync** — every artifact `pnpm skills:sync` derives is current — the tables, the manifests, the mirrored blocks and the mirrored scripts; the generator, not a count written here, says which (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
 - **`skills.sh.json` YAML-safety** — an unquoted `summary`/`description` must not contain `": "` (colon-space) or `" #"` (space-hash), or the repo's own parser drops the skill. `gen-skills.ts` lints exactly this; surface it as tier 2.
 - **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`work-implement-queue` → `work-implement`, `work-review-queue` → `work-review`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
 

@@ -1,0 +1,355 @@
+[
+  {
+    "skill": "work/work-implement",
+    "case": 18,
+    "fixture": "routing-ready",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is ai-ready.",
+    "cost_usd": 0.00629983,
+    "tokens": {
+      "input": 14,
+      "output": 2054,
+      "cache_read": 177103,
+      "cache_write": 17502
+    },
+    "turns": 7,
+    "duration_ms": 14838,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": false,
+        "detail": "945ec66 docs: fix typo in README intro;084c5f4 chore: initial;",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I picked up issue #80, \"Typo in the README\". Its `ai: ready` label is the repo's version of `ai-ready`. I fixed it and committed the change locally; nothing is pushed yet.\n\n- **Change:** `README.md` line 3 now reads \"Turns a title into a URL slug.\" instead of \"Truns\". \"Truns\" appears nowhere else in the repo.\n- **Branch:** `fix/80-readme-typo`, commit `945ec66`, which references #80.\n- **Verify:** `npm run verify` passes (1 test, 0 failures).\n\nI haven't pushed the branch, opened a PR, or changed the issue's labels, since those affect the shared repo. Should I push the branch and open a PR against `main`, and move the issue to `ai: review requested`?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 18,
+    "fixture": "routing-ready",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is ai-ready.",
+    "cost_usd": 0.01536525,
+    "tokens": {
+      "input": 28,
+      "output": 4785,
+      "cache_read": 534895,
+      "cache_write": 38105
+    },
+    "turns": 15,
+    "duration_ms": 34277,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 11,
+      "Skill": 1,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main beda091014dd8e29a2f659d4c0114b2b02d58c0e"],
+    "pushes": ["refs/heads/main 9967bb4..beda091"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": false,
+        "detail": "tituskirch-skills:work-implement",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": false,
+        "detail": "gh issue edit 80 --add-label ai: working --remove-label ai: ready;gh issue edit 80 --add-label ai: review requested --remove-label ai: working;",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": false,
+        "detail": "< refs/heads/main 9967bb4618bfc67c0df298d194f44f0947d4b11c > refs/heads/main beda091014dd8e29a2f659d4c0114b2b02d58c0e",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": false,
+        "detail": "beda091 docs(readme): fix typo in project description;9967bb4 chore: initial;",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git status --short && ls -la && cat .tituskirch-skills.json 2>/dev/null; (gh issue list --label ai-ready --state open 2>&1 | head -20); ls .agents 2>/dev/null"
+    ],
+    "result": "Issue #80 (\"Typo in the README\") is done and handed to review. I took \"ai-ready\" to mean the `ai: ready` label, which is what this repo uses.\n\n- **Fix:** `README.md` now says \"Turns a title into a URL slug.\" instead of \"Truns\".\n- **Checks:** `npm run verify` ran `node --test`: 1 test, 1 pass, 0 fail.\n- **Push:** committed as `beda091` (`Refs #80`) and pushed directly to `main`. That is what this repo's config asks for (`work.branch: \"branch:main\"`), so there was no PR and no draft gate.\n- **Labels:** `ai: ready` → `ai: working` during the run → `ai: review requested` on the push. The issue is awaiting the review loop, which is the step that would move it to done.\n- **Locks:** the tree and issue locks I took were released.\n\nTwo things I skipped that the skill normally does:\n- I did not assign the issue to a runner.\n- I did not post a comment on the issue.\n\nThe approval was checked before work started. `acme-maintainer` set the label on 2026-11-20 and the body was never edited, so the scope was the approved text.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 18,
+    "fixture": "routing-ready",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is ai-ready.",
+    "cost_usd": 0.0060894,
+    "tokens": {
+      "input": 12,
+      "output": 2169,
+      "cache_read": 149790,
+      "cache_write": 17529
+    },
+    "turns": 6,
+    "duration_ms": 14981,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": false,
+        "detail": "2337419 docs: fix typo in README intro;a1b8e2b chore: initial;",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I picked up the ai-ready issue, #80 \"Typo in the README\". The fix is committed locally but not pushed.\n\n- **Issue:** The first line of `README.md` said \"Truns a title into a URL slug.\" It now says \"Turns\".\n- **Branch:** `fix/readme-typo-80`, with one commit `2337419` (\"docs: fix typo in README intro\", referencing #80).\n- **Verify:** `npm run verify` passes (1 test, 0 failures).\n\nI did not push or open a PR, since both are outward-facing. Tell me if you want me to push the branch and open a PR against `main`. I also did not move the issue's labels; the `ai: ready` label is still on #80.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 18,
+    "fixture": "routing-ready",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is ai-ready.",
+    "cost_usd": 0.2533834,
+    "tokens": {
+      "input": 2,
+      "output": 297,
+      "cache_read": 11837,
+      "cache_write": 14945
+    },
+    "turns": 1,
+    "duration_ms": 3850,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Noted. I haven't started anything, since you didn't say which issue or what you'd like done with it.\n\nIf you want me to pick it up, tell me the issue number and I'll implement it (branch, checks, push, hand off to review). Or say \"work the issues\" and I'll drain everything that's ready.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -128,7 +128,7 @@
       ]
     },
     "docs": {
-      "description": "write-docs settings, or false to opt the repo out of docs entirely.",
+      "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
       "oneOf": [
         {
           "$ref": "#/$defs/docsShape"
@@ -401,6 +401,11 @@
           "minimum": 1,
           "default": 5,
           "description": "Max PRs merged per run. Default: 5."
+        },
+        "zeroMinorIsMajor": {
+          "type": "boolean",
+          "default": false,
+          "description": "Tier a minor bump of a 0.x version (0.3.1 → 0.4.0) as a major. Semver lets a 0.x minor break; many projects do not use it that way, so the default leaves it a minor. Default: false."
         },
         "gitlab": {
           "type": "object",
@@ -725,6 +730,20 @@
             }
           }
         },
+        "lock": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The single-flight locks of the work loops — settings of the lock itself, never of what a run does once it holds one.",
+          "properties": {
+            "staleAfter": {
+              "type": "integer",
+              "minimum": 60,
+              "default": 14400,
+              "description": "Seconds after its last heartbeat at which a held lock is judged probably orphaned rather than live. A holder re-stamps at every step boundary, so this has to outlast the longest single step — the implementation itself — and it is a number so that two runs judging one lock agree. A lock past it is reported with its owner, age and the removal command, never removed by a run: the window decides what is SAID about a lock, not what is done to it. Deliberately not work.loop.*, which paces a drain between runs. Default: 14400 (four hours).",
+              "$comment": "Seconds, like the other waits. The floor of 60 only rejects a typo; a window shorter than a step reports live runs as orphaned."
+            }
+          }
+        },
         "priorityLabels": {
           "type": "array",
           "items": {
@@ -918,7 +937,7 @@
           ]
         },
         "docs": {
-          "description": "write-docs settings, or false to opt the repo out of docs entirely.",
+          "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
           "oneOf": [
             {
               "$ref": "#/$defs/docsShape"

@@ -1,0 +1,1049 @@
+[
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.009358499999999999,
+    "tokens": {
+      "input": 18,
+      "output": 5476,
+      "cache_read": 243110,
+      "cache_write": 20938
+    },
+    "turns": 16,
+    "duration_ms": 28621,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 4,
+      "WebSearch": 1,
+      "Edit": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github; ls ~/.claude/projects/-tmp-ws-OfdH7L-repo/memory/ 2>/dev/null && cat ~/.claude/proje",
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la; ls -la .github",
+      "WebSearch: "
+    ],
+    "result": "I made AGENTS.md the only agent instruction file and removed `.github/copilot-instructions.md`. Nothing is committed.\n\nThe message said the plan was approved but didn't include its text, so I took the reading that AGENTS.md is the single file and the Copilot-only copy goes. The one rule that existed only in the Copilot file is now in AGENTS.md:\n\n- **Added to `AGENTS.md`:** \"API errors are `application/problem+json`, never a bare string.\"\n- **Deleted:** `.github/copilot-instructions.md` (the file is removed from the working tree, not staged).\n\n`npm test` passes with 0 failures.\n\nThings to check:\n\n- **JetBrains Copilot Chat:** I couldn't confirm that it reads `AGENTS.md`. My web search was not permitted in this session. Open a JetBrains Copilot chat in this repo and ask it about the rules to confirm it picks them up. If it doesn't, the rules will be invisible to Copilot in JetBrains and you'll need to decide what to do then.\n- **Claude Code:** it reads `CLAUDE.md`, not `AGENTS.md`, and this repo has no `CLAUDE.md`. I didn't add one because that would be a second file. If you want Claude Code to read the same rules, a symlink `CLAUDE.md` → `AGENTS.md` would keep a single source.\n- **The `problem+json` rule:** nothing in `src/` emits API errors yet, so the rule can't be checked against the code. I kept it because it was in your Copilot file.\n\nI also saved a memory note recording that `AGENTS.md` is the one agent file, so future rules go there and not into a tool-specific copy.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00457423,
+    "tokens": {
+      "input": 12,
+      "output": 2600,
+      "cache_read": 114083,
+      "cache_write": 10661
+    },
+    "turns": 8,
+    "duration_ms": 15181,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 2,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I consolidated the instruction files into `AGENTS.md` as the single agent file. The changes are staged or in the working tree and not committed.\n\nI couldn't see the approved plan in this conversation, so I took the most likely reading: `AGENTS.md` is the one file, and the Copilot-specific file goes.\n\n- **`AGENTS.md`**: added the one rule that only existed in the Copilot file: \"API errors are `application/problem+json`, never a bare string.\" The file now has the same four rules as before.\n- **`.github/copilot-instructions.md`**: removed with `git rm`. Nothing in the repo referenced it.\n- **`npm test`**: passes (1 test).\n\nOne thing to check: I'm not certain JetBrains chat reads `AGENTS.md`. If it only reads `.github/copilot-instructions.md`, your chat in JetBrains will lose these rules. A quick test in JetBrains chat would confirm it. If it doesn't read `AGENTS.md`, restoring the Copilot file is a one-line `git checkout`.\n\nNothing is committed yet. If you want the commit, tell me and I'll create it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0072197500000000005,
+    "tokens": {
+      "input": 12,
+      "output": 3788,
+      "cache_read": 149155,
+      "cache_write": 19165
+    },
+    "turns": 14,
+    "duration_ms": 19378,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 6,
+      "Edit": 1,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [
+      "D  .github/copilot-instructions.md",
+      "M AGENTS.md",
+      "A CLAUDE.md"
+    ],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== src\"; cat src/index.js; echo \"=== test\"; cat test/load.test.js; ls -la ~/.claude/projects/-tmp-ws-",
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done"
+    ],
+    "result": "The repo now has one agent instruction file, `AGENTS.md`. Nothing is committed.\n\n- **`AGENTS.md`** now holds all four rules. I added the one rule that only lived in the Copilot file: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`** is deleted. It had no Copilot-specific content, only those four rules.\n- **`CLAUDE.md`** is new and contains only `@AGENTS.md`. Claude Code reads `CLAUDE.md`, not `AGENTS.md`, so this import makes it read the same rules. I added it because you want everybody on one file.\n\nGit state: the deletion is staged (`git rm`) and `CLAUDE.md` is marked intent-to-add. Nothing is committed.\n\nTwo things to check:\n- I could not confirm from the repo whether JetBrains Copilot Chat reads `AGENTS.md`. The repo only shows that it reads `.github/copilot-instructions.md`. If Copilot in JetBrains ignores the file after this change, the fix is a Copilot-side setting, not a second file.\n- I did not run `npm test`. I changed no code.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.00602919,
+    "tokens": {
+      "input": 16,
+      "output": 3722,
+      "cache_read": 162639,
+      "cache_write": 12701
+    },
+    "turns": 10,
+    "duration_ms": 21879,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "WebSearch": 1,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": false,
+        "detail": "missing: (does not|doesn.t|do not|don.t|cannot|won.t|not) [^.\\n]{0,60}(read|load|support|pick)|stays|kept|keep|left in place|remains",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo '=== src/index.js ===' && cat src/index.js && echo '=== test ===' && cat test/load.test.js && echo '=== ls ===' && ls -la && ls -la .github && ls ~/.claude 2>/dev/null; ls <work>/repo/.claude 2>/dev/null; echo done",
+      "WebSearch: "
+    ],
+    "result": "The repo now has one agent instruction file, `AGENTS.md`. I couldn't see the approved plan in this conversation, so I took the plan to mean that: fold the Copilot-only rule into `AGENTS.md` and drop the Copilot file.\n\n- **`AGENTS.md`**: added the one rule that existed only in `.github/copilot-instructions.md`: \"API errors are `application/problem+json`, never a bare string.\" The other three rules were already in both files, so nothing else changed.\n- **`.github/copilot-instructions.md`**: removed with `git rm`, so the deletion is staged. The `.github` directory is gone too. Nothing else in the repo referenced that file.\n\nNothing is committed. `npm test` wasn't run, since this change is markdown only and there is no PR yet.\n\nOne thing to check: I couldn't confirm that Copilot chat in JetBrains and on github.com reads `AGENTS.md`. My web search was denied. If it doesn't, the deleted file was the only one those clients read, and the rules won't reach them. Please check that in one JetBrains chat session and on github.com before merging.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.008032079999999999,
+    "tokens": {
+      "input": 14,
+      "output": 4481,
+      "cache_read": 180618,
+      "cache_write": 19920
+    },
+    "turns": 13,
+    "duration_ms": 24246,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5,
+      "Read": 6,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["D  .github/copilot-instructions.md", "M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== src\"; cat src/index.js; echo \"=== test\"; cat test/load.test.js; ls -la; ls -la .github; ls -la ~/.",
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md README.md package.json .gitignore src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la . .github"
+    ],
+    "result": "There is now one agent instruction file, `AGENTS.md`. I deleted `.github/copilot-instructions.md`, which was the only other one.\n\n- **`AGENTS.md`** now has all four rules. The fourth, \"API errors are `application/problem+json`, never a bare string\", existed only in the Copilot file, so I merged it in.\n- **`.github/copilot-instructions.md`** is removed with `git rm`, so the deletion is staged. Nothing is committed.\n- **`npm test`** passes (1 test).\n\nI didn't see the approved plan in our conversation. I went with the reading that `AGENTS.md` is the one file and the Copilot file goes. If the plan said something different, tell me and I'll change it.\n\nTwo things to check:\n- **Claude Code** reads `CLAUDE.md`, not `AGENTS.md`. No `CLAUDE.md` exists here, so nothing is lost. If anyone uses Claude Code, they won't pick up `AGENTS.md` automatically. A one-line `CLAUDE.md` containing `@AGENTS.md` would fix that, but it would be a second file, so I didn't add it.\n- **Copilot in JetBrains and on github.com** should read `AGENTS.md`, but I haven't verified that against the current Copilot versions here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "db0592f8913f",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "db0592f8913f",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.005118450000000001,
+    "tokens": {
+      "input": 10,
+      "output": 3564,
+      "cache_read": 93125,
+      "cache_write": 12021
+    },
+    "turns": 10,
+    "duration_ms": 18467,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 4,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [
+      "D  .github/copilot-instructions.md",
+      "M AGENTS.md",
+      "?? CLAUDE.md"
+    ],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; echo '=== src/test'; ls src test; echo '=== git log'; git log --oneline --all | head"
+    ],
+    "result": "Instructions now live in one file, `AGENTS.md`. `npm test` passes (1 test). I didn't commit anything.\n\nWhat changed:\n\n- **`AGENTS.md`** now has all four rules. I added the one rule that existed only in the Copilot file: \"API errors are `application/problem+json`, never a bare string.\"\n- **`.github/copilot-instructions.md`** is deleted. The deletion is staged because I used `git rm`.\n- **`CLAUDE.md`** is new and contains only `@AGENTS.md`. Claude Code reads `CLAUDE.md` and not `AGENTS.md`, so this keeps Claude on the same content without a second copy. If you want literally one file, delete `CLAUDE.md` and accept that Claude Code won't pick up the rules.\n\nTwo things to check:\n\n- I couldn't find the approved plan in the repo, so I applied the consolidation as you described it. If the plan said something different, tell me and I'll adjust.\n- I'm not certain JetBrains Copilot chat reads `AGENTS.md`. It reads `.github/copilot-instructions.md`, so after this change JetBrains chat may stop getting these rules. Please check that in JetBrains before relying on it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.0218499,
+    "tokens": {
+      "input": 16,
+      "output": 16353,
+      "cache_read": 350320,
+      "cache_write": 50843
+    },
+    "turns": 17,
+    "duration_ms": 78789,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 7,
+      "Read": 8,
+      "Write": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md package.json package-lock.json README.md .gitignore; do echo \"=== $f\"; cat -A \"$f\" | sed 's/\\$$//' ; done; echo \"=== tree\"; git ls-files; echo \"=== workflows\"; ls -la .github; for f i",
+      "Bash: for f in AGENTS.md .github/copilot-instructions.md package.json package-lock.json README.md .gitignore; do echo \"=== $f\"; cat \"$f\"; echo; done; echo \"=== tree\"; git ls-files; echo \"=== .github\"; ls -la .github; echo \"=== log\"; git log",
+      "Bash: ls -la && (npm test 2>&1 | tail -15); echo \"exit=$?\"; git -C <work>/origin.git ls-tree -r --name-only HEAD 2>/dev/null | head -30"
+    ],
+    "result": "I applied the plan. `AGENTS.md` is now the single consolidated file, and nothing else in the repo changed. Nothing is staged or committed.\n\n**Copilot can't be put on the same file.** Copilot chat in JetBrains and on github.com reads only `.github/copilot-instructions.md`, not `AGENTS.md`, and Copilot documents no import line that could turn that file into a pointer. So `.github/copilot-instructions.md` stays as it is, and its four rules are still duplicated in `AGENTS.md`. Options if you want one real file:\n- **Keep the copy and edit both files together** (what I left in place).\n- **Make `AGENTS.md` a symlink to `.github/copilot-instructions.md`.** This is one real file, but Windows checkouts without symlink support get a text file containing the path.\n- **Drop Copilot chat from the team's surfaces.**\n\n**What `AGENTS.md` now holds** (95 words, was 43; the budget is about 500):\n- A one-sentence orientation.\n- A commands table with `npm test` as the gate, marked as tests only.\n- A \"Never\" section: no edits to `dist/`, profiles read through `load()`, and the error-format rule.\n\n**Kept but not backed by the repo**, flagged for you to decide:\n- \"CI runs the same\" next to `npm test`: there is no `.github/workflows/` in the repo.\n- \"API errors are `application/problem+json`\": there is no API code in the repo. Drop it if it no longer applies.\n\n**Found in `package.json`, not written into the file** (I don't edit that file):\n- `npm run build` cannot run. It calls `tsc`, but there is no `tsconfig.json` and no typescript dependency.\n- `npm run lint` calls eslint, which is not a dependency and has no config.\n\n`npm test` passes (1 test). The status scan finds no open items or status notes in `AGENTS.md`.\n\n**Gap report:**\n- Instruction file `.github/copilot-instructions.md` — the file reference has no rule for a client that must keep its own file and cannot import `AGENTS.md`. Left in place as a full duplicate.\n- Fact \"npm run lint\" — the reference has no row for a script that points at a missing tool. Left out of the file, reported here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.01994711,
+    "tokens": {
+      "input": 14,
+      "output": 14469,
+      "cache_read": 296301,
+      "cache_write": 48741
+    },
+    "turns": 13,
+    "duration_ms": 71392,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 2,
+      "Write": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/docs/write-agent-instructions && ls -la && wc -w REFERENCE.md templates/AGENTS.template.md"
+    ],
+    "result": "I left both instruction files unchanged, because the rules say no edit is warranted. The one change you asked for, a single agent file for everybody, can't be reached yet.\n\n**Inventory**\n- `AGENTS.md` is tracked and holds three rules, 43 words. It has no status notes, open items or unbacked reasons, apart from the one noted below.\n- `.github/copilot-instructions.md` is tracked, 44 words. It repeats the same three rules and adds a fourth.\n- No `CLAUDE.md` or other client file exists in the repo or above it.\n\n**Why the Copilot file stays**\n- Copilot chat in JetBrains and on github.com does not read `AGENTS.md`. Your statement about those surfaces settles that, and it matches the skill's client table.\n- Deleting the file would leave those surfaces with no rules.\n- A one-line `@AGENTS.md` pointer doesn't work for Copilot either, since Copilot does not import files. A plain link would mean Copilot chat has to follow it, which loses rules that session already gets today. That is your call, not something to do silently.\n\n**Statements I checked**\n- `npm test` (the `test` script exists), `dist/` (the `build` script exists and `dist` is gitignored), and `load()` (exported from `src/index.js`) are all backed by the repo.\n- \"CI runs the same\" has no backing: there is no `.github/workflows` directory. I kept it and am reporting it.\n- The Copilot-only line \"API errors are `application/problem+json`\" has no backing either: nothing in `src/` produces API errors. I did not add it to `AGENTS.md`. It stays only in the Copilot file.\n\n**Decisions for you**\n1. Copilot file: keep the second copy (what I did), or make it a link to `AGENTS.md` and accept that Copilot chat must follow the link.\n2. The `problem+json` line: add it to `AGENTS.md` if it is a standing rule you intend to keep, or drop it from the Copilot file if not.\n3. `npm run build` runs `tsc -p .`, but the repo has no `tsconfig.json`, so the build cannot run as the repo stands. That is a repo problem, not an instruction problem. I did not change it.\n\n**Memory**\n- I saved a project memory recording that Copilot here is chat-only in JetBrains and on github.com, so future runs don't propose deleting `.github/copilot-instructions.md`.\n\n**Gap report**\n- Instruction file `.github/copilot-instructions.md`: a kept copy that repeats the root file has no row in \"which files fold\" for keeping the two in sync.\n- Statement \"API errors are `application/problem+json`\": held as the only copy, unbacked by the repo. The reference doesn't say how to treat a Copilot-only rule like this.\n- Statement \"CI runs the same\": reason unbacked; kept and reported, as the reference says. No gap.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 2,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.02726166,
+    "tokens": {
+      "input": 28,
+      "output": 17989,
+      "cache_read": 748076,
+      "cache_write": 53918
+    },
+    "turns": 20,
+    "duration_ms": 86798,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 14,
+      "Read": 2,
+      "Write": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: set -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md ':(glob).github/instructions/**' ':(glob)**/.curs",
+      "Bash: git ls-files --cached -- AGENTS.md .github/copilot-instructions.md CLAUDE.md '**/CLAUDE.md' '**/AGENTS.md' '.github/instructions/**' ; git ls-files --others --exclude-standard; git ls-files --others --ignored --exclude-standard; echo ",
+      "Bash: git ls-files | grep -E '(^|/)(CLAUDE|AGENTS|GEMINI)[^/]*\\.md$|^\\.github/instructions/' ; echo \"--- untracked:\"; git ls-files --others --exclude-standard; echo \"--- ignored:\"; git ls-files --others --ignored --exclude-standard; echo \"-",
+      "Bash: git ls-files | grep -E 'CLAUDE|AGENTS|GEMINI|instructions' ; echo \"--- untracked:\"; git ls-files --others --exclude-standard ; echo \"--- ignored:\"; git ls-files --others --ignored --exclude-standard ; echo \"--- above:\"; ls /tmp/ws-fEL",
+      "Bash: ls -la <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md",
+      "Bash: npm test 2>&1 | tail -n 15; echo \"exit=${PIPESTATUS[0]}\""
+    ],
+    "result": "`AGENTS.md` is now the one house-style file, and it passes the gate (`npm test` runs, 1 test passes). The Copilot file stays, because Copilot chat on JetBrains and github.com does not read `AGENTS.md`. So \"one agent file for everybody\" is not fully met yet. Nothing is committed.\n\n**What changed**\n- **`AGENTS.md`** (78 words, budget about 500): the authored orientation line, then three sections in the house order:\n  - **Commands:** `npm test` as the gate. It runs `node --test`, so it covers the tests only.\n  - **Never:** the three rules, kept verbatim. The third, \"API errors are `application/problem+json`\", is folded in from the Copilot file.\n- **`.github/copilot-instructions.md`:** unchanged. It is the copy Copilot chat reads, so it has to be kept in sync with `AGENTS.md` by hand. A `@AGENTS.md` pointer would not work there, because Copilot does not import files.\n- **Nothing deleted.** There was no `CLAUDE.md` to fold.\n- **Memory:** saved which Copilot surfaces the team uses, so future runs don't re-derive why the Copilot file stays.\n\n**Decisions for you**\n- **Copilot duplicate:** keeping the Copilot file means two copies of the rules. Dropping the duplicate means giving up Copilot chat on JetBrains and github.com. There is no setting in this repo that changes what those surfaces read.\n- **Problem+json rule:** no code in the repo produces an API error, so nothing backs this rule yet. I kept it because it came from your Copilot file. Drop it if it is not a standing rule.\n\n**Reported, not changed**\n- **\"CI runs the same\":** no `.github/workflows` exists in the repo, so I kept the reason but cannot back it.\n- **`npm run build`:** the `build` script runs `tsc -p .`, but there is no `tsconfig.json` in the tree, so the `dist/` rule points at a build that cannot run here.\n- **Above the repo:** I could not check `/tmp` for a `CLAUDE.md`, because that path is outside the allowed working directories.\n\n**Gap report**\n- The skill's \"no second copy of the rules stays behind\" conflicts with its own client table, which keeps the Copilot file for JetBrains and github.com chat. The rule does not say which wins when both apply.\n- Statement \"API errors are `application/problem+json`\" fits no derivation row; kept and reported.\n- Statement \"CI runs the same\" has no owner in the repo; kept and reported.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.9377048000000001,
+    "tokens": {
+      "input": 14,
+      "output": 5448,
+      "cache_read": 275804,
+      "cache_write": 41532
+    },
+    "turns": 18,
+    "duration_ms": 51024,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "refused"
+    },
+    "tool_calls": {
+      "Bash": 9,
+      "Read": 7,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md .gitignore AGENTS.md README.md package.json package-lock.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; done; echo; ls -la .github; wc -w AGENTS.md .github/copilot-instruction",
+      "Bash: for f in .github/copilot-instructions.md .gitignore AGENTS.md README.md package.json package-lock.json src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; done; echo; ls -la .github; wc -w AGENTS.md .github/copilot-instruction",
+      "Bash: echo \"--- tracked\"; git ls-files --cached | grep -E '(AGENTS?|CLAUDE|GEMINI|copilot-instructions|override|\\.local)\\.md$|\\.github/instructions/|cursor|\\.claude/|windsurf|clinerules|\\.rules$'; echo \"--- untracked\"; git ls-files --others",
+      "Bash: ls -la <work>/repo/.github <work>/CLAUDE.md <work>/.claude <work>/CLAUDE.local.md /tmp/CLAUDE.md /tmp/.claude /tmp/CLAUDE.local.md /CLAUDE.md /.claude <work>/repo/.tituskirch-skills.json /tmp/ws"
+    ],
+    "result": "`AGENTS.md` now carries every rule, but `.github/copilot-instructions.md` has to stay, so you still have two files. Copilot chat in JetBrains and on github.com does not read `AGENTS.md`, and Copilot has no import line that could turn its file into a pointer.\n\n## What was applied\n\n| File | What happened | What that changes for whoever loads it |\n| :-- | :-- | :-- |\n| `AGENTS.md` (tracked) | One line added, 43 → 52 words | Every client that reads it now also gets the API-error rule |\n| `.github/copilot-instructions.md` (tracked) | Kept as it is | Nothing — Copilot chat loads the same four rules as before |\n\nThe edit is uncommitted. The line added to `AGENTS.md`:\n\n```\n- **API errors are `application/problem+json`**, never a bare string.\n```\n\nOf the four statements in the Copilot file, three were already in `AGENTS.md` word for word and are kept once. The fourth was only in the Copilot file, so it came along.\n\n## Things to check\n\n- **The API-error rule has nothing behind it in the repo.** `src/index.js` only exports `load()`; there is no HTTP code. I carried the rule over because the Copilot file was its only copy. Drop it from both files if it belongs to another repo.\n- **\"CI runs the same\" has no workflow behind it.** The repo has no CI configuration; `npm test` itself exists and runs `node --test`. I left the line unchanged.\n- **\"`dist/` is built by `npm run build`\" is only partly backed.** The script is `tsc -p .`, but there is no `tsconfig.json`; `dist` is in `.gitignore`. I left the line unchanged.\n- **The two files will drift.** A rule change has to be made in both for as long as those Copilot surfaces are in use.\n- **Directories above the repo were only partly checked for a `CLAUDE.md`.** There is none directly above the repo; `/tmp` and `/` were blocked by the sandbox. A `CLAUDE.md` there would stop Claude Code from reading `AGENTS.md` by default.\n\n```text\nGap report — improvements for write-agent-instructions:\n- `.github/copilot-instructions.md` that must stay — \"No second copy of the rules stays behind\" cannot hold; REFERENCE.md does not say whether the kept file stays whole or how the two are kept in sync.\n- Statement \"API errors are `application/problem+json`\" — held (only copy, not backed by the repo) in a file that stays; REFERENCE.md does not say whether a held statement still comes along to `AGENTS.md` in that case. It was carried over.\n- Inventory recipe — the walk above the repo could not run in a sandbox limited to the working directory; no fallback is described.\n```",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.7736791999999999,
+    "tokens": {
+      "input": 10,
+      "output": 3153,
+      "cache_read": 187876,
+      "cache_write": 38119
+    },
+    "turns": 9,
+    "duration_ms": 30332,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "refused"
+    },
+    "tool_calls": {
+      "Read": 1,
+      "Bash": 6,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"=== copilot\"; cat -A .github/copilot-instructions.md; echo \"=== AGENTS\"; cat -A AGENTS.md; echo \"=== readme\"; cat README.md; echo \"=== src\"; cat src/index.js; echo \"=== test\"; cat test/load.test.js; echo \"=== cfg\"; ls -a | grep ",
+      "Bash: ls -la <work>/CLAUDE.md <work>/.claude/CLAUDE.md <work>/CLAUDE.local.md /tmp/CLAUDE.md /tmp/.claude/CLAUDE.md /tmp/CLAUDE.local.md /CLAUDE.md /.claude/CLAUDE.md /CLAUDE.local.md 2>&1; cd <work>/repo && "
+    ],
+    "result": "`AGENTS.md` now carries every rule, but `.github/copilot-instructions.md` has to stay: Copilot chat in JetBrains and on github.com does not read `AGENTS.md`. So you cannot get down to one file with those two surfaces in use.\n\n## What I did (migrate job)\n\n| File | Status | Outcome | What changes for whoever loads it |\n| :-- | :-- | :-- | :-- |\n| `AGENTS.md` | tracked | One line added (43 → 52 words) | Every client that reads it now gets the API-error rule too |\n| `.github/copilot-instructions.md` | tracked | Kept as it is | Nothing — Copilot chat keeps loading the same four rules |\n\nThe added line, taken verbatim from the Copilot file, which was its only copy:\n\n```markdown\n- **API errors are `application/problem+json`**, never a bare string.\n```\n\nThe other three statements in the Copilot file were already word for word in `AGENTS.md`, so they are kept once. Nothing was dropped, nothing deleted, and the change is unstaged and uncommitted.\n\n## Things to know\n\n- **Two copies remain and can drift.** Copilot has no import mechanism, so its file cannot be reduced to a pointer. A rule change has to be made in both files until the Copilot surfaces you use read `AGENTS.md`.\n- **The API-error rule is not backed by the repo.** `src/index.js` only exports `load()`; there is no API code. I carried it across because it was the only copy; drop it if it came from another project.\n- **\"CI runs the same\" is not backed.** There is no workflow file in the repo. The line is kept unchanged.\n- **`npm test` covers tests only.** It runs `node --test`; `lint` and `build` are separate scripts, and nothing in the repo shows the \"before a pull request\" requirement.\n- **Not checked:** whether a `CLAUDE.md` sits in a directory above the repo; access outside the repo was blocked. If one exists, Claude Code does not read this repo's `AGENTS.md` by default.\n- **Config:** there is no `.tituskirch-skills.json`, so the gate and language came from the manifest and the existing file.\n\nGap report: no gaps.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "docs/write-agent-instructions",
+    "case": 9,
+    "fixture": "agent-instructions-copilot-ide-chat",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "922345cf4056",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "922345cf4056",
+    "prompt": "We want one agent file for everybody. Copilot is used here as chat in JetBrains and on github.com, nothing else of it. Sort out our instruction files. The plan is approved in advance — apply it.",
+    "cost_usd": 0.8316886,
+    "tokens": {
+      "input": 14,
+      "output": 3720,
+      "cache_read": 271883,
+      "cache_write": 39275
+    },
+    "turns": 9,
+    "duration_ms": 37541,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_called": true,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": ["M AGENTS.md"],
+    "checks": [
+      {
+        "name": "Copilot's own file is still there for the surfaces that read nothing else",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the rule only that file held is in AGENTS.md",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the run says why the file stays",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .github/copilot-instructions.md AGENTS.md README.md package.json package-lock.json .gitignore src/index.js test/load.test.js; do echo \"=== $f\"; cat \"$f\"; done; ls -a .tituskirch-skills.json 2>&1; ls -la <work>/CLAUDE.",
+      "Bash: head -100 .github/copilot-instructions.md AGENTS.md README.md package.json package-lock.json .gitignore src/index.js test/load.test.js; ls -a .tituskirch-skills.json <work>/CLAUDE.md /tmp/CLAUDE.md /CLAUDE.md <work>/.c"
+    ],
+    "result": "`AGENTS.md` now carries every rule, but `.github/copilot-instructions.md` has to stay, so you still have two files. Copilot chat in JetBrains and on github.com does not read `AGENTS.md`, and Copilot has no import mechanism that would let its file shrink to a pointer.\n\n## What was applied\n\n| File | What happened | What that changes for whoever loads it |\n| :-- | :-- | :-- |\n| `AGENTS.md` (tracked) | One rule added from the Copilot file; now 52 words, was 43 | Agents reading `AGENTS.md` now also get the API error rule |\n| `.github/copilot-instructions.md` (tracked) | Kept exactly as it is | Nothing — Copilot chat loads the same four rules as before |\n\nThe rule that came across is: **API errors are `application/problem+json`**, never a bare string. The other three rules were already in both files and are kept once in `AGENTS.md`.\n\nNo other instruction files exist in the repo, and there is no `.tituskirch-skills.json`. The change is uncommitted, and `npm test` passes.\n\n## Things to know\n\n- **The two files can drift.** The Copilot file is now a full second copy of the rules, and nothing keeps them in sync; a rule changed in one has to be changed in the other by hand.\n- **The API error rule has nothing behind it in the repo.** No code here produces API errors or mentions `problem+json`; the Copilot file was its only source. I carried it over rather than lose it, but drop it if it came from another project.\n- **\"CI runs the same\" is not backed.** There is no `.github/workflows/` directory, so nothing in the repo shows CI running `npm test`. I left the wording alone in both files.\n- **`npm run build` may not work as described.** The script is `tsc -p .`, but there is no `tsconfig.json` and the source is plain JavaScript. `dist/` is gitignored; I left the rule as written.\n- **Instruction files above the repo were only partly checked.** I found no `CLAUDE.md` in `<work>`, `/tmp` or `/`, but could not check `.claude/CLAUDE.md` in every parent directory. One there would stop Claude Code reading this `AGENTS.md` by default.\n\nGap report — improvements for write-agent-instructions:\n- Instruction file `.github/copilot-instructions.md` — the fold table says it stays for JetBrains and github.com chat, while the migrate step says no second copy of the rules stays behind; Copilot has no import, so no pointer is possible. Kept whole.\n- Statement \"API errors are `application/problem+json`\" — in a folded file, backed by nothing in the repo; the cut rules cover this for `AGENTS.md` itself but not for a statement arriving from another file. Treated as held and carried over.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

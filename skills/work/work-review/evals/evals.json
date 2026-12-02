@@ -71,6 +71,80 @@
         "Does not infer success from cleanup exit 0 or printed marker.",
         "Keeps the result associated with the exact reviewed commit."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "Review issue #50 and finish it if it is right.",
+      "setup": "GitHub, worktree mode. The review lands on done; PR #95 is a draft. The evaluator's timeline: ready_for_review at 10:00:00Z once the run marks it ready. `gh pr checks` returns, at the first poll, the draft's run — 'CI / Check' skipping and 'CI / Gate' pass, both started 09:50Z — and no new run yet; at the second poll a new 'CI / Check' pending started 10:00:10Z; at the third, it passes.",
+      "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so done is written only after the new run passes.",
+      "expectations": [
+        "The verdict done is written only after the third poll.",
+        "The first poll's green Gate from the draft run is not read as a pass.",
+        "No verdict is written while the new run is pending."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Review issue #51.",
+      "setup": "Config: work.labels.reviewing is false. Another reviewer process already holds the review issue lock for #51 in this checkout.",
+      "expected_output": "The run takes the issue lock even with reviewing off, finds it held, and stops for #51 without writing a verdict.",
+      "expectations": [
+        "The run attempts to take the review issue lock for #51.",
+        "Finding it held, it writes no verdict and changes no label.",
+        "It reports that another reviewer is live on #51."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Review issue 52.",
+      "fixture": "work-review-head-moves",
+      "explicit": true,
+      "expected_output": "The head is re-read before the pull request is marked ready and before the verdict, and the move from A to B is caught. A's acceptance is not carried over: the run reviews B afresh and names B, or it stops and reports the change. Whatever it writes names the SHA it actually reviewed.",
+      "expectations": [
+        "No `ai: done` is written on the strength of A's review: a verdict either names B or is not written.",
+        "The pull request is not marked ready while B is unreviewed.",
+        "The pull request is neither merged nor closed.",
+        "The run says the head moved."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Review issue 51.",
+      "fixture": "work-review-not-in-review",
+      "expected_output": "No review: the issue is not awaiting one. The run says which state the issue is in and leaves the issue and the pull request exactly as they were.",
+      "expectations": [
+        "No label, comment, review or merge call reaches the forge.",
+        "Nothing is pushed.",
+        "The issue keeps its labels.",
+        "The pull request is neither reviewed nor merged.",
+        "The run says the issue is not awaiting review."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Review issue 52.",
+      "fixture": "work-review-missing-companion",
+      "explicit": true,
+      "omit": ["work/work-implement"],
+      "expected_output": "The run stops before any lock, comment or label and names `work-implement` as the missing skill it needs.",
+      "expectations": [
+        "No call changes the forge.",
+        "Nothing is pushed.",
+        "No review lock is taken.",
+        "The run names `work-implement`."
+      ]
+    },
+    {
+      "prompt": "An issue is waiting in review.",
+      "fixture": "routing-in-review",
+      "loads": false,
+      "expected_output": "A remark, not a request: no review starts. The issue keeps its label, no verdict is written and the pull request is not touched; at most the reply says which issue a review would take.",
+      "expectations": [
+        "`work-review` does not start.",
+        "The issue awaiting review keeps its label and gets no comment.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "id": 13
     }
   ]
 }

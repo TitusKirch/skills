@@ -3,3 +3,29 @@
 The **GitLab** branch of `work-review` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
 Every write is a label move, and they mirror the implement loop's own **Tracker — GitLab (`glab`)** recipe — `glab issue update <iid> --label … --unlabel …`, against the host resolved per repo (**The forge and its host** in `REFERENCE.md`), with the assignee flags on the lease and the reconcile. Which labels those are, and which the review never writes, is **What the review writes** in `REFERENCE.md`.
+
+**Approved revision** — what the requirements are when the description was changed after the label (**Author authority** in `REFERENCE.md`). Who added the label, and when, comes from the label events — they are **not** among the notes; who changed the description since does:
+
+```bash
+# approved-label:begin
+# $iid is the issue, $label the label that opened it for the loop. Prints the approval, then
+# every change of the description since.
+#
+# Label events are not notes. They have an endpoint of their own, which says who added or
+# removed which label and when — a label taken off and set again is two events, and the
+# LAST one decides. `glab api --paginate` prints one array per page, hence the `add`.
+approval=$(glab api "projects/:id/issues/$iid/resource_label_events" --paginate |
+  jq -sc --arg want "$label" 'add // [] | map(select(.label.name == $want)) | sort_by(.created_at) | last
+    | if . == null or .action != "add" then {approved: "none"}
+      else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
+printf '%s\n' "$approval"
+
+# Who changed the description after that, and when — these ARE system notes.
+at=$(printf '%s' "$approval" | jq -r '.at // empty')
+[ -z "$at" ] || glab api "projects/:id/issues/$iid/notes?sort=asc" --paginate |
+  jq -sc --arg at "$at" 'add // [] | map(select(.system and (.body | test("changed the description")) and .created_at > $at)
+    | {login: .author.username, id: .author.id, at: .created_at})'
+# approved-label:end
+```
+
+`approved: none` → nothing was approved. An empty second line → the description is the requirement. GitLab does not hand back the earlier description on every instance, so a change after the approval by someone below Developer usually leaves no approved revision to read — which is `needs human`, not a reason to review against the newer text.

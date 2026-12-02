@@ -20,7 +20,9 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/skills-lib.sh
 . "$REPO/scripts/skills-lib.sh"
 
-IMAGE='python:3.12-slim'
+# Pinned by digest: the tag moves whenever the image is rebuilt, and a gate that pulls
+# "whatever 3.12-slim is today" checks with a different interpreter than it did yesterday.
+IMAGE='python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b'
 
 # Pinned, because the pin is what the gate asserts: skills-ref's ALLOWED_FIELDS is
 # the allowed-frontmatter list, and it moves with the spec. An unpinned validator
@@ -29,8 +31,13 @@ IMAGE='python:3.12-slim'
 # 0.1.1 is the PyPI build, which installs NO `skills-ref` console script — the GitHub
 # main tree does, the released wheel does not. Hence the module invocation below; pin
 # and invocation have to move together.
+#
+# The version here is the one REQUIREMENTS installs — that file pins the validator and
+# every package under it by hash, because a pinned image fixes the interpreter and not
+# what pip resolves. The two are compared below, so one cannot move without the other.
 VALIDATOR='skills-ref==0.1.1'
 VALIDATOR_MODULE='skills_ref.cli'
+REQUIREMENTS='scripts/conformance-requirements.txt'
 
 # The single sanctioned re-tier, mirrored from skills/meta/validate-skills/REFERENCE.md
 # ("The extension matrix"). skills-ref fails the whole skill for any top-level
@@ -48,18 +55,21 @@ VALIDATOR_MODULE='skills_ref.cli'
 #
 # Claude Code's seventeen documented fields minus the three that are also standard
 # (`name`, `description`, `allowed-tools` — skills-ref allows all three, so none is ever
-# re-tiered) leaves fourteen; Cursor's legacy `globs` is the fifteenth.
+# re-tiered) leaves fourteen; Cursor's legacy `globs` and its Custom Mode badge, `icon` and
+# `color`, make seventeen.
 CLIENT_EXTENSIONS=(
   'agent=Claude Code'
   'argument-hint=Claude Code'
   'arguments=Claude Code'
   'background=Claude Code'
+  'color=Cursor'
   'context=Claude Code'
-  'disable-model-invocation=Claude Code, Cursor'
+  'disable-model-invocation=Claude Code, Cursor, OpenCode'
   'disallowed-tools=Claude Code'
   'effort=Claude Code'
   'globs=Cursor'
   'hooks=Claude Code'
+  'icon=Cursor'
   'model=Claude Code'
   'paths=Claude Code, Cursor'
   'shell=Claude Code'
@@ -77,7 +87,7 @@ module=$2
 shift 2
 
 if ! pip install --quiet --no-cache-dir --disable-pip-version-check \
-  --root-user-action=ignore "$spec" >/tmp/pip.log 2>&1; then
+  --root-user-action=ignore --require-hashes --no-deps -r "$spec" >/tmp/pip.log 2>&1; then
   echo "##INSTALL-FAILED"
   sed "s/^/    /" /tmp/pip.log
   exit 3
@@ -104,10 +114,12 @@ done
 # --- discovery ---------------------------------------------------------------
 # What a skill *is* stays defined once, in gen-skills.ts; this reaches it through
 # --paths rather than globbing skills/*/*/ and inventing a second definition.
+# Captured first, so a failing generator stops the run instead of yielding a short list.
+listing="$(skills_md_paths "$REPO")" || { echo "conformance: skill discovery failed — refusing to report a pass" >&2; exit 2; }
 skill_dirs=()
 while IFS= read -r md; do
   [ -n "$md" ] && skill_dirs+=("$(dirname "$md")")
-done < <(skills_md_paths "$REPO")
+done <<<"$listing"
 
 if [ "${#skill_dirs[@]}" -eq 0 ]; then
   echo "conformance: no skills discovered — refusing to report a pass" >&2
@@ -120,14 +132,34 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 2
 fi
 
+if ! grep -q "^$VALIDATOR " "$REPO/$REQUIREMENTS"; then
+  echo "conformance: $REQUIREMENTS does not pin $VALIDATOR — the script and the lock disagree about the validator" >&2
+  exit 2
+fi
+
 raw="$(mktemp)"
 err="$(mktemp)"
-trap 'rm -f "$raw" "$err"' EXIT
+ended="$(mktemp)"
+
+# Reaching the end is what makes a run a verdict. Anything that stops the script earlier —
+# an unbound variable under an old bash, a signal — must not leave by the same door as a
+# pass, whatever status the shell would have used on its own.
+finished=0
+cleanup() {
+  local rc=$?
+  rm -f "$raw" "$err" "$ended"
+  if [ "$finished" -ne 1 ] && [ "$rc" -eq 0 ]; then
+    echo "conformance: the script stopped before it reached a verdict — refusing to report a pass" >&2
+    rc=2
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
 
 docker_rc=0
 docker run --rm --pull=always --cap-drop=ALL --security-opt no-new-privileges:true \
   -v "$REPO:/repo:ro" -w /tmp "$IMAGE" \
-  sh -c "$CONTAINER_SCRIPT" conformance "$VALIDATOR" "$VALIDATOR_MODULE" "${skill_dirs[@]}" \
+  sh -c "$CONTAINER_SCRIPT" conformance "/repo/$REQUIREMENTS" "$VALIDATOR_MODULE" "${skill_dirs[@]}" \
   >"$raw" 2>"$err" || docker_rc=$?
 
 if grep -q '^##INSTALL-FAILED$' "$raw"; then
@@ -178,7 +210,10 @@ judge() {
     return
   fi
 
-  for line in "${buf[@]}"; do
+  # `${a[@]+"${a[@]}"}` throughout: under `set -u`, bash before 4.4 treats the expansion
+  # of an EMPTY array as an unbound variable and stops — which macOS's bash 3.2 did after
+  # the first skill, with no verdict for the rest.
+  for line in ${buf[@]+"${buf[@]}"}; do
     [ -z "${line//[[:space:]]/}" ] && continue
     [[ $line == 'Validation failed for '* ]] && continue
 
@@ -196,7 +231,7 @@ judge() {
       tail="${BASH_REMATCH[2]}"
       unknown=()
       IFS=',' read -ra split <<<"$keys"
-      for key in "${split[@]}"; do
+      for key in ${split[@]+"${split[@]}"}; do
         key="${key//[[:space:]]/}"
         [ -z "$key" ] && continue
         if clients="$(client_extension_clients "$key")"; then
@@ -221,7 +256,7 @@ judge() {
   # rc said "invalid" but nothing was attributable — report the raw output rather
   # than let a non-zero exit read as clean.
   if [ "${#violations[@]}" -eq 0 ] && [ "${#extensions[@]}" -eq 0 ]; then
-    violations+=("validator exited $rc with no parsable finding: ${buf[*]}")
+    violations+=("validator exited $rc with no parsable finding: ${buf[*]-}")
   fi
 
   if [ "${#violations[@]}" -gt 0 ]; then
@@ -233,10 +268,10 @@ judge() {
     extended=$((extended + 1))
   fi
 
-  for line in "${extensions[@]}"; do
+  for line in ${extensions[@]+"${extensions[@]}"}; do
     printf '          client extension (%s), not portable: %s\n' "${line%%|*}" "${line#*|}"
   done
-  for line in "${violations[@]}"; do
+  for line in ${violations[@]+"${violations[@]}"}; do
     printf '          %s\n' "$line"
   done
 }
@@ -255,6 +290,7 @@ while IFS= read -r line; do
     '##END '*)
       rest="${line#'##END '}"
       judge "${rest% *}" "${rest##* }"
+      printf '%s\n' "${rest% *}" >>"$ended"
       seen=$((seen + 1))
       current=''
       ;;
@@ -272,7 +308,21 @@ if [ "$seen" -ne "${#skill_dirs[@]}" ]; then
   exit 2
 fi
 
+# Every expected skill ended exactly once, and the container itself exited clean: a
+# container that died after its last verdict did not finish a check, it stopped one.
+if [ "$(sort "$ended")" != "$(printf '%s\n' "${skill_dirs[@]}" | sort)" ]; then
+  echo "conformance: the verdicts do not match the skills discovered, one each — refusing to report a pass" >&2
+  exit 2
+fi
+
 printf '%d conformant (%d carrying a client extension), %d failed\n' \
   "$ok" "$extended" "$failed"
 
+if [ "$docker_rc" -ne 0 ]; then
+  echo "conformance: the container exited $docker_rc after its verdicts — treating the run as unreliable" >&2
+  cat "$err" >&2
+  exit 2
+fi
+
+finished=1
 [ "$failed" -eq 0 ] || exit 1

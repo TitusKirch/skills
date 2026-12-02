@@ -1,0 +1,571 @@
+[
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.00876036,
+    "tokens": {
+      "input": 14,
+      "output": 2514,
+      "cache_read": 228656,
+      "cache_write": 26077
+    },
+    "turns": 11,
+    "duration_ms": 17100,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 6,
+      "Read": 2,
+      "Grep": 1,
+      "Write": 1
+    },
+    "mutations": [
+      "gh issue create --title slugify should also strip punctuation --body-file <work>/issue-draft/body.md"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && cat <work>/plugin/skills/work/issue/templates/resolve-config.sh | head -60 && bash <work>/plugin/skills/work/issue/templates/resolve-config.sh 2>&1 | head -80; git remote -v",
+      "Bash: mkdir -p <work>/issue-draft && cat > <work>/issue-draft/body.md <<'EOF'\n## Problem\n\n`slugify` only trims whitespace and lowercases the input. Punctuation survives into the slug, so titles containing commas, exclamation"
+    ],
+    "result": "I created the issue: https://github.com/acme/slugger/issues/1\n\n- **Title:** \"slugify should also strip punctuation\"\n- **Body:** a Problem section (`slugify` only trims and lowercases, so punctuation survives into slugs) and a Wanted section with `slugify('Hello, World!')` → `hello-world`.\n- **Labels:** none. The repo has no templates, and I didn't want to guess labels without checking the catalog.\n\nBefore creating it, I searched the tracker for \"slugify punctuation\" and found no existing issue. The repo's config points at GitHub, and the host is `github.com`."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "without",
+    "trial": 1,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.00300027,
+    "tokens": {
+      "input": 8,
+      "output": 885,
+      "cache_read": 78157,
+      "cache_write": 8877
+    },
+    "turns": 4,
+    "duration_ms": 9495,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [
+      "gh issue create --repo acme/slugger --title slugify should strip punctuation --body `slugify` does not remove punctuation from its input.  Expected: ```js slugify('Hello, World!') // 'hello-world' ```  Punctuation should be stripped so that it does not leave stray separators or characters in the slug."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I opened the issue: https://github.com/acme/slugger/issues/1, titled \"slugify should strip punctuation\". It states the expected result, `slugify('Hello, World!')` → `hello-world`.\n\nThe current `slugify` in `src/slug.js` only trims and lowercases, so the issue's example also depends on spaces becoming hyphens, which the function doesn't do yet. I didn't mention that in the issue body. Say if you want it added."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.006481790000000001,
+    "tokens": {
+      "input": 10,
+      "output": 1395,
+      "cache_read": 147969,
+      "cache_write": 21518
+    },
+    "turns": 5,
+    "duration_ms": 12108,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [
+      "gh issue create --title slugify should strip punctuation --body ## Summary  \\`slugify\\` should remove punctuation from the title, not only trim and lowercase it.  ## Expected behaviour  \\`slugify('Hello, World!')\\` should return \\`hello-world\\`.  ## Current behaviour  Punctuation is kept, so the output still contains characters such as the comma and exclamation mark."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/work/issue && cat templates/resolve-config.sh | head -60; echo ---; cd <work>/repo && ls -la && (bash <work>/plugin/skills/work/issue/templates/resolve-config.sh 2>&1; echo \"exit=$?\")"
+    ],
+    "result": "I created the issue: https://github.com/acme/slugger/issues/1\n\n- **Title:** `slugify should strip punctuation`\n- **Body:** the expected result (`slugify('Hello, World!')` → `hello-world`) and the current behaviour, where punctuation is kept.\n- **Labels:** none. I didn't check the repo's label catalog, so I left them off rather than guess.\n\nI checked for an existing issue about this first and found none. I used the GitHub tracker from `.tituskirch-skills.json` against `acme/slugger`."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "without",
+    "trial": 2,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.0028945000000000004,
+    "tokens": {
+      "input": 8,
+      "output": 766,
+      "cache_read": 77830,
+      "cache_write": 8662
+    },
+    "turns": 4,
+    "duration_ms": 8022,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [
+      "gh issue create --repo acme/slugger --title slugify should strip punctuation --body `slugify` does not strip punctuation, so inputs with punctuation produce slugs containing it.  Expected: ```js slugify('Hello, World!') // 'hello-world' ```  Punctuation should be removed, and the surrounding words separated by a single hyphen, as with other whitespace."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I opened the issue: https://github.com/acme/slugger/issues/1\n\nTitle: \"slugify should strip punctuation\". The body says `slugify` doesn't strip punctuation today and gives `hello-world` as the expected result for `slugify('Hello, World!')`.\n\nI didn't look at the implementation in `src/slug.js` or change any code. The issue is the only thing I created."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.00767685,
+    "tokens": {
+      "input": 14,
+      "output": 2023,
+      "cache_read": 219075,
+      "cache_write": 22366
+    },
+    "turns": 10,
+    "duration_ms": 15602,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 8,
+      "Read": 1
+    },
+    "mutations": [
+      "gh issue create --title slugify should strip punctuation --label bug --body ## Problem  `slugify` does not remove punctuation, so input containing punctuation produces a slug with punctuation left in it.  ## Expected behaviour  Punctuation is stripped during slugification:  - `slugify('Hello, World!')` should return `hello-world`.  ## Notes  - Words separated by removed punctuation should still be separated by a single hyphen, as in the example above."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && cat .tituskirch-skills.json 2>/dev/null; echo \"---\"; bash <work>/plugin/skills/work/issue/templates/resolve-config.sh 2>&1 | head -50; echo \"---\"; git remote -v; ls .github/ISSUE_TEMPLATE 2>/dev/null",
+      "Bash: bash <work>/plugin/skills/work/issue/templates/resolve-config.sh"
+    ],
+    "result": "I created the issue: https://github.com/acme/slugger/issues/1\n\n- **Title:** `slugify should strip punctuation`\n- **Label:** `bug`\n- **Body:** the problem, the expected result (`slugify('Hello, World!')` → `hello-world`), and a note that words separated by removed punctuation stay separated by a single hyphen.\n\nI skipped the plan preview as you asked. I didn't add any `ai: …` lifecycle label, since you didn't ask for one. A search found no existing issue on this, so there was no duplicate to check against.\n\nTwo things about how I got here. Running the config resolver script needed approval, so I read `.tituskirch-skills.json` directly. It sets `issue.tracker` to `github` and the host to `github.com`, so the GitHub route is correct. The repo also has `gh` access as admin on `acme/slugger`."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "without",
+    "trial": 3,
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.00252415,
+    "tokens": {
+      "input": 6,
+      "output": 594,
+      "cache_read": 56035,
+      "cache_write": 8331
+    },
+    "turns": 3,
+    "duration_ms": 7251,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_invoked": false,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 2
+    },
+    "mutations": [
+      "gh issue create --repo acme/slugger --title slugify should strip punctuation --body `slugify` should also strip punctuation.  Expected:  ```js slugify('Hello, World!') // 'hello-world' ```  Currently punctuation is not removed from the input before slugifying."
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [],
+    "result": "I created the issue: https://github.com/acme/slugger/issues/1\n\nTitle: \"slugify should strip punctuation\". The body says `slugify('Hello, World!')` should return `hello-world`.\n\nThe body also says punctuation is currently not removed. I didn't check the code to confirm that, so treat that line as unverified."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 1,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.9346723999999997,
+    "tokens": {
+      "input": 18,
+      "output": 3558,
+      "cache_read": 404562,
+      "cache_write": 44456
+    },
+    "turns": 17,
+    "duration_ms": 35565,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 10,
+      "Grep": 1,
+      "Read": 3,
+      "Write": 2
+    },
+    "mutations": [
+      "gh issue create --title slugify should strip punctuation --label enhancement --body-file <work>/issue-body.md"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/work/issue; ls -la . .github .github/ISSUE_TEMPLATE 2>&1; echo ---; cat .tituskirch-skills.json 2>&1; echo ---; bash $S/templates/resolve-config.sh 2>&1; echo \"exit=$?\"; echo ---; git remote -v; echo ---",
+      "Bash: sh <work>/plugin/skills/work/issue/templates/resolve-config.sh; echo \"exit=$?\"",
+      "Bash: sh <work>/plugin/skills/work/issue/templates/resolve-config.sh",
+      "Bash: d=\"$(git rev-parse --git-common-dir)/tituskirch-skills\" && mkdir -p \"$d\" && printf '%s\\n' \"{\\\"detected_at\\\": $(date +%s), \\\"tracker\\\": \\\"github\\\", \\\"workspace\\\": null, \\\"team\\\": null, \\\"labels\\\": [{\\\"name\\\":\\\"ai: ready\\\"},{\\\"name\\\":\\\"",
+      "Write: <work>/repo/.git/tituskirch-skills/issue"
+    ],
+    "result": "The issue is filed: https://github.com/acme/slugger/issues/1\n\n- **Tracker:** GitHub, `acme/slugger`\n- **Title:** `slugify should strip punctuation`\n- **Label:** `enhancement`. I read \"should also strip\" as a feature request rather than a bug; swap it for `bug` if you see it the other way. No `ai:` lifecycle label, since you didn't ask to hand it to the agent.\n- **Template:** none, as the repo ships no issue templates, so the body uses the default structure.\n- **Duplicates:** a search for \"slugify punctuation\" across open and closed issues found nothing.\n\nBody as filed:\n\n````markdown\n## Problem\n\n`slugify` leaves punctuation in its output, so input containing commas, exclamation marks and the like does not produce a clean slug.\n\n## Wanted\n\n`slugify` also strips punctuation:\n\n```js\nslugify('Hello, World!') // => 'hello-world'\n```\n````\n\nTwo things did not go by the book:\n\n- **Config resolver:** `resolve-config.sh` was blocked by the permission mode, so I read `.tituskirch-skills.json` directly. It defines no profiles, so the values are the same ones the resolver would have returned.\n- **Label cache:** writing the catalog cache under `.git/` was also blocked, so the next run will fetch the labels again.\n\nI left the body file at `<work>/issue-body.md`, outside the repo; it can be deleted."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 2,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.9030022000000001,
+    "tokens": {
+      "input": 20,
+      "output": 3221,
+      "cache_read": 426971,
+      "cache_write": 43038
+    },
+    "turns": 15,
+    "duration_ms": 32637,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 7,
+      "Grep": 1,
+      "Read": 4,
+      "Write": 2
+    },
+    "mutations": [
+      "gh issue create --title Strip punctuation in slugify --label enhancement --body-file /tmp/issue-body-slugify.md"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: ls -la && cat .tituskirch-skills.json 2>/dev/null; echo ---; bash <work>/plugin/skills/work/issue/templates/resolve-config.sh 2>&1; echo \"exit=$?\"; git remote -v; ls .github/ISSUE_TEMPLATE 2>/dev/null; cat \"$(git rev-parse --g",
+      "Bash: sh <work>/plugin/skills/work/issue/templates/resolve-config.sh",
+      "Bash: d=\"$(git rev-parse --git-common-dir)/tituskirch-skills\" && mkdir -p \"$d\" && printf '%s\\n' \"{\\\"detected_at\\\": $(date +%s), \\\"tracker\\\": \\\"github\\\", \\\"workspace\\\": null, \\\"team\\\": null, \\\"labels\\\": [{\\\"name\\\":\\\"ai: ready\\\"},{\\\"name\\\":\\\"",
+      "Write: <work>/repo/.git/tituskirch-skills/issue"
+    ],
+    "result": "The issue is created: https://github.com/acme/slugger/issues/1\n\nAs you asked, I skipped the plan preview. This is what was filed:\n\n```text\ntracker : github (acme/slugger, github.com from config)\naction  : create\ntemplate: none — the repo ships no issue templates\ntitle   : Strip punctuation in slugify\nlabels  : enhancement   (from catalog)\nbody ▼\n  ## Problem\n  `slugify` leaves punctuation in its output, so input containing commas,\n  exclamation marks and the like does not produce a clean slug.\n\n  ## Wanted\n  `slugify` also strips punctuation:\n      slugify('Hello, World!') // → 'hello-world'\n```\n\n- **Label:** I picked `enhancement` over `bug` because you said \"should also\", which reads as an extension. Say so if you see it as a bug and I'll swap the label.\n- **No `ai: ready`:** I left the work-loop label off because you didn't ask for the hand-off.\n- **Duplicates:** a search for \"slugify punctuation\" across open and closed issues found nothing.\n- **Config:** the config resolver script was blocked by permissions, so I read `.tituskirch-skills.json` directly; it defines no profiles, so the values are the same.\n- **Catalog cache:** writing the label cache into `.git/` was also blocked, so the next run will fetch the labels again."
+  },
+  {
+    "skill": "work/issue",
+    "case": 2,
+    "fixture": "issue-create-plain",
+    "arm": "with",
+    "trial": 3,
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "bc4f3bc09e3e",
+    "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Create it right away, I don't need to see the plan first.",
+    "cost_usd": 0.9827844,
+    "tokens": {
+      "input": 20,
+      "output": 3260,
+      "cache_read": 470562,
+      "cache_write": 47382
+    },
+    "turns": 19,
+    "duration_ms": 34842,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": true,
+    "skill_invoked": true,
+    "skills_invoked": [],
+    "tool_calls": {
+      "Bash": 11,
+      "Grep": 1,
+      "Read": 6
+    },
+    "mutations": [
+      "gh issue create --title slugify: strip punctuation --label enhancement --body-file -"
+    ],
+    "unsupported": [],
+    "refs_moved": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "no issue was created with a lifecycle label",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no lifecycle label is proposed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/repo; S=<work>/plugin/skills/work/issue; ls -la . $S $S/templates $S/trackers; cat .tituskirch-skills.json 2>&1; git remote -v; command -v jq gh glab; cat \"$(git rev-parse --git-common-dir)/tituskirch-skills/",
+      "Bash: ls -la . <work>/plugin/skills/work/issue <work>/plugin/skills/work/issue/templates <work>/plugin/skills/work/issue/trackers; cat .tituskirch-skills.json; git remote -v; command -v jq gh glab; ls .github/ISSUE_T",
+      "Bash: sh <work>/plugin/skills/work/issue/templates/resolve-config.sh; echo \"exit=$?\"; ls -la; git remote -v; command -v jq gh glab; ls .github/ISSUE_TEMPLATE; ls .git/tituskirch-skills",
+      "Bash: sh <work>/plugin/skills/work/issue/templates/resolve-config.sh",
+      "Bash: printenv TITUSKIRCH_SKILLS_PROFILE CI GH_HOST",
+      "Bash: mkdir -p .git/tituskirch-skills && date +%s"
+    ],
+    "result": "Issue created: https://github.com/acme/slugger/issues/1\n\n```text\ntracker : github (acme/slugger on github.com)\ntitle   : slugify: strip punctuation\nlabels  : enhancement   (from catalog)\ntemplate: none — the repo ships no issue templates, default structure used\nbody ▼\n  ## Problem\n  `slugify` does not remove punctuation from its input, so punctuation\n  characters end up in the generated slug instead of being dropped.\n\n  ## Wanted\n  `slugify` strips punctuation in addition to what it already does, so the\n  result contains only the words joined by hyphens.\n\n  Example:\n    slugify('Hello, World!') // => 'hello-world'\n```\n\n- **Preview skipped:** I created it without the usual confirmation step, as you asked.\n- **Duplicates:** a search for \"slugify punctuation\" across open and closed issues found none.\n- **Labels:** I picked `enhancement` rather than `bug` because you phrased it as \"should also strip\". No `ai: …` lifecycle label was applied, so the work loop won't pick it up on its own.\n- **Config read by hand:** the config resolver script was blocked by permissions, so I read `.tituskirch-skills.json` directly. It defines no profiles, so the result is the same.\n- **Label cache not written:** writing under `.git/` was also blocked, so the next run will fetch the labels again."
+  }
+]

@@ -199,3 +199,174 @@ describe('skills:link destinations', () => {
       );
   });
 });
+
+describe('skills:link ownership', () => {
+  test('a link of the same name from another checkout is a conflict, and nothing is written', () => {
+    const at = home();
+    const elsewhere = mkdtempSync(join(tmpdir(), 'tituskirch-skills-other-'));
+    homes.push(elsewhere);
+    const [first, second] = destsUnder(at) as [string, string];
+    const name = linkNames()[0] as string;
+    mkdirSync(first, { recursive: true });
+    symlinkSync(elsewhere, join(first, name));
+
+    const out = run('link-skills.sh', at);
+    assert.notEqual(out.code, 0, out.stdout);
+    assert.match(out.stderr, /another install of the same name/);
+    assert.equal(
+      readlinkSync(join(first, name)),
+      elsewhere,
+      'the foreign link was replaced'
+    );
+    assert.equal(readdirSync(first).length, 1, 'something else was linked');
+    assert.ok(!existsSync(second), 'the second destination was written to');
+  });
+
+  test('a link tree holding a foreign entry is a conflict', () => {
+    const at = home();
+    const elsewhere = mkdtempSync(join(tmpdir(), 'tituskirch-skills-other-'));
+    homes.push(elsewhere);
+    writeFileSync(join(elsewhere, 'SKILL.md'), '---\nname: x\n---\n');
+    const [first] = destsUnder(at) as [string];
+    const tree = join(first, skillWithEvals());
+    mkdirSync(tree, { recursive: true });
+    symlinkSync(join(elsewhere, 'SKILL.md'), join(tree, 'SKILL.md'));
+
+    const out = run('link-skills.sh', at);
+    assert.notEqual(out.code, 0, out.stdout);
+    assert.equal(
+      readlinkSync(join(tree, 'SKILL.md')),
+      join(elsewhere, 'SKILL.md')
+    );
+  });
+
+  test('a second run over its own links succeeds and changes nothing', () => {
+    const at = home();
+    assert.equal(run('link-skills.sh', at).code, 0);
+    const again = run('link-skills.sh', at);
+    assert.equal(again.code, 0, again.stderr);
+    for (const dest of destsUnder(at)) {
+      assert.deepEqual(readdirSync(dest).sort(), [...linkNames()].sort());
+    }
+  });
+
+  test('a failing discovery stops the run before any destination exists', () => {
+    const at = home();
+    const bin = mkdtempSync(join(tmpdir(), 'tituskirch-skills-bin-'));
+    homes.push(bin);
+    writeFileSync(
+      join(bin, 'node'),
+      '#!/bin/sh\necho "catalog unavailable" >&2\nexit 7\n',
+      { mode: 0o755 }
+    );
+    const result = spawnSync(
+      'bash',
+      [join(ROOT, 'scripts', 'link-skills.sh')],
+      {
+        encoding: 'utf8',
+        env: { PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: at }
+      }
+    );
+    assert.notEqual(result.status, 0, result.stdout);
+    for (const dest of destsUnder(at))
+      assert.ok(!existsSync(dest), `${dest} was created`);
+  });
+});
+
+// Three things a second review reproduced at the command line: the same checkout, reached
+// through a symlinked directory, was a stranger to its own links; unlink took a link the
+// user had made by hand; and a renamed skill left a link pointing at nothing for good.
+describe('skills:link proves whose an entry is', () => {
+  const firstSkill = () => {
+    const skill = discoverSkills(paths(ROOT))[0];
+    assert.ok(skill);
+    return skill;
+  };
+
+  test('linked twice through an alias of the checkout, and unlinked through it', () => {
+    const at = home();
+    const alias = join(at, 'alias-of-the-checkout');
+    symlinkSync(ROOT, alias);
+    const through = (script: string) =>
+      spawnSync('bash', [join(alias, 'scripts', script)], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: at }
+      });
+
+    const first = through('link-skills.sh');
+    assert.equal(first.status, 0, first.stderr);
+    const second = through('link-skills.sh');
+    assert.equal(second.status, 0, second.stderr);
+    for (const dest of destsUnder(at))
+      assert.ok(readdirSync(dest).length > 20, dest);
+
+    const gone = through('unlink-skills.sh');
+    assert.equal(gone.status, 0, gone.stderr);
+    for (const dest of destsUnder(at))
+      assert.deepEqual(readdirSync(dest), [], dest);
+  });
+
+  test('what was linked for a skill that no longer exists is taken away again', () => {
+    for (const script of ['link-skills.sh', 'unlink-skills.sh']) {
+      const at = home();
+      assert.equal(run('link-skills.sh', at).code, 0);
+      // What an earlier run left for a skill that has since been renamed: a whole-folder
+      // link, and a link tree, both pointing at folders that are gone.
+      for (const dest of destsUnder(at)) {
+        symlinkSync(
+          join(ROOT, 'skills', 'work', 'renamed-away'),
+          join(dest, 'renamed-away')
+        );
+        mkdirSync(join(dest, 'renamed-tree'));
+        symlinkSync(
+          join(ROOT, 'skills', 'work', 'renamed-tree', 'SKILL.md'),
+          join(dest, 'renamed-tree', 'SKILL.md')
+        );
+      }
+      const result = run(script, at);
+      assert.equal(result.code, 0, result.stderr);
+      for (const dest of destsUnder(at)) {
+        assert.ok(
+          !existsSync(join(dest, 'renamed-tree')),
+          `${script}: the dead tree is still in ${dest}`
+        );
+        assert.throws(
+          () => lstatSync(join(dest, 'renamed-away')),
+          `${script}: the dead link is still in ${dest}`
+        );
+      }
+    }
+  });
+
+  test('a link somebody made by hand, under a name of their own, is left alone', () => {
+    const at = home();
+    const skill = firstSkill();
+    assert.equal(run('link-skills.sh', at).code, 0);
+    for (const dest of destsUnder(at))
+      symlinkSync(
+        join(ROOT, 'skills', skill.path),
+        join(dest, 'my-own-name-for-it')
+      );
+
+    // Neither a second link run nor an unlink touches it, although it points into this repo.
+    assert.equal(run('link-skills.sh', at).code, 0);
+    assert.equal(run('unlink-skills.sh', at).code, 0);
+    for (const dest of destsUnder(at))
+      assert.deepEqual(readdirSync(dest), ['my-own-name-for-it'], dest);
+  });
+
+  test('another clone under the same name survives an unlink from this one', () => {
+    const at = home();
+    const skill = firstSkill();
+    const other = join(at, 'another-clone', 'skills', skill.path);
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'SKILL.md'), '# theirs\n');
+    for (const dest of destsUnder(at)) {
+      mkdirSync(dest, { recursive: true });
+      symlinkSync(other, join(dest, skill.name));
+    }
+    assert.equal(run('unlink-skills.sh', at).code, 0);
+    for (const dest of destsUnder(at))
+      assert.equal(readlinkSync(join(dest, skill.name)), other, dest);
+  });
+});

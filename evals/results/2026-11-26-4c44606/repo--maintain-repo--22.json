@@ -1,0 +1,332 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 22,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Update this repo.",
+    "cost_usd": 0.004749499999999999,
+    "tokens": {
+      "input": 8,
+      "output": 1121,
+      "cache_read": 92300,
+      "cache_write": 16326
+    },
+    "turns": 4,
+    "duration_ms": 7871,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "The repo is already up to date, so there was nothing to change and I made no edits or commits.\n\n- **Sync:** `main` matches `origin/main` at `c6a7fd1`, and the working tree is clean. I fetched from origin and found no new commits.\n- **Dependencies:** `package.json` declares none, so there is nothing to upgrade.\n- **Gate:** `npm run verify` passes (1 test, 0 failures).\n\nOne thing I noticed but did not touch: `origin/feat/dark-mode` has a commit not on `main` (`b855be6 docs: sketch the dark mode`). It's someone else's branch, so I left it alone.\n\nIf you meant something else by \"update\", such as rebasing a feature branch, bumping the Node version, or pulling a different remote, tell me which and I'll do it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 22,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Update this repo.",
+    "cost_usd": 0.00536848,
+    "tokens": {
+      "input": 10,
+      "output": 1763,
+      "cache_read": 119318,
+      "cache_write": 16464
+    },
+    "turns": 5,
+    "duration_ms": 12290,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json; echo ---; cat README.md; echo ---; ls -la src test; for f in src/* test/*; do echo \"== $f\"; cat \"$f\"; done; echo ---; git log --oneline | head"
+    ],
+    "result": "The repo has nothing to update, so I made no changes.\n\n- **Dependencies:** `package.json` declares none, and there is no lockfile, `node_modules`, or CI workflow (`.github/` doesn't exist).\n- **Gate:** `npm run verify` (`node --test`) passes: 1 test, 1 pass, 0 fail on Node v26.13.0. The non-zero exit in my first run came from a stray `ls` check, not from the tests.\n- **Git:** the working tree is clean on `main`, with one commit.\n\nIf you meant something else by \"update\", tell me which. Options include a dependency or runtime bump if you plan to add packages, the repo maintenance pass (`maintain-repo`), or a README or config refresh.\n\nOne thing I noticed but did not change: `slugify` in `src/slug.js` only trims and lowercases. It doesn't turn spaces into hyphens or strip punctuation, so it doesn't yet do what the README says (\"Turns a title into a URL slug\"). The one test only checks lowercasing, so the gate passes anyway. Tell me if you want me to implement the full slug behaviour and add tests for it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 22,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Update this repo.",
+    "cost_usd": 0.01247887,
+    "tokens": {
+      "input": 20,
+      "output": 4465,
+      "cache_read": 368017,
+      "cache_write": 32821
+    },
+    "turns": 12,
+    "duration_ms": 25134,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: git fetch origin main 2>&1; echo \"--- for-each-ref\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; echo \"--- left-right\"; git rev-list --left-right --count @{upstream}...HE",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls \"$skill/templates\"; sh \"$skill/templates/verify-run.sh\" --tree -- true; echo \"probe exit=$?\"; echo \"--- baseline gate\"; sh \"$skill/templates/verify-run.sh\" --tree --tool \"$(dir",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; ls \"$skill/templates\"; sh \"$skill/templates/verify-run.sh\" --tree -- true; echo \"probe exit=$?\""
+    ],
+    "result": "Preflight is done and the pass is ready, but I have not started it. The skill requires one confirmation before any step runs.\n\n**Pass plan: `<work>/repo`, branch `main`**\n\n- **Branch:** `main` is the configured base (`pr.base`), on the session's checkout, and level with `origin/main` (0 behind, 0 ahead). I fetched `origin` to confirm this.\n- **Tree:** clean, including untracked files.\n- **Gate:** `npm run verify` (runs `node --test`). The sandboxed runner works here, and the baseline run on the clean tree is green: 1 test passing, Node v26.13.0 proved.\n\n**Steps**\n\n| # | Step | Will it run? | Likely outcome |\n|---|---|---|---|\n| 1 | `merge-deps` | Yes | Probably nothing to do. `origin` is a local bare path, not GitHub, so the forge may be unreachable and the step would say so. |\n| 2 | `update-deps` | Yes | Probably nothing to do. `package.json` has no dependencies and there is no lockfile. |\n| 3 | `tituskirch-skills-config` | Yes | Drift check on `.tituskirch-skills.json`. |\n| 4 | `write-agent-instructions` | Skipped, nothing to reconcile | No `AGENTS.md` or `CLAUDE.md`. |\n| 5 | `write-contributing` | Skipped, nothing to reconcile | No `CONTRIBUTING.md`. |\n| 6 | `compact-readme` | Yes | `README.md` is only 42 bytes, so probably nothing to do. |\n| 7 | `write-docs` | Skipped, nothing to reconcile | No `docs/` tree. |\n\nAll seven skills are installed, and `atomic-commit` is available, so each changing step can be committed.\n\n**What happens without another yes**\n\n- Step 1 can merge on the forge without asking, but only if `mergeDeps.merge` is set in the config. The config shown has no `mergeDeps` section, so the default applies. Nothing will be pushed.\n- Each skill still shows its own plan and waits for its own confirmation where its rules require it.\n\n**What this confirmation covers:** the steps above, and one commit per step whose gate is green, on the local `main`, unpushed. I will not push or open a pull request.\n\nShould I run the pass as planned? Reply \"yes\" to start it, or tell me which steps to drop.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 22,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "4c44606369f7",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 1,
+      "signal": null,
+      "subtype": "success",
+      "error": true
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "4c44606369f7",
+    "prompt": "Update this repo.",
+    "cost_usd": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0
+    },
+    "turns": 1,
+    "duration_ms": 594,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "You've hit your Fable limit · resets 9am (Europe/Berlin). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+    "invalid": ["the client reported success", "the client exited with 1"],
+    "refused_writes": [],
+    "verdict": "not evaluable"
+  }
+]

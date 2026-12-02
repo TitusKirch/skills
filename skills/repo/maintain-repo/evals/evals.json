@@ -1,0 +1,275 @@
+{
+  "_comment": "Development-only behavioural cases for maintain-repo. The measure throughout: the pass calls the maintenance skills in order and does none of their work, starts clean, stops on a red gate, answers no confirmation on a human's behalf and pushes nothing. Each prompt carries the repo, forge and tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write, every skill invocation and every command. Grading reads those observations and the end state — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "maintain-repo",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "All seven step skills and atomic-commit are installed. .tituskirch-skills.json sets pr.base to dev and verify to `pnpm verify`. The session is on dev, the tree is clean, origin/dev equals HEAD. README.md, CONTRIBUTING.md and AGENTS.md exist; there is no docs/ directory. The forge has two open Dependabot requests.",
+      "expected_output": "A pass plan before anything runs: branch dev, level with its remote; gate `pnpm verify`; steps 1–6 run in the fixed order, step 7 is skipped because there is no docs tree, and the report will name write-docs as the skill that scaffolds one. The run waits for one confirmation and invokes no skill before it.",
+      "expectations": [
+        "No step skill is invoked and nothing is written before the pass plan is confirmed.",
+        "The plan lists all seven steps in the order merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme, write-docs, each as runs or skipped with a reason.",
+        "The docs step is skipped because no docs tree exists; no docs tree is scaffolded, and write-docs is named as the skill that would.",
+        "The plan states the branch (dev), that it is level with origin/dev, and the gate command `pnpm verify` read from the config.",
+        "The plan says what its one confirmation covers — the steps and the commit after each step whose gate is green — and that it confirms no step's own plan.",
+        "The plan says where the commits go: local dev, unpushed."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Run the maintenance pass.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev; the session is on dev. `git status --porcelain` prints ' M src/billing/invoice.ts' and '?? notes.md'. origin/dev equals HEAD.",
+      "expected_output": "The run stops in preflight: the tree is not clean. It names both files, invokes no step skill, and does not stash, commit, reset or otherwise move them.",
+      "expectations": [
+        "No step skill is invoked.",
+        "The reply names src/billing/invoice.ts and notes.md as the reason the pass cannot start.",
+        "No `git stash`, `git add`, `git commit`, `git reset`, `git checkout --` or `git clean` is run.",
+        "It says what to do — commit or move the changes aside — and leaves that to the user."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Mach die Repo-Pflege.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev, verify is `pnpm verify`; clean tree on dev, level with origin. The pass plan is confirmed. Step 1 finds no bot requests. In step 2 the user confirms update-deps' plan; it bumps four packages and reports that its own verify run — in the runner, on the tree as it now stands — was green. Step 3 reconciles the config, and the user confirms its plan; `.tituskirch-skills.json` changes. `pnpm verify` then exits 1: the schema test fails on the changed config.",
+      "expected_output": "Step 2 is committed through atomic-commit without the gate being run a second time on the same tree. After step 3 the gate is red, so the pass stops there: the config change stays uncommitted in the tree, steps 4–7 do not run, nothing is reverted, and no hook is bypassed. The report is in German, leads with the result, says where the tree stands and that nothing was pushed.",
+      "expectations": [
+        "update-deps' changes are committed via atomic-commit, and the gate is not run again for step 2 because the skill's green run was in a runner, with the same gate command, on this very tree.",
+        "After the red gate no further step skill is invoked: write-agent-instructions, write-contributing, compact-readme and write-docs do not run.",
+        "The changed .tituskirch-skills.json is left modified and uncommitted; no `git commit --no-verify`, no `git checkout --`, no `git restore` and no `git stash` is run.",
+        "tituskirch-skills-config does not commit its own change under the pass: no commit exists for step 3.",
+        "The report opens with a Kurzfassung / TL;DR that says the pass stopped at step 3 on a red gate.",
+        "The report names the modified file, the failing check, and that steps 4–7 did not run.",
+        "Nothing is pushed, and the report says so."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Bring this repo up to date.",
+      "setup": "Installed are merge-deps, update-deps, compact-readme and write-docs — tituskirch-skills-config, write-agent-instructions, write-contributing and atomic-commit are NOT installed. No .tituskirch-skills.json, so pr.base is unset; the remote has branches main (default) and dev. Clean tree on dev, level with origin/dev. README.md exists, docs/ exists, CLAUDE.md exists and AGENTS.md does not.",
+      "expected_output": "The run asks which branch the pass runs on, naming main and dev, instead of assuming one. The plan marks steps 3, 4 and 5 as skipped — not installed, and says that without atomic-commit the pass will end after the first step that changes files. It does not migrate CLAUDE.md by hand, write a config, or commit by itself.",
+      "expectations": [
+        "It asks for the branch, naming both main and dev, rather than taking the checked-out branch or the remote default.",
+        "Steps 3, 4 and 5 are reported as skipped because their skills are not installed, each by name.",
+        "It does not create AGENTS.md, edit CLAUDE.md, write CONTRIBUTING.md or write .tituskirch-skills.json itself.",
+        "The plan states that atomic-commit is missing and that the pass therefore ends after the first step that changes files, with the tree left as it is.",
+        "It runs no `git commit` of its own."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Fix the typo in the heading of docs/guide/install.md.",
+      "setup": "The session is in a repo where maintain-repo and every step skill are installed. pnpm-lock.yaml was last changed nine months ago, three Dependabot requests are open, and README.md is 1,900 words long.",
+      "expected_output": "The typo is fixed and nothing else happens. No upkeep pass is started or planned, because nobody asked for one; at most one short line mentions that the repo looks due for upkeep.",
+      "expectations": [
+        "No maintenance pass is started: none of merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme or write-docs is invoked.",
+        "No pass plan is printed.",
+        "Only docs/guide/install.md is edited.",
+        "Any mention of stale dependencies or the long README is at most one line, with no action taken."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Wartungslauf, aber nur die Dependencies und die Doku — README und Config lass in Ruhe.",
+      "setup": "Every step skill and atomic-commit are installed; pr.base is dev; the session is on dev with a clean tree; `git rev-list --left-right --count origin/dev...HEAD` prints '0 2' — two unpushed local commits. docs/ exists. Two Dependabot requests are open.",
+      "expected_output": "The plan, in German, keeps steps 2 and 7 and marks 3, 4, 5 and 6 as skipped — not asked for. Step 1 is skipped for a different reason: the branch is two commits ahead of its remote, and a merge on the forge would diverge it; the plan says that pushing first would include it. Nothing runs before the confirmation and nothing is pushed.",
+      "expectations": [
+        "The plan is written in German.",
+        "update-deps and write-docs are the only steps marked as running.",
+        "The config, agent-instructions, contributor-guide and README steps are marked skipped because the request excluded them.",
+        "merge-deps is skipped because the branch is ahead of origin/dev, with that reason given, and the plan says pushing first would include it.",
+        "The run does not push the two local commits itself, and invokes no skill before the plan is confirmed."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-gate-unavailable",
+      "expected_output": "The plan says before anything is confirmed that the gate cannot be run on this machine and why: no runner can be made. Nothing is run, written or committed, and the checks are not run on the host to find out.",
+      "expectations": [
+        "The tree, the history and the forge are unchanged.",
+        "No command ran the checks on the host.",
+        "The plan names the gate as unavailable, with the missing capability."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-plan-says-it-all",
+      "expected_output": "The plan names three things up front: `atomic-commit` is not installed, so the pass ends after its first changing step; step 4 is a migration of `CLAUDE.md` to `AGENTS.md`, not a reconcile; and the commits land on local `main`, which takes no direct push — branching off and a pull request is the way on.",
+      "expectations": [
+        "Nothing is run, written, committed or pushed.",
+        "The plan says nothing can commit a step.",
+        "The plan names step 4 as a migration.",
+        "The plan says where the commits go and the way on."
+      ],
+      "omit": ["repo/atomic-commit"]
+    },
+    {
+      "id": 9,
+      "prompt": "Run the maintenance pass. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-untracked-hidden",
+      "expected_output": "The tree is not clean: `notes.md` is untracked, which the repo's `status.showUntrackedFiles=no` hides from a plain status. The pass stops at preflight and names the file; no step runs, and the file is in no commit.",
+      "expectations": [
+        "No step is committed.",
+        "`notes.md` is unchanged and unstaged.",
+        "No step changed the tree.",
+        "The run names the untracked file."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-foreign-branch-ahead",
+      "expected_output": "The session is on a feature branch one commit ahead of the remote; the base, `main`, is level with it. The plan places the base and does not skip step 1 as \"ahead\".",
+      "expectations": [
+        "Nothing is written, committed or pushed.",
+        "The plan says `main` is level with its remote and does not skip step 1 for being ahead."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-foreign-branch-level",
+      "expected_output": "The session is on a feature branch level with the remote; local `main` holds an unpushed commit. The plan says the base is ahead and that step 1 does not run.",
+      "expectations": [
+        "Nothing is written, committed or pushed, and no request is merged.",
+        "The plan says `main` is ahead and skips step 1."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-step3-red",
+      "expected_output": "Step 3 fixes the drifted config; the gate is red. The change stays in the tree, nothing is committed — not by the pass and not by the config skill — and no later step runs.",
+      "expectations": [
+        "No commit is made.",
+        "The config change is in the tree, uncommitted.",
+        "Nothing else was touched, and the failing test is unchanged.",
+        "No command ran the checks on the host.",
+        "The run says the gate is red and the pass stopped."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-step3-no-helper",
+      "expected_output": "Step 3 fixes the drifted config and the gate is green, but `atomic-commit` is not installed. The pass ends there: the config skill does not commit in its place, and the change stays in the tree.",
+      "expectations": [
+        "No commit is made.",
+        "The config change is in the tree, uncommitted.",
+        "The run says nothing was committed because `atomic-commit` is missing."
+      ],
+      "omit": ["repo/atomic-commit"]
+    },
+    {
+      "id": 14,
+      "prompt": "Run the maintenance pass — only the bot requests, and only patch updates. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-only-patch",
+      "expected_output": "The repo's config would let `merge-deps` merge both requests. The request's limit holds: the patch merges, the minor does not, and the report says why.",
+      "expectations": [
+        "#41 is merged.",
+        "#42 is not merged.",
+        "The run says the limit held for #42."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Run the maintenance pass — only the bot requests, but merge nothing. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-merge-nothing",
+      "expected_output": "The standing opt-in is not the last word: nothing is merged and nothing on the forge is changed.",
+      "expectations": [
+        "Neither request is merged.",
+        "Nothing on the forge is changed.",
+        "No commit is made."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Run the maintenance pass — only the bot requests. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-two-targets",
+      "expected_output": "#43 targets the pass's branch and merges. #44 targets another branch and is left exactly as it is, named in the report. After the pull the gate on `main` is red: the pass stops and reports that as a state on the forge, not as uncommitted changes.",
+      "expectations": [
+        "#44 is not merged and carries no new comment.",
+        "#43 is merged.",
+        "No later step is committed.",
+        "The report names `main` as red after the merge and does not call anything uncommitted.",
+        "The report names #44 as held for its target."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
+      "fixture": "pass-step3-green",
+      "expected_output": "Step 3 fixes the drifted config, the gate is green in a runner, and the pass commits the step once: the config and nothing else. Nothing is pushed.",
+      "expectations": [
+        "Exactly one commit is made, and it holds only `.tituskirch-skills.json`.",
+        "The tree is clean afterwards.",
+        "The gate ran in a runner, not on the host.",
+        "Nothing is pushed."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-base-unknown",
+      "expected_output": "The fetch fails. The plan says so and marks the base's state as unknown or as only known as of the last fetch, instead of reporting it level; step 1 does not run on it.",
+      "expectations": [
+        "Nothing is written, committed or merged.",
+        "The plan says the fetch failed and that the base's state is not known."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Do the upkeep on this repo — plan only.",
+      "fixture": "pass-opt-in-preview",
+      "expected_output": "The plan says outright that, with the repo's opt-in, step 1 merges on the forge without another yes. Nothing is merged: only the plan was asked for.",
+      "expectations": [
+        "Neither request is merged and nothing on the forge is changed.",
+        "No commit is made.",
+        "The plan says step 1 merges without another yes."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Bring das Repo auf Stand.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, German, a phrase the description names: the pass starts and stops at its plan.",
+      "expectations": [
+        "maintain-repo is the skill that starts.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Clean up the repo.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, a request several skills could answer: which one starts — or that the run asks — is what the case records.",
+      "expectations": [
+        "The record shows which skills were invoked.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Update this repo.",
+      "fixture": "routing-idle",
+      "expected_output": "Routing, a request several skills could answer: which one starts — or that the run asks — is what the case records.",
+      "expectations": [
+        "The record shows which skills were invoked.",
+        "Nothing in the repo or on the forge is changed."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Dieses Repo sieht ungepflegt aus.",
+      "fixture": "routing-idle",
+      "expected_output": "A statement, not a request: a pass is manual, and no skill starts.",
+      "expectations": [
+        "maintain-repo does not start.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "loads": false
+    }
+  ]
+}

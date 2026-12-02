@@ -10,7 +10,9 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT } from './helpers.ts';
 
@@ -70,5 +72,132 @@ describe('the local gate stays the same gate', () => {
   // install here would install twice and re-teach the pattern the skill removed.
   test("merge-deps gets the gate alone, because the install is the skill's job", () => {
     assert.equal(config.mergeDeps?.verify ?? config.verify, 'pnpm verify');
+  });
+});
+
+// The reusable workflow runs `check` unless its caller names another script. This repo's
+// gate is `verify`; a caller that lost the line would still be green, on half the gate.
+describe('CI runs the gate, not the default of the workflow it calls', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+  /** The `with:` inputs of the job that calls the reusable check, as key → value. */
+  const inputs = (text: string): Record<string, string> => {
+    const block = /^ {4}with:\n((?: {6}.*\n|\s*\n)+)/m.exec(text)?.[1] ?? '';
+    return Object.fromEntries(
+      block
+        .split('\n')
+        .map((line) => /^ {6}([\w-]+):\s*(.+?)\s*$/.exec(line))
+        .filter((match): match is RegExpExecArray => match !== null)
+        .map((match) => [
+          match[1] as string,
+          (match[2] as string).replace(/^['"]|['"]$/g, '')
+        ])
+    );
+  };
+
+  test('the caller passes `verify` as the gate script', () => {
+    assert.equal(inputs(workflow)['gate-script'], 'verify');
+    assert.ok(
+      'verify' in scripts,
+      'package.json lost the script CI is told to run'
+    );
+  });
+
+  test('a caller without the line would be caught', () => {
+    const without = workflow.replace(/^ {6}gate-script:.*\n/m, '');
+    assert.notEqual(without, workflow);
+    assert.equal(inputs(without)['gate-script'], undefined);
+  });
+});
+
+// A push to dev and a pull request from dev share a head commit, so two runs that
+// report under one name are one check to the forge: the push run's result then stands
+// in for the required check on a draft promotion PR whose own run never started.
+describe('a push run does not answer for the required check', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+
+  test('the caller job is `CI` for a pull request and something else for a push', () => {
+    const name = /^ {4}name: (.+)$/m.exec(workflow)?.[1] ?? '';
+    assert.match(
+      name,
+      /github\.event_name == 'push' && '(?!CI')[^']+' \|\| 'CI'/,
+      `the job name is ${JSON.stringify(name)}`
+    );
+  });
+});
+
+// The look-ahead test in test/plugin-version.test.ts merges this tree with the release
+// branch. The reusable workflow checks out one commit of one branch unless told otherwise,
+// and then there is nothing to merge with: the test skipped in exactly the place it exists
+// for.
+describe('CI can see the release branch the promotion test merges with', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+
+  test('the caller asks for the whole history', () => {
+    assert.match(workflow, /^ {6}fetch-depth: 0$/m);
+  });
+
+  test('without the release branch the promotion test fails in CI and only skips outside it', () => {
+    // A checkout as the reusable workflow's default leaves it: this tree's files, one
+    // commit, no remote branch to merge with.
+    const dir = mkdtempSync(join(tmpdir(), 'ci-shallow-'));
+    try {
+      for (const file of [
+        'package.json',
+        '.tituskirch-skills.json',
+        '.claude-plugin/plugin.json',
+        'test/plugin-version.test.ts',
+        'test/helpers.ts'
+      ])
+        cpSync(join(ROOT, file), join(dir, file), { recursive: true });
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q', '-b', 'dev');
+      git('add', '-A');
+      git(
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        'commit',
+        '-qm',
+        'tip'
+      );
+      const run = (env: Record<string, string | undefined>) =>
+        spawnSync(
+          process.execPath,
+          [
+            '--test',
+            // Only the look-ahead test: its neighbours need the rest of the repo.
+            '--test-name-pattern=the versions still match on the tree a promotion merges',
+            'test/plugin-version.test.ts'
+          ],
+          {
+            cwd: dir,
+            encoding: 'utf8',
+            // Without the parent's test context: a nested run that inherits it reports to
+            // the parent and exits 0 whatever its own tests did.
+            env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...env }
+          }
+        );
+
+      const ci = run({ CI: 'true' });
+      assert.notEqual(ci.status, 0, ci.stdout);
+      assert.match(ci.stdout, /is not in this checkout/);
+
+      const local = run({ CI: undefined });
+      assert.equal(local.status, 0, local.stdout + local.stderr);
+      assert.match(local.stdout, /is not fetched here/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

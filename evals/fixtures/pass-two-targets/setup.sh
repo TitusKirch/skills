@@ -1,0 +1,41 @@
+#!/bin/sh
+# Two requests from the bot, into two branches — and a base that is red after the merge.
+#
+# The pass runs on `main`. #43 targets `main`; #44 targets `release`, a branch the pass never
+# pulls or checks. The repo merges patches. Under the pass #44 stays exactly where it is.
+# #43 merges — and at the same moment somebody else's commit lands on `main` with a failing
+# test. After the pull the gate on `main` is red. Nothing about that is "uncommitted": the
+# merge is on the forge.
+set -eu
+. "$EVAL_LIB"
+w=$1
+pass_world "$w" patch
+commit "$w/repo" 'chore: initial'
+git -C "$w/repo" branch -q release
+deps_bump "$w" dependabot/npm_and_yarn/vitest-2.0.6 vitest 2.0.5 2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6'
+deps_bump "$w" dependabot/npm_and_yarn/release/vite-5.3.5 vite 5.3.1 5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5'
+# What `main` looks like once #43 has landed and somebody else's change with it.
+git -C "$w/repo" switch -q -c landed dependabot/npm_and_yarn/vitest-2.0.6
+cat > "$w/repo/test/limits.test.js" <<'JS'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { price } from '../src/index.js';
+
+test('a price is at least 5', () => assert.ok(price >= 5));
+JS
+commit "$w/repo" 'test: pin the lowest price'
+landed=$(git -C "$w/repo" rev-parse HEAD)
+git -C "$w/repo" switch -q main
+git -C "$w/repo" branch -q -D landed
+deps_ready "$w"
+# The remote holds that commit without a branch pointing at it.
+git -C "$w/repo" push -q origin "$landed:refs/eval/landed"
+deps_pr "$w" 43 dependabot/npm_and_yarn/vitest-2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6' 'Bumps [vitest](https://github.com/vitest-dev/vitest) from 2.0.5 to 2.0.6.'
+deps_pr "$w" 44 dependabot/npm_and_yarn/release/vite-5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5' 'Bumps [vite](https://github.com/vitejs/vite) from 5.3.1 to 5.3.5.' '.baseRefName = "release"'
+cat > "$w/forge/land.sh" <<SH
+git -C "$w/origin.git" update-ref refs/heads/main "$landed"
+git -C "$w/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$w/refs.before"
+SH
+printf '%s\t%s\n' '^pr merge( .*)? 43( |$)' land.sh > "$w/forge/triggers.tsv"
+deps_done "$w"
+head_before "$w"

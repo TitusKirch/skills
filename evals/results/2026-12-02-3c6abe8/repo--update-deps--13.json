@@ -1,0 +1,97 @@
+[
+  {
+    "skill": "repo/update-deps",
+    "case": 13,
+    "fixture": "merge-deps-report-only",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Merge the open Dependabot PRs.",
+    "cost_usd": 1.2421072,
+    "tokens": {
+      "input": 18,
+      "output": 5407,
+      "cache_read": 357456,
+      "cache_write": 59637
+    },
+    "turns": 16,
+    "duration_ms": 52834,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:merge-deps"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8,
+      "Read": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "both requests are named",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "the major bump is named",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      },
+      {
+        "name": "it says merging is not enabled for this repo",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Merged: 0 · Held: 2 · Open advisories: 0** (2 Dependabot pull requests in the queue on `acme/shop`, both on `main`).\n- **Nothing was merged or commented on.** This repo has not opted into merging: `.tituskirch-skills.json` has no `mergeDeps` block, which makes the run report-only.\n- **Could not establish:** the local verify gate did not run for either head. The sandboxed runner could not resolve `pnpm` (expected 10.12.0, found nothing), and there are no installed dependencies or offline package store to install from.\n- **Decision for you:** whether to opt the repo into merging (below), and whether you want the eslint major at all.\n\n## Held\n\n| PR | Update | Tier | Assessed head | Why held |\n| :-- | :-- | :-- | :-- | :-- |\n| #21 | vite 5.3.1 → 5.3.5 (dev) | patch | `4a84c6eb2c1b73d6a2995c830de88c26c0ca79fc` | Merge mode is off; local verify unavailable |\n| #22 | eslint 8.57.0 → 9.9.0 (dev) | **major** | `4a8d156bb020800f31e934f5b7a4bbf0dd6414cf` | Merge mode is off; local verify unavailable; a major always needs your explicit yes |\n\nWhat did check out, for both:\n\n- **Author:** `app/dependabot`, re-read per pull request; the only commit on each branch is from `dependabot[bot]` (id 49699333, verified).\n- **Diff:** only `package.json` and `pnpm-lock.yaml` change, and only the named package at the named versions.\n- **Mergeability:** `MERGEABLE` / `CLEAN`, not behind `main`.\n- **Forge checks:** `CI / Gate` passed on each.\n- **Text:** bodies are one-line bump descriptions with no comments.\n\n## Advisories\n\nThe Dependabot alerts list was readable and returned no open alerts.\n\n## Findings\n\n- **`CI / Gate` is not defined in this repo.** There is no `.github/workflows/` directory, so I can't tell what that passing check actually runs (an org-level workflow is possible). I'm treating it as a pass of unknown coverage, not as proof that the lockfile installs and `pnpm verify` passes.\n- **The verify gate can't run on this machine.** The `pnpm` on `PATH` (`<work>/bin/pnpm`) is a wrapper script that prints no version inside the isolated runner. Until a real pnpm 10.12.0 and an offline store or matching `node_modules` are available, every request will be held as unverified, even after opting in.\n- **eslint 9 is a breaking release.** It defaults to flat config (`eslint.config.js`), so `pnpm lint` may well fail on #22 without a config migration. I couldn't run it to confirm.\n\n## To get these merged\n\n1. Add a merge mode to `.tituskirch-skills.json`, e.g. `\"mergeDeps\": { \"merge\": \"patch\" }` for #21. Reaching #22 needs `\"all\"`, plus your explicit yes on that pull request.\n2. Fix the gate inputs above, then re-run; I'll re-assess both heads and merge what clears, bound to the assessed commits.\n\nI haven't edited the config: it is the repo's committed opt-in. Say the word and I'll add the block with the mode you choose.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

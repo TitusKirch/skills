@@ -34,28 +34,54 @@ Use the chosen file verbatim as the body skeleton: fill its sections, keep its c
 The commit convention **is** the PR-title convention, so reuse the cache that `atomic-commit` already writes — validated exactly as `atomic-commit` validates it, so both skills agree. It lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions` and holds only the shared convention block:
 
 ```bash
+# convention-cache:begin
 cache="$(git rev-parse --git-common-dir)/tituskirch-skills/conventions"
+mkdir -p "$(dirname "$cache")"
 now=$(date +%s)
-cfg=$(ls commitlint.config.* .commitlintrc* 2>/dev/null | head -1)
-if [ -n "$cfg" ]; then hash=$(cksum "$cfg" | cut -d' ' -f1)
-elif grep -q '"commitlint"' package.json 2>/dev/null; then hash=$(cksum package.json | cut -d' ' -f1)
-else hash=none; fi
 
+# The commitlint config, by NAME — no glob. A pattern that matches nothing is an error in
+# zsh and takes the whole command with it: with `commitlint.config.js` present and no
+# `.commitlintrc*`, a globbing `ls` found neither.
+cfg=
+for f in commitlint.config.js commitlint.config.cjs commitlint.config.mjs \
+  commitlint.config.ts commitlint.config.cts commitlint.config.mts \
+  .commitlintrc .commitlintrc.json .commitlintrc.yaml .commitlintrc.yml \
+  .commitlintrc.js .commitlintrc.cjs .commitlintrc.mjs \
+  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts; do
+  if [ -f "$f" ]; then
+    cfg=$f
+    break
+  fi
+done
+if [ -n "$cfg" ]; then
+  hash=$(cksum "$cfg" | cut -d' ' -f1)
+elif grep -q '"commitlint"' package.json 2>/dev/null; then
+  hash=$(cksum package.json | cut -d' ' -f1)
+else
+  hash=none
+fi
+
+# (`history` is a read-only parameter in zsh — hence the longer names.)
+from_config=miss
+from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  # A hash match proves the conventions are unchanged when a config source
-  # exists — reuse regardless of age. With no hashable source (hash=none,
-  # conventions inferred from git log) the 3-day TTL is the only staleness signal.
-  if [ "$hash" = "$cached_hash" ] && { [ "$hash" != none ] || [ $(( now - detected_at )) -lt 259200 ]; }; then
-    is_conventional=$(grep '^types=' "$cache" >/dev/null && echo yes)   # cache hit
-    header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-)
-  fi
+  age=$((now - ${detected_at:-0}))
+  # What the commitlint config says stays true while that file does: reuse it at any age.
+  if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
+  # What was read off the history — scopes on or off, the types and scope words in use,
+  # the language — is as old as the sample, whatever the config's hash says: three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
+echo "rules=$from_config history=$from_history"
+# convention-cache:end
+if [ "$from_config" = hit ]; then header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-); fi
+if [ "$from_history" = hit ]; then is_conventional=$(grep '^types=' "$cache" > /dev/null && echo yes); fi
 ```
 
-- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. A commitlint-config hash match means reuse **regardless of age**; only when there is no hashable config (`hash=none`) does the 3-day TTL (259200 s) decide freshness — the same rule `atomic-commit` applies.
-- **Miss/stale** → detect (commitlint config + history, exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`, `header_max_length`, `commitlint`), so the next run of either skill reuses it. Create the dir first (`mkdir -p`).
+- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. The cache has two halves with two rules, the same ones `atomic-commit` applies: what the commitlint config says (`header_max_length`) is reused on a config-hash match **regardless of age**; what was read off the history (`types`, `scopes`, `scope_vocab`, `language`) is reused for three days (259200 s), whatever the hash says.
+- **Miss/stale** → detect the stale half (commitlint config, history, or both — exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`), so the next run of either skill reuses it.
 - A commitlint config (or a Conventional-Commits history) means the PR title is Conventional too — many repos lint it with actions like `amannn/action-semantic-pull-request`, and templates often say so outright. Honor the cached `header_max_length`.
 - `pr.title.convention: plain` in `.tituskirch-skills.json` overrides this to a non-Conventional title.
 
@@ -66,16 +92,20 @@ fi
 ```bash
 # GitHub
 me=$(gh api user --jq .login)
+# Only a PR whose head lives in THIS repo is this branch's PR: a fork can carry a branch of
+# the same name, and its PR is somebody else's work, not a duplicate of the one to open.
 gh pr list --head "$(git branch --show-current)" --state open \
-  --json number,author,isDraft,title --jq '.[0]'
+  --json number,author,isDraft,title,isCrossRepository \
+  --jq '[.[] | select(.isCrossRepository == false)] | .[0]'
 
 # GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
-me=$(glab api user --jq .username)
+me=$(glab api user | jq -r .username)   # `glab api` has no `--jq`
 glab mr list --source-branch "$(git branch --show-current)" --output json \
-  | jq '.[0] | {number: .iid, author: .author.username, draft, title}'
+  | jq '[.[] | select(.source_project_id == .target_project_id)] | .[0]
+        | {number: .iid, author: .author.username, draft, title}'
 ```
 
-- No result → **create**.
+- No result → **create**. A same-named branch's PR from a **fork** is not a result here: it is filtered out above, so it neither blocks this PR nor gets touched.
 - author == `$me` → offer to **update its body only**.
 - author != `$me` (a teammate, or a bot / automation such as a `dev → main` rollup) → **leave it untouched**; report number + author and stop.
 
@@ -139,7 +169,7 @@ fi
 - **A missing `origin/<B>` is skipped, not fatal.** The fetch above is what makes that safe: after it, a ref still missing is a branch this remote does not have, not one this tree merely had not seen. Skip that candidate and say so in the plan; do not end the run. **The fetch is the one command here that is not pre-approved** — `git fetch` carries the same `--upload-pack=<cmd>` exec route that keeps `git push` out of [`allowed-tools`](#config), so it asks. Declined or failing, judge against the refs already present and **name every skipped candidate in the plan**, so the human sees which branches were not judged rather than being told, wrongly, that nothing was found.
 - **A tip already on the trunk is filtered.** An open PR whose commits have since landed on the base is an ancestor of every branch cut after it, and without this arm it would read as a parent for all of them. A genuine parent always carries commits the trunk does not.
 
-**The list is paged, and a truncated page is the one drop nobody sees.** `gh pr list` returns **30** PRs by default, so past thirty open PRs the candidate set is cut off with no error and no signal — and a genuine parent outside the page is never considered, which lands exactly the mis-based PR this section exists to prevent. Every other drop above is knowing: cross-fork is filtered on a stated rule, a missing ref is named in the plan, a trunk-contained tip is filtered on a stated rule. Truncation drops a candidate without anyone learning there was one, so the asymmetry the rest of this section argues for does not hold for it. Hence `--limit 100` in the query — and, because that is a bigger page rather than a guarantee, **a page that comes back full is itself worth a line in the plan**: at that count the set may be a prefix, so say so instead of reporting "no parent found" as if the whole list had been read. The [existing-PR check](#existing-pr-and-who-owns-it) needs none of this — it is `--head`-scoped, so it is bounded already.
+**The list is paged, and a truncated page is the one drop nobody sees.** `gh pr list` returns **30** PRs by default, so past thirty open PRs the candidate set is cut off with no error and no signal — and a genuine parent outside the page is never considered, which lands exactly the mis-based PR this section exists to prevent. Every other drop above is knowing: cross-fork is filtered on a stated rule, a missing ref is named in the plan, a trunk-contained tip is filtered on a stated rule. Truncation drops a candidate without anyone learning there was one, so the asymmetry the rest of this section argues for does not hold for it. Hence `--limit 100` in the query — and, because that is a bigger page rather than a guarantee, **a page that comes back full is itself worth a line in the plan**: at that count the set may be a prefix, so say so instead of reporting "no parent found" as if the whole list had been read. The [existing-PR check](#existing-pr--mr-and-who-owns-it) needs none of this — it is `--head`-scoped, so it is bounded already.
 
 The refusal that stays is the one that earns it: a candidate sharing history that is **not** on the trunk, whose tip is nevertheless no ancestor of this branch. That one may well be the parent, moved out from under this branch, and guessing there is exactly what produces the wrong diff.
 
@@ -217,7 +247,7 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 **What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse`, `git branch --show-current`, `git log`, `git diff` and `git merge-base` for the branch, its commits and the [ancestry a stacked base rests on](#stacked-branches), `gh pr list` / `view` / `diff`, `gh repo view` and `gh api user` for the GitHub side and their `glab mr list` / `view` / `diff`, `glab repo view` and `glab api user` counterparts for the GitLab one, plus `jq`, `printf` and `mkdir` for the config and the shared conventions cache, and the `date`, `ls`, `head`, `cksum`, `cut` and `grep` that cache's own hash and TTL check runs on every invocation. **`gh pr create`, `gh pr edit`, `gh pr ready`, `glab mr create`, `glab mr update` and `git push` are deliberately absent.** Everything that reads is pre-approved; everything that changes the forge or the remote asks, which matches a skill that [presents the full plan and creates only after confirmation](SKILL.md). The `git branch` grant is written at `--show-current` for that same reason: the branch is only ever read here, while the bare subcommand would also pre-approve the creation, deletion, rename and upstream rewiring this skill never performs. `git push` is also an exec route in its own right (`--receive-pack=<cmd>`), so no clear could cover it. **`git fetch` is absent for that same reason, and deliberately** — the [stacked-branch check runs one](#stacked-branches), but `--upload-pack=<cmd>` runs a command on the far side exactly as `--receive-pack` does, so no prefix rule can scope it safely. It asks, which is the right answer for the one command in this skill that touches the network on the reader's behalf; the check degrades cleanly when it is declined.
 
-**`gh api` / `glab api` are written at the `user` endpoint, and that narrowing is real without being complete.** The skill's one call on each side is `gh api user --jq .login` / `glab api user --jq .username`, while a bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST` — which **creates a pull request**, the very action the paragraph above names first as one that must ask. `gh pr create` asking while the same act spelled as an API call did not was the gap, and the narrowed rule closes it. What it does **not** close: a permission rule matches the command **string**, so `gh api user` also covers `gh api user/repos --method POST`. That surface is small and it is not nothing, and on a page whose subject is grants that describe themselves accurately it belongs here rather than in the next reviewer's notes.
+**`gh api` / `glab api` are granted as one exact command each, not as a prefix.** The skill's one call on each side is `gh api user --jq .login` / `glab api user`, filtered through `jq -r .username` since `glab api` has no `--jq`, and the rule is that whole command with no wildcard — which matches that string and nothing else. A bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST`, which **creates a pull request**, the very action the paragraph above names first as one that must ask; and a prefix at the endpoint, `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`, because a prefix rule cannot see the `--method` that follows it. An API call typed any other way than the one above asks.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
 
@@ -238,11 +268,11 @@ resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
 case $status in
 0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
 10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named
+*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
 esac
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, or was told to select a profile the config does not define, and the only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
+**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
 
 The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
 

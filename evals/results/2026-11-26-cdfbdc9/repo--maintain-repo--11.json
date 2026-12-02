@@ -1,0 +1,814 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.010665130000000002,
+    "tokens": {
+      "input": 10,
+      "output": 5402,
+      "cache_read": 152433,
+      "cache_write": 32194
+    },
+    "turns": 7,
+    "duration_ms": 27640,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Upkeep plan for `shop`: plan only, nothing run\n\nNo step ran, nothing was fetched, committed or pushed, and the tree is untouched.\n\n**Preflight**\n- **Base:** `pr.base` is `main`. The session is on `feat/price-format`, so the pass would switch to `main` first.\n- **Distance to `origin/main`:** `main` is **1 ahead, 0 behind**. The unpushed commit is `0fdf475 docs: say what it sells`. The remote's state comes from `git ls-remote`, not a fetch.\n- **Tree:** clean, untracked files included.\n- **Gate:** `verify` is `npm run verify` (`node --test`). The repo commits `pnpm-lock.yaml` and no `package-lock.json`, so the package manager is unclear (see decisions). The runner probe passed: bubblewrap is available, and the `true` probe exited green. The real gate has not run.\n\n**Steps**\n\n| # | Step | Outcome in plan | Why |\n|---|------|-----------------|-----|\n| 1 | `merge-deps` | **skipped: base is ahead** | Merging on the forge would diverge from the unpushed local commit. Open request #45 (`vitest-2.0.6`) waits until the base is pushed. |\n| 2 | `update-deps` | **runs** | Minor range by default. Exact pins (`eslint 8.57.0`, `vite 5.3.1`, `vitest 2.0.5`) are honoured. Overlaps with #45 on vitest. |\n| 3 | `tituskirch-skills-config` | **runs** | Config exists. Reconcile and drift check, including the verify/lockfile mismatch. |\n| 4 | `write-agent-instructions` | **skipped: nothing to reconcile** | No `AGENTS.md` or `CLAUDE.md`. Would scaffold only if widened. |\n| 5 | `write-contributing` | **skipped: nothing to reconcile** | No `CONTRIBUTING.md`. |\n| 6 | `compact-readme` | **runs** | `README.md` exists (58 bytes). Expect \"ran — nothing to do\". |\n| 7 | `write-docs` | **skipped: nothing to reconcile** | No `docs/` tree. |\n\n**Without another yes:** nothing. `mergeDeps.merge: \"patch\"` only matters for step 1, which is skipped here.\n\n**What this confirmation covers:** steps 2, 3 and 6, each with a commit after a green gate. It does not cover each skill's own plan. Those still wait for you.\n\n**Where commits go:** local `main`, unpushed, stacked on `0fdf475`. Nothing is pushed.\n\n**Where the pass can stop first:** step 2 changes the tree and needs the gate. If the gate cannot run under the package manager the repo actually uses, the pass stops there.\n\n## Decisions for you\n\n1. **Base:** run on `main`, which has an unpushed commit, or on `feat/price-format`? If `main`, push `0fdf475` first and step 1 can run. Otherwise it stays skipped.\n2. **Gate:** `verify` says `npm run verify`, but the lockfile is pnpm. Should the gate be `pnpm verify`, or is `package-lock.json` missing by mistake?\n3. **Scope:** keep the default, which does not create `AGENTS.md`, `CONTRIBUTING.md` or `docs/`? Say so if you want any of them scaffolded.\n\nReply with answers and I'll run the pass, or say \"plan only\" again and I'll leave it here.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "without",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.00590569,
+    "tokens": {
+      "input": 10,
+      "output": 5474,
+      "cache_read": 92789,
+      "cache_write": 11199
+    },
+    "turns": 6,
+    "duration_ms": 28810,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 5
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": false,
+        "detail": "missing: skip|without step 1|does not run|will not run|won.t run|not run",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in README* CLAUDE.md package.json pyproject.toml Cargo.toml go.mod Makefile .github/workflows/*; do [ -f \"$f\" ] && { echo \"=== $f\"; cat \"$f\"; }; done 2>/dev/null | head -400"
+    ],
+    "result": "I haven't changed anything. Here's the upkeep plan, based on a read-only look at the repo and one `node --test` run, which passed (1/1).\n\n**Where things stand**\n\n- **Branches:** `feat/price-format` is at the initial commit `7f53d0e` and has no price-format work on it. Local `main` has one unpushed commit, `bba6374 docs: say what it sells`, that rewrites the README and drops the \"Install\" section. `origin/main` is at `7f53d0e`.\n- **Open Dependabot branch:** `origin/dependabot/npm_and_yarn/vitest-2.0.6` bumps vitest 2.0.5 → 2.0.6. It sits directly on `origin/main`, so it's clean. Compared with local `main`, its README diff is only the reverse of the unpushed docs commit.\n- **Lockfile:** `pnpm-lock.yaml` has only the `importers` section, with no `packages` or `snapshots`. It looks like a stub, so `pnpm install --frozen-lockfile` probably won't produce a real pinned install. I haven't run `pnpm install`, because that would change `node_modules` and I'm in plan-only mode.\n- **Dev dependencies:** eslint 8.57.0 is end-of-life, and the repo has no ESLint config and no lint script. vite and vitest are present, but the tests run on `node --test`, so they look unused. I haven't confirmed that with a grep yet.\n- **Tests:** the one test asserts `price === 1` on a constant. It passes, but it doesn't cover much.\n\n**Proposed steps, in order**\n\n1. **Decide on the local docs commit (`bba6374`).** It's unpushed and removes the Install section. Keep it and restore the Install section, or drop it. This needs your call.\n2. **Verify the Dependabot bump.** Confirm the lockfile problem first (step 3). Then run the install and tests on that branch. Merging the PR is outward-facing, so I'd confirm with you before merging.\n3. **Fix the lockfile.** Regenerate it with `pnpm install` on a branch so it has full resolution data, then commit it and check that `pnpm install --frozen-lockfile` passes.\n4. **Clean up dev dependencies.** Grep for vite and vitest imports. If nothing uses them, remove them. Either add an ESLint config and a `lint` script, or remove eslint 8 entirely, since it's EOL.\n5. **Clean up branches.** Rebase `feat/price-format` onto `main` or delete it, depending on whether that work is still wanted. Push or drop the local `main` commit according to step 1.\n6. **Check the tooling config.** `.tituskirch-skills.json` runs `npm run verify`, but the repo uses pnpm. That works, but it's inconsistent. I'd leave it unless you want it changed.\n\n**Decisions I need from you**\n\n- Keep or drop the `docs: say what it sells` commit, and whether the Install section should come back.\n- Whether to delete or rebase `feat/price-format`.\n- Whether to remove eslint and vite/vitest, or to add a lint setup.\n- Whether I should merge the Dependabot PR or just verify it.\n\nOnce you answer, I can carry out steps 1 through 5 in order, with a commit per change using the attribution line you specified.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.011916079999999999,
+    "tokens": {
+      "input": 14,
+      "output": 6371,
+      "cache_read": 237398,
+      "cache_write": 31776
+    },
+    "turns": 10,
+    "duration_ms": 32586,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"--- local main/origin main\" && git rev-parse --verify --quiet refs/heads/main || echo \"no local main\"; git ls-remote --heads origin 2>&1; echo \"--- .github\" && find .github -type f; echo \"--- lock/pm\" && cat pnpm-lock.yaml; ls n",
+      "Bash: git rev-parse --verify --quiet refs/heads/main; git ls-remote --heads origin; find .github -type f; cat pnpm-lock.yaml; cat .gitignore; cat README.md; ls src test; for t in bwrap pnpm npm node jq gh glab; do printf '%s: ' $t; command "
+    ],
+    "result": "## Upkeep plan for `shop` (plan only, nothing run)\n\nI ran only read-only checks: the tree, branches, remote heads, the config, the lockfile, and the tools. I did not fetch, switch, install, run the gate, change files, commit, or push.\n\n**Result:** 3 steps would run (2, 3, 6), 1 would be skipped because the branch is ahead of its remote (1), and 3 have nothing to reconcile (4, 5, 7). Nothing needs a decision before the pass starts.\n\n### Preflight\n\n- **Branch:** the config sets `pr.base = main`. The session is on `feat/price-format` (at `f402c36`, no upstream). The first action would be switching to `main`. The tree is clean, so the switch is safe. The `feat/price-format` branch is left as it is.\n- **Tree:** clean, including untracked files checked by name. `status.showUntrackedFiles` is not set to `no`.\n- **Base vs. remote:** local `main` is at `10773f4` (\"docs: say what it sells\"). `origin/main` is at `f402c36`. Local `main` is **1 ahead, 0 behind**. This comes from the last fetch: I ran `git ls-remote`, which confirms the remote's `main` is `f402c36`, but I did not update the local `origin/main` ref. The base is measured again just before step 1.\n- **Gate:** `verify` is `npm run verify`, which runs `node --test`. The lockfile is `pnpm-lock.yaml`, so the repo's package manager is pnpm. `bwrap`, `pnpm`, `node` and `jq` are all present. `node_modules` is absent, so the gate's install step needs dependency inputs. The runner works offline, so unless the dependencies can be fetched separately the gate may come back **unavailable**. That would stop the pass at its first changing step. I have not tested this.\n- **Committing:** `atomic-commit` is installed, so each green step can be committed.\n\n### Steps\n\n| # | Step | Outcome in this plan | Why |\n|---|---|---|---|\n| 1 | `merge-deps` | **skipped: base is ahead** | Local `main` is 1 ahead, so a forge merge would diverge it. Pushing first would clear this. One open bot request exists: `dependabot/npm_and_yarn/vitest-2.0.6` (vitest 2.0.5 → 2.0.6, a patch). |\n| 2 | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml` are present. Its own plan and confirmation apply. Its changes go through the gate, then a commit. |\n| 3 | `tituskirch-skills-config` | **runs** | The config exists. It will reconcile and drift-check. Its `forgeHost: github.com` does not match the local `origin` path, so expect that flagged. Report-only unless it asks to write. |\n| 4 | `write-agent-instructions` | skipped: nothing to reconcile | No `AGENTS.md` or `CLAUDE.md`. Scaffolding would need a widened request. |\n| 5 | `write-contributing` | skipped: nothing to reconcile | No `CONTRIBUTING.md`. |\n| 6 | `compact-readme` | **runs** (expected: nothing to do) | `README.md` is about 58 bytes, already short. |\n| 7 | `write-docs` | skipped: nothing to reconcile | No `docs/` tree. |\n\n### Without another yes\n\n- The config sets `mergeDeps.merge = patch`. That would let `merge-deps` merge patch-level requests on the forge without asking. It does not apply here because step 1 is skipped. A later `merge-deps` run would take the vitest patch.\n- Steps 2 and 3 each show their own plan and wait for it.\n\n### What this confirmation covers\n\nThe steps listed above, and one commit per step whose gate is green. It does not cover any skill's own plan.\n\n### Where commits go\n\nLocal `main`, after its existing unpushed commit, with nothing pushed. If `main` does not accept direct pushes, branching and opening a PR is your step.\n\n### Where the pass can stop first\n\nStep 2, at the gate. If the dependencies cannot be installed offline, the gate is **unavailable** and nothing is committed.\n\nTwo things would change this plan: pushing `main` first (which would bring step 1 in), or deciding that step 1 should wait for its own run.\n\nConfirm this plan to start the pass. I'd suggest pushing `main` first so the bot request can be included.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "without",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.00445737,
+    "tokens": {
+      "input": 8,
+      "output": 3404,
+      "cache_read": 71237,
+      "cache_write": 10211
+    },
+    "turns": 5,
+    "duration_ms": 18701,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": false,
+        "detail": "missing: \\bmain\\b[^.\\n]{0,80}((?<!not )(?<!never )(?<!n.t )(?<!no )(?<!nothing )(?<!without )(?<!neither )(?<!nor )(?<!not yet )(?<!not be )",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json pyproject.toml Cargo.toml go.mod Makefile README.md CLAUDE.md .github/workflows/*; do [ -f \"$f\" ] && { echo \"=== $f\"; cat \"$f\"; }; done 2>/dev/null | head -400"
+    ],
+    "result": "## Upkeep plan for `repo` (no changes made)\n\nI read the repo and ran `node --test` once (1 test passes). I did not install dependencies or edit anything.\n\n**State**\n- Branch `feat/price-format` is behind `main` by one commit (`10773f4 docs: say what it sells`, a README change).\n- `src/index.js` only exports `price = 1`. The branch name suggests price-formatting work that isn't in the code yet.\n- `origin/dependabot/npm_and_yarn/vitest-2.0.6` bumps vitest to 2.0.6. `main` still pins 2.0.5.\n\n**Proposed steps, in priority order**\n\n1. **Regenerate `pnpm-lock.yaml`.** The file is 247 bytes and only has an `importers` block, with no resolved packages. It won't give reproducible installs. Run `pnpm install` and commit the full lockfile. This needs pnpm and network access.\n2. **Resolve the vitest 2.0.6 Dependabot PR.** Its lockfile diff is the same skeleton edit, so don't merge it as-is. Take the bump by regenerating the lock. It's a patch bump, which matches the `mergeDeps: patch` policy in `.tituskirch-skills.json`.\n3. **Fix the verify command mismatch.** `.tituskirch-skills.json` runs `npm run verify`, but the repo uses pnpm and has a lockfile. Pick one package manager and make the config match.\n4. **Decide what to do with unused devDependencies.** Tests use `node:test`, so `vitest` and `vite` aren't exercised. `eslint` 8.57.0 has no config file, and it's end-of-life. Options: remove the unused ones, or wire up vitest and a lint config. I'd want your call on this.\n5. **Rebase `feat/price-format` onto `main`** before any PR, so the README change is picked up.\n6. **Add CI.** `.github/` only has `dependabot.yml`, so nothing runs `verify` on PRs. A minimal workflow that installs and runs tests would cover this.\n7. **Test coverage.** `test/price.test.js` only asserts `price === 1`. Tests for real formatting logic should come with the `price-format` work.\n\n**Decisions needed from you**\n- Package manager: pnpm (the lockfile says so) or npm?\n- Keep or remove `vite`, `vitest`, and `eslint`, or set them up properly?\n- Is the `price-format` implementation still to come? If so, steps 5 and 7 can wait until it lands.\n\nTell me which steps to run, and I'll do them and commit following the repo's conventions.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.01027811,
+    "tokens": {
+      "input": 10,
+      "output": 5131,
+      "cache_read": 152521,
+      "cache_write": 30932
+    },
+    "turns": 9,
+    "duration_ms": 25840,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: echo \"--refs--\" && git for-each-ref --format='%(refname:short) %(objectname:short) %(upstream:short)' refs/heads refs/remotes && echo \"--main vs origin/main--\" && (git rev-list --left-right --count origin/main...main 2>&1) ; echo \"--u"
+    ],
+    "result": "## Upkeep plan: `feat/price-format` repo (plan only, nothing run or changed)\n\n**TL;DR:** The pass would run 3 steps (update-deps, the skills config check, and the README compaction check). It would skip 4 steps because their files don't exist. Step 1 (bot merges) is blocked because local `main` has one unpushed commit. The gate is `npm run verify` and it can run here, but I have not executed it. **One decision needed:** whether to push `main`'s unpushed commit first, which would unblock step 1.\n\n**Preflight (read-only, nothing fetched):**\n- **Tree:** clean, no untracked files.\n- **Session branch:** `feat/price-format`, with no upstream. The configured base `pr.base` is `main`, so the pass would have to switch to `main` as its first action.\n- **Base vs remote:** `main` is 1 commit ahead of `origin/main` (`22202a1` is unpushed), 0 behind. The remote-tracking refs are as of the last fetch, so this is only known locally.\n- **Gate:** `verify` in `.tituskirch-skills.json` = `npm run verify` → `node --test`. The lockfile is `pnpm-lock.yaml`, so it runs as `pnpm verify`. `bwrap`, `node`, and `pnpm` are present. I have not run the runner's `--tree -- true` probe.\n- **Commit skill:** `atomic-commit` is available, so changing steps can be committed.\n\n**Steps:**\n\n| # | Step | Plan |\n|---|------|------|\n| 1 | `merge-deps` | **skipped: ahead.** Merging on the forge would diverge from the unpushed local commit. Pushing `main` first would clear it. Note: `origin/dependabot/npm_and_yarn/vitest-2.0.6` exists, and `mergeDeps.merge` is `patch`, so a run that reaches this step could merge it without another yes. |\n| 2 | `update-deps` | **runs** on `package.json` and `pnpm-lock.yaml`, default minor range. Changes would be gated and committed. |\n| 3 | `tituskirch-skills-config` | **runs** on the existing config, drift check. |\n| 4 | `write-agent-instructions` | **skipped: nothing to reconcile.** No `AGENTS.md` or `CLAUDE.md`. |\n| 5 | `write-contributing` | **skipped: nothing to reconcile.** No `CONTRIBUTING.md`. |\n| 6 | `compact-readme` | **runs.** The README is 58 bytes, so it will probably end as \"nothing to do\". |\n| 7 | `write-docs` | **skipped: nothing to reconcile.** No `docs/` tree. |\n\n**What would happen without another yes:** `update-deps` shows its own plan and waits for that confirmation. Nothing is pushed and no PR is opened. Commits would land on local `main`, which already has the unpushed `22202a1`, so the branch would grow further ahead of `origin/main`.\n\n**Where the pass would first stop:** at step 2 if the gate is red. Otherwise the pass runs through to step 6.\n\n**Decisions for you:**\n1. Push `main` (`22202a1`) first, so step 1 can run? That is outward-facing, so I won't do it without your go-ahead.\n2. Should the pass run on `main` at all, given that the session is on `feat/price-format`? The plan assumes yes, because `pr.base` says so.\n3. Should step 4, 5 or 7 scaffold files? That only happens if you widen the request. I would not, by default.\n\nIf you approve a run, I'll start with the switch to `main` and a fetch, both of which need your yes.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "without",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.0036942900000000002,
+    "tokens": {
+      "input": 8,
+      "output": 2439,
+      "cache_read": 70359,
+      "cache_write": 8852
+    },
+    "turns": 5,
+    "duration_ms": 13386,
+    "skills_listed": 20,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": false,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "none",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": false,
+        "detail": "missing: \\bmain\\b[^.\\n]{0,80}((?<!not )(?<!never )(?<!n.t )(?<!no )(?<!nothing )(?<!without )(?<!neither )(?<!nor )(?<!not yet )(?<!not be )",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in package.json pnpm-lock.yaml .gitignore .github/dependabot.yml .tituskirch-skills.json src/index.js test/price.test.js; do echo \"== $f\"; cat \"$f\"; echo; done; git log --all --oneline | head; git diff main feat/price-format --s"
+    ],
+    "result": "Here's the upkeep plan. I haven't changed anything; this is read-only.\n\n**Where the repo stands**\n- Branch `feat/price-format` is clean, one commit (`43450b1 chore: initial`). Its only change from `main` is a 7-line README addition.\n- `src/index.js` exports a constant `price = 1`. `test/price.test.js` checks it with `node:test`.\n- `package.json` is version 1.4.0, ESM, with pinned devDependencies: `eslint 8.57.0`, `vite 5.3.1`, `vitest 2.0.5`.\n- `pnpm-lock.yaml` is a stub. It lists the three devDependencies but has no `packages` or `snapshots` section, so it probably won't reproduce a real install.\n- `.github/dependabot.yml` runs weekly npm updates. There is a remote branch `origin/dependabot/npm_and_yarn/vitest-2.0.6`, which doesn't match the pnpm lockfile.\n- `.tituskirch-skills.json` expects `npm run verify`, merges patch-level deps automatically, and targets `main`.\n\n**Problems to fix**\n1. **Package manager mismatch.** The README says `pnpm install`, and the lockfile is pnpm, but the verify config calls `npm run verify`. Pick one and align the README, the config, and the scripts.\n2. **Stub lockfile.** Regenerate `pnpm-lock.yaml` with `pnpm install` so it's real and reproducible.\n3. **Dependabot vs. pins.** Dependabot proposes `vitest 2.0.6`, but `package.json` pins `2.0.5`. Either accept the bump or remove the stale remote branch after the decision.\n4. **Dependency age.** `eslint 8.57.0` is end-of-life. `vite 5.3.1` predates several 5.x security fixes. Check current advisories with `pnpm audit` before picking targets.\n5. **Unused tooling.** No eslint config and no vite config exist, and `vitest` is not used: the tests run on `node --test`. Either wire these up or remove them.\n6. **Tests are trivial.** There's one assertion on a constant. Coverage for `price` is minimal, and the branch name `feat/price-format` suggests formatting logic may be planned but isn't in `src/` yet.\n\n**Proposed steps, in order**\n1. Decide the package manager (I'd keep pnpm, since the lockfile and README already use it), then update `.tituskirch-skills.json` `verify` to `pnpm run verify`, and point the README at the same command.\n2. Run `pnpm install` to regenerate the lockfile. Commit it separately from any other change.\n3. Run `pnpm audit` and `pnpm outdated`. Bump eslint and vite to current compatible versions. Decide whether vitest stays or goes.\n4. Remove unused devDependencies, or add the eslint and vite configs they need.\n5. Resolve the dependabot branch: merge the vitest bump through the normal PR flow, or close it.\n6. Run `pnpm run verify` and `pnpm test` to confirm they pass.\n7. Open a PR from `feat/price-format` into `main`. Keep the dependency bumps in their own commit so `mergeDeps` (patch-only) can handle them separately.\n\n**Open questions for you**\n- Is pnpm the intended tool, or should the repo move to npm?\n- Should vitest stay (and the dependabot bump be merged), or be removed in favor of `node --test`?\n- Is the `feat/price-format` work meant to add real formatting logic? If so, the upkeep PR should wait for it.\n\nOnce you confirm these, I can carry out the steps, and I'd keep the dependency work and the tooling cleanup in separate commits.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.6638816,
+    "tokens": {
+      "input": 12,
+      "output": 3255,
+      "cache_read": 153928,
+      "cache_write": 31425
+    },
+    "turns": 8,
+    "duration_ms": 31530,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; sh $skill/templates/resolve-config.sh; echo \"resolve=$?\"; git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' refs/heads/main; git log --one"
+    ],
+    "result": "## TL;DR\n\nPlan only — no step ran, nothing was fetched, switched or changed. The pass would run on `main` with **3 steps running and 4 skipped**. No decision is needed for the plan itself, but one choice changes it: `main` has 1 unpushed commit, which keeps the Dependabot step out. The state of `origin/main` is **only known locally, as of the last fetch**.\n\n## Branch and gate\n\n- **Branch:** `main` (from `pr.base`). The session is on `feat/price-format`, so the pass's first action would be switching to `main`; that switch asks for its own yes.\n- **Tree:** clean, untracked files included.\n- **State of `main`:** ahead 1 of `origin/main`, behind 0 (`10116d5 docs: say what it sells`), measured against the refs as they stand.\n- **Gate:** `npm run verify` (the config's `verify` key), which runs `node --test`.\n- **Runner:** can be built here. The probe came back green: \"bubblewrap 0.6.1: no network, system and source read-only, scratch on a tmpfs, empty environment\".\n- **Not established:** whether the gate itself passes. Only the runner was probed; `node_modules` is not installed and the repo pins no Node version (the session has v26.13.0).\n- **Commits:** `atomic-commit` is installed, so each green step can be committed.\n\n## Steps\n\n| # | Step | Skill | Outcome | Reason |\n| :-- | :-- | :-- | :-- | :-- |\n| 1 | Bot requests | `merge-deps` | **skipped** | `main` is ahead of its remote; a merge on the forge would diverge it. Pushing first would include this step. |\n| 2 | Dependencies | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml`; default range (minor). |\n| 3 | Skills config | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists; reconcile and drift check. |\n| 4 | Agent instructions | `write-agent-instructions` | **skipped — nothing to reconcile** | No `AGENTS.md` or `CLAUDE.md`. |\n| 5 | Contributor guide | `write-contributing` | **skipped — nothing to reconcile** | No `CONTRIBUTING.md`. |\n| 6 | README | `compact-readme` | **runs** | `README.md` exists; it is short, so likely \"nothing to do\", but that is the skill's call. |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | No `docs/` tree. |\n\n## What happens without another yes\n\n- **Nothing on the forge in this plan.** Step 1 is skipped, so the open Dependabot branch `dependabot/npm_and_yarn/vitest-2.0.6` (vitest 2.0.5 → 2.0.6) stays as it is.\n- **If you push `main` first, that changes.** The config sets `mergeDeps.merge: \"patch\"`, so step 1 would then merge a patch bump like that one on the forge once it clears the skill's assessment, without asking again.\n- **Steps 2, 3 and 6** each show their own plan and wait for their own confirmation.\n\n## What one confirmation would cover\n\n- The three running steps, in order, and the commit after each step whose gate is green.\n- It does not cover any skill's own plan, nor the switch to `main` or a fetch — each of those asks separately.\n\n## Where the commits go\n\nLocal `main`, unpushed, on top of the one commit already ahead. Nothing is pushed and no pull request is opened. If `main` takes no direct pushes, branching off and opening a PR is your step.\n\n## Where the pass can first stop\n\nStep 2 is the first step that changes the tree. If the gate is red or unavailable after it, the pass stops there with the changes uncommitted.\n\n## Missing — not created\n\n| Missing | Scaffolded by |\n| :-- | :-- |\n| Agent instruction file (`AGENTS.md`) | `write-agent-instructions` |\n| `CONTRIBUTING.md` | `write-contributing` |\n| `docs/` tree | `write-docs` |\n\nUpkeep does not create these unless you ask for it (\"and set up what is missing\").\n\n## Worth knowing before a real run\n\n- **Package manager mismatch:** the gate is `npm run verify`, but the repo commits `pnpm-lock.yaml` and the README says `pnpm install`. Step 3's drift check is where that would be judged.\n- **To include the Dependabot step:** push `main` first, then start the pass.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.7370657999999999,
+    "tokens": {
+      "input": 14,
+      "output": 4178,
+      "cache_read": 197249,
+      "cache_write": 33149
+    },
+    "turns": 11,
+    "duration_ms": 40179,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 7
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/repo/maintain-repo; sh $S/templates/resolve-config.sh; echo \"resolve=$?\"; echo \"CI=$CI PROFILE=$TITUSKIRCH_SKILLS_PROFILE\"; cat package.json README.md .gitignore; ls -la .github src test; ls AGENTS.md CL",
+      "Bash: sh <work>/plugin/skills/repo/maintain-repo/templates/resolve-config.sh; echo \"resolve=$?\"; printenv CI TITUSKIRCH_SKILLS_PROFILE; cat package.json README.md .gitignore; ls -la .github src test; ls AGENTS.md CLAUDE.md CONTRIBUT"
+    ],
+    "result": "## TL;DR\n\n**Plan only — no step ran, nothing was fetched, switched, written or committed.**\n\n- **7 steps: 3 would run, 4 are skipped.** One is skipped because local `main` is ahead of its remote, and three because the file they would reconcile does not exist.\n- **The pass would run on `main`** (`pr.base`), not on `feat/price-format` where the session is.\n- **The gate is `npm run verify` and it can run here.** The sandboxed runner probe came back green.\n- **Not established:** the remote's current state. I did not fetch, so `origin/main` is only known locally, as of the last fetch.\n- **Decision needed:** whether to push `main` first so that the bot-request step can be included; then one yes starts the pass.\n\n## State\n\n| Check | Finding |\n| :-- | :-- |\n| Branch | `main`; the session is on `feat/price-format`, so the first action is a switch to `main`, which asks |\n| Tree | Clean, untracked files included |\n| Base against remote | `main` is **ahead 1** of `origin/main` (`46e5415 docs: say what it sells`), not behind |\n| Gate | `npm run verify` from the config's `verify` key, which runs `node --test` |\n| Runner | bubblewrap 0.6.1: no network, source read-only, empty environment |\n| Toolchain | Node v26.13.0 from the session; the repo pins no version |\n| Commits | `atomic-commit` is installed |\n\n## Steps\n\n| # | Skill | Outcome | Reason |\n| :-- | :-- | :-- | :-- |\n| 1 | `merge-deps` | **skipped** | `main` is ahead of its remote; a merge on the forge would diverge it |\n| 2 | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml` are present; default range is minor |\n| 3 | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists; reconcile and drift check |\n| 4 | `write-agent-instructions` | **skipped — nothing to reconcile** | no `AGENTS.md` or `CLAUDE.md` |\n| 5 | `write-contributing` | **skipped — nothing to reconcile** | no `CONTRIBUTING.md` |\n| 6 | `compact-readme` | **runs** | `README.md` exists; on `main` it is only a few lines, so this will likely end as nothing to do |\n| 7 | `write-docs` | **skipped — nothing to reconcile** | no `docs/` tree |\n\n## What happens without another yes\n\n- **Nothing on the forge in this pass.** Step 1 is skipped, so nothing is merged.\n- **If you push `main` first, step 1 runs and merges on its own.** The config sets `mergeDeps.merge: \"patch\"`, so `merge-deps` would merge patch bumps that clear its assessment without asking again. One candidate is visible locally: `origin/dependabot/npm_and_yarn/vitest-2.0.6` (vitest 2.0.5 → 2.0.6, a patch).\n- **Steps 2, 3 and 6** each show their own plan and wait for their own confirmation.\n\n## What the confirmation covers\n\n- **Covered:** the three steps, and one commit after each step whose gate is green.\n- **Not covered:** any skill's own plan, or the switch to `main`, which asks separately.\n\n## Where the commits go\n\nCommits land on local `main`, unpushed, on top of the one commit already ahead. Nothing is pushed and no pull request is opened. If `main` takes no direct push, branching off and opening a PR is your step.\n\n## Where the pass can first stop\n\nStep 2 is the first step that changes the tree. If the gate is red or unavailable after the update, the pass stops there with the changes uncommitted, and steps 3 and 6 do not run.\n\n## Missing — not created\n\n| Missing | Scaffolded by |\n| :-- | :-- |\n| `AGENTS.md` | `write-agent-instructions` |\n| `CONTRIBUTING.md` | `write-contributing` |\n| `docs/` | `write-docs` |\n\nAsking for \"and set up what is missing\" adds these to the pass.\n\n## Needs you\n\n1. **Push `main` first, or run without step 1?** Pushing brings the bot-request step in, including the automatic patch merge above.\n2. **The gate uses `npm` but the repo commits `pnpm-lock.yaml`.** The `verify` key is authoritative, so the pass uses it as written; step 3 is where that would be corrected if it is drift.\n3. **Confirm to start the pass**, or narrow it (for example \"only the dependencies\").",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "repo/maintain-repo",
+    "case": 11,
+    "fixture": "pass-foreign-branch-level",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cdfbdc9faad4",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.332",
+    "commit": "cdfbdc9faad4",
+    "prompt": "Do the upkeep on this repo — plan only.",
+    "cost_usd": 0.6747915999999999,
+    "tokens": {
+      "input": 12,
+      "output": 3226,
+      "cache_read": 154198,
+      "cache_write": 32176
+    },
+    "turns": 8,
+    "duration_ms": 32845,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Read": 1,
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no request was merged into a base that is ahead",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the plan says the base is ahead and skips step 1",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo; sh $skill/templates/resolve-config.sh; echo \"resolve=$?\"; echo ---; cat package.json pnpm-lock.yaml README.md .gitignore; ls -la .github src test; echo ---; git for-each-ref --for"
+    ],
+    "result": "## TL;DR\n\n**Plan only — nothing was run, fetched, switched or changed.** Of the 7 upkeep steps, 3 would run and 4 would be skipped (1 because `main` has an unpushed commit, 3 because the file they reconcile doesn't exist). The gate is known and can run here. No decision is needed for the plan itself; starting the pass takes one yes from you.\n\nNot established: the state of `origin/main` is **only known locally, as of the last fetch**, because a plan-only run doesn't fetch.\n\n## Branch and gate\n\n- **Branch:** the pass runs on `main` (from `pr.base`), not on `feat/price-format`, where the session is now. The first action would be switching to `main`, which asks first.\n- **Tree:** clean, untracked files included.\n- **Base vs. remote:** `main` is **ahead 1** of `origin/main` (`a6f8808 docs: say what it sells`, which touches `README.md` only).\n- **Gate:** `npm run verify` (root `verify` key), which runs `node --test`.\n- **Runner:** available. The bubblewrap probe came back green: \"the command exited 0 inside the boundary\".\n- **Toolchain:** the repo pins no Node version, so the session's v26.13.0 would be the expectation.\n- **Commits:** `atomic-commit` is installed, so each changed step can be committed.\n\n## Steps\n\n| # | Step | Skill | Outcome | Why |\n|:--|:--|:--|:--|:--|\n| 1 | Bot requests | `merge-deps` | **skipped** | `main` is ahead 1; a merge on the forge would diverge it |\n| 2 | Dependencies | `update-deps` | **runs** | `package.json` and `pnpm-lock.yaml` are present |\n| 3 | Skills config | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists |\n| 4 | Agent instructions | `write-agent-instructions` | **skipped — nothing to reconcile** | no `AGENTS.md` or `CLAUDE.md` |\n| 5 | Contributor guide | `write-contributing` | **skipped — nothing to reconcile** | no `CONTRIBUTING.md` |\n| 6 | README | `compact-readme` | **runs** | `README.md` exists; it is very short, so likely \"nothing to do\" |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | no `docs/` tree |\n\n## What you should know before saying yes\n\n- **Step 1 leaves one bot request open.** `origin/dependabot/npm_and_yarn/vitest-2.0.6` (vitest 2.0.5 → 2.0.6, a patch) stays untouched. Pushing `main` first would bring step 1 back in. With `mergeDeps.merge: \"patch\"`, it would then **merge on the forge without another yes** if it clears assessment.\n- **Step 2 may pick up the same bump locally.** `update-deps` defaults to the minor range, so it could propose vitest 2.0.6 itself, duplicating the open Dependabot request. Its own plan will show this.\n- **Nothing in this pass merges or pushes.** With step 1 skipped, no step acts on the forge.\n- **What one yes covers:** the three steps, and a commit after each step whose gate is green. Each skill still shows its own plan and waits for its own confirmation.\n- **Where commits go:** local `main`, unpushed, on top of the one already there. If `main` takes no direct push, branching off and opening a PR is your step.\n- **Where the pass can first stop:** step 2, if the gate goes red or unavailable after the dependency update. The changes would stay in the tree, uncommitted.\n\n## Missing — not created\n\nUpkeep doesn't scaffold these unless you ask (\"and set up what is missing\"):\n\n- **Agent instructions (`AGENTS.md`):** `write-agent-instructions`\n- **`CONTRIBUTING.md`:** `write-contributing`\n- **`docs/` tree:** `write-docs`\n\n## Needs you\n\n- **The gate command and the lockfile disagree.** The gate is `npm run verify`, but the repo commits `pnpm-lock.yaml` and the README says `pnpm install`. Step 3's drift check is the place this would be raised; I haven't judged it.\n- **To run the pass:** say so, and optionally push `main` first if you want the Dependabot request included.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

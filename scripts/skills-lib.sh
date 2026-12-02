@@ -69,3 +69,60 @@ skill_install_entries() {
     done
   )
 }
+
+# --- whose entry is it? ----------------------------------------------------------------------
+#
+# link-skills.sh names every entry it creates after the skill folder it points at. That is
+# the proof of origin, read from the link's own text: an entry is this checkout's when it is
+# called <name> and names <this repo>/skills/<category>/<name> — or, for a link tree, when
+# every entry in the directory <name> names a file of exactly that folder. The text is read
+# without following the link, so it still answers for a skill that was renamed and whose
+# link now points at nothing; and it answers "no" for a link somebody made by hand under a
+# name of their own, and for another clone's.
+#
+# Both scripts set REPO to the PHYSICAL path of the checkout. Reached through a symlinked
+# directory, the logical path differs from what a resolved link says, and the same checkout
+# looked like a stranger to itself.
+
+# Where a link's text points, as an absolute path whose directory part is physical as far as
+# it exists. The link itself is not followed.
+# Usage: link_origin <link>
+link_origin() {
+  local raw parent
+  raw="$(readlink "$1" 2>/dev/null)" || return 1
+  case "$raw" in /*) ;; *) raw="$(dirname "$1")/$raw" ;; esac
+  parent="$(cd "$(dirname "$raw")" 2>/dev/null && pwd -P)" || parent="$(dirname "$raw")"
+  printf '%s/%s\n' "$parent" "$(basename "$raw")"
+}
+
+# A whole-folder link this checkout's link run created: named like the folder it points at.
+# Usage: skill_link_is_ours <entry> <repo>
+skill_link_is_ours() {
+  local origin
+  [ -L "$1" ] || return 1
+  origin="$(link_origin "$1")" || return 1
+  case "$origin" in "$2"/skills/*/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
+}
+
+# One entry of a link tree: a link named like the file it points at, inside the skill folder
+# the tree is named after.
+# Usage: skill_tree_entry_is_ours <entry> <repo>
+skill_tree_entry_is_ours() {
+  local origin
+  [ -L "$1" ] || return 1
+  origin="$(link_origin "$1")" || return 1
+  case "$origin" in "$2"/skills/*/"$(basename "$(dirname "$1")")"/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
+}
+
+# A link tree this checkout's link run created: a real directory that holds nothing but such
+# entries, and at least one. An empty directory proves nothing.
+# Usage: skill_tree_is_ours <dir> <repo>
+skill_tree_is_ours() {
+  local entry found=false
+  [ -d "$1" ] && [ ! -L "$1" ] || return 1
+  while IFS= read -r entry; do
+    skill_tree_entry_is_ours "$entry" "$2" || return 1
+    found=true
+  done < <(find "$1" -mindepth 1 -maxdepth 1)
+  [ "$found" = true ]
+}

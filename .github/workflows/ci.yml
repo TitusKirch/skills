@@ -5,6 +5,11 @@
 name: CI
 
 on:
+  # A direct push to dev — the work loop's branch:dev mode — is checked after the
+  # fact, so a broken commit there is visible on the server, not only in a local run.
+  push:
+    branches:
+      - dev
   pull_request:
     branches:
       - main
@@ -22,10 +27,19 @@ permissions:
 
 jobs:
   check:
-    name: CI
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@ea3a3c15385340fe1f9751e0afefaef32970aad7 # v0.12.0
+    # A PUSH RUN MUST NOT REPORT UNDER THE REQUIRED CHECK'S NAME. A push to dev and a
+    # pull request from dev share a head commit, so a push run named `CI` puts a green
+    # `CI / Gate` on a draft promotion PR whose own run was skipped — and it was earned
+    # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
+    # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
+    name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
     with:
       node-version: '26'
+      # The whole history, not the tip: `test/plugin-version.test.ts` merges this tree with
+      # the release branch the way a promotion will, and with one commit and one branch there
+      # is nothing to merge with — the test would skip exactly where it is meant to run.
+      fetch-depth: 0
       # This repo's gate is `verify`, which chains `check`, `skills:check`,
       # `typecheck` and `test` — the body expands it recursively.
       gate-script: verify
