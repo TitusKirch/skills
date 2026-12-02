@@ -43,5 +43,6 @@ Outside the gate, because they need extra tooling:
 - **Conventional Commits**, scoped by skill (`fix(write-readme): …`); breaking changes as `feat!:` or a `BREAKING CHANGE:` footer. Husky runs commitlint and formats staged files — never `--no-verify`.
 - **One concern per PR.**
 - **release-please** turns `feat:`/`fix:` into the version bump and CHANGELOG once the rollup reaches `main` — nothing to do beyond the commit message.
+- **After a release, merge `main` back into `dev`.** The release commit bumps `package.json`, the manifest, `CHANGELOG.md` and `.claude-plugin/plugin.json` on `main` only. A `dev` that never receives it promotes a tree with one half from each side, and `test/plugin-version.test.ts` fails on the merge.
 
 By contributing, you agree your contributions are licensed under the [MIT License](LICENSE).

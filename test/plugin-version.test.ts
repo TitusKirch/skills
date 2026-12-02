@@ -1,12 +1,14 @@
 // The Claude plugin manifest carries a version, and a set version holds users of some
 // plugin sources at it until the field changes. So it is the release's version, bumped
-// by release-please with the package, and this pins both halves: the value matches
-// today, and release-please is told to keep it matching.
+// by release-please with the package, and this pins all three parts of that: the value
+// matches today, it still matches on the tree a promotion merges, and release-please is
+// told to keep it matching.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT } from './helpers.ts';
 
@@ -19,6 +21,69 @@ test('the plugin version is the release version', () => {
     json('package.json').version
   );
 });
+
+// Equal on this branch is not yet equal on the tree a promotion produces. The release
+// commit bumps both files on the release branch only, so a branch that has not had it
+// merged back can agree with itself and still promote a tree holding one version from
+// each side — which is the merge ref the promotion PR's required check runs on. Merge
+// the two files the way git will and compare what comes out.
+const release = json('.tituskirch-skills.json').release as
+  | { stages?: string[]; base?: string }
+  | undefined;
+const releaseRef = `origin/${release?.stages?.at(-1) ?? release?.base ?? 'main'}`;
+const git = (...args: string[]) =>
+  spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+const fetched =
+  git('rev-parse', '--verify', '--quiet', `${releaseRef}^{commit}`).status ===
+  0;
+
+/** `path` as a three-way merge of this tree with the release branch leaves it. */
+function promoted(path: string): Record<string, unknown> {
+  const base = git('merge-base', 'HEAD', releaseRef).stdout.trim();
+  assert.ok(base, `HEAD and ${releaseRef} share no history`);
+  const dir = mkdtempSync(join(tmpdir(), 'promoted-'));
+  try {
+    const side = (name: string, content: string) => {
+      const file = join(dir, name);
+      writeFileSync(file, content);
+      return file;
+    };
+    const merged = git(
+      'merge-file',
+      '-p',
+      side('ours', readFileSync(join(ROOT, path), 'utf8')),
+      side('base', git('show', `${base}:${path}`).stdout),
+      side('theirs', git('show', `${releaseRef}:${path}`).stdout)
+    );
+    assert.equal(
+      merged.status,
+      0,
+      `${path} does not merge cleanly with ${releaseRef} — a promotion would stop here`
+    );
+    return JSON.parse(merged.stdout) as Record<string, unknown>;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test(
+  'the versions still match on the tree a promotion merges',
+  // Skipping is for a contributor's partial clone. In CI the release branch has to be there:
+  // a run that cannot see it has not checked the one thing this test exists for, and saying
+  // "skipped" there would read as a pass.
+  { skip: !fetched && !process.env.CI && `${releaseRef} is not fetched here` },
+  () => {
+    assert.ok(
+      fetched,
+      `${releaseRef} is not in this checkout — CI has to fetch the whole history (fetch-depth: 0)`
+    );
+    assert.equal(
+      promoted('.claude-plugin/plugin.json').version,
+      promoted('package.json').version,
+      `merging ${releaseRef} leaves the two versions apart — merge it back first`
+    );
+  }
+);
 
 test('release-please bumps the plugin version with the package', () => {
   const config = json('release-please-config.json') as {

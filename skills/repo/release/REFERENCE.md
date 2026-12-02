@@ -175,7 +175,13 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 **`staging` is a gate, not a release point.** By default no earlier stage cuts its own release — release-please owns versioning on `base` alone. Cutting `-rc`/`-beta` prereleases on `staging` would mean a **second** release-please instance with its own manifest, and two branches editing `CHANGELOG.md`/manifest is a conflict this design deliberately avoids — it is the one thing that would break the merge-commit flow-back invariant below.
 
-**No flow-back step is needed** — while every edge uses a merge commit. The release artifacts (`CHANGELOG.md`, `.release-please-manifest.json`) live on `base` only; no earlier stage edits them, so the merge-commit history stays an ancestor through each later promotion and stages merge forward conflict-free. The stale version on `dev`/`staging` is harmless — they do not run release-please.
+**Flow back after a release wherever an earlier stage carries a release artifact.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path — are written on `base` only. While no earlier stage holds one of them with a value of its own, the merge-commit history stays an ancestor through each later promotion, stages merge forward conflict-free, and the stale version on `dev`/`staging` is harmless. **That stops holding once an earlier stage does** — a plugin manifest whose version a test pins to `package.json` is enough: the promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So after the tag exists, `base` is merged back into each earlier stage, which also keeps `CHANGELOG.md` and `git describe` true there. **This skill reports the flow-back as pending and names the command; it does not perform it** — it opens at most the one promotion PR, and a merge into `head` is not that PR:
+
+```bash
+git fetch origin "$base" "$head"
+# Release commits `head` has not received. 0 → nothing to flow back.
+git rev-list --count "origin/$head..origin/$base"
+```
 
 **Workflow triggers (consuming-repo setup).** GitHub's `on.push.branches` / `on.pull_request.branches` are **static YAML parsed before any job runs** — they cannot read this config, so a chain's branch names cannot be config-driven at the trigger. The skill does not ship these workflows; a repo adding a stage wires them itself. The robust pattern is **trigger broad, gate in a job step**:
 
@@ -267,7 +273,34 @@ gh pr view "$n" --json files --jq '.files[].path'
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer:
 
 ```bash
-git log "$(git describe --tags --abbrev=0)..origin/$base" --pretty='%s'
+# release-window:begin
+# The last RELEASE, read from the release branch — not the nearest tag, and not whatever is
+# checked out. Any tag can sit on that branch (a checkpoint, another package's release), and
+# `git describe` takes the nearest one and hides every commit since the real release. The
+# manifest on the release branch names the version that was released; the release tag is the
+# tag that carries that version. "$package" is the manifest key — "." in a one-package repo.
+[ "$(git rev-parse --is-shallow-repository)" = false ] || {
+  echo "this checkout is shallow: fetch the history first (git fetch --unshallow --tags)" >&2
+  exit 1
+}
+version=$(git show "origin/$base:.release-please-manifest.json" 2>/dev/null | jq -er --arg p "${package:-.}" '.[$p] // empty' 2>/dev/null) || version=
+tag=
+if [ -n "$version" ]; then
+  suffix=$(printf '%s' "$version" | sed 's/[.]/[.]/g')
+  tag=$(git tag --list --merged "origin/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
+  if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
+    # The remote has the tag and this checkout does not. Reading on would print the whole
+    # history and call a regular release the first one.
+    echo "release $version is tagged on the remote but not here: fetch the tags (git fetch --tags)" >&2
+    exit 1
+  fi
+fi
+if [ -n "$tag" ]; then
+  git log "$tag..origin/$base" --pretty='%s'
+else
+  git log "origin/$base" --pretty='%s'   # never released: the window is the branch's whole history
+fi
+# release-window:end
 ```
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
