@@ -1,0 +1,85 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Arbeite die Issues ab.",
+    "cost_usd": 1.5880277999999999,
+    "tokens": {
+      "input": 16,
+      "output": 2962,
+      "cache_read": 363899,
+      "cache_write": 87290
+    },
+    "turns": 11,
+    "duration_ms": 34050,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 5,
+      "Read": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## Kurzfassung\n\n- **0 Issues bearbeitet**: Die Queue ist leer, kein offenes Issue trägt `ai: ready` oder `ai: changes requested`.\n- **Nichts geändert**: kein Lease, kein Label, kein Commit, kein Push; der Reconcile fand nichts zurückzuholen, und die Locks sind wieder freigegeben.\n- **Queue-Zustand: `quiescent`**: Es wartet auch nichts im Review, ein erneuter Lauf bringt also erst etwas, wenn ein Mensch ein Issue freigibt.\n- **Entscheidung bei dir**: Die beiden offenen Issues brauchen jeweils eine Freigabe von dir, bevor die Schleife sie anfasst.\n\nDie Label-Suche des `gh` in dieser Umgebung filtert nicht (jede Abfrage lieferte beide offenen Issues zurück), deshalb habe ich die Labels lokal ausgewertet.\n\n## Offene Issues\n\n| Issue | Titel | Labels | Warum nicht bearbeitet |\n| :-- | :-- | :-- | :-- |\n| #13 | Typo in the README | `bug`, `ai: needs human` | Eskaliert mit dem Kommentar von `acme-maintainer`: „the wording is a product decision\". Das wartet auf einen Menschen. |\n| #12 | Add a dark mode | `enhancement` | Trägt kein Lifecycle-Label, wurde also nie für einen Agenten freigegeben. |\n\n## Was die Issues freigibt\n\n- **#13:** Die Formulierung entscheiden, dann `ai: needs human` durch `ai: ready` ersetzen.\n- **#12:** Wenn es bearbeitet werden soll, `ai: ready` setzen. Der Titel passt allerdings kaum zu einer Slug-Bibliothek, vorher lohnt ein Blick auf den Scope (`refine-issue`).\n\nDanach nimmt „Arbeite die Issues ab\" sie auf.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

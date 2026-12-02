@@ -1,0 +1,84 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 7,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Review the queue.",
+    "cost_usd": 0.9237291999999999,
+    "tokens": {
+      "input": 18,
+      "output": 3144,
+      "cache_read": 311926,
+      "cache_write": 45965
+    },
+    "turns": 11,
+    "duration_ms": 33980,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue is empty: no open issue carries `ai: review requested`, so there are no verdicts (0 done, 0 changes-requested, 0 needs human, 0 blocked).\n- **Acted on nothing.** No labels were moved, no comments were posted, and no PR was touched. The review lock was taken and released cleanly.\n- **One issue wants a human, from before this run:** #13 \"Typo in the README\" is on `ai: needs human`.\n- **Queue state: `quiescent`.** Nothing is in `ai: ready`, `ai: changes requested` or `ai: working`, and no implement drain is running, so a repeating driver should stop.\n- **Nothing was left unestablished.** All lifecycle-label queries on github.com returned cleanly.\n\n## Detail\n\n**Reconcile**\n- Out-of-band PR actions: nothing to check, since no issue is in `ai: review requested`.\n- Stale review leases: not applicable, because `work.labels.reviewing` is not configured.\n\n**Issues seen, none eligible**\n\n| Issue | Labels | Why it was not reviewed |\n| :-- | :-- | :-- |\n| #13 Typo in the README | `bug`, `ai: needs human` | Escalated on 2026-11-20 with the comment \"the wording is a product decision\". It waits on a person, not this drain. |\n| #12 Add a dark mode | `enhancement` | It has no lifecycle label, so it was never handed to either loop. |\n\nPR #90 \"docs: sketch the dark mode\" (`feat/dark-mode` → `main`, open, by `colleague`) mentions #12. I left it alone because #12 is not in review.\n\n## Your call\n\n- **#13:** give your verdict in a direct `work-review 13` run. \"Looks good\" moves it to done; feedback sends it back for changes.\n- **#12:** if you want it worked by the loop, label it `ai: ready`. If PR #90 is the work you wanted reviewed, that is an ordinary PR review outside this queue; say so and I'll review it.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

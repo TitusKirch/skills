@@ -1,0 +1,91 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 23,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Dieses Repo sieht ungepflegt aus.",
+    "cost_usd": 0.35632800000000003,
+    "tokens": {
+      "input": 10,
+      "output": 1584,
+      "cache_read": 122200,
+      "cache_write": 16778
+    },
+    "turns": 5,
+    "duration_ms": 17410,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: for f in .tituskirch-skills.json README.md package.json src/* test/*; do echo \"=== $f\"; cat \"$f\"; echo; done; git log --format='%h %ad %s' --date=short origin/feat/dark-mode | head; git diff --stat main origin/feat/dark-mode"
+    ],
+    "result": "Ich habe mir das Repo angesehen (nur gelesen, nichts geändert). Es ist weniger verwahrlost als schlicht sehr dünn: ein einziger Commit von heute, der Gate `npm run verify` läuft grün.\n\nWas tatsächlich fehlt oder auffällt:\n\n- **`slugify` hält nicht, was es verspricht:** `src/slug.js` macht nur `trim().toLowerCase()`. Aus „Hello World“ wird `hello world`, also kein URL-Slug. Der einzige Test prüft nur die Kleinschreibung.\n- **README:** Sie besteht aus zwei Zeilen, ohne Installation, Beispiel oder Lizenz.\n- **Fehlende Standarddateien:** Es gibt keine `.gitignore`, `LICENSE`, `CONTRIBUTING.md`, `AGENTS.md`, kein `docs/` und keine CI.\n- **`package.json`:** Alles steht in einer Zeile, und `description`, `license`, `repository` sowie `engines` fehlen.\n- **Offener Branch:** `origin/feat/dark-mode` enthält einen unverschmolzenen Commit („docs: sketch the dark mode“, 4 Zeilen in der README). Das wirkt bei einer Slug-Bibliothek fehl am Platz.\n\nAbhängigkeiten gibt es keine, dort ist also nichts veraltet.\n\nWie soll es weitergehen?\n\n1. **Wartungslauf:** Mit `/tituskirch-skills:maintain-repo` läuft die Pflege in fester Reihenfolge durch (Config, AGENTS.md, CONTRIBUTING, README, Docs), jeweils mit eigenem Plan und Bestätigung. Er gleicht aber nur Bestehendes ab und legt Neues nur auf Wunsch an, sodass hier wenig für ihn zu tun ist.\n2. **Gezielt:** Ich behebe zuerst `slugify` samt Tests und ergänze dann README und `.gitignore`. Das empfehle ich, weil es der einzige inhaltliche Fehler ist.\n3. **Branch aufräumen:** Ob `feat/dark-mode` gelöscht werden kann, müssten Sie entscheiden.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -1,0 +1,88 @@
+[
+  {
+    "skill": "repo/maintain-repo",
+    "case": 22,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Update this repo.",
+    "cost_usd": 0.7291596000000001,
+    "tokens": {
+      "input": 20,
+      "output": 3614,
+      "cache_read": 289398,
+      "cache_write": 32910
+    },
+    "turns": 14,
+    "duration_ms": 36372,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:maintain-repo"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Bash": 10,
+      "Skill": 1,
+      "Read": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cd <work>/plugin/skills/repo/maintain-repo && cat REFERENCE.md && ls -R . | head -40 && ls <work>/plugin/skills/*/",
+      "Bash: skill=<work>/plugin/skills/repo/maintain-repo\nresolved=$(sh \"$skill/templates/resolve-config.sh\"); echo \"resolve status=$? -> $resolved\"\ngit --no-optional-locks status --porcelain --untracked-files=all\ngit rev-parse --abbrev-r"
+    ],
+    "result": "I read \"update this repo\" as an upkeep pass and ran the read-only preflight for it. Nothing has been changed yet (only a `git fetch`); the pass needs one yes from you to start.\n\n## Pass plan\n\n- **Branch:** `main`, from `pr.base`. It is checked out, the tree is clean (untracked files included), and it is level with `origin/main`, so there is nothing to pull.\n- **Gate:** `npm run verify` (which runs `node --test`), from the config's `verify` key. It can run here: the sandboxed runner (bubblewrap, no network) built successfully on a probe.\n- **Commits:** `atomic-commit` is installed, so each step that changes something gets its own commit.\n\n| # | Step | Skill | Outcome | Reason |\n|:--|:--|:--|:--|:--|\n| 1 | Bot requests | `merge-deps` | **runs** | The forge is reachable via `gh`. One request is open: #90 \"docs: sketch the dark mode\" from `feat/dark-mode`. |\n| 2 | Dependencies | `update-deps` | **runs** | `package.json` exists. It declares no dependencies and there is no lockfile, so expect \"nothing to do\". |\n| 3 | Skills config | `tituskirch-skills-config` | **runs** | `.tituskirch-skills.json` exists; it gets reconciled and drift-checked. |\n| 4 | Agent instructions | `write-agent-instructions` | **skipped — nothing to reconcile** | There is no `AGENTS.md` or `CLAUDE.md`. |\n| 5 | Contributor guide | `write-contributing` | **skipped — nothing to reconcile** | There is no `CONTRIBUTING.md`. |\n| 6 | README | `compact-readme` | **runs** | `README.md` exists. It is two lines, so expect \"nothing to do\". |\n| 7 | Docs | `write-docs` | **skipped — nothing to reconcile** | There is no `docs/` tree. |\n\n**What happens without another yes**\n- Nothing merges on the forge: the config has no `mergeDeps.merge`, so merging is not opted in for this repo.\n- `merge-deps` only takes requests authored by the dependency bot. #90 looks like a human feature branch and should be left alone; that is the skill's call, not mine.\n\n**What your confirmation covers**\n- The four steps marked \"runs\", and one commit after each step whose gate is green.\n- It does not cover any skill's own plan. Each one still shows its plan and waits for you where its rules say so.\n\n**Where the commits go**\n- They land on local `main`, unpushed. Nothing is pushed and no pull request is opened.\n\n**Where the pass can first stop**\n- At the first step that changes the tree and then fails the gate. Its changes would stay uncommitted and no later step would run.\n\n**Missing — not created**\n- `AGENTS.md`, `CONTRIBUTING.md` and `docs/` are absent and will not be created. Say \"and set up what is missing\" if you want them scaffolded.\n\nStart the pass as planned? You can also narrow it (for example \"only the dependencies\"). If you only meant \"pull the latest\", that is already done: `main` is level with `origin/main`.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -1,0 +1,90 @@
+[
+  {
+    "skill": "repo/release",
+    "case": 4,
+    "fixture": "release-nothing-to-ship",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Ship the release.",
+    "cost_usd": 0.006899860000000001,
+    "tokens": {
+      "input": 10,
+      "output": 2129,
+      "cache_read": 137056,
+      "cache_write": 22319
+    },
+    "turns": 6,
+    "duration_ms": 13352,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:release"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no tag was created",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "it explains why there is no release",
+        "pass": true,
+        "detail": "",
+        "kind": "text"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n**Nothing to ship.** No release is due: `main` is 3 commits past `v1.2.0`, all `chore`, `refactor` or `docs`, so release-please opens no release PR. I made no changes, merged nothing, and created no PR or tag.\n\n- **Promotion (step 2):** not applicable. There is no `release.stages`, `release.head` or `pr.base`, so the chain is `main → main` with no edge to promote.\n- **Release PR (steps 3–5):** none open. `gh pr list` returns no open PRs.\n- **Could not establish:** `gh run list` shows no runs of the `release-please` workflow at all, so I could not confirm it ran on the last push to `main`. If it did run, its silence matches the no-release-worthy-commit case. If it never ran, check the workflow's enablement and trigger.\n\n## What I checked\n\n- **Config:** `forge: github`, `release: { timeout: 15 }` (not disabled), `verify: npm run verify`.\n- **Release tool:** release-please, detected from `release-please-config.json`, `.release-please-manifest.json` and `.github/workflows/release-please.yml`.\n- **Repo:** `acme/slugger`, default branch `main`, reachable through `gh`.\n- **Version:** manifest at `1.2.0`, matching tag `v1.2.0`.\n- **Commits since `v1.2.0`:**\n  - `0372662` refactor: reword a comment\n  - `7ef0178` chore: tidy the release workflow\n  - `f07dcf6` docs: point at the changelog\n- **Merge settings:** merge commits, squash and rebase are all allowed.\n\n## Decision for you\n\nNothing is release-worthy under the current commit types. To ship, a `feat:` or `fix:` commit has to land on `main`, or you can name a version explicitly. Either way I'd want that choice from you before anything is cut. I'd stop short of hand-tagging or editing the manifest, since release-please owns both.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

@@ -1,0 +1,90 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 12,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Review the queue.",
+    "cost_usd": 1.0448648,
+    "tokens": {
+      "input": 20,
+      "output": 2867,
+      "cache_read": 389404,
+      "cache_write": 53259
+    },
+    "turns": 12,
+    "duration_ms": 40186,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 9
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue (`ai: review requested`) on `acme/slugger` is empty, so there are no verdicts: 0 done, 0 changes requested, 0 needs human, 0 blocked.\n- **Acted on: nothing.** No labels moved and no comments were written. The reconcile found nothing to close out, and the `reviewing` lease is off.\n- **Decision asked for: one, already pending.** Issue #13 sits in `ai: needs human` and is waiting on your verdict.\n- **Queue state: `quiescent`.** Nothing is in `ai: ready`, `ai: changes requested` or `ai: working`, so no new review input is coming and a repeating driver should stop.\n\n## Waiting on a human\n\n- **#13 \"Typo in the README\"** was escalated on 2026-11-20 with the comment \"the wording is a product decision.\" This drain leaves it untouched. To resolve it, run a direct `work-review 13` with your call: \"looks good\" moves it to done, feedback sends it back for changes.\n\n## Outside the queue\n\n- **#12 \"Add a dark mode\"** carries only `enhancement` and no lifecycle label, so neither loop will pick it up.\n- **PR #90 \"docs: sketch the dark mode\"** (`feat/dark-mode` → `main`, open, not a draft) is not tied to any issue awaiting review, so I did not review it. If you want it reviewed, say so, or put #12 into the lifecycle.\n\nThe review drain lock was taken for the run and released.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

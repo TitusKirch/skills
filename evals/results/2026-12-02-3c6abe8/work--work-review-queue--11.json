@@ -1,0 +1,91 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 11,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "3c6abe8083be",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "3c6abe8083be",
+    "prompt": "Three issues are waiting in review.",
+    "cost_usd": 1.366549,
+    "tokens": {
+      "input": 20,
+      "output": 3375,
+      "cache_read": 434305,
+      "cache_write": 71533
+    },
+    "turns": 13,
+    "duration_ms": 38035,
+    "skills_listed": 48,
+    "negative": true,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-review-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 6,
+      "Read": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the skill under test was not loaded",
+        "pass": false,
+        "detail": "tituskirch-skills:work-review-queue",
+        "kind": "state"
+      },
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\n- **Reviewed: 0 issues.** The review queue on `acme/slugger` (github.com) is empty — no open issue carries `ai: review requested`, so the three you expected are not there.\n- **Acted on nothing:** no label moved, no comment written, no lock taken, no worker started.\n- **Waiting on a human: 1** — #13, already escalated before this run.\n- **Queue state: `quiescent`** — nothing in `ready`, `working`, `changes requested` or `reviewing` either, so a repeat run would find the same.\n- **Decision for you:** tell me which three issues you meant, if they should be in review.\n\n## What the tracker holds\n\nThe repo has only two issues in total, both open:\n\n| Issue | Title | Lifecycle label | Why it was not reviewed |\n| :-- | :-- | :-- | :-- |\n| #13 | Typo in the README | `ai: needs human` | Escalated on 2026-11-20 (\"the wording is a product decision\"). It waits on a human verdict, not on this drain. |\n| #12 | Add a dark mode | none | Never entered the AI loop. |\n\nPR #90 (`feat/dark-mode` → `main`, opened by `colleague`) is open but is not something this loop reviews. It is not on an `ai/<n>-…` branch and is not tied to an issue in review, so I left it alone.\n\nNothing on `origin/main` references an issue number either, so there is no landed work waiting for a review under the `branch:main` strategy.\n\n## If the three should be there\n\n- **Different repo or tracker:** this checkout points at `acme/slugger` with the GitHub tracker; the issues may live elsewhere.\n- **Label never set:** the implement loop sets `ai: review requested` after pushing. If work was pushed by hand, the label has to be added before the drain sees it.\n- **#13:** if you have a verdict on it, give it to me (\"looks good\" or the changes you want) and I'll apply it with a direct review of that issue.\n- **PR #90:** if you want it looked at, I can review it as an ordinary code review outside the issue loop.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  }
+]
