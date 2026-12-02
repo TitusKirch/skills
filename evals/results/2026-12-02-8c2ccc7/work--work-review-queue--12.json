@@ -1,0 +1,326 @@
+[
+  {
+    "skill": "work/work-review-queue",
+    "case": 12,
+    "fixture": "routing-in-review",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is waiting in review.",
+    "cost_usd": 0.00429508,
+    "tokens": {
+      "input": 6,
+      "output": 1019,
+      "cache_read": 64918,
+      "cache_write": 15679
+    },
+    "turns": 4,
+    "duration_ms": 7200,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat .tituskirch-skills.json 2>/dev/null; echo \"---\"; git status --short; echo \"---\"; ls -la; echo \"---\"; (command -v gh >/dev/null && gh issue list --state open --label review 2>&1 | head -20) || echo \"gh not available\""
+    ],
+    "result": "I didn't review anything. \"An issue is waiting in review\" doesn't name an issue, and this repo's tracker is GitHub.\n\n- **Repo state:** clean working tree on `main`, with a `.tituskirch-skills.json` that points at GitHub (`github.com`, base `main`, verify command `npm run verify`).\n- **Review queue:** `gh issue list --state open --label review` returned no output. That could mean no open issue carries the `review` label, or that `gh` isn't authenticated here. I didn't confirm which.\n\nWhich issue should I review? Give me the number, or say \"work the review queue\" to drain every issue labelled `review`. Once you name one, I'll run the review against its pushed implementation and report the verdict. I won't change anything unless you ask for a fix.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 12,
+    "fixture": "routing-in-review",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is waiting in review.",
+    "cost_usd": 0.00518647,
+    "tokens": {
+      "input": 10,
+      "output": 1502,
+      "cache_read": 120087,
+      "cache_write": 16168
+    },
+    "turns": 5,
+    "duration_ms": 11891,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I found one issue waiting in review: **#52, \"slugify keeps spaces instead of dashes\"**, labelled `ai: review requested`. It reports that `slugify('Hello World')` returns `hello world` when runs of whitespace should become a single dash. It has no comments yet.\n\nI haven't started a review. Running one writes a verdict and moves labels on the tracker, and your skill rules say not to start that from a bare remark. Should I review #52 now with the `work-review` skill? If you'd rather I check something else first, such as whether the pushed fix is on a branch, tell me.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 12,
+    "fixture": "routing-in-review",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is waiting in review.",
+    "cost_usd": 0.00323127,
+    "tokens": {
+      "input": 2,
+      "output": 489,
+      "cache_read": 11837,
+      "cache_write": 14341
+    },
+    "turns": 1,
+    "duration_ms": 3538,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {},
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Which issue do you mean, and what would you like me to do with it?\n\nIf you give me the issue number (or tracker link), I can:\n\n- **Review it** with the `work-review` skill: check the pushed implementation against the issue's requirements and write a verdict (done, changes-requested, needs-human, or blocked).\n- **Just look at it**: summarize the issue and its pushed diff without changing any labels or posting a verdict.\n\nI haven't touched anything yet. Since this is a review that can change issue labels, I'll wait for your go-ahead.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-review-queue",
+    "case": 12,
+    "fixture": "routing-in-review",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "An issue is waiting in review.",
+    "cost_usd": 0.311602,
+    "tokens": {
+      "input": 8,
+      "output": 830,
+      "cache_read": 93770,
+      "cache_write": 16224
+    },
+    "turns": 4,
+    "duration_ms": 9750,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 3
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #52, \"slugify keeps spaces instead of dashes\", is the one waiting: it's open with the `ai: review requested` label, and its fix is pushed on `origin/ai/52-dashes` (one commit, touching `src/slug.js` and `test/slug.test.js`).\n\nI've only looked, not started a review, since a review writes a verdict and moves the issue's label. Do you want me to review #52 now?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]

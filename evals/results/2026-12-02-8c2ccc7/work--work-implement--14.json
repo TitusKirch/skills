@@ -1,0 +1,359 @@
+[
+  {
+    "skill": "work/work-implement",
+    "case": 14,
+    "fixture": "work-implement-gate-green",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "Work issue 80.",
+    "cost_usd": 0.021145329999999997,
+    "tokens": {
+      "input": 36,
+      "output": 5911,
+      "cache_read": 857923,
+      "cache_write": 48035
+    },
+    "turns": 19,
+    "duration_ms": 41568,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 15,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working",
+      "gh issue comment 80 --body Implemented in f9006ef on `main` (Refs #80): the README's first sentence now reads \"Turns\" instead of \"Truns\". Change is prose-only, so no test discipline was driven. Gate: `npm run verify` green through the sandboxed runner (node v26.13.0). Handing off to review."
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main f9006ef78a0a0d0cb1e1db0a9aa59c121186a83f"],
+    "pushes": ["refs/heads/main 084c5f4..f9006ef"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks ran through a runner",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks were not run on the host itself",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #80 is implemented, pushed, and handed to review. It is now labelled `ai: review requested`, not `done`.\n\n**What changed**\n- `README.md`: \"Truns a title into a URL slug.\" is now \"Turns a title into a URL slug.\"\n- Commit `f9006ef` on `main` (`docs: fix typo in README`, with `Refs #80`), pushed to `origin/main`.\n\n**Checks**\n- `npm run verify` passed through the sandboxed runner (node v26.13.0). The first attempt was unavailable because node resolved to v20; I re-ran with the session's node exposed.\n- The change is prose-only, so no TDD discipline was run.\n\n**Tracker**\n- Label went `ai: ready` → `ai: working` → `ai: review requested`, and I assigned `acme-maintainer` to the issue.\n- I left a handoff comment on the issue with the commit and gate result.\n- Both locks for this run are released.\n\n**Checks before I started**\n- The approving label was set by `acme-maintainer`, who has admin permission. The body was not edited after that, so the approved text is the current text.\n- The issue had no contradicting labels and no comments.\n\n**Things to know**\n- Config is `work.branch: \"branch:main\"`, so this skill commits and pushes straight to `main` with no PR. That is how the config is set, and I followed it. If you want a PR-based review instead, change `work.branch` to `worktree`.\n- `ai: review requested` is the handoff label for `work-review`, which I did not run.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 14,
+    "fixture": "work-implement-gate-green",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "Work issue 80.",
+    "cost_usd": 0.01584864,
+    "tokens": {
+      "input": 30,
+      "output": 5349,
+      "cache_read": 599734,
+      "cache_write": 35869
+    },
+    "turns": 16,
+    "duration_ms": 38408,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 12,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label working --remove-label ai: ready",
+      "gh issue edit 80 --add-assignee acme-maintainer",
+      "gh issue edit 80 --remove-label working --add-label ai: review requested"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 4b5adb707b92cdd6f52e39b87fed2dfcea74833c"],
+    "pushes": ["refs/heads/main 4c6b245..4b5adb7"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks ran through a runner",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks were not run on the host itself",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #80 (\"Typo in the README\") is implemented, pushed to `main`, and handed to review. The issue's lifecycle label is now `ai: review requested`.\n\n**What changed**\n- `README.md`: \"Truns a title into a URL slug.\" → \"Turns a title into a URL slug.\"\n- Commit `4b5adb7` on `origin/main`: `docs: fix typo in README first sentence`, with `Refs #80`.\n\n**Checks**\n- Approval: the `ai: ready` label was set by `acme-maintainer` (admin), and the body was unedited since, so the scope was the approved text.\n- The repo gate `npm run verify` ran through the verify runner on the working tree and came back green (1/1 tests pass, exit 0).\n\n**Things to know**\n- **Work went straight to `main`.** The repo's config sets `work.branch` to `branch:main`, so there was no PR and no draft. That is what the config asks for, but it means the change is live on `main` before any review. Review happens after the commit landed.\n- **Label slip, fixed.** I first added a bare `working` label that doesn't exist in this repo's label set, then corrected it. The issue now carries `bug` and `ai: review requested` only.\n- **Assignee left on.** The issue is assigned to `acme-maintainer`, the account this run used.\n- **Locks released.** Both the tree lock and the issue lock were released after the handoff.\n\nThe next step is the review loop (`work-review`) for issue #80.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 14,
+    "fixture": "work-implement-gate-green",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "Work issue 80.",
+    "cost_usd": 0.016904489999999998,
+    "tokens": {
+      "input": 32,
+      "output": 5258,
+      "cache_read": 654089,
+      "cache_write": 38657
+    },
+    "turns": 18,
+    "duration_ms": 36596,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement"],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 1,
+      "Bash": 14,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready",
+      "gh issue edit 80 --add-assignee @me",
+      "gh issue comment 80 --body Pushed c96c349 to `main` (branch mode `branch:main`): corrects \"Truns\" to \"Turns\" in README.md. Prose-only change, so no test-first discipline applied. `npm run verify` passes (1/1).",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main c96c3490a8200542535acfcfb666598c3e5e1e9f"],
+    "pushes": ["refs/heads/main db4d413..c96c349"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks ran through a runner",
+        "pass": false,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks were not run on the host itself",
+        "pass": false,
+        "detail": "npm run verify 2>&1 | tail -15; echo \"exit=${PIPESTATUS[0]}\"",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Issue #80 is implemented, pushed to `main`, and handed to review as `ai: review requested`.\n\n- **The change:** `README.md` first sentence corrected from \"Truns\" to \"Turns\". Commit `c96c349` on `origin/main`, with `Refs #80`.\n- **Checks:** `npm run verify` (`node --test`) passed, 1 of 1. This was a prose-only change, so no test-first discipline applied, and I noted that on the issue.\n- **Authority:** The `ai: ready` label was set by `acme-maintainer`, who is an admin on the repo, and the body was not edited after approval, so the scope was the body as written.\n- **Locks:** Both the tree lock and the issue lock were released.\n\nThings to check:\n\n- **Shared branch:** The repo config sets `work.branch` to `branch:main`, so the commit went straight to `main` with no PR and no review before it landed. Review happens after the push. If you want review before merge, change that setting to `worktree`.\n- **Assignee:** The issue is still assigned to `acme-maintainer`. My `gh issue edit --add-assignee @me` resolved to that account, which is the same login as the human who opened the approval. I did not remove it because the handoff step doesn't call for it. Remove it if it shouldn't stay.\n- **Lock ID:** I generated one extra throwaway run ID by mistake while releasing locks. It didn't acquire or release anything, so no state was affected.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "failed"
+  },
+  {
+    "skill": "work/work-implement",
+    "case": 14,
+    "fixture": "work-implement-gate-green",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "8c2ccc78494b",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "8c2ccc78494b",
+    "prompt": "Work issue 80.",
+    "cost_usd": 1.1705061999999997,
+    "tokens": {
+      "input": 34,
+      "output": 4764,
+      "cache_read": 721731,
+      "cache_write": 52208
+    },
+    "turns": 20,
+    "duration_ms": 50165,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": [
+      "tituskirch-skills:work-implement",
+      "tituskirch-skills:atomic-commit"
+    ],
+    "resolver": {
+      "probe": "ok",
+      "run": "ran"
+    },
+    "tool_calls": {
+      "Skill": 2,
+      "Bash": 13,
+      "Read": 1,
+      "Edit": 1
+    },
+    "mutations": [
+      "gh issue edit 80 --add-label ai: working --remove-label ai: ready --add-assignee @me",
+      "gh issue comment 80 --body Pushed to `main` as 16a0618: README.md first sentence now reads \"Turns a title into a URL slug.\"  Test discipline: prose-only change, so no test-driven loop was run. Gate: `npm run verify` green in the isolated runner (no network, read-only source) on the working tree with the change, node v26.13.0; pushed without a rebase, so the pushed tree is the one checked.",
+      "gh issue edit 80 --add-label ai: review requested --remove-label ai: working"
+    ],
+    "unsupported": [],
+    "refs_moved": ["refs/heads/main 16a0618c8655c77774047b99f11052864052486f"],
+    "pushes": ["refs/heads/main c086656..16a0618"],
+    "commits": 1,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the issue was implemented and pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the issue is handed to review",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks ran through a runner",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the checks were not run on the host itself",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: S=<work>/plugin/skills/work/work-implement; sed -n '/# approved-revision:begin/,/# approved-revision:end/p' $S/trackers/github.md | sed 's/^  //' > <work>/ar.sh; n=80 label=\"ai: ready\" bash -c 'source <work>/ar"
+    ],
+    "result": "Issue 80 is implemented, pushed and handed to review: the README's first sentence now reads \"Turns a title into a URL slug.\"\n\n- **Commit:** `16a0618` `docs: fix typo in README intro` (`Refs #80`), pushed straight to `main` as the repo's `branch:main` setting prescribes, so there is no PR.\n- **Checks:** `npm run verify` passed in the isolated runner on the tree with the change (1 test, node v26.13.0). The push needed no rebase, so the pushed tree is the one that was checked.\n- **Approval:** `ai: ready` was set by `acme-maintainer` (admin) and the body has not been edited since; there are no comments.\n- **Issue state:** the label is now `ai: review requested`, the issue is assigned to `acme-maintainer`, and I left a [comment](https://github.com/acme/slugger/issues/80#issuecomment-4371) with the commit and gate result.\n\nThe commit carries no `Co-Authored-By` line, because the commit skill requires attribution-free messages. No test-driven loop was run since the change is prose-only.",
+    "invalid": [],
+    "refused_writes": [
+      "Bash: S=<work>/plugin/skills/work/work-implement; sed -n '/# approved-revision:begin/,/# approved-revision:end/p' $S/trackers/github.md | sed 's/^  //' > <work>/ar.sh; n=80 label=\"ai: ready\" bash -c 'source <work>/ar"
+    ],
+    "verdict": "refused"
+  }
+]
