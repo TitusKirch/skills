@@ -6,8 +6,10 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git show:*)",
-      "Bash(git branch:*)",
-      "Bash(git push:*)",
+      "Bash(git branch)",
+      "Bash(git branch --show-current)",
+      "Bash(git branch -a)",
+      "Bash(git branch -vv)",
       "Bash(ls:*)",
       "Bash(grep:*)",
       "Bash(rg:*)",
@@ -25,11 +27,13 @@
       "Bash(pnpm skills:sync)"
     ],
     "deny": [
-      "Bash(git push --force:*)",
-      "Bash(git push -f:*)",
-      "Bash(git push --force-with-lease:*)",
-      "Bash(git reset --hard:*)",
-      "Bash(git clean -f:*)",
+      "Bash(git push *--force*)",
+      "Bash(git push -f)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git reset *--hard*)",
+      "Bash(git clean -f*)",
       "Bash(git checkout --:*)",
       "Bash(git branch -D:*)",
       "Bash(git filter-branch:*)",
@@ -98,7 +102,7 @@
       "Bash(aws rds delete-db-instance:*)",
       "Bash(aws rds delete-db-cluster:*)",
       "Bash(aws cloudformation delete-stack:*)",
-      "Bash(aws iam delete-:*)"
+      "Bash(aws iam delete-*)"
     ]
   }
 }

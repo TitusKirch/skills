@@ -38,10 +38,11 @@ base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base
 git rev-parse --verify --quiet "refs/remotes/origin/$base" >/dev/null || echo "no origin/$base"
 git rev-parse --verify --quiet "refs/heads/$base" >/dev/null || echo "no local $base"
 
-# The tree is clean: this prints nothing. Untracked files are asked for BY NAME — a repo
-# with status.showUntrackedFiles=no shows none otherwise, and a clean-looking tree with
-# three new files in it is not clean.
-git status --porcelain --untracked-files=all
+# The tree is clean: this prints nothing. --no-optional-locks keeps the read a read: a plain
+# `git status` refreshes the index's stat cache, and this skill writes nothing. Untracked
+# files are asked for BY NAME — a repo with status.showUntrackedFiles=no shows none
+# otherwise, and a clean-looking tree with three new files in it is not clean.
+git --no-optional-locks status --porcelain --untracked-files=all
 
 # The session is on that branch.
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$base" ] || echo "not on $base"
@@ -57,7 +58,9 @@ git fetch origin "$base" || echo "fetch failed — the state of origin/$base is 
 # No line → there is no local base. No upstream, another upstream than origin/<base>, or
 # "gone" → the distance cannot be stated.
 git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' "refs/heads/$base"
-# On the base branch the same question has a second spelling. Prints "<behind> <ahead>".
+# On the base branch the same question has a second spelling, against @{upstream} — which is
+# what lets it be the same command string on every repo. Prints "<behind> <ahead>".
+[ "$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null)" = "origin/$base" ] || echo "$base does not track origin/$base"
 git rev-list --left-right --count @{upstream}...HEAD
 
 # After a step: every commit ahead of the upstream, for the record.
@@ -86,7 +89,9 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 
-**Between steps the same two reads decide.** After a step's commit: `git status --porcelain --untracked-files=all` prints nothing, and `git log` shows exactly one new commit — the pass's. A leftover file, no commit, or a commit that was not the pass's stops the pass before the next step ([who commits](SKILL.md#3-run-the-steps-one-at-a-time)).
+**Between steps the same two reads decide.** After a step's commit: `git --no-optional-locks status --porcelain --untracked-files=all` prints nothing, and `git log` shows exactly one new commit — the pass's. A leftover file, no commit, or a commit that was not the pass's stops the pass before the next step ([who commits](SKILL.md#3-run-the-steps-one-at-a-time)).
+
+**`git rev-list` and `git log` are pre-approved as two exact commands, never as prefixes.** Each takes `--output=<file>` and writes that file, `git log` with whatever a commit message holds, so a prefix rule would let a skill that writes nothing write a file. An exact rule names one command string and cannot carry the option: the distance to the remote and the list of the pass's commits are spelled against `@{upstream}`, the same on every repo, and run without a prompt. **A base branch that does not track `origin/<base>`** — no upstream configured, or another remote's branch — is named by the check above; then read against `origin/<base>` by name, which asks once each.
 
 ## Outcomes
 

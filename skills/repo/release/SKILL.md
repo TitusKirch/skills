@@ -9,15 +9,12 @@ allowed-tools:
   - Glob
   - Bash(jq:*)
   - Bash(printf:*)
-  - Bash(git log:*)
-  - Bash(git rev-list:*)
   - Bash(git rev-parse:*)
   - Bash(git describe:*)
   - Bash(gh pr list:*)
   - Bash(gh pr view:*)
   - Bash(gh pr checks:*)
   - Bash(gh repo view:*)
-  - Bash(gh api:*)
 ---
 
 # release

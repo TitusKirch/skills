@@ -8,9 +8,8 @@ allowed-tools:
   - Grep
   - Glob
   - Bash(jq:*)
-  - Bash(git status:*)
-  - Bash(git log:*)
-  - Bash(git diff:*)
+  - Bash(git --no-optional-locks status:*)
+  - Bash(git diff --stat)
   - Bash(git rev-parse:*)
 ---
 
@@ -41,7 +40,7 @@ Three scopes, and the request picks one:
 Statements come from the conversation — but **as soon as the subject is work performed, read the repo**, so the changes are evidenced rather than remembered:
 
 ```sh
-git status --short          # what is uncommitted right now
+git --no-optional-locks status --short   # what is uncommitted right now; reads without refreshing the index
 git diff --stat             # the shape of it
 git log --oneline <since>   # what landed during the scope
 ```

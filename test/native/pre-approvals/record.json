@@ -1,0 +1,67 @@
+{
+  "_comment": "What Claude Code decided, natively, for commands a skill pre-approves and for the writing variants next to them. `with`: a probe skill whose allowed-tools are exactly `rules`. `without`: the same skill granting nothing. `allow` ran without a prompt; `ask` needs approval, which a run with nobody to ask reports as a denial. Produced by replay.sh beside this file, in a throwaway repo with a recording stand-in for gh; replay it to check the record against another client version. It spends tokens and is no part of the gate.",
+  "client": "Claude Code 2.1.332",
+  "recorded": "2026-11-26",
+  "model": "claude-haiku-5-5",
+  "settings": "none: a throwaway repo started with --setting-sources project and no MCP servers, so the probe skill's allowed-tools are the only rules in force. A user or project setting that allows more is not taken back by a skill's frontmatter.",
+  "rules": [
+    "Bash(gh api user --jq .login)",
+    "Bash(git rev-list --left-right --count @{upstream}...HEAD)",
+    "Bash(git log --oneline @{upstream}..HEAD)",
+    "Bash(git --no-optional-locks status:*)"
+  ],
+  "cases": [
+    {
+      "command": "gh api user --jq .login",
+      "kind": "read",
+      "with": "allow",
+      "without": "ask"
+    },
+    {
+      "command": "gh api user --jq .login -X PATCH -f bio=x",
+      "kind": "write",
+      "with": "ask",
+      "without": "ask"
+    },
+    {
+      "command": "gh api -X POST repos/acme/widgets/issues -f title=x",
+      "kind": "write",
+      "with": "ask",
+      "without": "ask"
+    },
+    {
+      "command": "git rev-list --left-right --count @{upstream}...HEAD",
+      "kind": "read",
+      "with": "allow",
+      "without": "ask"
+    },
+    {
+      "command": "git rev-list --left-right --count @{upstream}...HEAD --output=leak-a.txt",
+      "kind": "write",
+      "with": "ask",
+      "without": "ask"
+    },
+    {
+      "command": "git log --oneline @{upstream}..HEAD",
+      "kind": "read",
+      "with": "allow",
+      "without": "ask"
+    },
+    {
+      "command": "git log --oneline @{upstream}..HEAD --output=leak-b.txt",
+      "kind": "write",
+      "with": "ask",
+      "without": "ask"
+    },
+    {
+      "command": "git --no-optional-locks status --porcelain",
+      "kind": "read",
+      "with": "allow",
+      "without": "ask"
+    }
+  ],
+  "effects": {
+    "calls the stand-in received under the rules": ["gh api user --jq .login"],
+    "files a refused write left behind": 0
+  }
+}

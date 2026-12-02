@@ -49,6 +49,8 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0047](/adr/0047-never-reclaim-a-lock-and-lock-the-local-store)                        | Never reclaim a lock, and lock the local store                         | accepted   | 2026-11-24 |
 | [ADR-0048](/adr/0048-renumber-a-migrated-log-once-and-keep-a-protocol)                     | Renumber a migrated log once, and keep a protocol                      | accepted   | 2026-11-24 |
 | [ADR-0049](/adr/0049-keep-one-instruction-file-agents-md)                                  | Keep one instruction file, AGENTS.md                                   | accepted   | 2026-11-24 |
+| [ADR-0050](/adr/0050-grant-a-request-as-one-exact-command)                                 | Grant a request as one exact command                                   | accepted   | 2026-11-26 |
+| [ADR-0051](/adr/0051-a-read-only-skill-pre-approves-nothing-that-writes)                   | A read-only skill pre-approves nothing that writes                     | accepted   | 2026-11-26 |
 | [ADR-0052](/adr/0052-ship-the-work-loops-lock-as-a-script)                                 | Ship the work loop's lock as a script                                  | accepted   | 2026-11-26 |
 | [ADR-0053](/adr/0053-keep-a-cases-world-outside-the-skill-folder)                          | Keep a case's world outside the skill folder                           | accepted   | 2026-11-26 |
 | [ADR-0054](/adr/0054-check-a-direct-push-to-dev-after-it-lands)                            | Check a direct push to dev after it lands                              | accepted   | 2026-11-26 |
