@@ -27,11 +27,11 @@ resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
 case $status in
 0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
 10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named
+*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
 esac
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, or was told to select a profile the config does not define, and the only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
+**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
 
 The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
 
@@ -124,7 +124,7 @@ Handoffs are deleted when their work lands, so at any moment the folder holds on
 } | sed -n 's|.*/||; s|^\([0-9]\{4\}\)-.*\.md$|\1|p' | sort -n | tail -1
 ```
 
-Empty output → the repo's first handoff → `0001`. Otherwise `printf '%04d' $((max + 1))`.
+Empty output → the repo's first handoff → `0001`. Otherwise `printf '%04d' "$(expr "$max" + 1)"` — `expr`, not `$((max + 1))`: shell arithmetic reads the leading zero as octal, so `0008` is an error and `0010` yields `0009`.
 
 - **Never reused, never renumbered, never gap-filled.** An id is how a human says "continue 0003" and how a commit message or chat log refers back; recycling it makes an old reference silently resolve to different work. Gaps are the normal, healthy state of the sequence — they are the handoffs that did their job.
 - **Races are detected, not prevented.** Two agents allocating at once both take the same id, and git will merge both files without conflict (different slugs). There is no lock, and a human-triggered handoff is far too rare to warrant one. Two files sharing an id → [resume reports the ambiguity](SKILL.md#6-find-the-handoff-to-resume) and asks; it never picks.

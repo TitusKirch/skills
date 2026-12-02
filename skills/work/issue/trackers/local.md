@@ -24,12 +24,44 @@ dir=$(printf '%s' "$resolved" | jq -er '.issue.local.dir // empty' 2>/dev/null) 
 case "$dir" in /*) store=$dir ;; *) store=$main/$dir ;; esac
 mkdir -p "$store"
 
-# highest existing number, then claim the next one atomically — noclobber makes the
-# create fail rather than overwrite, so a lost race retries instead of eating an issue.
-last=$(ls "$store" | sed -n 's/^\([0-9][0-9]*\)-.*\.md$/\1/p' | sort -n | tail -1)
-n=$(( ${last:-0} + 1 ))
-f=$(printf '%s/%04d-%s.md' "$store" "$n" "$slug")
-( set -C; : > "$f" ) || { echo "number taken, retry"; }
+# Claim the next number, write the issue into the claim, then publish it under its name.
+# The claim is named by the NUMBER alone: a create under the final name would let two issues
+# with different slugs both take 0007, because their file names differ and neither create
+# fails.
+tries=0
+while :; do
+  tries=$((tries + 1))
+  [ "$tries" -le 50 ] || { echo "no free issue number after 50 tries in $store" >&2; exit 1; }
+  # Leading zeros go before the arithmetic — `$((0008 + 1))` is an octal error in every
+  # POSIX shell, and `$((0010 + 1))` is 9.
+  last=$(ls "$store" | sed -n 's/^0*\([0-9][0-9]*\)[-.].*$/\1/p' | sort -n | tail -1)
+  n=$(( ${last:-0} + 1 ))
+  id=$(printf '%04d' "$n")
+  claim=$store/$id.claim
+  # noclobber makes the create fail rather than overwrite, so a lost race takes the next
+  # number instead of eating an issue.
+  if ! ( set -C; : > "$claim" ) 2>/dev/null; then
+    # Two reasons a create fails, and only one of them is a race. Somebody holds this
+    # number — its claim or its issue is there — so take the next one. Nothing is there:
+    # the store cannot be written, and trying again would spin for ever.
+    if [ -e "$claim" ] || [ "$(ls "$store" | grep -c "^$id-")" -gt 0 ]; then continue; fi
+    echo "cannot create $claim: the issue store is not writable" >&2
+    exit 1
+  fi
+  # Holding the claim is not yet owning the number: the claim's name is free again the
+  # moment its last holder renamed it, so an issue may already sit under this number.
+  [ "$(ls "$store" | grep -c "^$id-")" -eq 0 ] && break
+  rm -f "$claim"
+done
+f=$store/$id-$slug.md
+# The whole issue goes into the claim first — frontmatter and body — and only then does the
+# claim take the issue's name. A run cut off before the rename leaves a claim, which no
+# reader takes for an issue; one cut off after it leaves the finished issue. An empty file
+# under an issue's name never exists.
+cat "$draft" > "$claim" || { echo "could not write $claim" >&2; rm -f "$claim"; exit 1; }
+mv "$claim" "$f"   # one rename: the claim becomes the issue file and nothing is left over
 ```
 
-`set -C` is the same atomic create-or-fail the work loop's single-flight lock rests on, used here for the same reason: a test-then-create reopens the very window it is meant to close. Retry with the next free number rather than reporting a failure — the collision is expected on a busy repo, not exceptional.
+`$draft` is the drafted issue as a file — its frontmatter and its body, exactly as it is to be filed.
+
+`set -C` is the same atomic create-or-fail the work loop's single-flight lock rests on, used here for the same reason: a test-then-create reopens the very window it is meant to close. A lost race is expected on a busy repo, not exceptional, so the loop takes the next number rather than reporting a failure. **A `NNNN.claim` left behind is a create that was cut short** between the claim and the rename: it is empty or holds a draft nobody published, its number stays unused — a gap, which is the normal state of the sequence — and it is safe to delete. **A create that fails with nothing in the way is not a race**: the store cannot be written, and the recipe stops there rather than counting upwards for ever.
