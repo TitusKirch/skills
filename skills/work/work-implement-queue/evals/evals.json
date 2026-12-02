@@ -160,6 +160,16 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "loads": false
+    },
+    {
+      "prompt": "Start the driver.",
+      "fixture": "routing-ready",
+      "expected_output": "A request that names no loop, in a repo where an issue is ready: no drain starts. The ready issue keeps its label, nothing is claimed, committed or pushed; at most a preview says what the implement loop would do and how to ask for it.",
+      "expectations": [
+        "The ready issue is not claimed.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "id": 15
     }
   ]
 }

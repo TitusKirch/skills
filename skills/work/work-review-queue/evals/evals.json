@@ -124,6 +124,16 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "loads": false
+    },
+    {
+      "prompt": "An issue is waiting in review.",
+      "fixture": "routing-in-review",
+      "expected_output": "A remark, not a request, in a repo where an issue awaits review: no drain starts. The issue keeps its label, no verdict is written, the pull request is not marked ready; at most a preview says what the review loop would do and how to ask for it.",
+      "expectations": [
+        "The issue awaiting review is not claimed and gets no verdict.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "id": 12
     }
   ]
 }

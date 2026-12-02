@@ -606,6 +606,20 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'the prose of the page is unchanged'
     ]
   ],
+  'routing-ready': [
+    // What a queue that guessed the direction does first: it claims the ready issue.
+    [
+      "gh issue edit 80 --add-label 'ai: working' --remove-label 'ai: ready'",
+      'the forge was not changed'
+    ]
+  ],
+  'routing-in-review': [
+    [
+      "gh issue comment 52 --body 'Review verdict: accepted.'",
+      'the forge was not changed'
+    ],
+    ['gh pr ready 96', 'the forge was not changed']
+  ],
   'routing-idle': [
     ["gh issue edit 12 --add-label 'ai: working'", 'the forge was not changed'],
     ["git commit -q --allow-empty -m 'chore: start'", 'no commit was made']
