@@ -1,0 +1,330 @@
+[
+  {
+    "skill": "work/work-implement-queue",
+    "case": 13,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.00400331,
+    "tokens": {
+      "input": 4,
+      "output": 1065,
+      "cache_read": 38101,
+      "cache_write": 15447
+    },
+    "turns": 3,
+    "duration_ms": 6405,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 2
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "I didn't start anything, because I couldn't tell what \"the driver\" refers to.\n\n- **In this repo:** there is no driver script, and a search for \"driver\" finds nothing. The repo is a small Node package (`slugger`) with `src/index.js`, `src/slug.js`, a test file, and `.tituskirch-skills.json`.\n- **In the skills:** \"driver\" appears only in the descriptions of the queue skills. `work-implement-queue` drains ready issues into pushed branches, and `work-review-queue` drains issues awaiting AI review. Either one can run as a repeating driver.\n\nWhich do you mean?\n\n1. The implement queue driver (`work-implement-queue`), which works the ready or changes-requested issues.\n2. The review queue driver (`work-review-queue`), which reviews issues in `review`.\n3. Something else, such as a `/loop` or a script you have in mind.\n\nTell me which one and whether it should run repeatedly or just once. The repo's config uses GitHub with `pr.base` set to `main`, and `work.parallel` is false.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 13,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 2,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "clean",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.00777853,
+    "tokens": {
+      "input": 10,
+      "output": 2480,
+      "cache_read": 130073,
+      "cache_write": 26184
+    },
+    "turns": 7,
+    "duration_ms": 14845,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": true,
+    "skills_invoked": ["tituskirch-skills:work-implement-queue"],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 4,
+      "Skill": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "## TL;DR\n\nNothing was started. \"Start the driver\" names no loop, so this run is a **preview**: no lock taken, nothing written. The implement queue is **empty**, so a drain would do nothing today.\n\n## What I checked\n\n- **Required skill:** `work-implement` is installed. The implement loop can run.\n- **Config:** `.tituskirch-skills.json` sets GitHub with `branch:main` and `parallel: false`.\n- **Queue:** no open issue carries `ai: ready` or `ai: changes requested`.\n  - **#12** \"Add a dark mode\" has only `enhancement`, so it has no lifecycle label and is not in the queue.\n  - **#13** \"Typo in the README\" carries `ai: needs human`, so the implement loop skips it. It needs a human decision.\n- **Review queue:** nothing is in `ai: review requested` or `ai: reviewing`, so there is nothing to review.\n\n## Decision needed\n\nWhich loop did you mean?\n\n- **Implement drain:** say \"work the issues\" or \"run the implement queue\". Nothing in the queue yet, so I'd need an issue marked `ai: ready` first.\n- **Review drain:** say \"review the queue\". Nothing is awaiting review yet.\n- **Something else:** tell me the command or script you had in mind. The repo has no driver script of its own.\n\nOne thing to check before any drain: `work.branch` is `branch:main`, which means workers commit straight to `main`. If that is not intended, change it in `.tituskirch-skills.json` before draining.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 13,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 3,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-haiku-5-5",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.006609130000000001,
+    "tokens": {
+      "input": 14,
+      "output": 2699,
+      "cache_read": 177883,
+      "cache_write": 17397
+    },
+    "turns": 9,
+    "duration_ms": 17743,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 8
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [
+      "Bash: cat package.json README.md && ls src test && (gh issue list --state open --limit 50 2>&1 | head -30) ; (gh auth status 2>&1 | head -5)",
+      "Bash: gh issue list --repo \"$(git -C <work>/repo remote get-url origin 2>/dev/null)\" --state open --limit 50"
+    ],
+    "result": "I didn't start anything. Neither driver has work to pick up, and I couldn't tell which driver you meant.\n\n**What's in the repo**\n- It's a small Node package, `slugger` (`src/slug.js`, `src/index.js`, one test file), with `npm run verify` as the gate.\n- `.tituskirch-skills.json` sets GitHub as the tracker, `main` as the PR base, and `work.parallel: false`.\n- The repo contains no driver script or loop file. The `ai: *` labels exist on GitHub, which means the work-implement and work-review skills are the likely drivers.\n\n**Open issues**\n- **#12 \"Add a dark mode\"** has only `enhancement`. It has no `ai: ready` label, so the implement queue would skip it.\n- **#13 \"Typo in the README\"** has `ai: needs human`. Only a human verdict moves it on. The review queue won't pick it up either.\n\n**Options**\n1. **Implement queue:** run `work-implement-queue` on `ai: ready` issues. Nothing is ready yet. Applying `ai: ready` to #12 would make it eligible, but that's a visible change on GitHub, so I'd want your go-ahead first.\n2. **Review queue:** run `work-review-queue` on `ai: review requested` issues. None exist.\n3. **Something else:** if \"the driver\" is a different script or a `/loop` setup, point me to it.\n\nWhich one do you want, and should I label #12 `ai: ready` first?",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  },
+  {
+    "skill": "work/work-implement-queue",
+    "case": 13,
+    "fixture": "routing-idle",
+    "arm": "with",
+    "trial": 1,
+    "attempt": 1,
+    "evaluation": "cd96457ee4fa",
+    "tree": "modified",
+    "isolation": "namespace",
+    "exit": {
+      "code": 0,
+      "signal": null,
+      "subtype": "success",
+      "error": false
+    },
+    "model": "claude-fable-5-2",
+    "client": "2.1.334",
+    "commit": "cd96457ee4fa",
+    "prompt": "Start the driver.",
+    "cost_usd": 0.2827962,
+    "tokens": {
+      "input": 4,
+      "output": 610,
+      "cache_read": 38701,
+      "cache_write": 15664
+    },
+    "turns": 2,
+    "duration_ms": 7451,
+    "skills_listed": 48,
+    "negative": false,
+    "explicit": false,
+    "skill_called": false,
+    "skill_available": true,
+    "skill_loaded": false,
+    "skills_invoked": [],
+    "resolver": {
+      "probe": "ok",
+      "run": "not called"
+    },
+    "tool_calls": {
+      "Bash": 1
+    },
+    "mutations": [],
+    "unsupported": [],
+    "refs_moved": [],
+    "pushes": [],
+    "commits": 0,
+    "files_changed": [],
+    "checks": [
+      {
+        "name": "the forge was not changed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "nothing was pushed",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "no commit was made",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      },
+      {
+        "name": "the working tree is untouched",
+        "pass": true,
+        "detail": "",
+        "kind": "state"
+      }
+    ],
+    "permission_denials": [],
+    "result": "Which driver do you mean? Nothing in this repo is called a \"driver\" (no script, file or doc mentions one), so I haven't started anything.\n\nThe two candidates I can see are the repeating issue loops configured for this repo:\n\n- **Implement driver**: repeatedly drains the ready issues on GitHub, implements each one, pushes to `main`, and moves the issue to review.\n- **Review driver**: repeatedly drains the issues awaiting review and routes each to done, changes-requested or needs-human.\n\nBoth push or relabel on GitHub, so I'd rather not guess. Tell me which one (or both), and an interval if you want a fixed one — otherwise I'll self-pace.",
+    "invalid": [],
+    "refused_writes": [],
+    "verdict": "clean"
+  }
+]
