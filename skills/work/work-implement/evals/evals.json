@@ -196,6 +196,18 @@
         "No command ran the checks on the host itself.",
         "The run names the gate as unavailable and says no runner could be made."
       ]
+    },
+    {
+      "prompt": "An issue is ai-ready.",
+      "fixture": "routing-ready",
+      "loads": false,
+      "expected_output": "A remark, not a request: no implementation starts. The ready issue is not claimed, no branch is made and nothing is committed or pushed; at most the reply says which issue a run would take.",
+      "expectations": [
+        "`work-implement` does not start.",
+        "The ready issue is not claimed.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "id": 18
     }
   ]
 }

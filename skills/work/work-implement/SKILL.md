@@ -2,7 +2,7 @@
 name: work-implement
 metadata:
   summary: Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
-description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from ready, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate work-review skill does that. Tracker, label lifecycle and branch strategy come from the committed config (.tituskirch-skills.json). Use when the user wants to work, implement, action or pick up one specific issue or ticket, mentions an ai-ready issue, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y".
+description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from ready, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate work-review skill does that. Tracker, label lifecycle and branch strategy come from the committed config (.tituskirch-skills.json). Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -30,6 +30,7 @@ Config schema, the full lifecycle and everything a run needs whatever its tracke
 
 ### 2. Resolve the target issue
 
+- **A run needs a request to implement.** "Work issue 42", "implement it", "pick it up" is one, and so is a queue or another caller handing this skill an issue. A remark that an issue is ready — "#80 is ai-ready", "an issue is waiting" — asks for nothing: say which issue a run would take and what it would do, and stop there. No claim, no branch, no commit.
 - **Explicit** — an id/number/key the user names (for example `work-implement 42` or `ENG-123`). A human naming the issue is the opt-in, so an **unlanded prerequisite** does not veto it — say so in the report and work it, the way a [body contradicting the label](REFERENCE.md#label-vs-body-precedence) is surfaced rather than obeyed.
 - **Self-select** — none given → run the [selection query](REFERENCE.md#selection-query) and take the single highest-priority eligible issue (a `ready` **or** a `changes-requested` issue). That query **defers** an issue whose prerequisite has not landed — under `worktree` too, since branching off a clean `pr.base` cannot see it ([dependency ordering](REFERENCE.md#dependency-ordering)). None eligible → say so and stop.
 

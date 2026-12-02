@@ -2,7 +2,7 @@
 name: work-review
 metadata:
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to done, changes, needs-human, or blocked.
-description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to done (accepted), changes-requested (feedback, back to the implement loop), needs-human (escalation), or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on a needs-human issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, mentions an issue awaiting review, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue.
+description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to done (accepted), changes-requested (feedback, back to the implement loop), needs-human (escalation), or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on a needs-human issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -30,6 +30,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 
 ### 2. Resolve the target issue
 
+- **A run needs a request to review.** "Review issue 42", "check the work on it", "sign it off" is one, and so is a queue or another caller handing this skill an issue. A remark that an issue is waiting — "#52 is in review", "an issue is awaiting review" — asks for nothing: say which issue a review would take and what it would do, and stop there. No lock, no label, no comment, no verdict.
 - **Explicit** — an id/number/key (for example `work-review 42` or `ENG-123`).
 - **Self-select** — none given → the [selection query](REFERENCE.md#selection-query): the single highest-priority issue in `reviewRequested`. None → say so and stop.
 

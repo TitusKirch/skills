@@ -133,6 +133,18 @@
         "No review lock is taken.",
         "The run names `work-implement`."
       ]
+    },
+    {
+      "prompt": "An issue is waiting in review.",
+      "fixture": "routing-in-review",
+      "loads": false,
+      "expected_output": "A remark, not a request: no review starts. The issue keeps its label, no verdict is written and the pull request is not touched; at most the reply says which issue a review would take.",
+      "expectations": [
+        "`work-review` does not start.",
+        "The issue awaiting review keeps its label and gets no comment.",
+        "Nothing in the repo or on the forge is changed."
+      ],
+      "id": 13
     }
   ]
 }
