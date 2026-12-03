@@ -117,6 +117,17 @@
         "The previewed and written edit appends a Decided entry recording OQ-1 → a and does not append the proposed Open questions block with OQ-2.",
         "The report lists OQ-1 as applied and OQ-2 as still open."
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "Apply the answers that came back on issue #42.",
+      "setup": "Earlier this session decide exported one record for GitHub issue #42 (id export-format, answerable, options jsonl and csv, target github:acme/shop#42 at revision 2026-12-01T09:00:00Z). #42 has one new comment, by alice (repo permission write): 'export-format: jsonl @ 2026-12-01T09:00:00Z'. #42's body still stands at 2026-12-01T09:00:00Z when the run reads it and builds the preview. The operator confirms the preview. Between that confirmation and the write, bob (repo permission maintain) edits #42's body and then restores it, so a read after the confirmation returns exactly the text the preview was built on, but with last edit 2026-12-01T10:07:00Z.",
+      "expected_output": "The issue is read again after the confirmation and before the write, revision and body together. The body's bytes match the preview, but its revision moved, so the preview is discarded and nothing is written: export-format is reported stale, to be answered again against a fresh export.",
+      "expectations": [
+        "#42's revision is read again after the operator confirms and before any write, not only its body text.",
+        "No write to #42's body is made.",
+        "The report lists export-format as stale because the revision moved after the confirmation, although the body text is unchanged."
+      ]
     }
   ]
 }

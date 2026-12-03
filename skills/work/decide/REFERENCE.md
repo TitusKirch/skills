@@ -381,10 +381,15 @@ anything is written:
    moved revision is held as stale too, never written over the one that moved it.
 
 Then the **complete edit is previewed and confirmed once per target**, and **the target is read
-again after the confirmation, immediately before the write** — the issue body re-read and compared
-byte for byte with the text the preview was built on, the artifact hashed again. **Moved → the
-preview is discarded, nothing is written, and the target is reported stale**: the confirmation
-covered an edit to a text that no longer stands, and writing it would replace whatever moved it.
+again after the confirmation, immediately before the write** — for an issue, **its revision and
+its body together**: the revision compared with the one the preview was built on and the body
+compared byte for byte with that text; for an artifact, its contents hashed again. **Either one
+moved → the preview is discarded, nothing is written, and the target is reported stale**: the
+confirmation covered an edit to a text that no longer stands, and writing it would replace
+whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
+undone during the confirmation leaves the body as it was and the revision newer, and the answer
+still names the old one. A retry whose exact answer is already recorded is still done at step 5,
+without a write.
 Only a target that still stands is written, through the **same path as an answer given in a
 dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
 write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
