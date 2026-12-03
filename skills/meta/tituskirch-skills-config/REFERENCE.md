@@ -1,6 +1,6 @@
 # tituskirch-skills-config — reference
 
-Section-by-section setup detail, the profile rules, and the reconcile sweeps. `SKILL.md` routes;
+Section-by-section setup detail, the profile rules, the reconcile sweeps and the feature offer. `SKILL.md` routes;
 this is what each job actually does. The schema itself stays the single source of truth for keys,
 types and defaults — nothing here restates it.
 
@@ -35,6 +35,8 @@ A repo with no working forge/tracker just lands on `none` — no special-casing.
 
 - **`attended`** — never written to the base config. It defaults to `true`, and the base is what a local session reads, so `false` there would tell an attended human's skills that nobody is listening. It belongs in the profile an unattended runner selects — the next bullet.
 - **`profiles`** — never propose one during setup. A profile answers "this context wants different values", which a fresh repo has no evidence for; write one only when the user names the context and what should differ in it. **The one exception is an offer, not a proposal:** the documented [`unattended` profile](#the-unattended-profile), offered when the repo runs a work loop (a `work` section other than `false`) or the user names an unattended runner, and no profile already sets `attended: false`. A declined offer writes nothing.
+
+**Features close the setup.** After the sections, every applicable feature in the catalogue is offered with yes, no or not now ([Features](#features--offer-what-the-repo-has-not-decided)); the section bullets above say how to propose a feature's value where a yes needs one (`release.promote`, `mergeDeps.merge`, the two labels).
 
 **Fast-path** — most repos reduce to one real decision (commit auto-detects from commitlint, languages default to `en`, forges/trackers resolve to a single viable option or `none`). After detection, name only what is actually non-default and ask those — don't walk every section aloud when just `docs.preset` is open.
 
@@ -85,15 +87,55 @@ Desired-state, idempotent — a `--fix` linter for the config. **check** is the 
 1. Read the config fresh **and** the schema (local `tituskirch-skills.schema.json`, else fetch the canonical URL).
 2. Diff against the schema **and the repo**, then group the plan:
    - **Auto-fix (mechanical)** — unknown or removed keys, a value off the schema's enum with one unambiguous correction, a `commit.scopeVocab` missing a current skill / package scope, a missing `$schema` pointer, key ordering.
-   - **Prompt (value-needing)** — a required value that is absent (`issue.tracker` `linear` with no `linear.team`, or `work.tracker` `linear` without `linear.statuses` / `labels.repo` — both now schema-enforced by if/then), or a setting the repo can no longer satisfy (a `pr.base`, template, label, team, or `scopeVocab` folder that does not exist — or a `linear.workspace` no reachable Linear server reports).
-   - **Report only** — a key written to its own default (suggest dropping it — resolution order makes it a no-op), never auto-removing one that documents deliberate intent; and a **label an issue template declares that the tracker doesn't have** (below).
-3. Show the **plan + diff**; on confirm, write **only** config keys. **check** stops here — it never writes.
+   - **Prompt (value-needing)** — every applicable feature the repo has **not decided** ([Features](#features--offer-what-the-repo-has-not-decided)), new ones first; a required value that is absent (`issue.tracker` `linear` with no `linear.team`, or `work.tracker` `linear` without `linear.statuses` / `labels.repo` — both now schema-enforced by if/then), or a setting the repo can no longer satisfy (a `pr.base`, template, label, team, or `scopeVocab` folder that does not exist — or a `linear.workspace` no reachable Linear server reports).
+   - **Report only** — a key written to its own default (suggest dropping it — resolution order makes it a no-op), never auto-removing one that documents deliberate intent, and **never a feature key set to `false`**, which is a recorded decline rather than a default; and a **label an issue template declares that the tracker doesn't have** (below).
+3. Show the **plan + diff**; on confirm, write **only** config keys. **check** stops here — it never writes; its report lists the undecided features, new and pending apart, and asks nothing.
 
 **Template labels are swept too.** An issue template's `labels:` is a claim about repo reality exactly like a `pr.base` or a lifecycle label, but nothing enforces it — and what an unknown name costs depends on **which path files the issue**. Through the **web chooser** an issue form applies the names that exist and drops the rest without a word ([syntax for issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms): _"If a label does not already exist in the repository, it will not be automatically added to the issue"_), so the template keeps looking correct while quietly doing less than it says. Through **`gh`** nothing is silent: every `--label` / `--add-label` is resolved to a label id _before_ the write, and the first miss aborts the **whole** call — `gh issue edit <n> --add-label zzz` answers `'zzz' not found` / `failed to update 1 issue` and changes nothing (verified against `gh` 2.92; `--label` on create goes through the same resolution). On that path a template naming a missing label does not file a lesser issue, it files **none**. So the drift is a quiet loss on one surface and a hard failure on the other — which makes this sweep more load-bearing, not less, and more so the more the templates are trusted: a template selected by reading it sends its declared labels straight into the create call.
 
 **How the sweep runs.** Read every template under `.github/ISSUE_TEMPLATE/` — `*.yml` and `*.md` alike, never `config.yml`, which is the chooser's config and not a template — and collect the label names each declares. A legacy `.md` front matter may write them as a **comma-separated scalar** (`labels: bug, triage`) rather than a YAML sequence: split on commas and trim, or the sweep goes looking for one label named `bug, triage`. Check the collected names against the tracker's real labels — and against the **whole** catalog: `gh label list` fetches only the first 30 (`-L, --limit`, default 30), so use `gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`. Truncation is harmless where it merely narrows a choice of labels, but here it **manufactures** findings — every existing label past the cutoff reads as missing, and the default sort is `created`, so which ones fall off is unrelated to which ones templates name. Compare **case-insensitively**: GitHub label names are unique case-insensitively and `gh` resolves them that way too, so a template declaring `Bug` against a repo's `bug` is not drift. On Linear check the configured team's labels instead — labels are team-scoped there — using the same catalog the `issue` skill caches. Report per finding **which template names which missing label**, plus the closest existing name where there is one (`enhancement` → `improvement`), so a human can tell a rename from an omission.
 
 **Report only — never auto-fixed.** Creating the missing label and correcting the template are opposite repairs, and only the human knows which was meant. It is also outside what this skill writes: the finding names the drift, the fix stays with the user.
+
+## Features — offer what the repo has not decided
+
+A **feature** is a config key that switches on something a skill otherwise does not do, answerable with yes or no. Which keys are features is marked in the schema — an `x-feature` annotation beside the key — and [`templates/features.json`](templates/features.json) is the catalogue generated from those marks for this installed version. Each entry carries:
+
+| Field       | Meaning                                                                                      |
+| :---------- | :------------------------------------------------------------------------------------------- |
+| `id`        | the stable identity — it survives a key's rename, so a decision is never asked twice for one |
+| `key`       | the dotted config path the answer is written to                                              |
+| `summary`   | the one sentence shown to the human                                                          |
+| `recommend` | `yes` or `no` — the default recommendation, before the repo's own signals                    |
+| `since`     | the release that introduced the feature                                                      |
+
+The catalogue's `version` is the newest `since` it lists. **Offer only what the catalogue lists** — a schema fetched from `main` may mark a feature the installed skills cannot read yet, and a yes to it would switch on nothing.
+
+**Decided or not is read off the key, nothing else.** Look in the **base** config, not the resolved one — a profile's overlay is a context's value, not the repo's decision:
+
+- **Set to any value, `false` included** → decided. Never offered again, never reported as drift. `false` is the **recorded decline**, so this one default is written although resolution would supply it: an unset key is the only other state, and it already means "not asked yet".
+- **Absent** → not decided yet, and offered.
+- **A section set to `false`** keeps its old meaning — the skill is disabled for the repo. Its features are **not applicable**, not declined; a section `false` is never written to record a decline.
+
+**Applicable** means the skill that reads the key can run here and the key does something in this repo's setup, as its schema description states: no section disabled, `work.*` only where the repo runs the work loop, `work.queueBranch` only under `work.branch: worktree`, `release.promote` only where `release.stages` has more than one stage, `mergeDeps.merge` only where a dependency bot opens requests, `work.labels.needsTriage` only where the repo has a triage label. An inapplicable feature is not offered and nothing is written for it.
+
+**New against pending.** The baseline is the newest `since` among the features the repo **has** decided. An undecided feature whose `since` is newer is **new** — introduced by an update since the repo's last decision; the rest are **pending** — known before and not yet answered. A repo that has decided no feature yet has no baseline, and everything it is offered is pending. Name the new ones first: _"new since your last decision"_, then _"still undecided"_.
+
+**When the offer runs.** At the end of every setup and reconcile, in every `features` run, and — the skill raising it by itself — whenever any run of this skill finds a **new** feature, which is what a skills update looks like from here. `maintain-repo` reaches it through its reconcile step. **check** names the undecided features and asks nothing.
+
+**Each feature gets its own answer**, shown with its sentence and its recommendation — the catalogue's, adjusted where the repo's signals say otherwise, with the signal named (a `dev` branch and a promotion workflow make `release.promote` a yes):
+
+| Answer      | Writes                                                                                                                                                                  |
+| :---------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **yes**     | the key's on-value: `true` for a boolean; for an enum, the value the section's setup bullet proposes, asked when more than one fits; for a label, the repo's own string |
+| **no**      | `false`                                                                                                                                                                 |
+| **not now** | nothing — the feature stays unset and is offered again next run                                                                                                         |
+
+Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
+
+**Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes no feature key; its report lists each applicable undecided feature — id, key, sentence, recommendation, new or pending — as decision records in the structured format `decide` reads, once that format exists, and as that plain list until then. Delivery to an inbox waits until an inbox consumer exists; there is none today.
+
+**Other skills point, they do not ask.** A skill that reads a feature key of its own and finds it unset prints **one line** on its first use in a run, naming the feature and `tituskirch-skills-config`, and goes on with the default. It writes nothing, asks nothing, and a decided feature — `false` included — keeps it quiet.
 
 ## Config
 
