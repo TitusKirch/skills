@@ -74,6 +74,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
       'skills/work/gamma/SKILL.md worklock block',
       'skills/work/gamma/SKILL.md plan block',
       'skills/work/gamma/SKILL.md tldr block',
+      'skills/work/gamma/SKILL.md decision block',
       'skills/repo/beta/SKILL.md forge block'
     ]) {
       assert.ok(
@@ -228,6 +229,8 @@ describe('what a write actually puts on disk', () => {
     // block's rewrite dropping it.
     assert.ok(gamma.includes('Fixture plan body.'));
     assert.ok(!gamma.includes('stale plan body'));
+    assert.ok(gamma.includes('Fixture decision body.'));
+    assert.ok(!gamma.includes('stale decision body'));
   });
 
   test('the resolver ships to every skill that names it, byte-exact, and to nobody else', () => {

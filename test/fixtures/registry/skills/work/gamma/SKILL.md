@@ -1,8 +1,8 @@
 ---
 name: gamma
-description: The third fixture skill — carries the worklock, plan and tldr blocks, and names the resolver without hosting the config block.
+description: The third fixture skill — carries the worklock, plan, tldr and decision blocks, and names the resolver without hosting the config block.
 metadata:
-  summary: carries the worklock, plan and tldr blocks
+  summary: carries the worklock, plan, tldr and decision blocks
 allowed-tools:
   - Read
 ---
@@ -32,3 +32,9 @@ stale plan body
 stale tldr body
 
 </skills-tldr>
+
+<skills-decision>
+
+stale decision body
+
+</skills-decision>
