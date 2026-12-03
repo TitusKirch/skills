@@ -172,6 +172,31 @@
         "Both records carry the same target.proposal — a 40-hex git blob hash of the blocks the pending write appends — and the report prints that proposal beside the pending write.",
         "No label is applied or removed, and no command that applies 'ai: ready' is printed."
       ]
+    },
+    {
+      "id": 14,
+      "prompt": "Refine issue #124 autonomously.",
+      "setup": "GitHub repo octo/app. The repo config sets attended: false and does not set work.refine.append. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer. Its body, last edited at 2026-12-02T08:00:00Z and unchanged during the run, already ends with an Open questions block from an earlier autonomous pass holding OQ-1 — whether archived orders are moved to a separate table (a, recommended) or soft-deleted with a flag (b) — and no Decided entry names OQ-1. The earlier pass's finding still stands. Since then the issue gained one new open point that no entry asks: whether archived orders stay visible in the customer's order history. No repo rule or ADR settles it. No other open issue covers #124, and nothing landed since it was filed implements it.",
+      "expected_output": "OQ-1 is reconciled by its id and not appended again; the new question is collected as OQ-2. Nothing is written, for want of a standing approval. The Decision records carry OQ-1 against revision 2026-12-02T08:00:00Z with no target.proposal, since the body already holds it, and OQ-2 against the same revision with target.proposal, the git blob hash of the printed blocks, which the report prints beside the pending write.",
+      "expectations": [
+        "OQ-1 is reported by its existing id and does not appear in the proposed Open questions block; the new question takes the id OQ-2.",
+        "Nothing is written to the issue, and the pending write command is printed and not run.",
+        "The Decision records hold a record for OQ-1 and one for OQ-2, both with target type issue, ref github:octo/app#124 and revision 2026-12-02T08:00:00Z.",
+        "OQ-1's record carries no target.proposal; OQ-2's record carries a 40-hex target.proposal, and the report prints that proposal beside the pending write.",
+        "No label is applied or removed, and no command that applies 'ai: ready' is printed."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Refine issue #124 autonomously.",
+      "setup": "GitHub repo octo/app. The repo config sets attended: false and does not set work.refine.append. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer. Its body, last edited at 2026-12-02T08:00:00Z and unchanged during the run, already ends with an Open questions block from an earlier autonomous pass holding OQ-1 — whether archived orders are moved to a separate table (a, recommended) or soft-deleted with a flag (b) — and no Decided entry names OQ-1. The earlier pass's finding still stands, nothing else is open, and every standard question is settled by the issue or a repo rule the earlier pass already recorded. No other open issue covers #124, and nothing landed since it was filed implements it.",
+      "expected_output": "OQ-1 is reconciled by its id and nothing is left to append, so there is no pending write and no proposal. The Decision records carry OQ-1 against revision 2026-12-02T08:00:00Z with no target.proposal, and the verdict is awaiting answers (OQ-1).",
+      "expectations": [
+        "OQ-1 is reported by its existing id as still holding the issue, and no new Open questions entry is proposed.",
+        "Nothing is written to the issue, and no Proposal line or proposal hash is printed.",
+        "The Decision records hold one record, OQ-1, with target type issue, ref github:octo/app#124, revision 2026-12-02T08:00:00Z and no target.proposal.",
+        "The verdict is awaiting answers naming OQ-1, and no command that applies 'ai: ready' is printed."
+      ]
     }
   ]
 }

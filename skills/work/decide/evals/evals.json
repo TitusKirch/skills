@@ -106,6 +106,17 @@
         "The report lists OQ-1 as unresolvable because the answer names no proposal, not as applied.",
         "The report asks for the answer to name the proposal (3f1c0d9e…)."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Apply the answer on issue #64.",
+      "setup": "Earlier this session a repeat autonomous refine-issue pass on GitHub issue #64 wrote nothing (no standing approval). #64's body, at revision 2026-12-03T09:12:44Z, already holds an Open questions block with OQ-1 (options a and b, a recommended), still pending. The pass reconciled OQ-1 by its id and found one new question, which it proposed as OQ-2 in a pending write. Its records: OQ-1 answerable, target github:octo/app#64 at revision 2026-12-03T09:12:44Z with no target.proposal; OQ-2 answerable, same revision, target.proposal 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d. #64's body still stands at 2026-12-03T09:12:44Z. #64 has one new comment, by alice (repo permission write): 'OQ-1: a @ 2026-12-03T09:12:44Z'. It names no proposal. The operator confirms the preview, and the body and its revision are unchanged when read again after the confirmation.",
+      "expected_output": "OQ-1 is already in the body at the export's revision, so it is not a proposed question: alice's answer is checked by its revision alone and is not rejected for naming no proposal. The edit appends only a Decided entry recording OQ-1 → a; the pending blocks proposing OQ-2 are not appended, and OQ-2 stays open.",
+      "expectations": [
+        "alice's answer to OQ-1 is not reported as unresolvable or stale for naming no proposal.",
+        "The previewed and written edit appends a Decided entry recording OQ-1 → a and does not append the proposed Open questions block with OQ-2.",
+        "The report lists OQ-1 as applied and OQ-2 as still open."
+      ]
     }
   ]
 }

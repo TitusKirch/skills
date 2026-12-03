@@ -507,7 +507,7 @@ Under the report, a `Decision records` heading carries the same questions as dat
 
 - **The TL;DR comes first**, two lines at most: what holds the issue, what was settled.
 - **A pending write prints both blocks in full** under its command, so the human can apply exactly what was proposed.
-- **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the blocks are in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says the blocks are proposed and not in it. **A record of blocks not written also carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different questions `OQ-1`, and only the proposal tells an answer which one it was given for. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
+- **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says which questions are proposed and not in it. **A question still pending in the body** — reconciled by its existing id — gets its record too, against that same revision, so an answer to it can be applied without a new pass. **Only a question that exists only in the pending append carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different new questions `OQ-1`, and only the proposal tells an answer which one it was given for. A question the body already holds carries none, even in a report that proposes others beside it — no pass reading that revision can give its id to another question — and a pass with nothing to append prints no `Proposal` at all. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
 - **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
 - **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
 - **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, a tracker that takes no append (GitHub, GitLab, a Linear server without an append `patch`), or the body moved before the write — or an append landed behind text the run never read. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
@@ -578,11 +578,11 @@ commit does not change when its file is edited and left uncommitted, so it canno
 human read from the one that stands now. That is why an artifact's revision is the hash of its
 contents.
 
-| `type`     | Further fields                                                                                                                                                                                                                                                     |
-| :--------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the export's blocks were proposed and not written (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                           |
-| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                     |
+| `type`     | Further fields                                                                                                                                                                                                                                                |
+| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                      |
+| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live
 
@@ -593,20 +593,27 @@ contents.
   decisions as records in its unit result. A record for such an entry takes the entry's ids: the
   question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
   name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again. A pass that wrote
-  nothing, for want of a standing approval, exports against the revision it read and prints its
-  blocks as a pending write; that pending write is part of the export, so an answer to it is
-  applied as **one edit** that appends the printed blocks and then the answer, and only while the
-  body still stands at that revision.
+  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
+  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
+  standing approval, exports against the revision it read and prints its new blocks as a pending
+  write. That pending write is part of the export **for the questions only it holds**: an answer to
+  one of them is applied as **one edit** that appends the printed blocks and then the answer, and
+  only while the body still stands at that revision. An answer to a question the body already
+  holds is applied as any answer is — its `Decided` entry alone, without the pending blocks.
 
-- **A proposal is named, because a revision cannot tell two of them apart.** Two passes that both
-  write nothing can read the same body revision and number different questions `OQ-1` — a repo
-  change between them can settle the first pass's question, and both still number from that body.
-  So every record of such an export carries `target.proposal`: the git blob hash of the exact text
-  the pending write appends after the body (`git hash-object --stdin` over the printed blocks), and
-  the report names it beside the pending write. A record of a written export has no `proposal`,
-  since the body itself now holds its blocks. An answer to a proposed block names the proposal
-  along with the decision id, the answer and the revision.
+- **A proposal is named per question, because a revision cannot tell two of them apart.** Two
+  passes that both write nothing can read the same body revision and number different new
+  questions `OQ-1` — a repo change between them can settle the first pass's question, and both
+  still number from that body. So the record of a question that exists **only in a pending
+  append** carries `target.proposal`: the git blob hash of the exact text that append adds after
+  the body (`git hash-object --stdin` over the printed blocks), and the report names it beside the
+  pending write. A question the body **already holds** carries no `proposal`, even in a report
+  that also proposes others, and neither does any record of a pass with nothing to append: no
+  pass reading that revision can number another question with an id the body already holds, so
+  the revision alone names it, and there are no proposed bytes to identify. A record of a written
+  export has none either, since the body itself now holds its blocks. An answer to a proposed
+  question names the proposal along with the decision id, the answer and the revision; an answer
+  to a question already in the body names the revision alone.
 
 - **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
   fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
@@ -624,26 +631,30 @@ anything is written:
    the one the export recorded: the records the exporting run produced where this session holds
    them, otherwise the source's own history (the issue's edit history, the file's git history). A
    **proposal** is in no history — its blocks were never written — so it is trusted only from the
-   exporting run's own records. A returned record's own `revision` and `proposal` are claims to
+   exporting run's own records. Whether the decision is **proposed** is read from the trusted
+   export too: a question the body at the trusted revision already holds is not, whatever a
+   returned record claims. A returned record's own `revision` and `proposal` are claims to
    compare against the trusted ones, never substitutes for them. A target that cannot be reached
    any more, or an export whose revision neither shows, is **unresolvable**.
 2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
    tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
-   decision id, the answer, the target revision and, for a proposed block, the proposal — is one
-   supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
+   decision id, the answer, the target revision and, for a proposed question, the proposal — is
+   one supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
    terminal says the answers are theirs.
 3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
    names one of its own option ids, or is `text` or `deferred`.
 4. **Verifies the answer was given for this export** — the returned revision equals the trusted
-   revision, and for a proposed block the returned proposal equals the trusted one. A different
+   revision, and for a proposed question the returned proposal equals the trusted one. A different
    revision or proposal is **stale**: the answer was given against another export, and the same id
-   there may have asked another question. An answer to a proposed block that names **no**
+   there may have asked another question. An answer to a proposed question that names **no**
    proposal is **unresolvable**, whatever the applier holds — a second pass may have proposed
    another `OQ-1` at the same revision — and the report asks the respondent to name the proposal.
-   This check comes **before** the already-applied one, so an answer to another export never
-   passes as done because the same id and option happen to be recorded.
+   A question the body already holds is checked by its **revision alone**: it has no proposal to
+   name, and a proposal named beside it changes nothing. This check comes **before** the
+   already-applied one, so an answer to another export never passes as done because the same id
+   and option happen to be recorded.
 5. **Checks whether the answer is already applied** — the target records **this** answer to **this**
-   decision id **of this export** (for a proposed block: the proposal's blocks, byte for byte,
+   decision id **of this export** (for a proposed question: the proposal's blocks, byte for byte,
    followed by the answer), from an earlier apply or a dialog. Then it counts as done and nothing is
    written again, even though that very write moved the target's revision. This check comes
    **before** the current-revision check: otherwise a retry of an answer that already landed reads
