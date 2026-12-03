@@ -228,14 +228,14 @@ const TLDR_CARRIERS = [
  * A data contract, not a rule of conduct: the reader on the other end is a tool parsing
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
- * that come back. Autonomous refinement and the units' machine-readable result join the
- * roster once they emit the same records.
+ * that come back; `refine-issue` emits them for the questions its autonomous mode collects.
+ * The units' machine-readable result joins the roster once it emits the same records.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
  * without the block invents the fields, and a listed one that lost its block keeps prose
  * promising a format it no longer defines.
  */
-const DECISION_CARRIERS = ['work/decide'];
+const DECISION_CARRIERS = ['work/decide', 'work/refine-issue'];
 
 const FORGE_CARRIERS = [
   'repo/merge-deps',
