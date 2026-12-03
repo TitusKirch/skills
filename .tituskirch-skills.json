@@ -90,7 +90,7 @@
     "tracker": "github",
     "cap": 10,
     "branch": "branch:dev",
-    "parallel": false,
+    "parallel": true,
     "labels": {
       "ready": "ai: ready",
       "working": "ai: working",
@@ -112,7 +112,8 @@
       "priority: high",
       "priority: medium",
       "priority: low"
-    ]
+    ],
+    "concurrency": 5
   },
   "profiles": {
     "parallel": {
