@@ -289,12 +289,15 @@ it is reconsidered then — re-exported as `answerable`, reshaped, or dropped be
 it.
 
 **The target is typed**, and it names a revision so a late answer can be checked against what it was
-given for:
+given for. **The revision names the text the decisions were read from**, never a pointer near it: a
+commit does not change when its file is edited and left uncommitted, so it cannot tell the plan the
+human read from the one that stands now. That is why an artifact's revision is the hash of its
+contents.
 
 | `type`     | Further fields                                                                                                                                                                  |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the commit the file was read at                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                        |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                  |
 
 ### Where the records live
@@ -306,7 +309,11 @@ given for:
   decisions as records in its unit result. A record for such an entry takes the entry's ids: the
   question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
   name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again.
+  entry — is `refine-issue`'s rule, and an answered entry is not exported again. A pass that wrote
+  nothing, for want of a standing approval, exports against the revision it read and prints its
+  blocks as a pending write; that pending write is part of the export, so an answer to it is
+  applied as **one edit** that appends the printed blocks and then the answer, and only while the
+  body still stands at that revision.
 
 - **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
   fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
@@ -319,8 +326,12 @@ given for:
 text someone handed back; the `answer` in it is a claim until checked. Whoever applies it, before
 anything is written:
 
-1. **Re-establishes the original target** from the source the records were exported from — the issue
-   or artifact itself, never the `target` field alone. A target that cannot be reached any more is
+1. **Re-establishes the original target and the export** from the source the records were exported
+   from — the issue or artifact itself, never the `target` field alone. The **trusted revision** is
+   the one the export recorded: the records the exporting run produced where this session holds
+   them, otherwise the source's own history (the issue's edit history, the file's git history). A
+   returned record's own `revision` is a claim to compare against it, never a substitute for it. A
+   target that cannot be reached any more, or an export whose revision neither shows, is
    **unresolvable**.
 2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
    tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
@@ -328,18 +339,25 @@ anything is written:
    **operator-confirmed session** is: the person at the terminal says the answers are theirs.
 3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
    names one of its own option ids, or is `text` or `deferred`.
-4. **Verifies the target revision** — the target still stands at the `revision` the record names. A
-   target that moved since the export is **stale**.
+4. **Checks whether the answer is already applied** — the target records **this** answer to **this**
+   decision id, from an earlier apply or a dialog. Then it counts as done and nothing is written
+   again, even though that very write moved the target's revision. This check comes **before** the
+   revision check: otherwise a retry of an answer that already landed reads as stale.
+5. **Verifies the target revision** — the returned record names the trusted revision, and the target
+   still stands at it: an issue's current body revision, an artifact's current contents hashed the
+   same way. A returned revision that differs from the trusted one, or a target that moved since the
+   export — while not already recording this answer — is **stale**. A **different** answer at a
+   moved revision is held as stale too, never written over the one that moved it.
 
 Then the **complete edit is previewed and confirmed once per target**, and written through the
 **same path as an answer given in a dialog** — a `Decided` entry in the issue body, or the
 artifact's own conventions.
 
+- **Already applied** — the target already records this answer to this decision → it counts as
+  done, and nothing is written twice.
 - **Stale or unresolvable** → report it and write nothing. The decision is answered again
   against a fresh export.
 - **Deferred** → the decision stays open; nothing is written for it.
-- **Already applied** — the target already records this answer to this decision → it counts as
-  done, and nothing is written twice.
 
 </skills-decision>
 
@@ -365,7 +383,7 @@ An **export** reports what left the terminal and that nothing closed:
 decide — 3 decisions exported, from the plan in docs/plan.md
   answerable : 2 — export-format, size-limit
   pending    : 1 — stream-chunking, waits on size-limit
-  target     : docs/plan.md at 3f2a91c (kept from the session)
+  target     : docs/plan.md at blob 9b1e4c2 (its contents as read, uncommitted edits included)
   written    : nothing — the records are above, under "Decision records"
 ```
 
