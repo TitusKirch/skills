@@ -553,15 +553,29 @@ gh pr view "$n" --json state,mergedAt,mergeCommit,mergeStateStatus
 
 # Unattended and MERGED only: is the source branch still the head this run assessed? Only
 # `standing` earns a deletion command in the report; every other answer is reported without one.
-branch=$(gh pr view "$n" --json headRefName --jq '.headRefName') || branch=
-if [ -z "$branch" ]; then
+# branch-cleanup-github:begin
+# The request's own head repository is the source: the read-back and the deletion both go there.
+pr=$(gh api "repos/{owner}/{repo}/pulls/$n") || pr=
+branch=$(printf '%s' "$pr" | jq -r '.head.ref // empty' 2>/dev/null)
+src=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty' 2>/dev/null)
+url=$(printf '%s' "$pr" | jq -r '.head.repo.clone_url // empty' 2>/dev/null)
+command=
+if [ -z "$branch" ] || [ -z "$src" ] || [ -z "$url" ]; then
   cleanup=unreadable
-elif now=$(gh api "repos/{owner}/{repo}/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
+elif now=$(gh api "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
   if [ "$now" = "$assessed_head" ]; then cleanup=standing; else cleanup="moved to $now"; fi
 else
-  case $now in *"HTTP 404"*) cleanup=gone ;; *) cleanup=unreadable ;; esac
+  # gh writes a response's status as "(HTTP 404)". A failed connection has no status, and no
+  # ref or repository name can hold the space that phrase needs.
+  case $now in *"(HTTP 404)"*) cleanup=gone ;; *) cleanup=unreadable ;; esac
 fi
-# standing → report: gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/$branch"
+# standing → the report's command: a deletion pushed to the source repository under a lease on
+# the assessed SHA. Git refuses it ("stale info") once the branch points anywhere else.
+if [ "$cleanup" = standing ]; then
+  command=$(jq -nr --arg r "refs/heads/$branch" --arg h "$assessed_head" --arg u "$url" \
+    '@sh "git push --force-with-lease=\($r + ":" + $h) \($u) \(":" + $r)"') || cleanup=unreadable
+fi
+# branch-cleanup-github:end
 ```
 
 **A head behind its base** — `mergeStateStatus: "BEHIND"` — is not merged at all: the gate ran on a tree the merge would not produce. Hand it back with the rebase comment below and assess the head that comes of it.
@@ -646,29 +660,50 @@ after=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n
 printf '%s' "$after" | jq '{state, merge_commit_sha, merged_at}'   # only state == "merged" is a merge
 
 # Unattended and merged only — the same question as on GitHub, asked of the source project.
+# branch-cleanup-gitlab:begin
 src=$(printf '%s' "$after" | jq -r '.source_project_id // empty')
 branch=$(printf '%s' "$after" | jq -r '.source_branch // empty')
-if [ -z "$src" ] || [ -z "$branch" ]; then
+url=; [ -z "$src" ] || url=$(glab api "projects/$src" 2>/dev/null | jq -r '.http_url_to_repo // empty' 2>/dev/null)
+command=
+if [ -z "$src" ] || [ -z "$branch" ] || [ -z "$url" ]; then
   cleanup=unreadable
 else
   enc=$(printf '%s' "$branch" | jq -sRr @uri)
-  if now=$(glab api "projects/$src/repository/branches/$enc" 2>&1); then
-    now=$(printf '%s' "$now" | jq -r '.commit.id // empty')
+  # The status comes from the response's own status line (--include), never from glab's error
+  # text: a failed connection prints the request URL, and a project id like 40442 puts "404"
+  # in it. No status line means no response.
+  resp=$(glab api --include "projects/$src/repository/branches/$enc" 2>/dev/null | tr -d '\r')
+  status=$(printf '%s\n' "$resp" | sed -n '1s/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p')
+  body=$(printf '%s\n' "$resp" | sed '1,/^$/d')
+  case $status in
+  200)
+    now=$(printf '%s' "$body" | jq -r '.commit.id // empty' 2>/dev/null)
     if [ -n "$now" ] && [ "$now" = "$assessed_head" ]; then cleanup=standing
     elif [ -n "$now" ]; then cleanup="moved to $now"
     else cleanup=unreadable
-    fi
-  else
-    case $now in *404*) cleanup=gone ;; *) cleanup=unreadable ;; esac
-  fi
+    fi ;;
+  404) # the body names what is missing: only a missing branch is the forge's own deletion
+    case $(printf '%s' "$body" | jq -r '.message // empty' 2>/dev/null) in
+    "404 Branch Not Found") cleanup=gone ;;
+    *) cleanup=unreadable ;;
+    esac ;;
+  *) cleanup=unreadable ;;
+  esac
 fi
-# standing → report: glab api -X DELETE "projects/$src/repository/branches/$enc"
+# standing → the report's command, bound the same way as on GitHub.
+if [ "$cleanup" = standing ]; then
+  command=$(jq -nr --arg r "refs/heads/$branch" --arg h "$assessed_head" --arg u "$url" \
+    '@sh "git push --force-with-lease=\($r + ":" + $h) \($u) \(":" + $r)"') || cleanup=unreadable
+fi
+# branch-cleanup-gitlab:end
 ```
 
 - **`ff` is the one that bites.** A fast-forward-only project **rejects** a merge commit, so an MR behind its target has to be rebased before it can land at all — hand it back ([below](#cascading-rebase)), then assess the resulting head from scratch. Do not use merge-time `--rebase`: rebasing changes the commit that the gate and approval covered.
 - **`squash_option: "never"` means never pass `--squash`**, not "prefer not to": GitLab refuses the merge rather than ignoring the flag.
 - **`--remove-source-branch` is `--delete-branch`'s counterpart**, and `remove_source_branch_after_merge` on the project may already do it — passing it anyway is harmless and keeps the close-out this skill's.
 - **Unattended, neither flag is passed.** The committed `mergeDeps.merge` is a standing approval for the merge into that base and for nothing else; a ref deletion is a human's however it is reached ([Attended or not](#attended-or-not)). The run leaves the source branch and reports it under **Branch cleanup**. A deletion the forge makes on its own — GitHub's _Automatically delete head branches_, a merge request created with `force_remove_source_branch` — is a setting a human chose on the forge, not this run's flag. So the run **reads the branch back after the merge** (the recipes above) and offers a deletion command **only** where the branch still points at the head it assessed; a branch the forge already deleted, one that moved past that head, or one it could not read is listed with what was found and **no** command, since deleting it would remove a ref nobody here assessed — or nothing at all.
+- **The offered command is bound to the assessed head, not to the name.** It is `git push --force-with-lease=refs/heads/<branch>:<assessed SHA> <source repository> :refs/heads/<branch>`, built by the recipes with every argument shell-quoted: a deletion pushed to the request's **source** repository (`head.repo.clone_url` on GitHub, the source project's `http_url_to_repo` on GitLab) under a lease on the full SHA this run assessed. The bot may reuse the branch name between the report and the human running the command; git then refuses the push as `stale info` and the new tip stays. A forge API delete names only the branch, so it would delete whatever tip the branch holds by then.
+- **The read-back takes its status from the response, never from the error text.** On GitLab that is the status line `glab api --include` prints: a failed connection prints no status line, only a diagnostic carrying the request URL, and a project id such as `40442` puts `404` into it. Only a `404` whose body is `404 Branch Not Found` is `gone`; a `404` for the project, any other status and no response at all are `unreadable`. On GitHub `gh` writes a response's status as `(HTTP 404)`, which no failed connection prints and no ref or repository name can contain.
 
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 
