@@ -248,7 +248,7 @@ Only an **open** one is a decision for the human, and it joins the others step 5
 
 ### A `Decided` block on an issue in the loop
 
-This skill **refuses** an issue that is already in the loop (step 3) and still never moves a label. A human who needs to settle something on such an issue appends a dated `Decided` block to the body themselves, and that block is the decision: before the push the implementer stops and gives the issue back, after it the review judges the head against the new brief (**A human's `Decided` block on an in-flight issue** in `work-implement`'s REFERENCE). An entry marked agent-decided never has that effect. A human who wants work on the issue **stopped** withdraws the approval through the label — not with a block.
+This skill **refuses** an issue that is already in the loop (step 3) and still never moves a label. A human who needs to settle something on such an issue appends a dated `Decided` block to the body themselves, and that block is the decision: before the push the implementer stops and gives the issue back, after it the review returns the issue as `changes-requested` so the implementer works against the new brief (**A human's `Decided` block on an in-flight issue** in `work-implement`'s REFERENCE). An entry marked agent-decided never has that effect. A human who wants work on the issue **stopped** withdraws the approval through the label — not with a block.
 
 ## Already solved / duplicate
 
