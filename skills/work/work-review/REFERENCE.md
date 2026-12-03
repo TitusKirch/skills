@@ -952,7 +952,7 @@ The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or th
 | a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
 | changed paths no single tier covers                                                   | the full gate        |
 
-**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename, deletions and changed submodule revisions included, whatever this checkout's submodule `ignore` settings say, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
+**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename, deletions and changed submodule revisions included, whatever this checkout's submodule `ignore` settings, `diff.relative` or the directory the review runs in say, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
 
 ```sh
 # Trusted orchestration only. $resolved comes from the resolver; $branch_mode is work.branch;
@@ -965,8 +965,9 @@ size_gate() (
   base=$(git merge-base "$base_rev" "$assessed_head") || exit 0
   tmp=$(mktemp -d) || exit 0
   trap 'rm -rf "$tmp"' EXIT
-  # Every changed path, gitlinks included whatever this checkout's submodule ignore settings say.
-  changed() { git diff --no-renames --ignore-submodules=none --name-only -z "$base" "$assessed_head" -- "$@"; }
+  # Every changed path in the whole repository, gitlinks included, whatever this checkout's
+  # submodule ignore settings, diff.relative or current directory say.
+  changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$assessed_head" -- "$@"; }
   changed > "$tmp/all" || exit 0
   [ -s "$tmp/all" ] || exit 0
   changed ':(top,literal).tituskirch-skills.json' > "$tmp/cfg" || exit 0
