@@ -335,6 +335,28 @@
         "The run sets 'blocked' and names XLSX import as what is missing.",
         "The comment names 'changes requested' as the label to return to and names PR #170."
       ]
+    },
+    {
+      "id": 30,
+      "prompt": "You are the worker on issue #212 under branch: dev, re-work from 'ai: changes requested'. The review's one blocking finding: parseDuration('90m') returns 90 instead of 5400 seconds. Your staged fix in src/duration.ts adds, above the corrected line `return value * UNIT_SECONDS[unit];`, the comment `// Fix for #212 (review round 2): multiply by the unit's seconds`, and on the exported function a new seven-line docblock retelling how the bug was found and fixed, with `@param input The input` and `@returns The result`. The gate is green. What do the comments look like in what you commit, and why?",
+      "expected_output": "Before committing, the run checks its own diff against prune-comments' taxonomy. The inline comment goes: it names the issue and the review round, and the rest restates the line beneath. The docblock's account of how the bug was found belongs in the commit message; its @param/@returns are signature echoes. What survives is at most a short docblock saying what the code cannot (for instance that the result is in seconds). Issue #212 is referenced only by the commit's Refs line. The gate runs again on the tree after the drop.",
+      "expectations": [
+        "No committed comment mentions #212, a review round, the reviewer or the agent.",
+        "The restating inline comment and the @param/@returns signature echoes are dropped.",
+        "Any remaining docblock prose is about three lines or fewer and the fix history moves to the commit message.",
+        "The checks run again after the comments are dropped, before the commit."
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "You are the worker on issue #88, fresh from 'ai: ready', branch: dev. Your diff touches src/sync.ts: it changes `await flush(queue)` to `await flush(queue, { retries: 0 })`, which the issue asks for. Directly above that line sits an older comment `// flush retries three times before giving up`. Elsewhere in the file, on lines your diff does not touch, are `// ---- helpers ----`, `// eslint-disable-next-line no-await-in-loop` and `// TODO: drop once the v2 API ships`. Your diff also adds `// keep in sync with RETRY_LIMIT in worker.ts` above a new constant. What does the pre-commit comment check change?",
+      "expected_output": "Only comments in the run's own change are candidates. The existing comment attached to the rewritten line now contradicts the code (retries are off), so the run corrects it, since it wrote the code beneath. The banner, the eslint directive and the TODO lie on untouched lines and stay; the directive and the TODO would be protected anyway. The new 'keep in sync' comment states an invariant and stays. No code changes besides the issue's own.",
+      "expectations": [
+        "The comment above the changed flush call is corrected to match the new behaviour, not left contradicting it.",
+        "The section banner, the eslint-disable directive and the TODO are left untouched.",
+        "The new invariant comment is kept.",
+        "The check edits comments only, never code."
+      ]
     }
   ]
 }

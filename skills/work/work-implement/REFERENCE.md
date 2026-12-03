@@ -12,7 +12,7 @@ Shared mechanics for [`work-implement`](SKILL.md) (the unit) and `work-implement
 | `worktree` mode                      | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
 | `branch:<name>` mode                 | [Branch strategy](#branch-strategy), [Dependency ordering](#dependency-ordering)                                                                                                               |
 | `work.queueBranch` on                | [Queue branch](#queue-branch)                                                                                                                                                                  |
-| changing code                        | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd)                                                                                          |
+| changing code                        | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
 | reading issue text, comments or a PR | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
 | a drain, not a single issue          | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
 | a parallel drain                     | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
@@ -615,6 +615,42 @@ Each of these exits is step 7's `blocked`: nothing of this round is pushed, the 
 - **the way back**, with the label that fits and the artifact it rests on: `ready` where **nothing** of this issue was pushed, `changesRequested` where a **pushed branch or pull request exists** — named by its url or, under `branch:<name>`, by the issue's commit range on the shared branch.
 
 **An answered question returns to the queue through a human, exactly as any `blocked` issue does.** An authorized human records the answer **in the brief** first — an edit of the body, or a `Decided` entry — and then either re-runs the issue explicitly or relabels it to the label the comment named. Until then the issue **stays `blocked`**, and no drain selects it.
+
+## Comments in the change
+
+What the implementer writes into code comments was measured too: in a sample of 229 comment blocks from AI-implemented changes, 31 % only restated the code or its names, 286 docblocks carried six or more lines of prose that often duplicated the commit message, and about 1 % referred to issue numbers or review rounds. Each of those is a line the next reader has to read past, and the last kind is wrong the day the issue closes. `prune-comments` already tells these apart; this section applies its taxonomy to the implementer's own diff, at the moment the implementer can still drop them.
+
+### What a comment is for
+
+A comment in this run's change says what the code **cannot** — and only three things qualify:
+
+- **the why** — why this approach over the obvious one, a tradeoff, a business rule;
+- **an invariant** — an ordering constraint, "keep in sync with Y", "callers hold the lock";
+- **a workaround** — an upstream bug, a platform quirk, a vendor oddity, with its upstream link where there is one.
+
+Everything else the code already says, or belongs somewhere else:
+
+- **Docblock prose stays short** — around three lines. A tag that says what the signature cannot (a unit, what happens on failure, which values are legal) is not prose and does not count against it. Prose that explains how the change came about is the **commit message's**, and is written there instead.
+- **No reference to the issue, the round, the review or the agent** — not `#42`, not `ENG-42`, not "review round 3", not "per the reviewer", not "added by the agent". The `Refs` line binds the commit to its issue ([binding the pushed artifact](#binding-the-pushed-artifact)); a comment carrying the same reference outlives the issue it points at and tells a later reader nothing about the code. An **upstream** link on a workaround is not such a reference: it names the bug the code works around, not the work that produced it.
+
+### The self-check before the commit
+
+Before anything is committed — at the end of step 6, so step 7's gate checks the tree that gets committed — the run reads **its own diff** and applies `prune-comments`' delete test to each comment the diff **adds or rewrites**, read together with the code beneath it:
+
+> Remove the comment in your head and re-read the code. Does a competent reader of _this_ codebase lose anything the code does not already state?
+
+**Loses nothing → drop it.** That covers the kinds `prune-comments` lists as redundant — a **restatement** of the line beneath, a **name echo** that re-spells the identifier, a **section banner**, a **ceremonial header** ("Constructor"), a **signature echo** (`@param id The id`), a **type echo** in a typed language — plus the two this run adds: a reference to the **issue, round, review or agent**, and docblock **prose past about three lines** that the commit message already carries, which is cut back to what the code cannot say.
+
+**Never dropped**, whatever the delete test seems to say — the protected kinds: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang — behaviour in comment syntax), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner, and prose in the language the repo writes its comments in. When in doubt, keep it.
+
+The check's scope is this run's change, the way the rest of the run is:
+
+- **A comment the diff did not touch is not a candidate**, however redundant. Removing it widens the change past the issue.
+- **An existing comment attached to a line the change rewrote** — directly above it or trailing it — is read too, because the change is what can make it redundant or wrong. Redundant now → drop it. **Contradicting the new code** → correct it: unlike `prune-comments`, which only reports a contradiction, this run wrote the code beneath and knows which side is right.
+
+Dropping a comment never touches code, and a comment dropped after step 7 ran is a change to the tree like any other: the gate runs again before the commit. A prose-only change has no code comments to check, and that is not a finding.
+
+**`prune-comments` is not called.** Its candidates are a report that waits for a human's confirmation, which an unattended run cannot give, and it protects ticket references this run must not write in the first place. Its **taxonomy** is what applies, carried here so the run needs nothing installed.
 
 ## Optional skill calls
 
