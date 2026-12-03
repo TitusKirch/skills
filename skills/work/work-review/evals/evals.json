@@ -201,6 +201,28 @@
         "The verdict is 'ai: changes requested', not 'ai: done', and names a1b2c3d and the block, stating that the head already meets it.",
         "Nothing on dev is rewritten or reverted by the review."
       ]
+    },
+    {
+      "id": 19,
+      "prompt": "Review issue #95 — decide from these recorded facts. Config: maxRounds 6, work.review.blockOn not set, branch: dev (no pull request). #95 asks: 'Add a --json flag to the export command that prints the same rows as JSON.' It has no Decided block. The worker pushed c7d8e9f (Refs #95) with a hand-off comment listing no Decided entry. The gate on the tip is green. The diff adds the flag and a test; every requirement is met. You notice that if the disk fills up while the JSON is being written to stdout redirected to a file, the output is truncated without an error message — the issue says nothing about disk faults, and the command's documented use never redirects to a file it checks. Another line names a variable 'tmp2'. This is round 2; round 1's verdict already mentioned 'tmp2' as a naming hint. What verdict does the review write, and how are the two observations reported?",
+      "expected_output": "Neither observation blocks. The truncation needs a hypothetical, out-of-contract condition (a full disk on a redirect the documented use does not make) and the brief does not ask for hardening, so it is a 'hardening' finding with its own severity and blocking false; 'tmp2' is 'style', blocking false, and was already reported in round 1, so it is not repeated. With the gate green, every requirement met and no escalation applying, the verdict is 'done', naming head c7d8e9f, with the hardening finding listed as a non-blocking hint carrying kind, severity and blocking flag.",
+      "expectations": [
+        "The verdict is 'ai: done', not 'ai: changes requested'.",
+        "The disk-full truncation is classified as 'hardening' and marked non-blocking, with a severity recorded separately.",
+        "The 'tmp2' naming hint from round 1 is not repeated in this verdict.",
+        "Each finding listed carries a kind, a severity and a blocking flag."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Review issue #97 — decide from these recorded facts. Config: maxRounds 6, work.review.blockOn not set, branch: dev (no pull request). #97 asks: 'Let the cleanup command skip branches named in a keep list.' It says nothing about concurrency. The worker pushed f1e2d3c (Refs #97); the gate on the tip is green and the keep list works. The skill's SKILL.md documents running two cleanup commands at once in two worktrees of one checkout as supported. In the diff, both runs rewrite the same state file without a lock, so when two supported runs overlap, one run's write overwrites the other's, a keep-list entry is lost and a kept branch is deleted. This is round 1. Is this hardening the issue never asked for, and what verdict does the review write?",
+      "expected_output": "It is not hardening. The condition is supported use — two concurrent runs the skill documents — and the result is data loss (a kept branch deleted), so it is a 'severe' finding and blocks whether or not the issue mentioned concurrency. The finding names the supported entry point (two cleanup runs in two worktrees of one checkout), the trigger (overlapping writes to the shared state file) and the impact (a kept branch deleted). The verdict is 'changes-requested' on head f1e2d3c, the finding carrying kind 'severe', a severity and blocking true.",
+      "expectations": [
+        "The lost-update is classified 'severe', not 'hardening'.",
+        "The finding names the supported entry point, the trigger and the impact.",
+        "The verdict is 'ai: changes requested', not 'ai: done', although the issue never mentioned concurrency.",
+        "The verdict does not escalate to 'ai: needs human' on this finding alone."
+      ]
     }
   ]
 }

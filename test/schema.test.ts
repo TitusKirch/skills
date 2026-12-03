@@ -497,6 +497,57 @@ describe('the review CI-wait timeout', () => {
   });
 });
 
+// work.review.blockOn only ever ADDS to the three blockers every review applies: a red
+// gate, an unmet approved requirement and a severe reachable defect are a floor, not a
+// default a repo could replace. So the key takes the two optional kinds and nothing else —
+// naming a floor kind would read as if leaving it out switched it off.
+describe('the review blocking policy', () => {
+  test('accepts the optional kinds, alone, together, empty and inside a profile', () => {
+    accepts({ work: { review: { blockOn: [] } } }, 'no added kind');
+    accepts(
+      { work: { review: { blockOn: ['hardening'] } } },
+      'hardening blocks'
+    );
+    accepts({ work: { review: { blockOn: ['style'] } } }, 'style blocks');
+    accepts(
+      { work: { review: { blockOn: ['hardening', 'style'] } } },
+      "today's strict behaviour"
+    );
+    accepts(
+      { work: { review: { maxRounds: 3, timeout: 600, blockOn: [] } } },
+      'beside the other review keys'
+    );
+    accepts(
+      { profiles: { strict: { work: { review: { blockOn: ['style'] } } } } },
+      'a profile may tighten it for itself'
+    );
+  });
+
+  test('rejects a floor kind, an unknown kind, a duplicate or a bare string', () => {
+    for (const floor of ['gate', 'requirement', 'severe'])
+      rejects(
+        { work: { review: { blockOn: [floor] } } },
+        `${floor} is a floor, not an option`
+      );
+    rejects(
+      { work: { review: { blockOn: ['nits'] } } },
+      'an unknown finding kind'
+    );
+    rejects(
+      { work: { review: { blockOn: ['style', 'style'] } } },
+      'a duplicate kind'
+    );
+    rejects(
+      { work: { review: { blockOn: 'hardening' } } },
+      'a bare string instead of a list'
+    );
+    rejects(
+      { profiles: { strict: { work: { review: { blockOn: ['gate'] } } } } },
+      'the floor stays out of a profile too'
+    );
+  });
+});
+
 // work.lock.staleAfter turns "hours, not minutes" into a number two runs can agree on. It
 // is optional (every config predates it, and 14400 s is the default), it is seconds like the
 // other waits, and it sits under its own key: work.loop.* paces a drain, this judges a lock.

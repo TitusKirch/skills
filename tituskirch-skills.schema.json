@@ -706,6 +706,14 @@
               "default": 600,
               "description": "Seconds bounding the review unit's wait for CI on a pull request it has marked ready for review (the draft gate). Measured from the later of the un-draft and the head's own commit, so on a round answering a CI failure — where the PR is already ready and nothing un-drafts — the budget starts at the push and is partly spent before the first poll, by the review's own worktree, install and verify. Size it against that wall-clock span, not against the pipeline's duration alone. Still running when it elapses → needsHuman, never an accepted verdict and never back into draft. Sized per repo because CI duration is: a repo whose pipeline outlasts this default escalates every issue without it. Deliberately not work.loop.*, which paces a drain between runs and which the units never read. Default: 600.",
               "$comment": "Mirrors release.timeout — seconds, bounding one wait rather than the run."
+            },
+            "blockOn": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["hardening", "style"] },
+              "uniqueItems": true,
+              "default": [],
+              "description": "Finding kinds that send the work back for changes in addition to the three that always do. Every review blocks on a red required gate (`gate`), an unmet or violated approved requirement — the issue's approved brief, its `Decided` entries included, or an established supported contract (`requirement`), and a severe defect reachable through supported use: data loss, privilege escalation, a crash or demonstrable disclosure of protected data (`severe`). Those three are a floor this key cannot remove. Every other finding is a non-blocking hint that never starts a round by itself: `hardening` (a condition that is hypothetical or outside the supported contract) and `style`. Listing either kind here makes it block too; `[\"hardening\", \"style\"]` restores the strict behaviour. Hardening the issue's approved brief asks for is a `requirement` finding and blocks regardless. Decides only whether a finding sends the work back — never escalation to needsHuman. Default: [] (only the floor blocks).",
+              "$comment": "The floor kinds are not in the enum on purpose: naming one would read as if leaving it out switched it off."
             }
           }
         },

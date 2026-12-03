@@ -4,7 +4,7 @@ Mechanics for [`work-review`](SKILL.md) (the unit) and `work-review-queue` (the 
 
 ## Reading this file
 
-**Read what this review needs, not the whole file.** Every review reads **Config**, **Reading the config**, **The single-flight lock**, **Round count**, **Fetching the diff**, **Verifying the pushed head** and **Feedback recipes**, plus its one tracker recipe under `trackers/`.
+**Read what this review needs, not the whole file.** Every review reads **Config**, **Reading the config**, **The single-flight lock**, **Round count**, **Fetching the diff**, **Verifying the pushed head**, **What blocks** and **Feedback recipes**, plus its one tracker recipe under `trackers/`.
 
 | The review is …                      | Add                                                                                                        |
 | :----------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -31,6 +31,7 @@ Reads the shared `work.*` section (schema: **Config** in `work-implement`'s REFE
 | Key                            | Effect                                                                                                                                                                                                                                                                                                                                                  |
 | :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `work.review.maxRounds`        | Max AI-review rounds before escalating to `needs human` instead of `changes-requested`. Default: **3**.                                                                                                                                                                                                                                                 |
+| `work.review.blockOn`          | Finding kinds that send the work back **in addition to** the three that always do — `hardening`, `style`, or both. The floor (a red gate, an unmet approved requirement, a severe reachable defect) cannot be removed. Decides only whether a finding blocks, never escalation ([what blocks](#what-blocks)). Default: **`[]`**.                        |
 | `work.review.timeout`          | Seconds bounding the wait for CI after the reviewer marks a draft pull request ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)). Still running when it elapses → `needs human`. Sized per repo because CI duration is: left at the default on a pipeline that outlasts it, every issue escalates. Default: **600**.     |
 | `work.feedback`                | Where the verdict's comment is written — `pr` (the pull request's thread) or `issue`. **No fixed default**: it follows `work.branch`, so a PR-opening loop writes to the PR and a shared-branch loop to the issue. Full rule: **Feedback destination** in `work-implement`'s REFERENCE.                                                                 |
 | `work.labels.reviewRequested`  | The "awaiting AI review" label — the review queue's **input**. Default `ai: review requested`; a repo that labels differently pins its own string under this key.                                                                                                                                                                                       |
@@ -579,6 +580,59 @@ fi
 
 **`local`** — a file has no event log, so the count is read from the **verdicts themselves**: one `## AI review — round N` heading per round, appended by this loop ([Feedback recipes](#feedback-recipes)), counted with `grep -c '^## AI review — round '` against the file in the **main working tree's** store (a per-issue worktree's copy is a stale checkout artifact — `work-implement`'s `trackers/local.md`). That is why the verdict is appended to the issue rather than carried in a commit — the artifact that makes the count derivable is the same one the next implement round has to read. `grep -c` answers `0` on a file with no verdicts yet, which is a genuine zero; a **missing or unreadable file** is the unreadable case and escalates to `needs human`, exactly as an unreachable timeline does. `git log` on the file would be the tempting second source and is not used: a rebase, a squash or a hand-edit rewrites it, while the headings travel with the content.
 
+## What blocks
+
+**A finding sends the work back only when it blocks, and three kinds always do.** Everything else is a **hint**: it is reported, and it never starts a round by itself. Without that line a review blocks on whatever it can imagine — a fault injected by hand, an isolation level, a caller nobody wrote yet — the implementer answers each with a broad fix, and the broad fix produces the next, narrower edge case, round after round.
+
+### Every finding carries three things
+
+| Field        | What it says                                                                         | Moves with the repo's policy?                             |
+| :----------- | :----------------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| **kind**     | what the finding is: `gate`, `requirement`, `severe`, `hardening` or `style` (below) | no — a stable classification                              |
+| **severity** | how bad the consequence is: `high`, `medium` or `low`                                | no — the impact is the same in every repo                 |
+| **blocking** | whether it sends the work back                                                       | yes — **derived** from the kind and `work.review.blockOn` |
+
+**Severity is the impact, read from the consequence and not from the kind.** `high` — data is lost or exposed, access is gained, the workflow crashes or produces a wrong result its users rely on. `medium` — a supported use is degraded, misleading or harder than it has to be. `low` — no consequence for supported use: readability, naming, a guard against a condition that does not arise. A `hardening` finding can be `high` (its harm, were the condition to arise, is data loss) and still not block; a `requirement` finding can be `low` and still block. Keeping the two apart is what lets a later consumer — a hint list, a round limit — read either without re-deriving it.
+
+### The kinds
+
+Classify each finding by the **first** kind that applies, in this order:
+
+| Kind          | The finding is …                                                                                                                                                                                                                                    | Blocks                                |
+| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
+| `gate`        | the required gate is red on the head under review — under `branch:<name>` on the gated tip, [attributed](#verifying-the-pushed-head) to this issue before rework is assigned                                                                        | always                                |
+| `requirement` | a requirement of the **approved brief** — the approved revision of the body, its `Decided` entries included — missing or violated; or a wrong result or a regression that violates an approved requirement or an **established supported contract** | always                                |
+| `severe`      | data loss, privilege escalation, a crash, or demonstrable disclosure of protected data (a committed secret included), **reachable through supported use**                                                                                           | always                                |
+| `hardening`   | a defect that needs a condition that is **hypothetical or outside the supported contract** — an injected fault, a future caller or deployment, a use the repo does not support — where none of the three kinds above applies                        | only when `blockOn` lists `hardening` |
+| `style`       | taste, naming, wording or formatting with no behavioural consequence                                                                                                                                                                                | only when `blockOn` lists `style`     |
+
+- **A `requirement` finding is not automatically `severe`.** A wrong result blocks because it breaks what was approved or what the repo already supports, not because of its impact; its severity is recorded on its own.
+- **`severe` names its path.** The finding states the **supported entry point**, the **trigger** and the **impact**. "Supported use" is the normal workflow of whatever the repo ships — a published skill run as its `SKILL.md` describes is that workflow. A finding that cannot name a supported entry point and trigger is not `severe`.
+- **Severe harm through supported use blocks whether or not the issue mentioned the trigger.** Two supported concurrent runs losing data is `severe`, not `hardening`, though no issue asked about concurrency; a violation of supported behaviour is a `requirement` finding on the same terms.
+- **Hardening the brief asks for is a `requirement` finding.** Whether an issue requires hardening is read from its approved brief, `Decided` entries included; where it does, the missing hardening blocks as any other unmet requirement. Where it does not, it is `hardening`.
+- **A red gate is attributed before it is anyone's rework.** On a shared branch a red the diff does not explain — another issue's commits on the tip — is not this issue's `gate` finding; it escalates as [Escalation to `needs human`](#escalation-to-needs-human) says.
+
+### `work.review.blockOn` adds to the floor
+
+`gate`, `requirement` and `severe` are a **floor**: every review blocks on them, and `blockOn` cannot list or remove them. It accepts `hardening` and `style`, each making that kind block too; `["hardening", "style"]` restores a review that sends back everything it finds. The default `[]` blocks on the floor alone.
+
+`blockOn` decides **only** whether a finding sends the work back for changes. The [escalation policy](#escalation-to-needs-human) — required owners and reviews, genuine uncertainty, an unavailable gate, the reviewed-head check, size and risk — and the [`Decided` block after the push](#a-decided-block-after-the-push) stay exactly as written.
+
+### What the verdict does with them
+
+- **At least one blocking finding** → `changes-requested`, or `needs human` at `maxRounds` as before. The hints of the round are listed beside the blocking findings, marked non-blocking, and are not part of what the re-work has to change.
+- **No blocking finding** → hints never start a round. A green, sufficiently evidenced change with hints left is **`done`** when no escalation applies, the hints listed in the verdict. The same holds at `maxRounds`: the cap escalates work that is still failing, and work with hints alone is not.
+- **A pattern finding names every affected path in the same round.** Where one mistake recurs, the finding lists each place it occurs — every file and line the reviewed tree holds it in — so the next round does not find the second instance.
+- **A hint already reported is not repeated.** Read the previous rounds' feedback first; a hint an earlier round gave is not listed again. A blocking finding still unaddressed is repeated, since it is why the work goes back.
+- **A finding a fix caused names the fix as its cause.** Where the previous round's change produced a new finding, say so — the commit and the change that was broader than its finding needed — and ask for the narrower change, not one more fix on top.
+
+Each finding is one line in the verdict comment, its three fields first:
+
+```markdown
+- **requirement · high · blocking** — `src/export.ts:42`: the export drops the header row the brief requires.
+- **hardening · medium · hint** — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
+```
+
 ## Escalation to `needs human`
 
 The reviewer escalates on **judgment**, guided by existing repo signals rather than a config paths-list:
@@ -591,7 +645,7 @@ The reviewer escalates on **judgment**, guided by existing repo signals rather t
 - **`maxRounds` reached** — still failing after the cap → escalate rather than accept unfinished work.
 - **Explicit marker** — a repo may set a per-issue label (its own name) forcing escalation; the reviewer honours it. Not a config key here — a repo convention.
 
-When none apply and the work is correct and low-risk → `done`. The default posture on genuine doubt is **`needs human`, never a rubber-stamp `done`**.
+When none apply and no finding [blocks](#what-blocks) → `done`, any hints listed in the verdict. `work.review.blockOn` changes none of the signals above. The default posture on genuine doubt is **`needs human`, never a rubber-stamp `done`**.
 
 ## A `Decided` block after the push
 
