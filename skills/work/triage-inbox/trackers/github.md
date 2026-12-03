@@ -7,9 +7,11 @@ The **GitHub** branch of `triage-inbox` — reached when `work.tracker` (falling
   ```bash
   # inbox-page:begin
   # inbox_page <cursor>: one page of open issues outside the lifecycle, newest first, in the shape
-  # walk_inbox reads; "" is the newest page. Each issue carries its revision anchor.
+  # walk_inbox reads; "" is the newest page. Each issue carries its revision anchor. Non-zero
+  # where the read failed or did not return a page: the read is kept apart from the pipe into
+  # jq, whose status would otherwise be the only one left, and empty output is no page.
   inbox_page() {
-    gh api graphql -F o='{owner}' -F r='{repo}' ${1:+-f "after=$1"} -f query='
+    ip_raw=$(gh api graphql -F o='{owner}' -F r='{repo}' ${1:+-f "after=$1"} -f query='
       query($o: String!, $r: String!, $after: String) {
         repository(owner: $o, name: $r) {
           issues(states: OPEN, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
@@ -24,8 +26,11 @@ The **GitHub** branch of `triage-inbox` — reached when `work.tracker` (falling
             }
           }
         }
-      }' --jq '.data.repository.issues' |
-      jq -c --argjson lc "$lifecycle" '{
+      }' --jq '.data.repository.issues') || return 1
+    printf '%s' "$ip_raw" | jq -se 'length == 1 and (.[0] | type == "object"
+      and (.nodes | type == "array") and (.pageInfo | type == "object"))' > /dev/null 2>&1 ||
+      return 1
+    printf '%s' "$ip_raw" | jq -c --argjson lc "$lifecycle" '{
         next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end),
         issues: [.nodes[] | [.labels.nodes[].name] as $l | select($l - $lc == $l) | {
           number, title, body, createdAt, author: .author.login, labels: $l,

@@ -9,7 +9,7 @@ The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` fr
 - **Authorship** — the push that brought it in: `git log --follow --format='%H %an' -- "$f"` is the record, and a revision committed on a branch of this repo came through someone with write access. **That record covers the committed text only.** The run assesses the working copy, so it first checks that the working copy _is_ the committed text — `entry_committed` below. A tracked file with an edit, staged or not, and an **untracked** file prove nothing about who wrote what is there: assess them, and the route is adoption, with the reason (uncommitted edits, or a file never committed).
 - **Run account** — none; the entry is a region of the file, found by its markers.
 - **Earlier assessment** — the file's **trailing entry that this clone wrote**: `own_region` below. Structurally the trailing entry is `entry_region`: one opening marker line, one end marker line, the end marker the last non-blank line of the file, a blank line before the opening one, and no other line anywhere in the file that mentions either marker. And it is this skill's only where the [ledger](../REFERENCE.md#the-ledger) holds a `written` line for exactly those lines in this file — the file itself cannot say who typed a complete entry, and an issue about this skill may well end with an example of one. Any other arrangement — an opening marker with no end, a paired example in a code block, a marker mentioned in prose, two entries, a complete trailing entry the ledger does not name — is **ambiguous**: the issue is assessed and reported, nothing is written to its file, the report names the file and says why, and the ledger records it `unwritable` at its revision, so the next run does not take it again until the file changes.
-- **The revision** — the hash in **The revision an assessment is bound to** (`REFERENCE.md`) with an empty title, the file **without the entry this clone wrote** as the body (`entry_body`; with no such entry, the whole file, an author's example included), and `local_anchor` as the anchor — the commit that last changed that text, `uncommitted` for a file never committed. Writing or committing the entry does not move either; an edit committed and later reverted does.
+- **The revision** — the hash in **The revision an assessment is bound to** (`REFERENCE.md`) with an empty title, the file **without the entry this clone wrote** as the body (`entry_body`; with no such entry, the whole file, an author's example included), and `local_anchor` as the anchor — the commit that last changed that text. Writing or committing the entry does not move either; an edit committed and later reverted does. **Git records committed edits only**: where the text assessed is not the text at `HEAD` — a tracked file with staged or unstaged edits, or a file never committed — an edit made and undone in the working copy leaves no trace, so the anchor is `unknown` and the route is the fresh adoption that rule states. The commit anchor stays for committed text.
 - **Duplicates** — `grep -rilE` over the store for the key terms, dropping the issue's own path; **already solved** — `git log --since`, with "filed" read as the file's first commit (`git log --diff-filter=A --format=%aI --follow -- "$f" | tail -1`). An empty result means the file was never committed: the check is vacuous, not failed.
 
 ## Writing the entry
@@ -107,8 +107,11 @@ entry_committed() {
 }
 
 # local_anchor <file>: the commit that last changed the file's text, the entry this clone wrote
-# left out — the edit an adoption is bound to. Empty for a file never committed.
+# left out — the edit an adoption is bound to. `unknown` wherever the text assessed is not the
+# text committed at HEAD — an edit, staged or not, or a file never committed: Git keeps no
+# record of an uncommitted edit, so nothing tells an edit undone from no edit at all.
 local_anchor() {
+  entry_committed "$1" || { printf 'unknown\n'; return 0; }
   la_at= la_hash=
   for la_c in $(git log --format=%H -- "$1"); do
     la_tmp=$(mktemp) || return 1

@@ -12,6 +12,12 @@
 // a code block, or a retitle undone, kept the id an adoption named. A hold outlived the comment
 // that caused it, an unwritable local file was reported on every run, and GitHub read the same
 // first 100,000 issues each time.
+//
+// The third version anchored a local file to its last commit even where the text assessed was
+// an uncommitted edit, so an edit made and undone there kept the id an adoption named. GitLab
+// read its notes through a call that stops at 20, so an edit past the twentieth note was not
+// seen. And a GitHub page read that failed with no output lost its status in the pipe to jq,
+// and the walk took the empty output for the last page.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -324,11 +330,47 @@ describe('a local revision is bound to the commit that last changed the text', (
     return { ...r, f, anchor };
   };
 
-  it('is empty for a file never committed', () => {
+  it('is unknown for a file never committed', () => {
     const h = history();
     h.commit('chore: empty');
     writeFileSync(h.f, 'A\n');
-    assert.equal(h.anchor(), '');
+    assert.equal(h.anchor(), 'unknown');
+  });
+
+  it('is unknown while the text differs from the commit, an edit there undone included', () => {
+    const h = history();
+    writeFileSync(h.f, 'Committed\n');
+    h.commit('docs: file');
+    const rev = () =>
+      h
+        .run(
+          LOCAL(),
+          'revision "" "$(entry_body "$1")" "$(local_anchor "$1")"',
+          ['0001-issue.md']
+        )
+        .stdout.trim();
+    writeFileSync(h.f, 'Draft\n');
+    assert.equal(h.anchor(), 'unknown');
+    const draft = rev();
+    writeFileSync(h.f, 'Second\n');
+    assert.equal(h.anchor(), 'unknown');
+    writeFileSync(h.f, 'Draft\n');
+    // Git keeps no record of the uncommitted edit, so the id names content only — and the
+    // anchor says so, which is what sends the route to a fresh adoption.
+    assert.equal(rev(), draft);
+    assert.equal(h.anchor(), 'unknown');
+  });
+
+  it('stays on the commit with only this skill’s uncommitted entry added', () => {
+    const h = history();
+    writeFileSync(h.f, 'A\n');
+    h.commit('docs: A');
+    const first = h.anchor();
+    h.run(LOCAL(), 'write_entry "$1" "$2"', [
+      '0001-issue.md',
+      ENTRY('aaaaaaaaaaaa')
+    ]);
+    assert.equal(h.anchor(), first);
   });
 
   it('moves with an edit that is later undone', () => {
@@ -546,6 +588,44 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     assert.deepEqual(w.walk(1), { status: 4, taken: [1] });
   });
 
+  it('fails, keeping its cursor, when a page read fails', () => {
+    const w = walker();
+    w.walk(3);
+    const out = w.run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+      'inbox_page() { return 1; }; take() { :; }; walk_inbox github 1'
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    const cursor = w.run(
+      [REVISION(), LEDGER()],
+      'cat "$(ledger_file).cursor-github"'
+    );
+    assert.equal(cursor.stdout.trim(), '4');
+  });
+
+  it('fails on a page that is not one, never reading it as the last page', () => {
+    for (const body of ['', 'not json', '{"issues":[]}', '{"next":null}']) {
+      const out = repo().run(
+        [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+        'inbox_page() { printf "%s" "$1"; }; take() { :; }; walk_inbox github 5'.replace(
+          '"$1"',
+          `'${body}'`
+        )
+      );
+      assert.equal(out.status, 1, `page ${JSON.stringify(body)}`);
+    }
+  });
+
+  it('completes on a successful page with no issues', () => {
+    const out = repo().run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+      `inbox_page() { printf '{"next":null,"issues":[]}'; }; take() { :; }; walk_inbox github 5`
+    );
+    assert.equal(out.status, 0);
+    assert.equal(out.stdout, '');
+  });
+
   it('starts from the newest page when the saved cursor is no longer accepted', () => {
     const w = walker();
     w.run(
@@ -618,5 +698,100 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [9]
     );
     assert.equal(issues[0].anchor, 'body:0@none;title:2@2026-12-02T00:00:00Z');
+  });
+});
+
+describe('a failed GitHub page read is a failure, not an empty page', () => {
+  const run = (gh: string) =>
+    repo().run(
+      [recipe('trackers/github.md', 'inbox-page'), gh],
+      'inbox_page ""',
+      [],
+      {
+        lifecycle: '[]'
+      }
+    );
+
+  it('returns non-zero when gh fails with no output', () => {
+    const out = run(`gh() { echo 'HTTP 502' >&2; return 1; }`);
+    assert.notEqual(out.status, 0);
+    assert.equal(out.stdout, '');
+  });
+
+  it('returns non-zero when gh prints something that is not a page', () => {
+    for (const body of ['', 'null', '{"message":"Bad credentials"}']) {
+      const out = run(`gh() { printf '%s' '${body}'; }`);
+      assert.notEqual(out.status, 0, `gh printed ${JSON.stringify(body)}`);
+    }
+  });
+
+  it('passes a successful page with zero issues', () => {
+    const out = run(
+      `gh() { printf '%s' '{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}'; }`
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(JSON.parse(out.stdout), { next: null, issues: [] });
+  });
+});
+
+describe('the GitLab anchor and notes are read over every page', () => {
+  const note = (id: number, body: string, system: boolean, at: string) => ({
+    id,
+    body,
+    system,
+    created_at: at,
+    author: { id: 7, username: 'someone' }
+  });
+  // Twenty earlier notes, then a retitle and its reversal on the second page.
+  const PAGE1 = Array.from({ length: 20 }, (_, i) =>
+    note(
+      i + 1,
+      `comment ${i + 1}`,
+      false,
+      `2026-12-01T00:00:${String(i).padStart(2, '0')}Z`
+    )
+  );
+  const PAGE2 = [
+    note(21, 'changed title from **A** to **B**', true, '2026-12-02T00:00:00Z'),
+    note(22, 'changed title from **B** to **A**', true, '2026-12-02T01:00:00Z'),
+    note(23, 'changed the description', true, '2026-12-02T02:00:00Z')
+  ];
+  const run = (glab: string, script: string) => {
+    const r = repo();
+    writeFileSync(join(r.dir, 'p1.json'), JSON.stringify(PAGE1));
+    writeFileSync(join(r.dir, 'p2.json'), JSON.stringify(PAGE2));
+    return r.run([recipe('trackers/gitlab.md', 'gitlab-notes'), glab], script);
+  };
+  const PAGED = `glab() { printf '%s\n' "$@" > glab-args; cat p1.json; printf '\n'; cat p2.json; }`;
+
+  it('reads every page of notes, not the first twenty', () => {
+    const out = run(PAGED, 'issue_notes 5 | jq length');
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), '23');
+  });
+
+  it('counts a retitle and its reversal beyond the twentieth note', () => {
+    const out = run(PAGED, 'notes_anchor 5');
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(
+      out.stdout.trim(),
+      'title:2@2026-12-02T01:00:00Z;body:1@2026-12-02T02:00:00Z'
+    );
+  });
+
+  it('names no edit for an issue nobody edited', () => {
+    const out = run(`glab() { cat p1.json; }`, 'notes_anchor 5');
+    assert.equal(out.stdout.trim(), 'title:0@none;body:0@none');
+  });
+
+  it('is unknown, and the notes read fails, where a page cannot be read', () => {
+    for (const glab of [
+      `glab() { cat p1.json; echo 'HTTP 500' >&2; return 1; }`,
+      `glab() { cat p1.json; printf '{"message":"500"}'; }`,
+      `glab() { return 1; }`
+    ]) {
+      assert.equal(run(glab, 'notes_anchor 5').stdout.trim(), 'unknown', glab);
+      assert.notEqual(run(glab, 'issue_notes 5').status, 0, glab);
+    }
   });
 });

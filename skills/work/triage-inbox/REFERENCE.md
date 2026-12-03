@@ -242,19 +242,27 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 # are taken. It starts on the page where the last run stopped, runs to the last page, wraps round
 # to the newest and stops where it began. Needs ledger_file, and two functions:
 #   inbox_page <cursor>  the tracker recipe's: {"next": <the following page's cursor or null>,
-#                        "issues": [...]} for the page <cursor> opens; "" opens the newest page
+#                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
+#                        Non-zero where the read failed — never an empty page in its place
 #   take <issue-json>    the run's: 0 take it (not covered at its revision) · 1 pass over it
 # Exit 0 the whole inbox was examined · 4 the cap stopped the walk; the rest waits for the next
-# run · 1 a page could not be read.
+# run · 1 a page could not be read, or was not a page: the inbox is unread past that point, and
+# the saved cursor is left as it was.
 walk_inbox() {
   w_state="$(ledger_file).cursor-$1"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
   w_cur=$w_start w_taken=0 w_wrapped=false
   while :; do
-    if ! w_page=$(inbox_page "$w_cur"); then
+    # A page is read and checked before anything on it is taken or the cursor moves past it:
+    # a failed read and an output that is not a page are one thing, and neither is the end.
+    # --slurp, because `jq -e` passes empty input on some versions: exactly one value is a page.
+    if ! w_page=$(inbox_page "$w_cur") ||
+      ! printf '%s' "$w_page" | jq -se 'length == 1 and (.[0] | type == "object"
+        and (.issues | type == "array") and has("next")
+        and (.next == null or (.next | type == "string" and . != "")))' > /dev/null 2>&1; then
       # A saved cursor the tracker no longer accepts: start again from the newest page, once.
+      # The saved cursor stays until the walk ends, so a failure there too loses no place.
       [ -n "$w_cur" ] && [ "$w_cur" = "$w_start" ] && [ "$w_wrapped" = false ] || return 1
-      rm -f "$w_state"
       w_start= w_cur=
       continue
     fi
@@ -287,6 +295,8 @@ EOF
 }
 # walk:end
 ```
+
+**A page that cannot be read ends the walk with a failure, never as the last page.** Each `inbox_page` returns non-zero where its read failed, and the walk checks what came back is a page before it takes anything from it or moves the cursor past it — empty output, an error body and a page without its `next` are all no page. The walk then exits `1`, the cursor it started from stays saved, and the report says the inbox could not be read: the candidates already printed are assessed, and nobody is told the inbox is empty. A successful page with no issues on it is a page, and the walk goes on.
 
 The cursor lives beside [the ledger](#the-ledger), one per tracker, and is the same kind of thing: a per-clone cache, never a tracker write. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**): GitHub pages by GraphQL cursor, GitLab by page number, Linear by its `cursor`, and `local` is one page — every file, read each run.
 
@@ -365,7 +375,7 @@ The same text under the same edit record gives the same id on every run, so a re
 
 **No edit record, no carried adoption.** Where the anchor is `unknown` — the tracker keeps no edit history the run can read, or the read failed — the id names the content only, and content can come back. So the assessment says so, and its route asks for a **fresh** adoption: an authorized person adopts the issue as it stands after its latest change, and an adoption given before that change does not carry over, whatever id it named.
 
-On `local` the title lives in the file, so the title is empty, the body is the file without the entry this skill wrote, and the anchor is the commit that last changed that text (`trackers/local.md`).
+On `local` the title lives in the file, so the title is empty, the body is the file without the entry this skill wrote, and the anchor is the commit that last changed that text — for committed text only. A working copy that differs from `HEAD`, or a file never committed, has no edit record Git can show, so its anchor is `unknown` and the fresh-adoption rule above applies (`trackers/local.md`).
 
 ## Already solved / duplicate
 
@@ -469,5 +479,7 @@ No decision needed from this run; two closes are proposed below.
 
 Close #210 in favour of #188 · close #205, fixed by #201.
 ```
+
+A walk that ended on a page it could not read says so in the TL;DR — "the inbox could not be read past page …" with the error — and is never reported as an empty inbox; the issues it took before that page are listed as usual.
 
 Without an approval to post every line ends in **reported only**, the TL;DR says why posting is off — the key is not committed, the working tree withdrew it, or it names another target ([Posting approval](#posting-approval)) — and the assessments themselves follow the table in full, so the report carries everything a posted comment would have. A `local` file whose markers were ambiguous, or that ends in an entry this clone has no record of writing, is listed with its path and **nothing written**, and recorded `unwritable` so the next run waits for the file to change. "Left for the next run" counts candidates the walk did not reach once the cap was taken; where the list may be a prefix, it says so.

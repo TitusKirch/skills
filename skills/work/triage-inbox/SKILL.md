@@ -50,7 +50,7 @@ Config and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE
 
 The scope is **issues on the configured tracker** and nothing else. A question that belongs in a forum is a classification proposed to a person; nothing is converted, moved or transferred.
 
-An empty inbox is a result: say that nothing new is waiting, and stop.
+An empty inbox is a result: say that nothing new is waiting, and stop. **An inbox that could not be read is not an empty one** — a page read that failed or came back as something other than a page ends the walk with a failure, and the report says the inbox could not be read past that point, never that nothing is waiting. The issues taken before it are still assessed.
 
 ### 3. Read each issue, and settle whose text it is
 
@@ -61,7 +61,7 @@ Read the body **and the comments** live from the tracker, together with who wrot
 
 Fix the **revision** this read saw — a hash of the **title and the body**, byte for byte, together with the **tracker's record of their latest edit** ([revision binding](REFERENCE.md#the-revision-an-assessment-is-bound-to)): a retitle changes the request as much as a body edit does, and an edit that is undone afterwards is still an edit. The assessment is bound to it, and it is what a person adopts later. Whoever retitled the issue is one of its editors. Where the tracker keeps no edit record, the revision names the content only and the route asks for a fresh adoption.
 
-On `local`, the record of who wrote a file covers what was **committed**: a tracked file with staged or unstaged edits, or one never committed, is assessed as it stands, but its route is adoption ([`trackers/local.md`](trackers/local.md)).
+On `local`, the record of who wrote a file covers what was **committed**: a tracked file with staged or unstaged edits, or one never committed, is assessed as it stands, but its route is adoption — and a **fresh** one, since Git keeps no record of an edit made and undone in the working copy, so its revision's anchor is `unknown` ([`trackers/local.md`](trackers/local.md)).
 
 ### 4. Assess it against the repo as it stands
 
