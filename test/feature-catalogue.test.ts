@@ -208,6 +208,27 @@ describe("the real schema's marks", () => {
     assert.ok(features.length > 0);
   });
 
+  test('every user-facing opt-in is in the catalogue', () => {
+    const keys = features.map((f) => f.key);
+    for (const key of [
+      'release.promote',
+      'mergeDeps.merge',
+      'mergeDeps.zeroMinorIsMajor',
+      'maintainRepo.schedule',
+      'work.parallel',
+      'work.queueBranch',
+      'work.labels.reviewing',
+      'work.labels.needsTriage'
+    ])
+      assert.ok(keys.includes(key), `${key} is not offered`);
+  });
+
+  test('no summary promises the review lease excludes two clones', () => {
+    const lease = features.find((f) => f.key === 'work.labels.reviewing');
+    assert.ok(lease);
+    assert.doesNotMatch(lease.summary, /never/);
+  });
+
   test('every feature accepts false, the explicit decline', () => {
     for (const { key } of features) {
       assert.ok(

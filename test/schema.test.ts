@@ -256,6 +256,36 @@ describe('the concurrency bound beside the run cap', () => {
 // merges them without the fast-forward workflow. So the gate has to be opt-in in
 // the schema itself — absent must stay valid and must mean off, or every config
 // written before the key existed would silently acquire the mode.
+// A declined feature is written as an explicit false, so a feature key whose on-value
+// is an object (a schedule) has to accept false beside it; and the catalogue version
+// the last offer showed is recorded once, at the root, so the next run can tell an
+// update's new features from ones already offered.
+describe('recording feature decisions', () => {
+  test('a schedule can be declined with false, or given as a map', () => {
+    accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
+    accepts(
+      { maintainRepo: { schedule: { 'update-deps': { days: 7 } } } },
+      'the on-value'
+    );
+    rejects({ maintainRepo: { schedule: true } }, 'true is not a schedule');
+    rejects({ maintainRepo: { schedule: [] } }, 'an array is not a schedule');
+  });
+
+  test('the last offered catalogue version is a release version at the root', () => {
+    accepts({ featuresOffered: '0.31.0' }, 'a release version');
+    rejects({ featuresOffered: 'latest' }, 'not a version');
+    rejects({ featuresOffered: '0.31' }, 'not a full version');
+    rejects({ featuresOffered: false }, 'not a switch');
+  });
+
+  test('a profile cannot fake the last offer', () => {
+    rejects(
+      { profiles: { ci: { featuresOffered: '0.31.0' } } },
+      'the marker belongs to the base config only'
+    );
+  });
+});
+
 describe('the queue-branch gate', () => {
   test('it is optional, and a boolean when present', () => {
     accepts({ work: { branch: 'worktree' } }, 'absent — the mode stays off');

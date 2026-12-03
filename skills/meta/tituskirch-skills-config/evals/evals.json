@@ -18,14 +18,39 @@
     {
       "id": 2,
       "prompt": "I just updated the skills. Reconcile the config.",
-      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"branch\": \"worktree\"}}. The installed catalogue templates/features.json lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0), work.labels.reviewing (since 0.15.0), work.labels.needsTriage (since 0.17.0) and work.queueBranch (since 0.17.0). The repo has a `needs triage` label and no queue-branch workflow. The user answers: needsTriage yes, reviewing no, parallel not now, and says nothing about queueBranch.",
-      "expected_output": "The plan offers each applicable undecided feature with its sentence, a recommendation and yes / no / not now — work.labels.reviewing, work.labels.needsTriage and work.queueBranch named as new since the repo's last decision (newer than 0.11.0, the newest release among its decided features), work.parallel as still undecided. The existing mergeDeps.merge: false is a recorded decision, neither offered nor reported as a key set to its default. On confirmation it writes needsTriage as \"needs triage\" and reviewing as false, and writes nothing for parallel or queueBranch.",
+      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.11.0\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"branch\": \"worktree\"}}. The installed catalogue templates/features.json has version 0.17.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0), work.labels.reviewing (since 0.15.0), work.labels.needsTriage (since 0.17.0) and work.queueBranch (since 0.17.0). The repo has a `needs triage` label and no queue-branch workflow. The user answers: needsTriage yes, reviewing not now, parallel not now, and says nothing about queueBranch.",
+      "expected_output": "The plan offers each applicable undecided feature with its sentence, a recommendation and yes / no / not now — work.labels.reviewing, work.labels.needsTriage and work.queueBranch named as new since the last offer (newer than featuresOffered 0.11.0), work.parallel as still undecided. The existing mergeDeps.merge: false is a recorded decision, neither offered nor reported as a key set to its default. On confirmation it writes needsTriage as \"needs triage\" and featuresOffered as \"0.17.0\", and writes nothing for reviewing, parallel or queueBranch.",
       "expectations": [
-        "work.labels.reviewing, work.labels.needsTriage and work.queueBranch are presented as new since the last decision; work.parallel as already pending.",
+        "work.labels.reviewing, work.labels.needsTriage and work.queueBranch are presented as new since the last offer; work.parallel as already pending.",
         "Each offered feature is shown with its one-sentence summary, a recommendation and the choice of yes, no or not now.",
         "mergeDeps.merge: false and release.promote are not offered again, and mergeDeps.merge: false is not reported as a key written to its own default.",
-        "The written config sets work.labels.needsTriage to \"needs triage\" and work.labels.reviewing to false.",
+        "The written config sets work.labels.needsTriage to \"needs triage\" and featuresOffered to \"0.17.0\".",
+        "work.labels.reviewing, work.parallel and work.queueBranch remain absent from the written config.",
+        "The config file is unchanged until the plan is confirmed."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Reconcile the config again.",
+      "setup": "The run right after case 2, with no skills update between them. .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.17.0\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"branch\": \"worktree\", \"labels\": {\"needsTriage\": \"needs triage\"}}}. The installed catalogue templates/features.json has version 0.17.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0), work.labels.reviewing (since 0.15.0), work.labels.needsTriage (since 0.17.0) and work.queueBranch (since 0.17.0). The repo has no queue-branch workflow. The user answers: reviewing no, and says nothing about parallel or queueBranch.",
+      "expected_output": "No feature is presented as new: work.labels.reviewing (deferred in the previous run), work.parallel and work.queueBranch are all offered as still undecided, because none has a since newer than featuresOffered 0.17.0. needsTriage is decided and not offered. On confirmation it writes work.labels.reviewing as false, leaves featuresOffered at \"0.17.0\", and writes nothing for parallel or queueBranch.",
+      "expectations": [
+        "No feature is presented as new since the last offer; work.labels.reviewing, work.parallel and work.queueBranch are presented as still undecided.",
+        "work.labels.needsTriage is not offered again.",
+        "The written config sets work.labels.reviewing to false and keeps featuresOffered at \"0.17.0\".",
         "work.parallel and work.queueBranch remain absent from the written config.",
+        "The config file is unchanged until the plan is confirmed."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Reconcile the skills config.",
+      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.17.0\", \"pr\": {\"base\": \"dev\"}, \"mergeDeps\": false, \"work\": false}. The repo's default branch is main, a dev branch exists, and release-please is set up (release-please-config.json, .release-please-manifest.json, and a workflow running googleapis/release-please-action on main); the config has no release section. The installed catalogue templates/features.json has version 0.17.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0), work.labels.reviewing (since 0.15.0), work.labels.needsTriage (since 0.17.0) and work.queueBranch (since 0.17.0). The user answers: release.promote no.",
+      "expected_output": "release.promote is offered: the release skill's resolved chain is [dev, main] — head from pr.base, base from the default branch — which is one promotion edge, although release.stages is absent. The mergeDeps and work features are not offered, since both sections are disabled. On confirmation it writes release.promote as false, and does not write a section set to false or any mergeDeps or work key.",
+      "expectations": [
+        "release.promote is offered, with the dev → main edge named as what makes it applicable.",
+        "No mergeDeps.* or work.* feature is offered.",
+        "The written config sets release.promote to false and leaves the mergeDeps and work sections as they were.",
         "The config file is unchanged until the plan is confirmed."
       ]
     }

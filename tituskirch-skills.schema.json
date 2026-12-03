@@ -43,6 +43,11 @@
       "$ref": "#/$defs/grillWith",
       "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
     },
+    "featuresOffered": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "The version of the feature catalogue (tituskirch-skills-config's templates/features.json) that the last attended feature offer showed — written by tituskirch-skills-config alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
+    },
     "attended": {
       "type": "boolean",
       "default": true,
@@ -524,7 +529,13 @@
         "zeroMinorIsMajor": {
           "type": "boolean",
           "default": false,
-          "description": "Tier a minor bump of a 0.x version (0.3.1 → 0.4.0) as a major. Semver lets a 0.x minor break; many projects do not use it that way, so the default leaves it a minor. Default: false."
+          "description": "Tier a minor bump of a 0.x version (0.3.1 → 0.4.0) as a major. Semver lets a 0.x minor break; many projects do not use it that way, so the default leaves it a minor. It changes what merges only where merge lets minors through (\"grouped\", \"all\"): such a bump is then held under \"grouped\" — a grouped request carrying one included — and waits for confirmation under \"all\". Default: false.",
+          "x-feature": {
+            "id": "zero-minor-as-major",
+            "summary": "merge-deps treats a minor bump of a 0.x dependency (0.3 to 0.4) as a major, so it is held or waits for your confirmation instead of merging as a routine update.",
+            "recommend": "no",
+            "since": "0.30.0"
+          }
         },
         "gitlab": {
           "type": "object",
@@ -560,7 +571,17 @@
       "additionalProperties": false,
       "properties": {
         "schedule": {
-          "type": "object",
+          "type": ["object", "boolean"],
+          "not": {
+            "const": true
+          },
+          "default": false,
+          "x-feature": {
+            "id": "maintenance-schedule",
+            "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due, on intervals you set per step.",
+            "recommend": "no",
+            "since": "0.31.0"
+          },
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
@@ -573,7 +594,7 @@
               }
             }
           },
-          "description": "Opt-in schedule, per step of the maintenance pass, keyed by the step's skill name. Only a step named here takes part in the status, the due-only run and the model-free check (templates/schedule.sh); an unnamed step is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent or empty → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key.",
+          "description": "Opt-in schedule, per step of the maintenance pass, keyed by the step's skill name — or false, the recorded decline of the feature, which schedules nothing exactly like an absent or empty schedule. Only a step named here takes part in the status, the due-only run and the model-free check (templates/schedule.sh); an unnamed step is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent, empty or false → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key. Default: false.",
           "propertyNames": {
             "enum": [
               "merge-deps",
@@ -845,10 +866,10 @@
             "reviewing": {
               "$ref": "#/$defs/labelOrOff",
               "default": false,
-              "description": "The review loop's lease label — the tracker-global claim ai: working is for the implement loop, giving cross-clone mutual exclusion a checkout-local lock cannot. Opt-in: unlike the other labels it defaults to false (off), so a repo that never sets it keeps today's lock-only behaviour, and only a repo that sets it to a string (e.g. \"ai: reviewing\") gains the lease. A reviewing orphan always reclaims to reviewRequested (a review pushes no artifact, so there is no crash-before/after-push split), gated by the reconcile's assignee/age guard.",
+              "description": "The review loop's lease label — the tracker-global claim ai: working is for the implement loop. On a tracker that is a server a second clone that re-reads the label skips the issue, which narrows the race between two clones reviewing one issue; the label flip and the assignment are not a compare-and-swap, so two clones can still both claim it, and it is no guarantee. On the local tracker the store lives inside the checkout and the lease adds nothing across clones. Opt-in: unlike the other labels it defaults to false (off), so a repo that never sets it keeps today's lock-only behaviour, and only a repo that sets it to a string (e.g. \"ai: reviewing\") gains the lease. A reviewing orphan always reclaims to reviewRequested (a review pushes no artifact, so there is no crash-before/after-push split), gated by the reconcile's assignee/age guard.",
               "x-feature": {
                 "id": "review-lease",
-                "summary": "The review loop claims an issue with its own label before reviewing it, so two clones never review the same issue at once.",
+                "summary": "The review loop claims an issue with its own label before reviewing it, so a second clone that reads the label skips it; this narrows the chance of two clones reviewing one issue at once but does not rule it out, and on a local tracker it adds nothing across clones.",
                 "recommend": "yes",
                 "since": "0.15.0"
               }

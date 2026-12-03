@@ -21,8 +21,10 @@ A repo learns about a new opt-in feature only by reading the changelog. `tituski
 
 The schema marks which keys are features, and the catalogue the config skill ships is generated from those marks, so "undecided" is a lookup and not a judgement. Configs grow by one `false` per declined feature. A repo that declined a feature before this record has no `false` to show for it and is asked once more. Unattended runs record nothing, since a `false` written without a human would be a decision nobody made.
 
+Telling an update's new features from deferred ones needs one fact the keys cannot hold: what the last offer **showed**. A deferred feature stays unset, so the answers alone would announce it as new on every run. The config skill therefore records the catalogue version of the last attended offer at the root (`featuresOffered`), beside the answers and never in place of them: it says what was shown, the feature keys say what was decided.
+
 ## Alternatives considered
 
 - **A separate list of seen or declined features.** A second record of what the key already says, which drifts the moment either is edited by hand.
-- **A version stamp of the last reconcile.** Tells new from old, but not a decline from an omission.
+- **A version stamp of the last reconcile, in place of the `false`.** Tells new from old, but not a decline from an omission. Kept only for what it does tell — the version the last offer showed — next to the recorded answers.
 - **Default new features to on.** Saves a question and changes running repos without their consent.
