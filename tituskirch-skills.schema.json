@@ -33,7 +33,7 @@
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
-      "description": "Narrower gates beside the root verify key, which work-review may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by work-review, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and work-implement always runs it before it pushes. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
+      "description": "Narrower gates beside the root verify key, which work-review may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by work-review, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and work-implement always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
