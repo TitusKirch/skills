@@ -548,6 +548,117 @@ describe('the review blocking policy', () => {
   });
 });
 
+// work.review.hints routes what no longer blocks. Its defaults write nothing to the
+// tracker, so every value that does — a follow-up issue per hint, a collection issue —
+// is something a repo spells out, per hint kind. The kinds are blockOn's two optional
+// ones: the floor kinds always block, so they never reach the routing.
+describe('the review hint routing', () => {
+  test('accepts each setting alone, all together, and inside a profile', () => {
+    accepts({ work: { review: { hints: {} } } }, 'every default');
+    for (const duringRound of ['optional', 'required', 'ignore'])
+      accepts(
+        { work: { review: { hints: { duringRound } } } },
+        `duringRound ${duringRound}`
+      );
+    for (const onDone of ['list', 'drop'])
+      accepts({ work: { review: { hints: { onDone } } } }, `onDone ${onDone}`);
+    for (const route of ['issue', 'collect', 'list', false])
+      accepts(
+        { work: { review: { hints: { followUp: { hardening: route } } } } },
+        `followUp ${String(route)}`
+      );
+    accepts(
+      { work: { review: { hints: { followUp: { style: { collect: 42 } } } } } },
+      'a collection issue by number'
+    );
+    accepts(
+      {
+        work: {
+          review: { hints: { followUp: { style: { collect: 'ENG-123' } } } }
+        }
+      },
+      'a collection issue by key'
+    );
+    accepts(
+      {
+        work: {
+          review: {
+            blockOn: [],
+            hints: {
+              duringRound: 'optional',
+              onDone: 'list',
+              followUp: { hardening: 'issue', style: { collect: 7 } }
+            }
+          }
+        }
+      },
+      'beside blockOn, every key set'
+    );
+    accepts(
+      {
+        profiles: {
+          unattended: {
+            work: { review: { hints: { followUp: { hardening: 'list' } } } }
+          }
+        }
+      },
+      'a profile may narrow it for itself'
+    );
+  });
+
+  test('rejects an unknown setting, value or kind, and a malformed collection', () => {
+    rejects(
+      { work: { review: { hints: { nitPass: true } } } },
+      'there is no nit pass'
+    );
+    rejects(
+      { work: { review: { hints: { duringRound: 'blocking' } } } },
+      'a hint never blocks'
+    );
+    rejects(
+      { work: { review: { hints: { onDone: 'nitPass' } } } },
+      'onDone lists or drops'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { nits: 'list' } } } } },
+      'nits is not a finding kind'
+    );
+    for (const floor of ['gate', 'requirement', 'severe'])
+      rejects(
+        { work: { review: { hints: { followUp: { [floor]: 'list' } } } } },
+        `${floor} always blocks, so it is never routed as a hint`
+      );
+    rejects(
+      { work: { review: { hints: { followUp: { style: true } } } } },
+      'true says nothing about where'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: 'pr' } } } } },
+      'an unknown destination'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: { collect: 0 } } } } } },
+      'issue numbers start at 1'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: { collect: '' } } } } } },
+      'an empty key'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: {} } } } } },
+      'a collection without its issue'
+    );
+    rejects(
+      {
+        work: {
+          review: { hints: { followUp: { style: { collect: 7, label: 'x' } } } }
+        }
+      },
+      'a collection with an unknown key'
+    );
+  });
+});
+
 // work.lock.staleAfter turns "hours, not minutes" into a number two runs can agree on. It
 // is optional (every config predates it, and 14400 s is the default), it is seconds like the
 // other waits, and it sits under its own key: work.loop.* paces a drain, this judges a lock.

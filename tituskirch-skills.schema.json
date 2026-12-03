@@ -263,6 +263,37 @@
         }
       ]
     },
+    "hintRoute": {
+      "description": "Where the review sends the hints of one kind that are left when it accepts. \"list\" — nowhere beyond the verdict's list (work.review.hints.onDone), no tracker write. \"issue\" — one follow-up issue per hint, created untriaged (the repo's needsTriage label where it names one) and with no lifecycle label, deduplicated by hint id against the open issues. {\"collect\": <issue>} — one checkbox per hint appended to that one collection issue, carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id. \"collect\" — a collection issue the repo has not created yet: an attended run offers to create it and prints its id and the config line to add; an unattended run, or a declined offer, falls back to \"list\" for that run and reports the missing destination — exactly as for a configured issue that is closed or does not exist. false — the kind is dropped on acceptance: no follow-up and no entry in the verdict's list. A committed value is the standing approval for the tracker writes it names, unattended runs included; the review itself never writes this key.",
+      "oneOf": [
+        {
+          "enum": ["list", "issue", "collect"]
+        },
+        {
+          "const": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["collect"],
+          "properties": {
+            "collect": {
+              "description": "The collection issue, as the tracker spells it: its number on GitHub and GitLab, its key (ENG-123) on Linear, its id on local.",
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
     "verifyTiers": {
       "type": ["array", "null"],
       "minItems": 1,
@@ -878,6 +909,40 @@
               "default": [],
               "description": "Finding kinds that send the work back for changes in addition to the three that always do. Every review blocks on a red required gate (`gate`), an unmet or violated approved requirement — the issue's approved brief, its `Decided` entries included, or an established supported contract (`requirement`), and a severe defect reachable through supported use: data loss, privilege escalation, a crash or demonstrable disclosure of protected data (`severe`). Those three are a floor this key cannot remove. Every other finding is a non-blocking hint that never starts a round by itself: `hardening` (a condition that is hypothetical or outside the supported contract) and `style`. Listing either kind here makes it block too; `[\"hardening\", \"style\"]` restores the strict behaviour. Hardening the issue's approved brief asks for is a `requirement` finding and blocks regardless. Decides only whether a finding sends the work back — never escalation to needsHuman. Default: [] (only the floor blocks).",
               "$comment": "The floor kinds are not in the enum on purpose: naming one would read as if leaving it out switched it off."
+            },
+            "hints": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What happens to the findings that do not block (work.review.blockOn). A hint never opens a round and never prevents acceptance, whatever these say: once no blocking finding is left the review accepts, and the hints still left go through onDone and followUp. Every hint carries one stable id per underlying problem and affected component, reused across rounds, retries and issues; the source issue and the reviewed SHA are its provenance, never part of it. The defaults write nothing to the tracker. Absent → defaults.",
+              "properties": {
+                "duringRound": {
+                  "type": "string",
+                  "enum": ["optional", "required", "ignore"],
+                  "default": "optional",
+                  "description": "What the re-work does with the hints of a round that a blocking finding already opened. \"optional\" — the implementer may address a hint, with the smallest change that removes it, or leave it. \"required\" — it addresses every hint the round's feedback lists. \"ignore\" — it leaves every hint alone. Inside that round only: a hint left unaddressed never blocks the next review, \"required\" included — a kind that should block belongs in blockOn. Default: \"optional\"."
+                },
+                "onDone": {
+                  "type": "string",
+                  "enum": ["list", "drop"],
+                  "default": "list",
+                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
+                },
+                "followUp": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Where an accepting review sends the hints still left, per finding kind. Only the two kinds that can be hints are keys; the floor kinds always block. Default: \"list\" for both.",
+                  "properties": {
+                    "hardening": {
+                      "$ref": "#/$defs/hintRoute",
+                      "default": "list"
+                    },
+                    "style": {
+                      "$ref": "#/$defs/hintRoute",
+                      "default": "list"
+                    }
+                  }
+                }
+              }
             }
           }
         },

@@ -15,6 +15,7 @@ Mechanics for [`work-review`](SKILL.md) (the unit) and `work-review-queue` (the 
 | with `work.labels.reviewing` set     | [The `reviewing` lease](#the-reviewing-lease)                                                              |
 | reading issue text, comments or a PR | [Author authority](#author-authority), [A `Decided` block after the push](#a-decided-block-after-the-push) |
 | heading for `needs human`            | [Escalation to `needs human`](#escalation-to-needs-human)                                                  |
+| accepting with hints left            | [Where hints go](#where-hints-go)                                                                          |
 | a drain, not a single issue          | [Selection query](#selection-query)                                                                        |
 
 A section this table does not name is still binding when the review reaches what it governs — the table says where to start, not what may be skipped.
@@ -33,6 +34,7 @@ Reads the shared `work.*` section (schema: **Config** in `work-implement`'s REFE
 | :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `work.review.maxRounds`        | Max AI-review rounds before escalating to `needs human` instead of `changes-requested`. Default: **3**.                                                                                                                                                                                                                                                                            |
 | `work.review.blockOn`          | Finding kinds that send the work back **in addition to** the three that always do — `hardening`, `style`, or both. The floor (a red gate, an unmet approved requirement, a severe reachable defect) cannot be removed. Decides only whether a finding blocks, never escalation ([what blocks](#what-blocks)). Default: **`[]`**.                                                   |
+| `work.review.hints`            | Where the findings that do not block go: what a re-work does with a round's hints (`duringRound`), whether an accept lists them (`onDone`), and per kind whether they become follow-up issues, lines in a collection issue, or stay in the list (`followUp`). A hint never blocks, whatever these say. Defaults write nothing to the tracker ([where hints go](#where-hints-go)).  |
 | `work.review.timeout`          | Seconds bounding the wait for CI after the reviewer marks a draft pull request ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)). Still running when it elapses → `needs human`. Sized per repo because CI duration is: left at the default on a pipeline that outlasts it, every issue escalates. Default: **600**.                                |
 | `work.feedback`                | Where the verdict's comment is written — `pr` (the pull request's thread) or `issue`. **No fixed default**: it follows `work.branch`, so a PR-opening loop writes to the PR and a shared-branch loop to the issue. Full rule: **Feedback destination** in `work-implement`'s REFERENCE.                                                                                            |
 | `work.labels.reviewRequested`  | The "awaiting AI review" label — the review queue's **input**. Default `ai: review requested`; a repo that labels differently pins its own string under this key.                                                                                                                                                                                                                  |
@@ -624,17 +626,96 @@ Classify each finding by the **first** kind that applies, in this order:
 ### What the verdict does with them
 
 - **At least one blocking finding** → `changes-requested`, or `needs human` at `maxRounds` as before. The hints of the round are listed beside the blocking findings, marked non-blocking, and are not part of what the re-work has to change.
-- **No blocking finding** → hints never start a round. A green, sufficiently evidenced change with hints left is **`done`** when no escalation applies, the hints listed in the verdict. The same holds at `maxRounds`: the cap escalates work that is still failing, and work with hints alone is not.
+- **No blocking finding** → hints never start a round. A green, sufficiently evidenced change with hints left is **`done`** when no escalation applies, the hints going where [`work.review.hints`](#where-hints-go) sends them. The same holds at `maxRounds`: the cap escalates work that is still failing, and work with hints alone is not.
 - **A pattern finding names every affected path in the same round.** Where one mistake recurs, the finding lists each place it occurs — every file and line the reviewed tree holds it in — so the next round does not find the second instance.
 - **A hint already reported is not repeated.** Read the previous rounds' feedback first; a hint an earlier round gave is not listed again. A blocking finding still unaddressed is repeated, since it is why the work goes back.
 - **A finding a fix caused names the fix as its cause.** Where the previous round's change produced a new finding, say so — the commit and the change that was broader than its finding needed — and ask for the narrower change, not one more fix on top.
 
-Each finding is one line in the verdict comment, its three fields first:
+Each finding is one line in the verdict comment, its three fields first, and a hint's [id](#the-hint-id) after them:
 
 ```markdown
 - **requirement · high · blocking** — `src/export.ts:42`: the export drops the header row the brief requires.
-- **hardening · medium · hint** — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
+- **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
 ```
+
+## Where hints go
+
+**A hint that does not block still has to go somewhere**, or it is either lost or re-raised every round. `work.review.hints` says where, and **its defaults write nothing to the tracker**: a repo that sets nothing gets the hints listed in the verdict and nothing else. Collecting hints or opening an issue per hint is a setting a repo chooses.
+
+| Key                              | Values                                                           | Default    |
+| :------------------------------- | :--------------------------------------------------------------- | :--------- |
+| `work.review.hints.duringRound`  | `optional`, `required`, `ignore`                                 | `optional` |
+| `work.review.hints.onDone`       | `list`, `drop`                                                   | `list`     |
+| `work.review.hints.followUp.<k>` | `list`, `issue`, `{ "collect": <issue> }`, `collect`, or `false` | `list`     |
+
+`<k>` is a finding kind that can be a hint — `hardening` or `style`. The floor kinds always block, so they are never routed; a kind `blockOn` lists blocks too and is a hint only where it does not.
+
+**A hint never opens a round and never prevents acceptance, whatever these keys say — `required` included.** Once no blocking finding is left the review accepts, and the hints still left go through `onDone` and `followUp`. A repo that wants a kind to block lists it in [`blockOn`](#workreviewblockon-adds-to-the-floor); nothing here is a second way to block.
+
+### The hint id
+
+**Every hint carries one stable id per underlying problem and affected component** — `<component>/<problem>`, two short kebab-case slugs, the component named from the repo's own structure (a module, a skill, a file's role; never a line number, which moves). The id is what every destination deduplicates on, so it has to come out the same each time the same problem is seen:
+
+- **Reused across rounds and retries.** Before naming a hint, read the ids the issue's earlier rounds gave; the same problem in the same component takes the same id, a crashed review's re-run included.
+- **Reused across issues.** Where a follow-up issue or a collection line for the same problem and component already exists, its id is the hint's id, so the destination finds its own entry instead of gaining a second one.
+- **Provenance is not identity.** The source issue and the reviewed SHA are recorded beside the id, never in it — otherwise every round and every issue would mint a new one.
+- **Separate fixes keep separate ids.** Two problems that need two changes are two hints, even in one file; one problem shown in several places is one hint naming each place.
+
+### During a round — `duringRound`
+
+Only a round that a **blocking finding already opened** has hints in it to act on, and this key tells the re-work what to do with them. The review lists the round's hints beside its blocking findings either way, marked non-blocking, and states the mode once above them:
+
+- **`optional`** (default) — the implementer may address a hint, with the smallest change that removes it, or leave it.
+- **`required`** — the implementer addresses every hint the round's feedback lists, by the same smallest-change rule.
+- **`ignore`** — the implementer leaves every hint alone.
+
+**The next review never blocks on a hint the re-work left**, `required` included: once the blocking findings are answered the review accepts, and a hint still there is a hint of the accepted head.
+
+### On acceptance — `onDone`
+
+At a `done` the review reached itself, **the hints still left** are every hint, of any round, that the accepted head still has — each once, by id. A hint an earlier round reported is repeated here, unlike in round feedback, because this is its last stop.
+
+- **`list`** (default) — list them in the verdict and, where there is one, in the **bound** pull request's body (**Binding the pushed artifact** in `work-implement`'s REFERENCE), each with its id, kind, severity and the follow-up it went to. Under `branch:<name>` there is no pull request and the verdict carries the list alone.
+- **`drop`** — list none. The follow-ups below are still made.
+
+**There is no nit pass.** On acceptance a hint is listed, sent to a follow-up or dropped; the review never asks for one more commit on the accepted head. A hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head.
+
+The hints are routed **only once `done` stands** — after the CI wait where a draft was marked ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)), since a red there turns the verdict into `changes-requested`, whose hints stay in the round. A `needs human` or `blocked` verdict routes nothing, and neither does a human's verdict applied to a `needs human` issue.
+
+### After acceptance — `followUp`
+
+Per kind, where its hints go beyond the verdict's list:
+
+| Value                    | Where the hint goes                                                                                                                                                                                                                                                                                   |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list` (default)         | nowhere beyond the verdict's list — no tracker write                                                                                                                                                                                                                                                  |
+| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against the **open** issues: a match is linked instead of created. A new one is created untriaged — the repo's `work.labels.needsTriage` where it names one — and with no lifecycle label, so no loop picks it up until a human approves it |
+| `{ "collect": <issue> }` | **one checkbox line per hint appended to that collection issue**, carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id: a line already there, checked or not, gets no second one, and the verdict links it                                                            |
+| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                                                                   |
+| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                                                                   |
+
+A collection line, so a human can tick it and the next review can find it:
+
+```markdown
+- [ ] `export/partial-file-on-io-fault` — hardening · medium — a write interrupted by an injected I/O fault leaves a partial file (`src/export.ts:58`) · from #42 at 3f2a9c1e…
+```
+
+A follow-up issue carries the hint's own line as its body's opening, then the same provenance — the source issue and the full reviewed SHA — and the id on a line of its own (`Hint id: <id>`) that the deduplication reads. **A checked line that recurs keeps its one line** and the verdict says the hint is back, which is a human's signal that the earlier fix did not hold.
+
+**The routing key is the standing approval for the tracker writes it names** (**Attended or not**, above). A committed `issue` authorizes creating follow-up issues, and a committed `{ "collect": <issue> }` authorizes appending to exactly that issue — in an unattended run too. Nothing else does: the review writes to no other issue, and a value a run reads from anywhere but the resolved config authorizes nothing.
+
+#### The missing collection
+
+**`collect` without an id, an id that is not an issue, or one that names a closed issue all mean the same thing: there is no collection to write to.** What happens depends on [`attended`](#attended-or-not):
+
+- **Attended** — offer to create the collection issue. On a yes, create it, then print its id and the config line to add (`"followUp": { "<kind>": { "collect": <id> } }`), or hand both to `tituskirch-skills-config`, and route this run's hints there.
+- **Unattended, or an attended offer declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
+
+**`work-review` never writes `.tituskirch-skills.json`.** The config is the repo's; the review prints the line or hands it to the skill that owns the file, and a human commits it.
+
+### Hints that recur across issues
+
+A hint that keeps coming back on different issues is not a follow-up but a missing rule — a lint rule or an `AGENTS.md` line would stop it at the source. **The run report is where that becomes visible**: `work-review` names, for every hint it routed, whether its id already had an entry from another issue, and `work-review-queue` lists every id that more than one issue of the drain reported.
 
 ## Escalation to `needs human`
 
@@ -1038,5 +1119,7 @@ Append the section **and** rewrite the `state` field in the **same** command, so
 ## What the review writes
 
 The reviewer writes the **lease** label `reviewing` on claim (only when `labels.reviewing` is configured — `reviewRequested → reviewing`, plus the assignee), then one **verdict** label (`done` / `changesRequested` / `needsHuman` / `blocked`); the review reconcile writes `reviewRequested` when it reclaims a `reviewing` orphan, dropping the assignee. It never writes `working`/`ready` — those are the implement loop's.
+
+**Past the verdict, it writes only what [`work.review.hints`](#where-hints-go) names**, and only once `done` stands: the hint list in the bound pull request's body (`onDone: list`), a follow-up issue per hint (`followUp: issue`), a line in the one configured collection issue (`followUp: { "collect": … }`), and — attended, on a yes — the collection issue itself. A follow-up carries no lifecycle label. None of it is an edit of the work under review, and none of it touches `.tituskirch-skills.json`.
 
 **How each tracker performs those writes is its own recipe**, one file per tracker under `trackers/`, of which a repo reads exactly one: `trackers/github.md`, `trackers/gitlab.md`, `trackers/linear.md`, `trackers/local.md`.

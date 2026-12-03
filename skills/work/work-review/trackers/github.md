@@ -65,3 +65,31 @@ approved_revision
 ```
 
 `$label` is the label that opened the issue for the implement loop (`ready`, or `changes-requested` on a re-work). The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `needs human`, never a review against the newer text; `none` → nothing was approved. A failed read of either call is not a verdict.
+
+**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, only once `done` stands and only for the kinds a committed `work.review.hints.followUp` sends there. `$id` is the hint id, `$title` the hint in a few words, `$line` the hint's own verdict line, `$entry` its collection line in the format that section shows, `$n` the source issue, `$sha` the full reviewed SHA, `$c` the configured collection:
+
+```bash
+# hint-followup:begin
+# followUp: issue — deduplicate against the OPEN issues by the id line, then create.
+# --limit 1000: without it the list stops at 30 rows. The id is matched as data, never as filter text.
+open=$(gh issue list --state open --limit 1000 --json number,body) || exit 1
+match=$(printf '%s' "$open" |
+  jq -r --arg want "Hint id: $id" 'map(select(.body | split("\n") | index($want))) | first | .number // empty')
+# $triage is work.labels.needsTriage where it names a label, else empty; never a lifecycle label.
+[ -n "$match" ] || gh issue create --title "$title" \
+  --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$line" "$n" "$sha" "$id")" \
+  ${triage:+--label "$triage"}
+
+# followUp: { collect: $c } — the collection must be an open issue; anything else is
+# "the missing collection" in REFERENCE.md, never a write.
+state=$(gh issue view "$c" --json state --jq .state 2>/dev/null) || state=
+[ "$state" = OPEN ] || { echo "collection #$c unusable: ${state:-not an issue}"; exit 1; }
+# Deduplicate by id, checked or not, then append one line. The body is re-read immediately
+# before the edit, so a human's tick or a sibling review's line written meanwhile is kept.
+body=$(gh issue view "$c" --json body --jq .body) || exit 1
+printf '%s\n' "$body" | grep -qF -e "- [ ] \`$id\`" -e "- [x] \`$id\`" -e "- [X] \`$id\`" ||
+  gh issue edit "$c" --body "$(printf '%s\n%s\n' "$body" "$entry")"
+# hint-followup:end
+```
+
+The pull request's hint list (`onDone: list`) is a section of the bound PR's body under its own heading (`## Review hints`), written with `gh pr edit "$pr" --repo "$pr_repo" --body …` — the body re-read first, the section replaced where it exists and appended where not, everything outside it kept byte for byte.

@@ -83,6 +83,7 @@ Summarise each issue and its verdict, what the reconcile closed out. Name specif
 - **`changes-requested`** — back in the implement queue; the next implement-drain re-works them.
 - **`needs human`** — the drain's **actual ask**: each wants a human verdict (via a direct `work-review <n>` run) to reach `done` or go back for changes.
 - **`blocked`** — need a human call.
+- **Hints recurring across issues** — every hint id that more than one issue of this drain reported, with those issues and where each was routed. A hint that keeps coming back wants a lint rule or an `AGENTS.md` line rather than one more follow-up (**Where hints go** in `work-review`'s REFERENCE).
 
 **Then name the queue's state**, so a repeating driver (`/loop` where supported, cron, a human) knows whether to run again, wait, or stop — instead of that rule living in whoever configured the driver. **Query the tracker again first**: work that became reviewable while the last issue was being reviewed is already there, and waiting on input that exists wastes an interval. Then decide **in this order**:
 

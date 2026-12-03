@@ -29,3 +29,5 @@ at=$(printf '%s' "$approval" | jq -r '.at // empty')
 ```
 
 `approved: none` → nothing was approved. An empty second line → the description is the requirement. GitLab does not hand back the earlier description on every instance, so a change after the approval by someone below Developer usually leaves no approved revision to read — which is `needs human`, not a reason to review against the newer text.
+
+**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, in GitLab's spelling: deduplicate against `glab issue list --opened --output json` (every page) by the `Hint id: <id>` line, create with `glab issue create` (the repo's `needsTriage` label where it names one, never a lifecycle label), and append a collection line with `glab issue update <iid> --description …` after re-reading the description and checking the issue is open. The merge request's hint list is a `## Review hints` section of its description, rewritten in place with `glab mr update`.

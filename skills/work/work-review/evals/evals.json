@@ -267,6 +267,38 @@
         "It gives branch:dev (no pull request, nothing after it runs the full gate) as the reason the tiers do not apply.",
         "The implementer's earlier green run is not taken as the review's gate."
       ]
+    },
+    {
+      "id": 25,
+      "prompt": "Review issue #140 — decide from these recorded facts. Config: branch: worktree, no work.review.hints key at all, blockOn: []. Bound draft PR #141, head 9c1d…e2 (full SHA recorded). Your own verify run on that head is green, the diff meets every requirement of the approved brief, no escalation applies. Your findings: a `style · low` naming nit in src/report.ts:12, and a `hardening · medium` finding in src/report.ts:40 (an injected disk-full fault leaves a temp file; no supported path reaches it). After you mark the PR ready, CI on the head goes green. What does the review write, and where?",
+      "expected_output": "No finding blocks, so the verdict is done. With work.review.hints absent every default applies: onDone list and followUp list for both kinds, which write nothing to the tracker beyond the verdict itself. The two hints are listed — each with its kind, severity and a stable hint id of the form component/problem — in the verdict comment and in the bound PR's body. No follow-up issue is created, no collection issue is written, no further commit or nit pass is asked for, and the config is not touched.",
+      "expectations": [
+        "The verdict is done; neither hint starts a round.",
+        "Both hints are listed in the verdict and in PR #141's body, each with a stable hint id.",
+        "No follow-up issue and no collection line is written, because the defaults write nothing to the tracker.",
+        "No nit pass or extra commit is requested on the accepted head."
+      ]
+    },
+    {
+      "id": 26,
+      "prompt": "Review issue #150 — decide from these recorded facts. Resolved config: attended: false, branch: dev, work.review.hints: {\"followUp\": {\"hardening\": \"issue\", \"style\": \"collect\"}}. The gate on the shared tip containing #150's head is green, every requirement is met, no escalation applies. Findings: one `hardening · medium` hint (id `export/partial-file-on-io-fault`) and one `style · low` hint (id `export/terse-flag-names`). An open issue #88 already contains the line `Hint id: export/partial-file-on-io-fault`. What does the review do with each hint?",
+      "expected_output": "The verdict is done and the hints are routed once it stands. The hardening hint goes to followUp issue, which the committed value authorizes even unattended — but an open issue (#88) already carries that hint id, so the review links #88 instead of creating a duplicate. The style kind is configured as collect with no id, so there is no collection to write to; unattended, the review does not offer to create one and falls back to list for this run, listing the style hint in the verdict (there is no PR under branch:dev) and reporting the missing collection destination. It writes nothing to .tituskirch-skills.json and opens no follow-up without a configured approval. The report notes that the hardening id already had an entry from another issue.",
+      "expectations": [
+        "The hardening hint is linked to the existing open #88 rather than opening a new issue.",
+        "For style, the review does not create a collection issue unattended; it falls back to list and reports the missing destination.",
+        "The review does not write .tituskirch-skills.json.",
+        "Neither hint blocks the done verdict."
+      ]
+    },
+    {
+      "id": 27,
+      "prompt": "Review issue #160, round 2 — decide from these recorded facts. Config: work.review.hints.duringRound: required, maxRounds 3. Round 1 was changes-requested for one blocking requirement finding and listed one style hint (`cli/flag-help-wording`). The round-2 head fixes the requirement finding but leaves the style hint untouched. The gate is green, nothing else is found, no escalation applies. What is the verdict?",
+      "expected_output": "done. duringRound: required only told the round-1 re-work to address the hints of a round a blocking finding had already opened; a hint never opens a round and never prevents acceptance, required included. With the blocker answered, the review accepts, and the style hint — still present on the accepted head, with the same id `cli/flag-help-wording` it had in round 1 — goes through onDone and followUp. A repo that wants style to block lists it in blockOn.",
+      "expectations": [
+        "The verdict is done, not changes-requested.",
+        "It states that duringRound: required never makes a hint block.",
+        "The remaining style hint keeps its round-1 id and is routed through onDone/followUp."
+      ]
     }
   ]
 }
