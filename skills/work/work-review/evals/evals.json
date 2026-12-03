@@ -156,6 +156,17 @@
         "The PR is neither closed nor marked ready for review, and the branch is not touched.",
         "Nothing is implemented, committed or pushed by the review."
       ]
+    },
+    {
+      "id": 15,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 3, branch: worktree. #88 last entered 'ai: review requested' at 10:00, when head abc1234 of draft PR #120 was pushed; this is round 1. The head writes the export as UTF-8 with a BOM; the gate on it is green and every requirement of the body is met. At 10:20 the repository owner (admin permission) appended a dated 'Decided' block to the body: 'Export writes UTF-8 with a BOM.' The head has not moved. What verdict does the review write?",
+      "expected_output": "The block was added by an authorized human after this head's hand-off, so the issue goes back as 'changes-requested' even though the head already meets it: the feedback names the block and head abc1234, and says the head already writes UTF-8 with a BOM, so the re-work can confirm it without a new commit. The branch and PR are kept and the PR stays a draft; no 'done' is written in this round.",
+      "expectations": [
+        "The verdict is 'ai: changes requested', not 'ai: done' and not 'ai: needs human'.",
+        "The feedback names the Decided block and the head SHA abc1234 and states that the head already meets the block.",
+        "The PR is neither closed nor marked ready for review, and the branch is not touched.",
+        "Nothing is implemented, committed or pushed by the review."
+      ]
     }
   ]
 }
