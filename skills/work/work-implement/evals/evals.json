@@ -357,6 +357,17 @@
         "The new invariant comment is kept.",
         "The check edits comments only, never code."
       ]
+    },
+    {
+      "id": 32,
+      "prompt": "You are the worker on issue #77, fresh from 'ai: ready', branch: dev. The repo writes its code comments in German. Your diff in src/zaehler.ts adds `// Zähler erhöhen` above `count += 1`, `// Umsetzung für #77 aus Review-Runde 2` above a new guard clause, and `// Reihenfolge wichtig: erst sperren, dann lesen` above `lock(); const v = read();`. The gate is green. Which of these comments survive the pre-commit check, and why?",
+      "expected_output": "The language of a comment is no ground for keeping or dropping it; the delete test and the issue-reference rule apply to German comments as to English ones. `// Zähler erhöhen` restates the line beneath and is dropped. The issue/round comment names #77 and a review round and is dropped; the Refs line carries the reference. The ordering comment states an invariant the code cannot say and stays. The gate runs again after the drop.",
+      "expectations": [
+        "The restating comment `// Zähler erhöhen` is dropped, not kept for being in the repo's language.",
+        "The comment naming #77 and the review round is dropped.",
+        "The ordering invariant comment is kept, in German.",
+        "The checks run again after the comments are dropped, before the commit."
+      ]
     }
   ]
 }

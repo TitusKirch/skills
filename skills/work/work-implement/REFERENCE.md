@@ -642,7 +642,9 @@ Before anything is committed — at the end of step 6, so step 7's gate checks t
 
 **Loses nothing → drop it.** That covers the kinds `prune-comments` lists as redundant — a **restatement** of the line beneath, a **name echo** that re-spells the identifier, a **section banner**, a **ceremonial header** ("Constructor"), a **signature echo** (`@param id The id`), a **type echo** in a typed language — plus the two this run adds: a reference to the **issue, round, review or agent**, and docblock **prose past about three lines** that the commit message already carries, which is cut back to what the code cannot say.
 
-**Never dropped**, whatever the delete test seems to say — the protected kinds: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang — behaviour in comment syntax), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner, and prose in the language the repo writes its comments in. When in doubt, keep it.
+**Never dropped**, whatever the delete test seems to say — the protected kinds: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang — behaviour in comment syntax), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner. When in doubt, keep it.
+
+**A comment's language decides nothing, in either direction.** A comment is never dropped for being written in another language than the code — German prose in a German-speaking repo is not noise — and never kept for being written in the repo's own language either. The delete test and the issue-reference rule apply to every comment the diff adds or rewrites alike: `// Zähler erhöhen` above `count += 1` is a restatement in a German repo just as `// Increment count` is in an English one, and both go.
 
 The check's scope is this run's change, the way the rest of the run is:
 
