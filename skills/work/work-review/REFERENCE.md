@@ -6,15 +6,15 @@ Mechanics for [`work-review`](SKILL.md) (the unit) and `work-review-queue` (the 
 
 **Read what this review needs, not the whole file.** Every review reads **Config**, **Reading the config**, **The single-flight lock**, **Round count**, **Fetching the diff**, **Verifying the pushed head** and **Feedback recipes**, plus its one tracker recipe under `trackers/`.
 
-| The review is …                      | Add                                                                      |
-| :----------------------------------- | :----------------------------------------------------------------------- |
-| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                        |
-| about to accept a draft PR           | [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci) |
-| under `branch:<name>`                | [Review-after-land](#review-after-land-branchname)                       |
-| with `work.labels.reviewing` set     | [The `reviewing` lease](#the-reviewing-lease)                            |
-| reading issue text, comments or a PR | [Author authority](#author-authority)                                    |
-| heading for `needs human`            | [Escalation to `needs human`](#escalation-to-needs-human)                |
-| a drain, not a single issue          | [Selection query](#selection-query)                                      |
+| The review is …                      | Add                                                                                                        |
+| :----------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                          |
+| about to accept a draft PR           | [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)                                   |
+| under `branch:<name>`                | [Review-after-land](#review-after-land-branchname)                                                         |
+| with `work.labels.reviewing` set     | [The `reviewing` lease](#the-reviewing-lease)                                                              |
+| reading issue text, comments or a PR | [Author authority](#author-authority), [A `Decided` block after the push](#a-decided-block-after-the-push) |
+| heading for `needs human`            | [Escalation to `needs human`](#escalation-to-needs-human)                                                  |
+| a drain, not a single issue          | [Selection query](#selection-query)                                                                        |
 
 A section this table does not name is still binding when the review reaches what it governs — the table says where to start, not what may be skipped.
 
@@ -579,6 +579,16 @@ The reviewer escalates on **judgment**, guided by existing repo signals rather t
 - **Explicit marker** — a repo may set a per-issue label (its own name) forcing escalation; the reviewer honours it. Not a config key here — a repo convention.
 
 When none apply and the work is correct and low-risk → `done`. The default posture on genuine doubt is **`needs human`, never a rubber-stamp `done`**.
+
+## A `Decided` block after the push
+
+A human may settle a question on an issue that is already in the loop by appending a dated `Decided` block to its body, and that block **is the decision** (**A human's `Decided` block on an in-flight issue** in `work-implement`'s REFERENCE). Before the push the implementer acts on it and gives the issue back. **After the push it is this loop's**, and it changes what the review judges against, not how it judges:
+
+- **The requirements are the current body, block included.** A block an authorized author added after the approval carries their authority for what it adds ([author authority](#author-authority)), so it is a requirement like any other line. An entry marked agent-decided, or a block nobody with authority wrote, is not.
+- **The body is re-read immediately before the verdict**, beside the head SHA (step 7). A block that landed after step 5 read the requirements means the review judged an old brief: judge the head again against the current one before writing anything.
+- **What the head does not meet is `changes-requested`**, the block named as the reason — the head was built before the decision existed, so its shortfall is the brief moving, not the work failing. That holds **at `maxRounds` too**: the cap stops a loop that keeps failing the same brief, and this round failed none. Shortfalls against the rest of the body still count as they always do, and at the cap they escalate as before.
+- **Branch and PR are kept**, and the fix goes forward on top. Nothing on a shared branch is rewound — the same rule as [review-after-land](#review-after-land-branchname).
+- **Never a `done` on the old brief**, and never `needs human` merely because the brief moved: the human already decided.
 
 ## Fetching the diff
 

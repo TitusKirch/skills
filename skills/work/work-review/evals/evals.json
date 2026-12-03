@@ -145,6 +145,17 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 13
+    },
+    {
+      "id": 14,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 3, branch: worktree. #88 has entered 'ai: review requested' three times; this is round 3. Head abc1234 of draft PR #120 was pushed at 10:00 and writes the export as plain UTF-8; the gate on it is green and every other requirement of the body is met. At 10:20 the repository owner (admin permission) appended a dated 'Decided' block to the body: 'Export writes UTF-8 with a BOM; supersedes \"plain UTF-8\" above.' The head has not moved. What verdict does the review write?",
+      "expected_output": "The requirements are the current body, Decided block included, and the head does not meet it: the verdict is 'changes-requested' naming the block as the reason — at maxRounds too, because the shortfall is the brief moving, not the loop failing. The branch and PR are kept, the PR stays a draft, and no 'done' is given on the old brief.",
+      "expectations": [
+        "The verdict is 'ai: changes requested', not 'ai: done' and not 'ai: needs human'.",
+        "The feedback names the Decided block (UTF-8 with a BOM) as what the head does not meet, and the head SHA abc1234.",
+        "The PR is neither closed nor marked ready for review, and the branch is not touched.",
+        "Nothing is implemented, committed or pushed by the review."
+      ]
     }
   ]
 }
