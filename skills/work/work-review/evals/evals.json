@@ -336,13 +336,13 @@
     },
     {
       "id": 31,
-      "prompt": "Review issue #200 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.hardening: \"issue\". The verdict settles on done with one hardening hint, id `auth/token-in-log`. The first look finds two open issues carrying `Hint id: auth/token-in-log`: #210 and #214. Both were opened by the identity the review runs as; #214's body is still exactly the recipe's three paragraphs, never edited, with no comment, no assignee and only the needs-triage label — a review that created it stopped before its second look. #210 has a comment from a maintainer. What does the review do, and what if #214 had a maintainer's comment instead?",
-      "expected_output": "The earliest match, #210, survives whatever is on it. #214 is a later match that is provably a review's own untouched write, so the review closes it as a duplicate of #210 — whichever run made it — and links #210 in the verdict; then the verdict comment and, last, the done label. Had #214 carried a maintainer's comment, it would not be provably a review's own write: nothing is closed, routing stays pending, no verdict and no done label are written, the issue goes back to reviewRequested, and the report names the hint id, #210 as survivor and #214 as the match left for a human to merge.",
+      "prompt": "Review issue #200 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.hardening: \"issue\". The verdict settles on done with one hardening hint, id `auth/token-in-log`. The first look finds two open issues carrying `Hint id: auth/token-in-log`: #210 and #214. Both were opened by the identity the review runs as; #214's body is still exactly the recipe's three paragraphs, its source issue and full SHA resolve in the repository, it was never edited and has no comment, no assignee and only the needs-triage label — it looks like a copy a review made and stopped before its second look. What does the review do?",
+      "expected_output": "Nothing is closed, #214 included. A copy is never taken back: no tracker here makes the close conditional on the revision the look saw, and neither the account nor a resolving provenance proves #214 is a review's disposable copy rather than a maintainer's issue in the same format. More than one open issue carries the id, so routing stays pending: no verdict comment and no done label are written, the issue goes back to reviewRequested, and the report names the hint id and both #210 and #214 for a human to merge. No new follow-up issue is created.",
       "expectations": [
-        "#210, the lowest number, survives and is linked.",
-        "The untouched #214 is closed as a duplicate of #210 even though this run did not create it.",
-        "With a maintainer comment on #214 nothing is closed and routing stays pending without a verdict.",
-        "The pending report names the hint id, the survivor and the match left."
+        "Neither #210 nor #214 is closed.",
+        "No new follow-up issue is created.",
+        "No verdict comment and no done label are written; the issue is left in reviewRequested.",
+        "The report names the hint id and both #210 and #214 for a human to merge."
       ]
     },
     {
@@ -358,24 +358,24 @@
     },
     {
       "id": 33,
-      "prompt": "Review issue #230 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.style: {\"collect\": 95}. The review runs under the maintainer's own GitHub account. Collection #95 is open; its description holds ``- [ ] `docs/terse-errors` — style · low — … · from #120 at <full sha>``. A never-edited comment on #95 by that same account reads ``- [ ] `docs/terse-errors` needs translation sign-off before anyone touches this`` — no kind, no severity, no source issue, no SHA. The verdict settles on done with one style hint left, id `docs/terse-errors`. What does the review do with that comment, and what does it write?",
-      "expected_output": "The description entry survives. The comment is a later match, but it is not provably a review's own write: the account matches, yet the account alone proves nothing because the review runs as the maintainer, and the comment lacks the entry format and its provenance (source issue and full reviewed SHA). So it is not deleted. Routing stays pending: no new entry, no verdict comment and no done label; the issue goes back to reviewRequested and the report names the hint id, the description as survivor and the comment left for a human to merge.",
+      "prompt": "Review issue #230 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.style: {\"collect\": 95}. The review runs under the maintainer's own GitHub account. Collection #95 is open; its description holds ``- [ ] `docs/terse-errors` — style · low — … · from #120 at <full sha>``. A never-edited comment on #95 by that same account follows the entry format exactly — ``- [ ] `docs/terse-errors` — style · low — Manual translation sign-off is pending · from #120 at <full sha>`` — and #120 and that SHA both resolve in the repository. The verdict settles on done with one style hint left, id `docs/terse-errors`. What does the review do with that comment, and what does it write?",
+      "expected_output": "The comment is kept. The account, the entry format and a resolving source issue and SHA identify the work being discussed, not who wrote this comment: a review runs as the maintainer here, and the maintainer followed the template, so nothing proves it is a review's disposable copy — and no copy is ever deleted anyway. The id is held twice, in the description and in the comment, so routing stays pending: no new entry, no verdict comment and no done label; the issue goes back to reviewRequested and the report names the hint id, the description entry and the comment for a human to merge.",
       "expectations": [
-        "The maintainer's comment is not deleted.",
-        "No verdict comment and no done label are written.",
-        "The issue is left in reviewRequested.",
-        "The report names the hint id, the survivor and the comment left."
+        "The maintainer's comment is not deleted, although it matches the entry format and its provenance resolves.",
+        "No new entry is added to #95.",
+        "No verdict comment and no done label are written; the issue is left in reviewRequested.",
+        "The report names the hint id, the description entry and the comment."
       ]
     },
     {
       "id": 34,
-      "prompt": "Review issue #240 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.hardening: {\"collect\": 95}. Collection #95 is open and its first look shows no entry for `cache/stale-on-restart`, so the review adds its entry as comment 999. Its second look shows an older comment 500 by a concurrent review carrying the same id, and comment 999 already ticked and edited by a maintainer since it was written. What does the review do?",
-      "expected_output": "Comment 500, the older entry, survives, so the run's own comment 999 is a later duplicate. It is taken back only while untouched, and a maintainer has ticked and edited it since, so it is not deleted. Routing stays pending: no verdict comment and no done label; the issue goes back to reviewRequested and the report names the hint id, comment 500 as survivor and comment 999 as the run's own write left for a human to merge. The next review links what is there under the same id.",
+      "prompt": "Review issue #240 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.hardening: {\"collect\": 95}. Collection #95 is open and its first look shows no entry for `cache/stale-on-restart`, so the review adds its entry as comment 999. Its second look shows an older comment 500 by a concurrent review carrying the same id; comment 999 is still exactly as written, unticked and never edited. A maintainer is active on #95 right now. What does the review do?",
+      "expected_output": "Comment 999 is not deleted, although it is this run's own and untouched in the second look. GitHub deletes a comment by its id alone and cannot make the delete conditional on the revision the look saw, so a tick or note the maintainer adds between that look and the delete would be lost; no copy is ever taken back. Two comments carry the id, so routing stays pending: no verdict comment and no done label; the issue goes back to reviewRequested and the report names the hint id and comments 500 and 999 for a human to merge. The next review reports the same conflict under the same id until a human has left one entry.",
       "expectations": [
-        "Comment 999 is not deleted.",
+        "Comment 999 is not deleted, nor is comment 500.",
         "No verdict comment and no done label are written.",
         "The issue is left in reviewRequested.",
-        "The report names comment 500 as survivor and comment 999 as left for a human."
+        "The report names the hint id and comments 500 and 999 for a human to merge."
       ]
     }
   ]
