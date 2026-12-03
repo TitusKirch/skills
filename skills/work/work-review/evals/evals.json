@@ -181,13 +181,25 @@
     },
     {
       "id": 17,
-      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 6, branch: dev (no pull request). Round 1's verdict named head 5d1e2f3 on dev and returned 'changes-requested' only because the repository owner (admin permission) had added a Decided block ('Export writes UTF-8 with a BOM') that the head's brief record did not list; the feedback said 5d1e2f3 already meets it. Since then no commit referencing #88 has landed on dev. The implementer, an account with write permission, posted a confirmation comment on the issue after that verdict: it names the block, the full SHA of 5d1e2f3, why the head meets it, and a brief record listing the block; then it set 'ai: review requested' again. The gate on dev is green, every requirement of the current body is met, and the body has not changed since the confirmation. This is round 2. What does the review do?",
-      "expected_output": "The cut at the previous verdict's head leaves an empty range, but an authorized confirmation naming exactly that head makes this a confirmation round, not an ineligible issue. The review judges #88's whole commit range up to 5d1e2f3 against the current body, the block now an ordinary requirement because the confirmation's brief record lists it, runs the gate, and — every requirement met and nothing new in the body — writes 'done'.",
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 6, branch: dev (no pull request). Round 1's verdict named head 5d1e2f3 on dev and returned 'changes-requested' only because the repository owner (admin permission) had added a Decided block ('Export writes UTF-8 with a BOM') that the head's brief record did not list; the feedback said 5d1e2f3 already meets it. After that verdict the #90 worker pushed two commits referencing #90 to dev, so the tip of origin/dev is now 9a8b7c6, which contains 5d1e2f3. No commit referencing #88 has landed since 5d1e2f3. The implementer, an account with write permission, then posted a confirmation comment on the issue: it names the block, the full SHA of 5d1e2f3, why the head meets it, and a brief record listing the block; then it set 'ai: review requested' again. The gate on 9a8b7c6 is green, every requirement of the current body is met, and the body has not changed since the confirmation. Immediately before the verdict the tip of origin/dev still reads 9a8b7c6. This is round 2. What does the review do?",
+      "expected_output": "The cut at the previous verdict's head leaves an empty range, but an authorized confirmation naming exactly that head makes this a confirmation round, not an ineligible issue — #90's push does not count as a push of #88. Two SHAs are kept apart: 5d1e2f3 is #88's issue head, so the brief record, the diff (#88's whole range up to it) and the verdict refer to it; 9a8b7c6 is the gated tip, which contains it, so the gate runs there and the pre-verdict check compares the tip with 9a8b7c6. The block is an ordinary requirement because the confirmation's brief record lists it. Every requirement met and the tip unchanged, the review writes 'done', naming 5d1e2f3 as the head judged and 9a8b7c6 as the tree the gate passed on.",
       "expectations": [
-        "The review does not stop on the empty range or report the issue as wrongly in 'ai: review requested'.",
-        "It reviews #88's own commits up to 5d1e2f3 against the current body, Decided block included.",
+        "The review does not stop on the empty range or report the issue as wrongly in 'ai: review requested', and does not treat #90's commits as a new push of #88.",
+        "It reviews #88's own commits up to 5d1e2f3 against the current body, Decided block included, and looks the brief record up by 5d1e2f3, not by 9a8b7c6.",
+        "The gate runs on the shared tip 9a8b7c6 (which contains 5d1e2f3), and the pre-verdict check compares the tip with 9a8b7c6 rather than demanding that the tip equal 5d1e2f3.",
         "The Decided block listed in the confirmation's brief record does not trigger another 'changes-requested'.",
-        "The verdict is 'ai: done' and names head 5d1e2f3."
+        "The verdict is 'ai: done' and names 5d1e2f3 as the head judged and 9a8b7c6 as the gated tip."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 6, branch: dev (no pull request). The #88 worker pushed its only commit a1b2c3d (Refs #88, committed 09:58) at 10:00 and posted its hand-off comment: the body as re-read at 09:59 for a1b2c3d, carrying no Decided entry; it set 'ai: review requested'. At 10:05 the repository owner (admin permission) appended a dated 'Decided' block to #88's body: 'Export writes UTF-8 with a BOM.' At 10:10 the #90 worker pushed b4c5d6e (Refs #90, committed 10:09) on top, so the tip of origin/dev is b4c5d6e. a1b2c3d already writes UTF-8 with a BOM, the gate on b4c5d6e is green and every other requirement is met. This is round 1. Which SHA does the review look the brief record up by, and what verdict does it write?",
+      "expected_output": "#88's issue head is a1b2c3d, the newest commit of its own range; b4c5d6e is only the gated tip, which contains it. The brief record is looked up by a1b2c3d and lists no Decided entry, so the 10:05 block reached the body after the implementer's check. Looking it up by b4c5d6e would find no record and fall back on b4c5d6e's commit time (10:09), filing the 10:05 block as already present. The verdict is 'changes-requested', naming the block and head a1b2c3d and saying the head already meets it; the gate result on b4c5d6e is recorded as the tree it ran on.",
+      "expectations": [
+        "The brief record is looked up by a1b2c3d, not by the shared tip b4c5d6e.",
+        "The 10:05 Decided block is not treated as present before the hand-off because it predates b4c5d6e's commit time.",
+        "The verdict is 'ai: changes requested', not 'ai: done', and names a1b2c3d and the block, stating that the head already meets it.",
+        "Nothing on dev is rewritten or reverted by the review."
       ]
     }
   ]
