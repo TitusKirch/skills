@@ -879,6 +879,18 @@
             }
           }
         },
+        "refine": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "refine-issue's autonomous mode — the settings of what it may write, never of what it may decide. The ready label is not among them: it stays a human's, with or without open questions.",
+          "properties": {
+            "append": {
+              "type": "boolean",
+              "default": false,
+              "description": "Standing approval for refine-issue's autonomous mode to append its refinement blocks — the agent-decided Decided block and the Open questions block — to the bodies of issues on this repo's configured tracker. The write stays append-only, dated and marked as the autonomous pass's; it changes no line a human wrote and never accompanies a label change. false or absent → an autonomous run writes nothing and returns the complete proposal and the pending write in its report, unless the human's own request explicitly authorizes appending to the named issue. attended: false grants nothing here by itself."
+            }
+          }
+        },
         "priorityLabels": {
           "type": "array",
           "items": {

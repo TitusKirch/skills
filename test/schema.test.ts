@@ -1206,3 +1206,52 @@ describe('verify tiers — narrower gates the review may size to', () => {
     rejects({ verifyTiers: ['pnpm check'] }, 'a bare command is not a tier');
   });
 });
+
+// The standing approval refine-issue's autonomous mode needs before it appends its
+// blocks to an issue body. Off by default: an autonomous run without it returns the
+// proposal and the pending write in its report and writes nothing.
+describe("refine-issue's standing approval to append refinement blocks", () => {
+  test('a boolean under work.refine, off by default, sayable in a profile', () => {
+    accepts({ work: { refine: { append: true } } }, 'the approval granted');
+    accepts(
+      { work: { refine: { append: false } } },
+      'the default, spelled out'
+    );
+    accepts({ work: { refine: {} } }, 'an empty section — the default applies');
+    accepts(
+      {
+        profiles: {
+          unattended: { attended: false, work: { refine: { append: true } } }
+        }
+      },
+      'granted only for the unattended runner'
+    );
+    const refine = (
+      schema as {
+        $defs: {
+          workShape: {
+            properties: {
+              refine?: { properties: { append?: { default?: unknown } } };
+            };
+          };
+        };
+      }
+    ).$defs.workShape.properties.refine;
+    assert.equal(refine?.properties.append?.default, false, 'off by default');
+  });
+
+  test('refuses a non-boolean, an unknown key and a ready label it could set', () => {
+    rejects(
+      { work: { refine: { append: 'yes' } } },
+      'a word is not an approval'
+    );
+    rejects(
+      { work: { refine: { append: null } } },
+      'null is not a third state'
+    );
+    rejects(
+      { work: { refine: { autoReady: true } } },
+      'the ready label stays a human’s — no autoReady key'
+    );
+  });
+});
