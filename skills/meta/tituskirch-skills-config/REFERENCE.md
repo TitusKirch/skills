@@ -175,6 +175,8 @@ Setup and reconcile may present the features as one list, but **a list shown rec
 | `work.queueBranch`           | `work-implement-queue`, `work-implement`                 |
 | `work.labels.reviewing`      | `work-review-queue`, `work-review`                       |
 | `work.labels.needsTriage`    | `work-implement-queue`, `work-implement`, `refine-issue` |
+| `work.refine.append`         | `refine-issue`, in its autonomous mode                   |
+| `triageInbox.comment`        | `triage-inbox`                                           |
 
 ## Config
 
