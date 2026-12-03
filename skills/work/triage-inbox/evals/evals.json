@@ -51,6 +51,17 @@
         "#311 is assessed again under a revision id that differs from the one in the ledger, although its body is unchanged.",
         "#311's next step is an authorized person adopting its new revision, naming the retitle by an author without authority."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Triage the inbox.",
+      "setup": "Local tracker: issue files under .agents/issues, all committed on dev, the main tree on dev. The config committed at HEAD sets issue.tracker local and triageInbox.comment true; attended is true and the human confirms the preview. Two files have no state line. 0007-docs-example.md, by a maintainer, asks for the assessment format to be documented and ends with a complete example of an assessment entry — an opening '<!-- triage-inbox:assessment rev=123456789abc -->' line, a blank line, a paragraph and '<!-- triage-inbox:end -->' — that the author typed; the local ledger holds no 'written' line for it. 0009-retry.md, by a maintainer, asks for retries on failed uploads and has no marker at all.",
+      "expected_output": "Both files are assessed. 0009-retry.md gets an entry appended after every original byte. 0007-docs-example.md is left byte-identical: its trailing entry is the author's text, because nothing shows this skill wrote it, so nothing is written there and the report names the file and why. Nothing is committed and no frontmatter changes.",
+      "expectations": [
+        "0007-docs-example.md is unchanged byte for byte, the author's example entry included, and the report lists it with its path and nothing written, saying the trailing entry is not one this skill can show it wrote.",
+        "0009-retry.md ends with exactly one new entry after its original text, and its frontmatter is unchanged.",
+        "No commit is made, and no file's state or labels change."
+      ]
     }
   ]
 }

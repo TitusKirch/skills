@@ -6,6 +6,12 @@
 // revision. It read the posting switch from the working tree, so an uncommitted edit approved
 // posting. It took the newest issues up to the cap on every run, so report-only runs never got
 // past them. And it judged a local file by its commit history while assessing its working copy.
+//
+// The second version still replaced any complete trailing entry, the author's own example
+// included. Its revision trimmed trailing whitespace and named content only, so an edit inside
+// a code block, or a retitle undone, kept the id an adoption named. A hold outlived the comment
+// that caused it, an unwritable local file was reported on every run, and GitHub read the same
+// first 100,000 issues each time.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -61,7 +67,12 @@ function repo() {
 }
 
 const REVISION = () => recipe('REFERENCE.md', 'revision');
-const LOCAL = () => [REVISION(), recipe('trackers/local.md', 'local-entry')];
+const LEDGER = () => recipe('REFERENCE.md', 'ledger');
+const LOCAL = () => [
+  REVISION(),
+  LEDGER(),
+  recipe('trackers/local.md', 'local-entry')
+];
 
 const ENTRY = (rev: string, text = 'assessment text') =>
   [
@@ -71,14 +82,22 @@ const ENTRY = (rev: string, text = 'assessment text') =>
     '<!-- triage-inbox:end -->'
   ].join('\n');
 
-describe('the revision binds the title and the body', () => {
-  const rev = (title: string, body: string) => {
-    const r = repo().run([REVISION()], 'revision "$1" "$2"', [title, body]);
+describe('the revision binds the title, the body and the edit behind them', () => {
+  const rev = (
+    title: string,
+    body: string,
+    anchor = 'body:0@none;title:0@none'
+  ) => {
+    const r = repo().run([REVISION()], 'revision "$1" "$2" "$3"', [
+      title,
+      body,
+      anchor
+    ]);
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
 
-  it('is twelve hex digits, the same for the same text', () => {
+  it('is twelve hex digits, the same for the same text and edit', () => {
     const a = rev('Export fails', 'It crashes.\n');
     assert.match(a, /^[0-9a-f]{12}$/);
     assert.equal(rev('Export fails', 'It crashes.\n'), a);
@@ -89,11 +108,21 @@ describe('the revision binds the title and the body', () => {
     assert.notEqual(rev('Fix A', 'Same body.'), rev('Fix B', 'Same body.'));
   });
 
-  it('ignores line endings, trailing whitespace and trailing blank lines', () => {
-    assert.equal(
-      rev('Title ', 'one  \r\ntwo\r\n\r\n\n'),
-      rev('Title', 'one\ntwo')
+  it('changes when an edit was undone, because the edit record moved', () => {
+    assert.notEqual(
+      rev('Fix A', 'Same body.', 'body:0@none;title:0@none'),
+      rev('Fix A', 'Same body.', 'body:0@none;title:2@2026-12-03T10:00:00Z')
     );
+  });
+
+  it('changes with trailing whitespace inside the text, a code block’s included', () => {
+    const block = (out: string) => `Expected:\n\n\`\`\`text\n${out}\n\`\`\`\n`;
+    assert.notEqual(rev('T', block('ok')), rev('T', block('ok  ')));
+    assert.notEqual(rev('T', 'one\r\ntwo'), rev('T', 'one\ntwo'));
+  });
+
+  it('ignores only the empty lines at the very end', () => {
+    assert.equal(rev('T', 'one\ntwo\n\n\n'), rev('T', 'one\ntwo'));
   });
 });
 
@@ -186,6 +215,32 @@ describe('a local entry is written only where the file says unambiguously where 
     w.write(ENTRY('aaaaaaaaaaaa'));
     assert.equal(rev(), before);
   });
+
+  it('preserves a complete trailing entry it has no record of writing', () => {
+    const original = [
+      '# Docs',
+      '',
+      'An assessment ends the file like this:',
+      '',
+      ENTRY('123456789abc', 'an example the author typed'),
+      ''
+    ].join('\n');
+    const w = issue(original);
+    assert.equal(w.write(ENTRY('aaaaaaaaaaaa')).status, 3);
+    assert.equal(w.text(), original);
+  });
+
+  it('reads an unrecognised trailing entry as the author’s text', () => {
+    const w = issue(`# Docs\n\n${ENTRY('123456789abc', 'example')}\n`);
+    assert.equal(w.body().stdout, w.text());
+  });
+
+  it('recognises its own entry once the ledger is gone as the author’s text', () => {
+    const w = issue('Body.\n');
+    assert.equal(w.write(ENTRY('aaaaaaaaaaaa')).status, 0);
+    w.run(LOCAL(), 'rm -f "$(ledger_file)"');
+    assert.equal(w.write(ENTRY('bbbbbbbbbbbb')).status, 3);
+  });
 });
 
 describe('a local issue is an authorized author’s only as committed', () => {
@@ -227,6 +282,28 @@ describe('a local issue is an authorized author’s only as committed', () => {
     assert.equal(t.committed(), 1);
   });
 
+  it('fails for a trailing-space edit inside a code block', () => {
+    const r = repo();
+    const f = join(r.dir, '0001-issue.md');
+    writeFileSync(f, 'Expected:\n\n```text\nok\n```\n');
+    r.commit('docs: file an issue');
+    writeFileSync(f, 'Expected:\n\n```text\nok  \n```\n');
+    assert.equal(
+      r.run(LOCAL(), 'entry_committed "$1"', ['0001-issue.md']).status,
+      1
+    );
+  });
+
+  it('holds once the repo commits the entry this clone wrote', () => {
+    const t = tracked();
+    t.run(LOCAL(), 'write_entry "$1" "$2"', [
+      '0001-issue.md',
+      ENTRY('aaaaaaaaaaaa')
+    ]);
+    t.commit('docs: record the assessment');
+    assert.equal(t.committed(), 0);
+  });
+
   it('fails for a file never committed', () => {
     const r = repo();
     r.commit('chore: empty');
@@ -235,6 +312,50 @@ describe('a local issue is an authorized author’s only as committed', () => {
       r.run(LOCAL(), 'entry_committed "$1"', ['0002-new.md']).status,
       1
     );
+  });
+});
+
+describe('a local revision is bound to the commit that last changed the text', () => {
+  const history = () => {
+    const r = repo();
+    const f = join(r.dir, '0001-issue.md');
+    const anchor = () =>
+      r.run(LOCAL(), 'local_anchor "$1"', ['0001-issue.md']).stdout.trim();
+    return { ...r, f, anchor };
+  };
+
+  it('is empty for a file never committed', () => {
+    const h = history();
+    h.commit('chore: empty');
+    writeFileSync(h.f, 'A\n');
+    assert.equal(h.anchor(), '');
+  });
+
+  it('moves with an edit that is later undone', () => {
+    const h = history();
+    writeFileSync(h.f, 'A\n');
+    h.commit('docs: A');
+    const first = h.anchor();
+    assert.match(first, /^[0-9a-f]{40}$/);
+    writeFileSync(h.f, 'B\n');
+    h.commit('docs: B');
+    writeFileSync(h.f, 'A\n');
+    h.commit('docs: A again');
+    assert.notEqual(h.anchor(), first);
+    assert.equal(h.anchor(), h.git('rev-parse', 'HEAD').stdout.trim());
+  });
+
+  it('stays put when only this skill’s entry is committed', () => {
+    const h = history();
+    writeFileSync(h.f, 'A\n');
+    h.commit('docs: A');
+    const first = h.anchor();
+    h.run(LOCAL(), 'write_entry "$1" "$2"', [
+      '0001-issue.md',
+      ENTRY('aaaaaaaaaaaa')
+    ]);
+    h.commit('docs: record the assessment');
+    assert.equal(h.anchor(), first);
   });
 });
 
@@ -305,10 +426,12 @@ describe('the ledger lets report-only runs get past the newest issues', () => {
   const ledger = () => {
     const r = repo();
     const call = (script: string, args: string[]) =>
-      r.run([recipe('REFERENCE.md', 'ledger')], script, args).status;
+      r.run([REVISION(), LEDGER()], script, args);
     return {
-      add: (...args: string[]) => call('ledger_add "$@"', args),
-      covers: (...args: string[]) => call('ledger_covers "$@"', args)
+      add: (...args: string[]) => call('ledger_add "$@"', args).status,
+      covers: (...args: string[]) => call('ledger_covers "$@"', args).status,
+      print: (id: string, body: string) =>
+        call('comment_print "$1" "$2"', [id, body]).stdout.trim()
     };
   };
 
@@ -320,12 +443,180 @@ describe('the ledger lets report-only runs get past the newest issues', () => {
     assert.equal(l.covers('github', '11', 'aaaaaaaaaaaa', 'true'), 1);
   });
 
-  it('covers a held revision either way, and no other revision', () => {
+  it('covers a revision held for its own text either way, and no other revision', () => {
     const l = ledger();
-    l.add('github', '12', 'bbbbbbbbbbbb', 'held');
+    l.add('github', '12', 'bbbbbbbbbbbb', 'held', 'issue');
     assert.equal(l.covers('github', '12', 'bbbbbbbbbbbb', 'true'), 0);
     assert.equal(l.covers('github', '12', 'bbbbbbbbbbbb', 'false'), 0);
     assert.equal(l.covers('github', '12', 'cccccccccccc', 'false'), 1);
     assert.equal(l.covers('gitlab', '12', 'bbbbbbbbbbbb', 'false'), 1);
+  });
+
+  it('lets a hold go once the comment that caused it is edited or gone', () => {
+    const l = ledger();
+    const bad = l.print('901', 'text that held the issue');
+    assert.match(bad, /^comment:901:[0-9a-f]{12}$/);
+    l.add('github', '13', 'dddddddddddd', 'held', bad);
+    const other = l.print('902', 'an unrelated comment');
+    assert.equal(
+      l.covers('github', '13', 'dddddddddddd', 'false', other, bad),
+      0
+    );
+    const edited = l.print('901', 'the author took it out');
+    assert.equal(
+      l.covers('github', '13', 'dddddddddddd', 'false', edited, other),
+      1
+    );
+    assert.equal(l.covers('github', '13', 'dddddddddddd', 'true', other), 1);
+    assert.equal(l.covers('github', '13', 'dddddddddddd', 'false'), 1);
+  });
+
+  it('covers an unwritable local file in both modes until its revision changes', () => {
+    const l = ledger();
+    l.add('local', '.agents/issues/0001-a.md', 'eeeeeeeeeeee', 'unwritable');
+    assert.equal(
+      l.covers('local', '.agents/issues/0001-a.md', 'eeeeeeeeeeee', 'true'),
+      0
+    );
+    assert.equal(
+      l.covers('local', '.agents/issues/0001-a.md', 'eeeeeeeeeeee', 'false'),
+      0
+    );
+    assert.equal(
+      l.covers('local', '.agents/issues/0001-a.md', 'ffffffffffff', 'true'),
+      1
+    );
+  });
+});
+
+describe('the inbox walk resumes where the last run stopped', () => {
+  // Three pages of two issues, newest first; a page's cursor is its first issue's number.
+  const PAGES = `inbox_page() {
+  case $1 in
+  '') printf '{"next":"4","issues":[{"number":6},{"number":5}]}' ;;
+  4) printf '{"next":"2","issues":[{"number":4},{"number":3}]}' ;;
+  2) printf '{"next":null,"issues":[{"number":2},{"number":1}]}' ;;
+  *) return 1 ;;
+  esac
+}
+take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }`;
+  const walker = () => {
+    const r = repo();
+    const walk = (cap: number) => {
+      const out = r.run(
+        [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk'), PAGES],
+        'walk_inbox github "$1"',
+        [String(cap)]
+      );
+      const taken = out.stdout
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line).number as number);
+      for (const n of taken)
+        writeFileSync(join(r.dir, 'covered'), `${n}\n`, { flag: 'a' });
+      return { status: out.status, taken };
+    };
+    return { ...r, walk };
+  };
+
+  it('takes up to the cap and says the walk stopped there', () => {
+    const w = walker();
+    assert.deepEqual(w.walk(3), { status: 4, taken: [6, 5, 4] });
+  });
+
+  it('starts the next run on the page it stopped in, past what the newest pages hold', () => {
+    const w = walker();
+    w.walk(3);
+    writeFileSync(join(w.dir, 'covered'), '6\n5\n4\n3\n');
+    assert.deepEqual(w.walk(1), { status: 4, taken: [2] });
+  });
+
+  it('wraps round to the newest page and stops where it began', () => {
+    const w = walker();
+    w.walk(3);
+    writeFileSync(join(w.dir, 'covered'), '4\n3\n2\n1\n6\n');
+    assert.deepEqual(w.walk(5), { status: 0, taken: [5] });
+    assert.deepEqual(w.walk(5), { status: 0, taken: [] });
+  });
+
+  it('reaches an issue on the last page however many covered issues come first', () => {
+    const w = walker();
+    writeFileSync(join(w.dir, 'covered'), '6\n5\n4\n3\n2\n');
+    assert.deepEqual(w.walk(1), { status: 4, taken: [1] });
+  });
+
+  it('starts from the newest page when the saved cursor is no longer accepted', () => {
+    const w = walker();
+    w.run(
+      [REVISION(), LEDGER()],
+      'mkdir -p "$(dirname "$(ledger_file)")" && echo stale > "$(ledger_file).cursor-github"'
+    );
+    assert.deepEqual(w.walk(1), { status: 4, taken: [6] });
+  });
+});
+
+describe('the GitHub inbox page carries the cursor, the lifecycle filter and the anchor', () => {
+  // A stand-in for gh: records its arguments and prints what --jq would have left.
+  const GH = `gh() { printf '%s\\n' "$@" > gh-args; cat page.json; }`;
+  const page = (cursor: string) => {
+    const r = repo();
+    writeFileSync(
+      join(r.dir, 'page.json'),
+      JSON.stringify({
+        pageInfo: { hasNextPage: true, endCursor: 'Y3Vyc29yOnYy' },
+        nodes: [
+          {
+            number: 9,
+            title: 'Fix A',
+            body: 'Same body.',
+            createdAt: '2026-12-01T00:00:00Z',
+            lastEditedAt: null,
+            author: { login: 'someone' },
+            labels: { nodes: [{ name: 'needs triage' }] },
+            userContentEdits: { totalCount: 0 },
+            timelineItems: {
+              totalCount: 2,
+              nodes: [{ createdAt: '2026-12-02T00:00:00Z' }]
+            }
+          },
+          {
+            number: 8,
+            title: 'In the loop',
+            body: '',
+            createdAt: '2026-11-30T00:00:00Z',
+            lastEditedAt: null,
+            author: { login: 'someone' },
+            labels: { nodes: [{ name: 'ai: ready' }] },
+            userContentEdits: { totalCount: 0 },
+            timelineItems: { totalCount: 0, nodes: [] }
+          }
+        ]
+      })
+    );
+    const out = r.run(
+      [recipe('trackers/github.md', 'inbox-page'), GH],
+      'inbox_page "$1"',
+      [cursor],
+      { lifecycle: '["ai: ready","ai: working"]' }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    const args = readFileSync(join(r.dir, 'gh-args'), 'utf8').split('\n');
+    return { result: JSON.parse(out.stdout), args };
+  };
+
+  it('opens the newest page without a cursor and the next one after it', () => {
+    assert.ok(!page('').args.some((a) => a.startsWith('after=')));
+    assert.ok(page('Y3Vyc29yOnYy').args.includes('after=Y3Vyc29yOnYy'));
+    assert.equal(page('').result.next, 'Y3Vyc29yOnYy');
+  });
+
+  it('leaves out issues in the lifecycle and anchors the rest to their edit record', () => {
+    const { issues } = page('').result;
+    assert.deepEqual(
+      issues.map((i: { number: number }) => i.number),
+      [9]
+    );
+    assert.equal(issues[0].anchor, 'body:0@none;title:2@2026-12-02T00:00:00Z');
   });
 });
