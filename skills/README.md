@@ -109,6 +109,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`work-review`](work/work-review/REFERENCE.md#config) — `language`, `verify`, `verifyTiers`, `work.*`, `work.review.*`
 - [`work-review-queue`](work/work-review/REFERENCE.md#config) — shares `work-review`'s config
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
+- [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
 
 `tituskirch-skills-config` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 

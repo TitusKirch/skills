@@ -1255,3 +1255,67 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
     );
   });
 });
+
+describe('trust — the root trust policy, which can only tighten', () => {
+  test('refine takes the authority rule or always-manual, authority by default', () => {
+    accepts(
+      { trust: { refine: 'authority' } },
+      'the authority rule as written'
+    );
+    accepts({ trust: { refine: 'manual' } }, 'always manual');
+    accepts({ trust: {} }, 'nothing set is the default');
+    const property = (
+      schema as {
+        properties: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).properties.trust;
+    assert.equal(property?.properties?.refine?.default, 'authority');
+  });
+
+  test('no value lets an author below the authority rule through', () => {
+    rejects({ trust: { refine: 'everyone' } }, 'a value looser than the rule');
+    rejects({ trust: { refine: 'write' } }, 'a permission name, not a policy');
+    rejects({ trust: { triage: 'everyone' } }, 'triage is never gated');
+    rejects({ trust: 'manual' }, 'a bare string is not the policy');
+  });
+
+  test('a profile cannot carry it, so no runner can loosen it', () => {
+    rejects(
+      { profiles: { unattended: { trust: { refine: 'authority' } } } },
+      'trust inside a profile'
+    );
+  });
+});
+
+describe('triageInbox — posting is opt-in', () => {
+  test('comment is a boolean that defaults to false, cap a positive integer', () => {
+    accepts({ triageInbox: { comment: true, cap: 5 } }, 'posting on');
+    accepts({ triageInbox: {} }, 'defaults: assess and report only');
+    accepts({ triageInbox: false }, 'the skill switched off');
+    const shape = (
+      schema as {
+        $defs: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).$defs.triageInboxShape;
+    assert.equal(shape?.properties?.comment?.default, false);
+  });
+
+  test('a value that is not the switch is refused', () => {
+    rejects({ triageInbox: { comment: 'yes' } }, 'a word is not the switch');
+    rejects({ triageInbox: { cap: 0 } }, 'a cap of zero');
+    rejects({ triageInbox: { labels: true } }, 'no label-writing key exists');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      { profiles: { unattended: { triageInbox: { comment: true } } } },
+      'profile triageInbox fragment'
+    );
+  });
+});

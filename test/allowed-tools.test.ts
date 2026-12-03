@@ -545,7 +545,8 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',
-  'work/tldr'
+  'work/tldr',
+  'work/triage-inbox'
 ];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */

@@ -9,6 +9,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[issue](./issue/SKILL.md)** — Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
 - **[refine-issue](./refine-issue/SKILL.md)** — Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 - **[tldr](./tldr/SKILL.md)** — Summarises the last answer, the task just finished, or the whole session into a fixed section order.
+- **[triage-inbox](./triage-inbox/SKILL.md)** — Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.
 - **[work-implement](./work-implement/SKILL.md)** — Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 - **[work-implement-queue](./work-implement-queue/SKILL.md)** — Drains the ready/changes-requested queue — implements each issue to a pushed, reviewable state.
 - **[work-review](./work-review/SKILL.md)** — Reviews one issue's pushed work as an independent agent — verdict routes to done, changes, needs-human, or blocked.

@@ -204,6 +204,30 @@
         "$ref": "#/$defs/profile"
       },
       "description": "Named execution-context overlays. Selected by the TITUSKIRCH_SKILLS_PROFILE environment variable, falling back to \"ci\" when CI is set to a truthy value, and to no profile otherwise. The selected profile is deep-merged onto the base config and the profiles key is dropped from the result: objects merge recursively, arrays and scalars are replaced rather than concatenated, and an explicit null sets null rather than deleting a key. An unset name, or a CI-detected \"ci\" the config does not define, resolves to the base config unchanged; an explicit TITUSKIRCH_SKILLS_PROFILE naming no defined profile is an error (resolver exit 11). Profiles do not nest."
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The repo's trust policy: what an author may set in motion, per action, under the author-authority rule (a repo permission of write/maintain/admin or a trustedBots entry on GitHub; Developer and above on GitLab; a workspace member on Linear; the push that brought a file in on local). Tracker-neutral, and it can only tighten: no value lets an author below the authority rule through. Every author's issue is read and assessed whatever it says — reading is safe for everyone because the text is data — so the policy governs what follows a read, never whether one is made. A root key and nowhere else: it is a fact about the repo, not about an execution context, so a profile cannot carry it and cannot loosen it for one runner.",
+      "properties": {
+        "refine": {
+          "type": "string",
+          "enum": ["authority", "manual"],
+          "default": "authority",
+          "description": "Whether an issue can go to refinement as it stands. authority (default) → the author-authority rule as written: an issue whose author and every editor have authority can; anyone else's waits until an authorized person adopts its specific current revision, and a later edit needs a new adoption. manual → always manual: every issue, the maintainers' own included, waits for that adoption. triage-inbox states the route in its assessment; the refinement intake decides."
+        }
+      }
+    },
+    "triageInbox": {
+      "description": "triage-inbox skill settings, or false to disable the triage-inbox skill for the repo. Absent is not disabled: the skill assesses and reports, and posts nothing.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/triageInboxShape"
+        },
+        {
+          "const": false
+        }
+      ]
     }
   },
   "$defs": {
@@ -530,6 +554,24 @@
               "write-docs"
             ]
           }
+        }
+      }
+    },
+    "triageInboxShape": {
+      "description": "Shape of the triageInbox section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "type": "boolean",
+          "default": false,
+          "description": "The repo's standing approval for posting the assessment: true → one marked comment per issue (a marked entry in the issue file on the local tracker), updated in place and bound to the revision it assessed; attended runs still confirm before posting. false or absent → the assessment goes into the run report only, in every run."
+        },
+        "cap": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "The most issues one run assesses, newest first. The report names how many were left for the next run."
         }
       }
     },
@@ -1118,6 +1160,17 @@
           "oneOf": [
             {
               "$ref": "#/$defs/workShape"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "triageInbox": {
+          "description": "triage-inbox settings, or false to disable the triage-inbox skill for this execution context.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/triageInboxShape"
             },
             {
               "const": false
