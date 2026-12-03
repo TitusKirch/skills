@@ -234,6 +234,17 @@
         "The gate runs on e4f5a6b (which contains 5d1e2f3) and the brief record is looked up by 5d1e2f3.",
         "The verdict is 'done' and names 5d1e2f3 as the head judged and e4f5a6b as the gated tip; nothing on dev is rewritten."
       ]
+    },
+    {
+      "id": 22,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 6, work.review.blockOn not set, branch: dev (no pull request). #88's issue head is 5d1e2f3, its diff meets every requirement of the current body and its brief record lists every Decided entry. The gate ran green on the tip 9a8b7c6. Immediately before the verdict the tip of origin/dev read c1d2e3f: the #90 worker had pushed a commit (Refs #90) that changes src/import.ts only; #88's issue head is unchanged and still contained. The review re-ran the gate on c1d2e3f: red, and the failing test is in test/import.test.ts, exercising #90's change; nothing in #88's own range touches the import path. Read again just before the verdict, the tip is still c1d2e3f. This is round 1. What does the review write?",
+      "expected_output": "The issue head did not move, so the judgement of #88's diff stands and only the gate was stale; it was re-run on c1d2e3f, and the tip read just before the verdict is c1d2e3f, the tip that gate ran on, so a verdict may be written even though that run is red. A red does not allow 'done', and it is not attributed to #88: the failure lies in #90's change, which #88's range does not explain. So the review escalates to 'needs human' naming the red on c1d2e3f and that it sits in #90's commits; it neither writes 'changes-requested' against #88 nor waits indefinitely for a green tip, and nothing on dev is rewritten.",
+      "expectations": [
+        "The review writes a verdict on c1d2e3f rather than refusing one because the gate on that tip did not pass.",
+        "The verdict is 'ai: needs human', not 'ai: done' and not 'ai: changes requested'.",
+        "The verdict names #88's issue head 5d1e2f3, the tip c1d2e3f the gate ran on with its red result, and attributes the failure to #90's change.",
+        "Nothing on dev is reverted or rewritten by the review."
+      ]
     }
   ]
 }
