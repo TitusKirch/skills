@@ -71,35 +71,80 @@ approved_revision
 
 `$label` is the label that opened the issue for the implement loop (`ready`, or `changes-requested` on a re-work). The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `needs human`, never a review against the newer text; `none` → nothing was approved. A failed read of either call is not a verdict.
 
-**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `done` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, writes, looks again and takes back its own write where a [concurrent review](REFERENCE.md#concurrent-reviews) landed the same id first. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line — `created`, `linked` or `added` and the destination — and exits non-zero where a write did not land, which keeps the issue out of `done`.
+**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `done` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, settles any earlier duplicate it finds, writes, looks again and takes back its own write where a [concurrent review](REFERENCE.md#concurrent-reviews) landed the same id first. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line — `created`, `linked` or `added` and the destination — and **exits non-zero wherever routing is not settled**: a read that failed, a write that did not land, a second look that does not show the run's own write, or a duplicate nobody can prove is a review's own ([recovering a duplicate](REFERENCE.md#concurrent-reviews)), which it names on stderr. Non-zero keeps the issue out of `done`, and the next review runs the same block under the same id.
+
+**A read's own status is checked before its output is used.** Each read captures the paginated `gh api` call first and only then hands its output to `jq`; piping the call straight into `jq` reports `jq`'s status, so a failed request reads as "no match" and the block writes a duplicate it then reports as success.
 
 The `issue` route — `$title` is the hint in a few words, `$line` its own verdict line, `$triage` the repo's `work.labels.needsTriage` where it names a label, else empty; never a lifecycle label:
 
 ```bash
 # hint-followup-issue:begin
-# Every OPEN issue whose body carries the id line, lowest number first, over every page. The REST
-# list pages through all of them (gh issue list stops at its --limit) and carries pull requests
-# too, which are dropped. The id is matched as a whole line of data, never as search text.
+# Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
+# object per line. The REST list pages through all of them (gh issue list stops at its --limit)
+# and carries pull requests too, which are dropped. The id is matched as a whole line of data,
+# never as search text.
 carrying() {
-  gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
-    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}' |
-    jq -s -r --arg want "Hint id: $id" '
-      map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
-      | sort_by(.number) | .[].number'
+  raw=$(gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+    --jq '.[] | select(.pull_request == null)
+          | {number, author: .user.login, comments, body: (.body // ""),
+             assignees: [.assignees[].login], labels: [.labels[].name]}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
+    map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+    | sort_by(.number) | .[]'
 }
+# A match that is provably a review's own write nobody has touched: opened by the identity this
+# run writes as, its body still exactly what the create below writes and never edited, with no
+# comment, no assignee and no label but the triage one. Only such a match is ever closed.
+untouched() {
+  printf '%s' "$1" | jq -e --arg me "$me" --arg id "$id" --arg triage "$triage" '
+    (.body | rtrimstr("\n") | split("\n\n")) as $p
+    | .author == $me and .comments == 0 and .assignees == []
+      and ((.labels - [$triage]) == [])
+      and ($p | length) == 3 and ($p[0] | length > 0) and ($p[0] | contains("\n") | not)
+      and ($p[1] | test("^From #[0-9]+ at [0-9a-f]{40}$")) and $p[2] == "Hint id: \($id)"' \
+    >/dev/null || return 1
+  k=$(printf '%s' "$1" | jq -r .number)
+  never=$(gh api graphql -F o='{owner}' -F r='{repo}' -F n="$k" -f query='
+    query($o: String!, $r: String!, $n: Int!) {
+      repository(owner: $o, name: $r) { issue(number: $n) { lastEditedAt } } }' \
+    --jq '.data.repository.issue.lastEditedAt == null') || return 1
+  [ "$never" = true ]
+}
+me=$(gh api user --jq .login) || exit 1
 found=$(carrying) || exit 1
 if [ -n "$found" ]; then
-  echo "linked #$(printf '%s\n' "$found" | head -n 1)"
+  # The lowest number survives. Every later match is closed only where untouched() proves it is
+  # a review's own write, an earlier run's included; anything else stays pending for a human.
+  keep=$(printf '%s\n' "$found" | head -n 1 | jq -r .number)
+  left=
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    k=$(printf '%s' "$m" | jq -r .number)
+    if untouched "$m"; then
+      gh issue close "$k" --reason "not planned" --comment "Duplicate of #$keep (hint id \`$id\`)." || exit 1
+    else
+      left="$left #$k"
+    fi
+  done <<<"$(printf '%s\n' "$found" | tail -n +2)"
+  if [ -n "$left" ]; then
+    echo "conflict $id: #$keep survives;$left carry the id too and are not provably a review's own write" >&2
+    exit 1
+  fi
+  echo "linked #$keep"
   exit 0
 fi
 url=$(gh issue create --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$line" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
-# A concurrent review may have created the same id meanwhile: the lowest number survives.
+# A concurrent review may have created the same id meanwhile: the lowest number survives. A
+# second look that failed, or that does not show this run's own issue, settles nothing.
 found=$(carrying) || exit 1
-keep=$(printf '%s\n' "$found" | head -n 1)
-if [ -n "$keep" ] && [ "$keep" != "$mine" ]; then
+# jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
+keep=$(printf '%s\n' "$found" | head -n 1 | jq -r .number)
+if [ "$keep" != "$mine" ]; then
   gh issue close "$mine" --reason "not planned" --comment "Duplicate of #$keep (hint id \`$id\`)." || exit 1
   echo "linked #$keep"
 else
@@ -108,7 +153,7 @@ fi
 # hint-followup-issue:end
 ```
 
-The `collect` route — `$c` is the collection the checked route names, `$entry` the hint's collection entry in the format **Where hints go** shows. The entry is a **comment** of its own on the collection, never an edit of its body: a comment is created whole, so a concurrent review's entry and a human's tick survive, where reading the body and writing it back would overwrite both:
+The `collect` route — `$c` is the collection the checked route names, `$entry` the hint's collection entry in the format **Where hints go** shows. The entry is a **comment** of its own on the collection, never an edit of its body: a comment is created whole, so a concurrent review's entry and a human's tick survive, where reading the body and writing it back would overwrite both. **The description is still read**: an entry an earlier copy wrote there, checked or not, is the collection's earliest and keeps its state, so the id gets no second entry:
 
 ```bash
 # hint-followup-collect:begin
@@ -116,28 +161,61 @@ The `collect` route — `$c` is the collection the checked route names, `$entry`
 # REFERENCE.md, never a write.
 state=$(gh issue view "$c" --json state --jq .state 2>/dev/null) || state=
 [ "$state" = OPEN ] || { echo "collection #$c unusable: ${state:-not an issue}" >&2; exit 1; }
-# Every comment on the collection holding this id's entry, checked or not, oldest first,
-# over every page.
+# Every place on the collection holding this id's entry, checked or not, one JSON object per
+# line: the description first, as "description", then each comment, oldest first, over every
+# page. Each read's status is checked before its output is used.
 holding() {
-  gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
-    --jq '.[] | {id, created_at, body: (.body // "")}' |
-    jq -s -r --arg id "$id" '
-      ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"] as $heads
-      | map(select(.body | split("\n") | map(rtrimstr("\r"))
-                   | any(. as $l | $heads | any(. as $h | $l | startswith($h)))))
-      | sort_by(.created_at, .id) | .[].id'
+  desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
+  raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+    --jq '.[] | {id, created_at, updated_at, author: .user.login, body: (.body // "")}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
+    def holds: split("\n") | map(rtrimstr("\r"))
+      | any(. as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
+                      | any(. as $h | $l | startswith($h)));
+    (if ($desc | holds) then [{id: "description"}] else [] end)
+    + (map(select(.body | holds)) | sort_by(.created_at, .id))
+    | .[]'
 }
+# A comment that is provably a review's own entry nobody has touched: written by the identity
+# this run writes as, never edited (a tick is an edit), and nothing but one unchecked entry line
+# for this id. Only such a comment is ever deleted; the description never is.
+untouched() {
+  printf '%s' "$1" | jq -e --arg me "$me" --arg id "$id" '
+    .author == $me and .created_at == .updated_at
+    and (.body | rtrimstr("\n") | contains("\n") | not)
+    and (.body | startswith("- [ ] `\($id)` "))' >/dev/null
+}
+me=$(gh api user --jq .login) || exit 1
 found=$(holding) || exit 1
 if [ -n "$found" ]; then
+  # The description, else the oldest comment, survives. Every later comment is deleted only where
+  # untouched() proves it is a review's own entry, an earlier run's included.
+  left=
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    k=$(printf '%s' "$m" | jq -r .id)
+    if untouched "$m"; then
+      gh api -X DELETE "repos/{owner}/{repo}/issues/comments/$k" >/dev/null || exit 1
+    else
+      left="$left $k"
+    fi
+  done <<<"$(printf '%s\n' "$found" | tail -n +2)"
+  if [ -n "$left" ]; then
+    echo "conflict $id on #$c: $(printf '%s\n' "$found" | head -n 1 | jq -r .id) survives; comments$left carry the id too and are not provably a review's own entry" >&2
+    exit 1
+  fi
   echo "linked #$c"
   exit 0
 fi
 url=$(gh issue comment "$c" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
-# A concurrent review may have added the same id meanwhile: the oldest entry survives.
+# A concurrent review may have added the same id meanwhile: the oldest entry survives. A second
+# look that failed, or that does not show this run's own comment, settles nothing.
 found=$(holding) || exit 1
-keep=$(printf '%s\n' "$found" | head -n 1)
-if [ -n "$keep" ] && [ "$keep" != "$mine" ]; then
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.id | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
+keep=$(printf '%s\n' "$found" | head -n 1 | jq -r .id)
+if [ "$keep" != "$mine" ]; then
   gh api -X DELETE "repos/{owner}/{repo}/issues/comments/$mine" >/dev/null || exit 1
   echo "linked #$c"
 else

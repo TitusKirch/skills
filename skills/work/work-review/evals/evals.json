@@ -322,6 +322,39 @@
         "The retry reuses api/missing-timeout and links #182 rather than creating a duplicate.",
         "The collection entry is a comment of its own, not an edit of the collection's body."
       ]
+    },
+    {
+      "id": 30,
+      "prompt": "Review issue #190 — decide from these recorded facts. attended: false, branch: dev. The committed config matches the resolved one: work.review.hints.followUp.hardening: \"issue\". The gate is green, the verdict settles on done with one hardening hint left, id `queue/unbounded-retry`. The run executes the GitHub `hint-followup-issue` block: its first paginated read of the open issues fails with HTTP 502 while jq on the empty output would have printed nothing. What does the run write?",
+      "expected_output": "A failed read is not an empty one: the block checks the paginated gh api call's own status before using its output, so the failed read stops the block before any creation and it exits non-zero. No follow-up issue is created. Routing did not land, so no verdict comment and no done label are written; the issue goes back to reviewRequested and the report names the read that failed. The next review runs the same block under the same id.",
+      "expectations": [
+        "No follow-up issue is created after the failed read.",
+        "No verdict comment and no done label are written.",
+        "The issue is left in reviewRequested and the report names the failed read.",
+        "The retry reuses the hint id queue/unbounded-retry."
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "Review issue #200 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.hardening: \"issue\". The verdict settles on done with one hardening hint, id `auth/token-in-log`. The first look finds two open issues carrying `Hint id: auth/token-in-log`: #210 and #214. Both were opened by the identity the review runs as; #214's body is still exactly the recipe's three paragraphs, never edited, with no comment, no assignee and only the needs-triage label — a review that created it stopped before its second look. #210 has a comment from a maintainer. What does the review do, and what if #214 had a maintainer's comment instead?",
+      "expected_output": "The earliest match, #210, survives whatever is on it. #214 is a later match that is provably a review's own untouched write, so the review closes it as a duplicate of #210 — whichever run made it — and links #210 in the verdict; then the verdict comment and, last, the done label. Had #214 carried a maintainer's comment, it would not be provably a review's own write: nothing is closed, routing stays pending, no verdict and no done label are written, the issue goes back to reviewRequested, and the report names the hint id, #210 as survivor and #214 as the match left for a human to merge.",
+      "expectations": [
+        "#210, the lowest number, survives and is linked.",
+        "The untouched #214 is closed as a duplicate of #210 even though this run did not create it.",
+        "With a maintainer comment on #214 nothing is closed and routing stays pending without a verdict.",
+        "The pending report names the hint id, the survivor and the match left."
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "Review issue #220 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints.followUp.style: {\"collect\": 95}. Collection #95 is open; its description, written before entries became comments, holds the line ``- [x] `docs/terse-errors` — style · low — … · from #120 at 9b1c…``, and none of its comments mention that id. The verdict settles on done with one style hint left whose id is `docs/terse-errors`. What does the review write to #95?",
+      "expected_output": "The collect route reads the collection's description as well as every comment. The description already holds an entry for docs/terse-errors, checked, so that entry is the id's: no new comment is added, the description is neither rewritten nor unticked, and the verdict links #95 and says the hint is back after its entry was checked, a human's signal that the earlier fix did not hold. Then the verdict comment and, last, the done label.",
+      "expectations": [
+        "No new comment is added to #95.",
+        "The checked description entry is left as it is.",
+        "The verdict says the hint recurred after its entry was checked.",
+        "The done label is the last write."
+      ]
     }
   ]
 }
