@@ -18,6 +18,11 @@
 // read its notes through a call that stops at 20, so an edit past the twentieth note was not
 // seen. And a GitHub page read that failed with no output lost its status in the pipe to jq,
 // and the walk took the empty output for the last page.
+//
+// The fourth version matched GitLab's edit notes by the Markdown prefixes its documentation
+// quotes. The API returns a retitle as HTML with a leading <p>, and a checklist toggle as a
+// task-status note in place of "changed the description", so a retitle or a toggle and its
+// reversal read as an issue nobody edited, and their authors were never checked.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -792,6 +797,124 @@ describe('the GitLab anchor and notes are read over every page', () => {
     ]) {
       assert.equal(run(glab, 'notes_anchor 5').stdout.trim(), 'unknown', glab);
       assert.notEqual(run(glab, 'issue_notes 5').status, 0, glab);
+      assert.equal(run(glab, 'notes_editors 5').stdout.trim(), 'unknown', glab);
     }
+  });
+});
+
+describe('the GitLab anchor and editors read the notes in the forms the API returns', () => {
+  // The bodies GitLab stores and the REST API returns: a retitle is HTML with a leading <p>
+  // and the titles in idiff spans (SystemNotes::IssuablesService#change_title), a checklist
+  // toggle is a task-status note, not "changed the description" (#change_task_status).
+  const idiff = (from: string, to: string) =>
+    `<p>changed title from <code class="idiff">${from}</code> to <code class="idiff">${to}</code></p>`;
+  const note = (id: number, body: string, at: string, author = 7) => ({
+    id,
+    body,
+    system: true,
+    created_at: at,
+    author: { id: author, username: `user${author}` }
+  });
+  const NOTES = [
+    note(1, 'added ~1 label', '2026-12-01T00:00:00Z', 9),
+    note(
+      2,
+      idiff(
+        'Fix <span class="idiff left right deletion">A</span>',
+        'Fix <span class="idiff left right addition">B</span>'
+      ),
+      '2026-12-02T00:00:00Z',
+      7
+    ),
+    note(3, idiff('Fix B', 'Fix A'), '2026-12-02T01:00:00Z', 7),
+    note(
+      4,
+      'marked the checklist item **ship it** as completed',
+      '2026-12-02T02:00:00Z',
+      8
+    ),
+    note(
+      5,
+      'marked the checklist item **ship it** as incomplete',
+      '2026-12-02T03:00:00Z',
+      8
+    ),
+    note(
+      6,
+      'marked the task table item **row** as completed',
+      '2026-12-02T04:00:00Z',
+      10
+    ),
+    note(7, 'mentioned in issue #4', '2026-12-02T05:00:00Z', 11)
+  ];
+  const run = (notes: unknown[], script: string) => {
+    const r = repo();
+    writeFileSync(join(r.dir, 'notes.json'), JSON.stringify(notes));
+    return r.run(
+      [
+        recipe('trackers/gitlab.md', 'gitlab-notes'),
+        `glab() { cat notes.json; }`
+      ],
+      script
+    );
+  };
+
+  it('counts an HTML retitle and its reversal, and a checklist toggle and its reversal', () => {
+    const out = run(NOTES, 'notes_anchor 5');
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(
+      out.stdout.trim(),
+      'title:2@2026-12-02T01:00:00Z;body:3@2026-12-02T04:00:00Z'
+    );
+  });
+
+  it('gives a retitle undone, or a checkbox toggled back, a revision of its own', () => {
+    const untouched = run([NOTES[0]], 'notes_anchor 5').stdout.trim();
+    assert.equal(untouched, 'title:0@none;body:0@none');
+    for (const pair of [NOTES.slice(1, 3), NOTES.slice(3, 5)]) {
+      assert.notEqual(
+        run([NOTES[0], ...pair], 'notes_anchor 5').stdout.trim(),
+        untouched
+      );
+    }
+  });
+
+  it('still reads the Markdown forms older GitLab versions wrote', () => {
+    const out = run(
+      [
+        note(1, 'changed title from **A** to **B**', '2026-12-02T00:00:00Z'),
+        note(2, 'changed the description', '2026-12-02T01:00:00Z'),
+        note(
+          3,
+          'marked the task **ship it** as completed',
+          '2026-12-02T02:00:00Z'
+        )
+      ],
+      'notes_anchor 5'
+    );
+    assert.equal(
+      out.stdout.trim(),
+      'title:1@2026-12-02T00:00:00Z;body:2@2026-12-02T02:00:00Z'
+    );
+  });
+
+  it('names everyone who changed the title, the description or a checklist item', () => {
+    const out = run(
+      [
+        ...NOTES,
+        note(8, 'changed the description', '2026-12-02T06:00:00Z', 12)
+      ],
+      'notes_editors 5'
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(
+      JSON.parse(out.stdout).map((u: { id: number }) => u.id),
+      [7, 8, 10, 12]
+    );
+  });
+
+  it('names no editor where only label and mention notes were written', () => {
+    const out = run([NOTES[0], NOTES[6]], 'notes_editors 5');
+    assert.deepEqual(JSON.parse(out.stdout), []);
   });
 });
