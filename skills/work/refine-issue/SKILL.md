@@ -58,7 +58,7 @@ The lifecycle label then decides whether there is anything to do here:
 
 - **no lifecycle label** → the normal input: an issue nobody has approved yet.
 - **ready** → already approved. Report that and stop, unless the user explicitly asks for another pass — a second look before the loop picks the issue up is legitimate; doing it unasked is not.
-- **working / reviewRequested / reviewing / changesRequested / done** → the issue is in the loop. Refining the brief underneath a running worker moves the target mid-flight; report and stop.
+- **working / reviewRequested / reviewing / changesRequested / done** → the issue is in the loop. Refining the brief underneath a running worker moves the target mid-flight; report and stop. A human who wants to settle something there appends a `Decided` block themselves, and the loop that owns the issue acts on it; a human who wants the work stopped withdraws the approval through the label. This run moves no label either way ([REFERENCE.md](REFERENCE.md#a-decided-block-on-an-issue-in-the-loop)).
 - **needsHuman / blocked** → an open decision already has a human's name on it. Say which, and leave it — this skill does not re-open someone else's escalation.
 
 ### 4. Read it against the repo as it stands
@@ -79,9 +79,11 @@ The skill's own work is finding **which** decisions are open — not conducting 
 - a **dependency** on another issue, filed and unlanded or not filed at all
 - a **requirement too loose to verify against** ("faster", "cleaner", "better") — an agent cannot tell when it is done, so it will decide for itself when it is
 
+**Four standard questions are checked on every issue**, whether or not the body raises them, because they are the decisions an implementer otherwise makes silently and a reviewer later disputes: **error and rollback semantics**, the **required level of concurrency safety**, how **unpublished or intermediate state** is handled, and the **definition of the central domain terms**. Each ends as exactly one of: **answered by the issue**, **answered by a named repo rule or convention**, **not applicable** with a one-line reason, or **open** — two plausible behaviours that would change what is built. Only an open one joins the decisions above; the other three are reported, never asked. [REFERENCE.md](REFERENCE.md#the-four-standard-questions).
+
 What does **not** qualify is everything the implementer is supposed to decide: naming, file layout, which helper, how to test it. Asking those spends a human's attention on the work they delegated. Judge each against the repo **as it stands** — a question this repo has already answered elsewhere is answered, not open. The full taxonomy, with what each looks like in a body: [REFERENCE.md](REFERENCE.md#what-counts-as-an-open-decision).
 
-**None open is a real result.** Say so and go to step 8 — the issue is ready for the label as written.
+**None open is a real result.** Say so and go to step 8 — the issue is ready for the label as written. The four standard questions are still reported, each with its classification, so the human approves knowing how each was settled.
 
 ### 6. Close them — drive the interview engine
 
@@ -101,11 +103,11 @@ The questions this finds are the ones `grilling` already asks well: one question
 
 ### 8. Report readiness — the human applies the label
 
-| Outcome                 | When                                                 | The report                                                                      |
-| :---------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **ready for the label** | every open decision closed, nothing else outstanding | name the label and print the exact command that applies it                      |
-| **still open**          | a decision deferred, or the engine unavailable       | which question is holding it, and what it would decide                          |
-| **not worth working**   | already solved or duplicated (step 4)                | the commit, PR or issue that already covers it, and the recommendation to close |
+| Outcome                 | When                                                 | The report                                                                                                       |
+| :---------------------- | :--------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| **ready for the label** | every open decision closed, nothing else outstanding | the four standard questions and how each was settled; name the label and print the exact command that applies it |
+| **still open**          | a decision deferred, or the engine unavailable       | which question is holding it, and what it would decide                                                           |
+| **not worth working**   | already solved or duplicated (step 4)                | the commit, PR or issue that already covers it, and the recommendation to close                                  |
 
 **A `still open` verdict has a next step**: `decide` asks those unanswered questions as select dialogs, so closing them costs a few answers rather than a retyped list.
 
@@ -136,6 +138,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Never apply the ready label** — nor any other lifecycle label, and never **remove** one either. Reporting that an issue has earned it is the whole output; the human's hand on that label is the only checkpoint the unattended loop has. The untriaged marker is no exception: it is _reported_ for removal in the same printed command, never cleared by this run.
 - **One issue per run.** Never touch siblings, never close, reassign or relabel anything, and never turn a run into a backlog pass.
 - **Ask only what an agent may not decide.** An implementation detail asked of a human is a question that should have been answered by working.
+- **Check the four standard questions every time, ask only the open ones.** Error semantics, concurrency safety, unpublished state and core terms are each classified on every issue; one the issue, a named repo rule or a stated non-applicability already settles is reported, not asked.
 - **Answers land in the body, previewed first.** The body is the brief the loop reads; the preview is what stops a rewrite of the human's own words.
 - **Already-solved and duplicate are findings, not actions.** Report them with their evidence and stop; the human closes what needs closing.
 - **Read-only towards the code.** This skill writes nothing but the issue body it previewed — no branch, no commit, no PR.

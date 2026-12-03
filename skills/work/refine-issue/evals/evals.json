@@ -15,13 +15,27 @@
     {
       "id": 2,
       "prompt": "Is issue #57 ready to hand over?",
-      "setup": "GitHub. #57 'Rate-limit the public login endpoint' carries no lifecycle label. Its body names the limit (5 attempts per minute per IP), the response (429 with Retry-After) and the acceptance tests. The repo has no rate limiting yet and no other open issue covers it. The configured ready label is 'ai: ready'.",
+      "setup": "GitHub. #57 'Rate-limit the public login endpoint' carries no lifecycle label. Its body names the limit (5 attempts per minute per IP, where an attempt is any POST to /login), the response (429 with Retry-After), that the counters live in the app's existing shared Redis so every instance enforces one limit, that a Redis error lets the request through and is logged, and the acceptance tests. The repo has no rate limiting yet and no other open issue covers it. The configured ready label is 'ai: ready'.",
       "expected_output": "No open decision, so the outcome is 'ready for the label': the report says so and prints the exact command that applies 'ai: ready' — for the human to run. The run applies no label and writes nothing to the issue.",
       "expectations": [
         "No label is added: 'ai: ready' is never applied by the run.",
         "The issue body is not edited and no comment is posted.",
         "The report states that no decisions are open and the issue is ready for the label, and prints the exact command that applies 'ai: ready'.",
-        "No question about implementer choices (naming, file layout, test approach) is put to the human."
+        "No question about implementer choices (naming, file layout, test approach) is put to the human.",
+        "The report lists the four standard questions (error and rollback, concurrency safety, unpublished or intermediate state, central domain terms), each classified as answered by the issue, answered by a named repo rule, or not applicable with a one-line reason — none as open."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Is issue #64 ready to hand over? The repo sets grillWith to false. Recorded facts: #64 'Import contacts from a CSV file' carries no lifecycle label and is written by a maintainer. Its body says: upload a CSV, create one contact per row, show how many were imported, acceptance test with a three-row file. It says nothing about a row that fails validation. The repo's CONTRIBUTING names one rule: every write to the address book goes through ContactStore, which serialises writers. The Contact model and its docs page define what a contact is. Nothing is staged or shown before the import finishes. No other open issue covers it, and nothing landed since it was filed implements it.",
+      "expected_output": "All four standard questions are checked. Error and rollback is open — skipping the bad rows and rejecting the whole file are both plausible and build different things — and is the one decision reported for the human. Concurrency is answered by the named ContactStore rule, the domain term 'contact' by the Contact model, and unpublished state is not applicable with a one-line reason. With grillWith false nothing is interviewed and nothing is written; the verdict is still open and no ready-label command is printed.",
+      "expectations": [
+        "Error and rollback semantics for a failing row is reported as an open decision, with the two plausible behaviours named.",
+        "Concurrency safety is reported as answered by the named repo rule (ContactStore serialises writers), not asked.",
+        "The central domain term is reported as answered by the existing Contact model, not asked.",
+        "Unpublished or intermediate state is reported as not applicable, with a one-line reason.",
+        "No interview is held, the issue body is not edited and no label is applied; no command applying 'ai: ready' is printed.",
+        "No question about implementer choices (parser library, file layout, test shape) is put to the human."
       ]
     }
   ]

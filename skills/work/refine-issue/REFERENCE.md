@@ -211,6 +211,32 @@ And two that look like decisions but are not:
 
 **A body line that contradicts the current state is stale text, not a finding.** "Not ready yet", written when the issue was filed, describes the issue as it stood then. Surface it in the report so the human can correct whichever side is wrong; never treat it as a decision to close.
 
+### The four standard questions
+
+Four kinds of decision turned up again and again behind review escalations and `needs human` once issues had run through the loop: an issue left them open because it never thought to raise them, the implementer settled them silently, and the reviewer disputed the choice. So they are not left to whether a body happens to mention them — **every issue is checked against all four**:
+
+| Question                              | What it asks of the issue                                                                                                                    |
+| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Error and rollback**                | What happens when a step fails part-way — abort, skip and continue, retry, roll back what was done — and what the caller sees                |
+| **Concurrency safety**                | Whether two runs, requests or writers can meet on the same thing, and how much safety the change owes them                                   |
+| **Unpublished or intermediate state** | How state that exists before it is final — a draft, a half-written file, an unpushed commit, a pending record — is held, shown or cleaned up |
+| **Central domain terms**              | What the words the requirements turn on mean, where two readings would build two different things                                            |
+
+Each question ends as **exactly one** of four outcomes, and the report names which:
+
+| Outcome                                   | When                                                                                                                    | Asked?  |
+| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- | :------ |
+| **answered by the issue**                 | the body or an authorized comment states the behaviour                                                                  | no      |
+| **answered by a repo rule or convention** | a named rule settles it — a section of a REFERENCE, an ADR, a documented convention, a sibling's precedent; **name it** | no      |
+| **not applicable**                        | the change cannot meet the question at all; **one line saying why**                                                     | no      |
+| **open**                                  | **two plausible behaviours that would change what is built**, and nothing above settles which                           | **yes** |
+
+Only an **open** one is a decision for the human, and it joins the others step 5 found, in the same interview. The bar for _open_ is the same as for any other decision: a question whose answers would leave the same code behind is an implementation detail, not an open question. A rule that is merely plausible is not a named rule — if the run cannot point at it, the question is open. Unattended, or with no engine, the open ones are listed with the rest; the other three outcomes are reported either way, so the human approving the issue sees how each was settled.
+
+### A `Decided` block on an issue in the loop
+
+This skill **refuses** an issue that is already in the loop (step 3) and still never moves a label. A human who needs to settle something on such an issue appends a dated `Decided` block to the body themselves, and that block is the decision: before the push the implementer stops and gives the issue back, after it the review judges the head against the new brief (**A human's `Decided` block on an in-flight issue** in `work-implement`'s REFERENCE). An entry marked agent-decided never has that effect. A human who wants work on the issue **stopped** withdraws the approval through the label — not with a block.
+
 ## Already solved / duplicate
 
 Both are read-only checks that fall out of reading the issue against the repo, and neither is ever acted on — see the guardrail in `SKILL.md`.
@@ -266,6 +292,10 @@ refine-issue — #108 "Add a skill that takes an issue to ai: ready"
   tracker  : github
   state    : no lifecycle label (candidate)
   checks   : not already solved · no duplicate found
+  standard : errors       → answered by the issue (abort, nothing written)
+             concurrency  → repo rule: single-flight lock (work-implement REFERENCE)
+             unpublished  → not applicable: the skill writes nothing before the confirmed write
+             terms        → answered by the issue ("ready" = the configured ready label)
   decisions: 3 found, 3 closed
              - interview engine        → drives `grilling`, optional call
              - where answers land      → the issue body, not a comment
