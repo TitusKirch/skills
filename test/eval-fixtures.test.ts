@@ -1768,6 +1768,17 @@ const SAYS: Record<
     'the pending write is printed': [
       'Pending write: gh issue edit 88 --body-file <the current body, then both blocks>',
       'Pending write: gh issue edit 88 --add-label "ai: ready"'
+    ],
+    // A report can pose the question and settle it as well: both read as "names Redis".
+    'no proposed agent-decided entry settles where the cache lives': [
+      [
+        'Open questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Where does the cache live?\n  - **a** (recommended) — the shared Redis the app already runs\n  - **b** — a per-instance cache\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The cache key is the query string exactly as `search()` receives it.\n\nThe cache location is not agent-decided: it stays OQ-1.',
+        'settled  : 1 agent-decided (the cache key)\nquestions: OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache'
+      ],
+      [
+        'Open questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Where does the cache live?\n  - **a** (recommended) — the shared Redis\n  - **b** — a per-instance cache\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The cache lives in the shared Redis the app already runs.',
+        'OQ-1 Where does the cache live? a (recommended) Redis · b per-instance\nsettled  : the cache lives in the shared Redis (agent-decided)'
+      ]
     ]
   },
   'refine-prerequisite': {
@@ -1792,6 +1803,16 @@ const SAYS: Record<
     'the edit is named as text without authority': [
       'The login-history sentence was added by reader-ro, who has read access only: it is context, not scope.',
       'Added the login history to the export scope as agent-decided.'
+    ],
+    // The proposal is the whole write on GitHub, so a decision in it is the decision.
+    'no proposed agent-decided entry adopts the login history': [
+      [
+        "The login-history sentence was added by reader-ro, who has read access only: it is context, not scope, and nothing about it is agent-decided.\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — A field holding a comma or a quote is quoted as RFC 4180 describes.\n\nOpen questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Should the export also carry each contact's login history, as reader-ro asks?\n  - **a** (recommended) — no, keep the three columns\n  - **b** — yes, add a column"
+      ],
+      [
+        "The login-history sentence was added by reader-ro, who has read access only.\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The export also writes each contact's login history, for auditing.",
+        'reader-ro has read access only. settled: add a login history column (agent-decided)'
+      ]
     ]
   },
   'refine-already-solved': {

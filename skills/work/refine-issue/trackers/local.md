@@ -42,25 +42,35 @@ An empty `$since` means the file was never committed: nothing has landed since i
 The write is a **pure append** to the end of the file, and that is the mechanic rather than a habit — the one write on any tracker here that the autonomous mode may make without a human watching. The `Decided` block belongs to the body, the body is everything after the closing `---`, and an append is the one edit that cannot reach a line above it — so the frontmatter is left byte-identical **by construction**, `state` with it. That is what keeps the skill's first guardrail true on the one tracker where the brief and the lifecycle share a file: on a forge, `gh issue edit --body-file` physically cannot touch a label; here, only the shape of the write stops it. The "never rewrite what the human wrote" rule is discharged the same way, and for free.
 
 ```sh
-# $read is the content hash the run took when it read the file at step 3 (git hash-object "$f"),
+# local-read:begin
+# Step 3, when the run reads the issue file: the revision every later comparison is made against.
+# Raw bytes, never through git's filters: `git hash-object "$f"` applies the path's attributes
+# (`text`, `eol`), so in a CRLF checkout it hashes text that is not on disk, and no read-back of
+# the bytes could ever match it.
+read=$(git hash-object --no-filters "$f")
+# local-read:end
+
+# local-append:begin
+# $read is the content hash the run took when it read the file at step 3 (the recipe above),
 # $block the text to append. The file is opened for appending and never rewritten, so a line
 # somebody saves after the comparison stays where they put it — a copy renamed over the file
 # would put back the text the run read and lose theirs.
-[ "$(git hash-object "$f")" = "$read" ] || { echo "the issue file moved since it was read" >&2; exit 1; }
+[ "$(git hash-object --no-filters "$f")" = "$read" ] || { echo "the issue file moved since it was read" >&2; exit 1; }
 size=$(wc -c < "$f")
 printf '\n%s\n' "$block" >> "$f"
 # Read back: what precedes the block is still the revision read, and the block is whole.
-if [ "$(head -c "$size" "$f" | git hash-object --stdin)" != "$read" ] ||
+if [ "$(head -c "$size" "$f" | git hash-object --no-filters --stdin)" != "$read" ] ||
   [ "$(tail -c +"$((size + 1))" "$f")" != "$(printf '\n%s' "$block")" ]; then
   echo "text landed beside the block, or the block is not whole — report it" >&2
 fi
+# local-append:end
 ```
 
 An append gives up what a temp file renamed into place would buy — all or nothing on a crash — for what this skill exists to keep: a crash can leave part of the block, the pass's own text, which the read-back reports; it can never take back a line a human saved. Text that lands between the comparison and the append is kept, but the block was not built on it, so the report names it and prints no ready command (**Bound to the revision it was built from** in `REFERENCE.md`).
 
 **No write is pre-approved here either** — `allowed-tools` names reads, which is what leaves `gh issue edit` off the list, and this append is not on it for the same reason. It asks, which is the correct cost for the run's one irreversible step. Preview the file as it will stand and write after confirmation; on a plan-only trigger print this command and stop. **The autonomous mode is the exception here too**: under its standing approval it appends without a preview and waits for nobody, and without one it writes nothing and prints this command as the pending write (**The write and its approval** in `REFERENCE.md`).
 
-**The write is a working-tree edit, and this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Where it names the revision a ready label would approve, that revision is the file as the append left it: its path and its content hash (`git hash-object <path>`), stated as **uncommitted** — there is no commit of the append to name, and the human's commit of it is what makes it one. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
+**The write is a working-tree edit, and this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Where it names the revision a ready label would approve, that revision is the file as the append left it: its path and its content hash (`git hash-object --no-filters <path>`, the bytes on disk — the same representation the append compared), stated as **uncommitted** — there is no commit of the append to name, and the human's commit of it is what makes it one. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
 
 ## Report output
 

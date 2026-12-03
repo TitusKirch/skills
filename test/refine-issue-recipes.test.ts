@@ -1,0 +1,254 @@
+// The recipes `refine-issue`'s autonomous mode runs before and during its one write, run as
+// printed.
+//
+// The grant check read the calling worktree's `HEAD`, while a `local` append lands in the
+// main worktree's store: a linked worktree cut while the grant stood still granted it after
+// the revocation was committed and pushed on the tracker's branch. It also compared every
+// tracker's destination keys at once, so a changed forge host refused a `local` grant whose
+// store had not moved. And the `local` append hashed the file through git's filters at the
+// read and its raw bytes at the read-back: in a CRLF checkout a clean append reported that
+// the body had moved.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const skill = join(ROOT, 'skills/work/refine-issue');
+const recipe = (file: string, name: string) => {
+  const text = readFileSync(join(skill, file), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
+  return text.slice(from, to);
+};
+
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const run = (cwd: string, script: string, env: Record<string, string> = {}) =>
+  spawnSync('sh', ['-c', script], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      TITUSKIRCH_SKILLS_PROFILE: '',
+      CI: '',
+      ...env
+    }
+  });
+
+const git = (cwd: string, ...args: string[]) => {
+  const result = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+  });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout.trim();
+};
+
+/** A repository with an `origin`, cloned once, whose committed config grants the append. */
+function repo(config: Record<string, unknown>) {
+  const base = mkdtempSync(join(tmpdir(), 'refine-grant-'));
+  dirs.push(base);
+  const origin = join(base, 'origin.git');
+  const main = join(base, 'main');
+  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(base, 'clone', '-q', origin, main);
+  for (const [key, value] of [
+    ['user.name', 't'],
+    ['user.email', 't@example.invalid'],
+    ['commit.gpgsign', 'false']
+  ] as const)
+    git(main, 'config', key, value);
+  mkdirSync(join(main, '.agents/issues'), { recursive: true });
+  writeFileSync(
+    join(main, '.agents/issues/0001-a.md'),
+    '---\nnumber: 1\n---\n\nA.\n'
+  );
+  const write = (cwd: string, value: Record<string, unknown>) =>
+    writeFileSync(
+      join(cwd, '.tituskirch-skills.json'),
+      `${JSON.stringify(value, null, 2)}\n`
+    );
+  const commit = (cwd: string, message: string) => {
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-q', '-m', message);
+  };
+  write(main, config);
+  commit(main, 'chore: config');
+  git(main, 'push', '-q', '-u', 'origin', 'main');
+  const granted = (cwd: string) => {
+    const result = run(
+      cwd,
+      `skill='${skill}'\n${recipe('REFERENCE.md', 'refine-grant')}\necho "granted=$granted"`
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n').at(-1);
+  };
+  return { base, origin, main, write, commit, granted };
+}
+
+const local = {
+  issue: { tracker: 'local' },
+  work: { refine: { append: true } }
+};
+
+describe('the grant is read from the config that governs the destination', () => {
+  it('grants a committed, pushed key on the main working tree', () => {
+    const r = repo(local);
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('a linked worktree cut before the revocation does not keep the grant', () => {
+    const r = repo(local);
+    const linked = join(r.base, 'linked');
+    git(r.main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    assert.equal(r.granted(linked), 'granted=true');
+    // The revocation lands on the tracker's branch in the main tree, and is pushed.
+    r.write(r.main, { ...local, work: { refine: { append: false } } });
+    r.commit(r.main, 'chore: revoke the append');
+    git(r.main, 'push', '-q');
+    // The linked worktree's own HEAD still carries the grant, and is on origin.
+    assert.equal(r.granted(linked), 'granted=false');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('a revocation fetched from origin wins over a checkout that has not pulled it', () => {
+    const r = repo(local);
+    const other = join(r.base, 'other');
+    git(r.base, 'clone', '-q', r.origin, other);
+    git(other, 'config', 'user.name', 't');
+    git(other, 'config', 'user.email', 't@example.invalid');
+    r.write(other, { ...local, work: { refine: { append: false } } });
+    r.commit(other, 'chore: revoke the append');
+    git(other, 'push', '-q');
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('an unpushed revocation on the main tree leaves the append pending', () => {
+    const r = repo(local);
+    r.write(r.main, { ...local, work: { refine: { append: false } } });
+    r.commit(r.main, 'chore: revoke the append');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+});
+
+describe('only the keys that select the active tracker’s destination are compared', () => {
+  it('local: a changed forge host leaves the grant standing', () => {
+    const r = repo(local);
+    r.write(r.main, { ...local, forgeHost: 'git.example.invalid' });
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('local: a changed store refuses it', () => {
+    const r = repo(local);
+    r.write(r.main, {
+      ...local,
+      work: { ...local.work, local: { dir: 'elsewhere' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  const linear = {
+    issue: { tracker: 'linear', linear: { workspace: 'acme', team: 'ENG' } },
+    work: { refine: { append: true } }
+  };
+
+  it('linear: a changed forge host or store leaves the grant standing', () => {
+    const r = repo(linear);
+    r.write(r.main, {
+      ...linear,
+      forgeHost: 'git.example.invalid',
+      work: { ...linear.work, local: { dir: 'elsewhere' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('linear: another workspace or team refuses it', () => {
+    const r = repo(linear);
+    r.write(r.main, {
+      ...linear,
+      issue: { ...linear.issue, linear: { workspace: 'other', team: 'ENG' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+    r.write(r.main, {
+      ...linear,
+      issue: { ...linear.issue, linear: { workspace: 'acme', team: 'OPS' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+});
+
+describe('the local append compares raw bytes at the read and at the read-back', () => {
+  /** A checkout whose issue files are written with CRLF line endings. */
+  function crlf() {
+    const dir = mkdtempSync(join(tmpdir(), 'refine-append-'));
+    dirs.push(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@example.invalid');
+    git(dir, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, '.gitattributes'), '*.md text eol=crlf\n');
+    writeFileSync(
+      join(dir, '0001-a.md'),
+      '---\nnumber: 1\n---\n\nThe brief.\n'
+    );
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'docs: an issue');
+    rmSync(join(dir, '0001-a.md'));
+    git(dir, 'checkout', '--', '0001-a.md');
+    const file = join(dir, '0001-a.md');
+    assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the checkout is CRLF');
+    const read = run(
+      dir,
+      `f=0001-a.md\n${recipe('trackers/local.md', 'local-read')}\nprintf '%s' "$read"`
+    );
+    assert.equal(read.status, 0, read.stderr);
+    const append = () =>
+      run(
+        dir,
+        `f=0001-a.md\nread='${read.stdout}'\nblock='Decided (agent-decided):'\n${recipe('trackers/local.md', 'local-append')}`
+      );
+    return { file, append };
+  }
+
+  it('a clean append with no other writer reports nothing', () => {
+    const w = crlf();
+    const result = w.append();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.match(
+      readFileSync(w.file, 'utf8'),
+      /The brief\.\r\n\nDecided \(agent-decided\):\n$/
+    );
+  });
+
+  it('a file that moved since the read is still refused', () => {
+    const w = crlf();
+    appendFileSync(w.file, 'A maintainer’s line.\r\n');
+    const result = w.append();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /moved since it was read/);
+  });
+});

@@ -414,36 +414,58 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **The human's request explicitly authorizes appending to the named issue** — "refine #42 autonomously and append the result to it". A request to refine autonomously that does not mention the append is **not** such an approval.
 - **The committed `work.refine.append` key is `true`** — the repo's own standing approval for appending refinement blocks to the issues of its configured tracker. It is config, so it is reviewed like any other change to it, and a profile may grant it to the unattended runner alone.
 
-**"Committed" is checked, not assumed — and so are where it was committed and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed at `HEAD`**, under the same profile, and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
+**"Committed" is checked, not assumed — and so are where it was committed, which tree's commit governs the write and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed in the tree that governs the destination**, under the same profile, and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
 
-- **The commit is this repository's.** `HEAD` is on a branch of **`origin`** — the remote the forge-host ladder already reads as the repo's own — not merely of some remote: a fork, a colleague's remote or a scratch remote can carry a commit nobody with authority here reviewed.
-- **The key is `true` in that commit.**
-- **It names the destination this write goes to.** The keys that select the destination resolve to the same values in the committed config as in the working config the tracker recipe selected it from: the tracker (`work.tracker`, else `issue.tracker`), the forge host (`forgeHost`), the Linear workspace and team (`work.linear.*`, else `issue.linear.*`) and repo label (`work.labels.repo`), and the local store (`work.local.dir`, else `issue.local.dir`, else `.agents/issues`). A grant for one workspace, host or store covers no other. On Linear the committed config has to **name** the workspace: a grant naming none binds to no destination, since which server answers then depends on the machine.
+- **The governing tree is the destination's, not the caller's.** On `local` the append lands in the **main working tree's** store (`trackers/local.md`), so the grant is read from that tree's `HEAD` — never from a linked worktree the run happens to stand in, whose checkout can predate a revocation committed on the tracker's branch. On Linear the destination lives in no tree, and the tree the run is in governs.
+- **The commit is this repository's.** The governing `HEAD` is on a branch of **`origin`** — the remote the forge-host ladder already reads as the repo's own — not merely of some remote: a fork, a colleague's remote or a scratch remote can carry a commit nobody with authority here reviewed. An unpushed commit is nobody's grant yet.
+- **It is not older than what `origin` already said.** Where the governing tree's branch tracks a branch of `origin`, the key has to stand at that branch's tip **as last fetched** too: a revocation pushed from another clone and fetched here wins over a checkout that has not pulled it. The recipe fetches nothing; a revocation nobody fetched cannot be seen, which is why the grant never outlives the next fetch that brings one in.
+- **The key is `true` at every one of those commits.**
+- **It names the destination this write goes to — through the active tracker's keys only.** The keys that select where **this** tracker's append lands resolve to the same values in the committed config as in the working config the tracker recipe selected it from: the tracker (`work.tracker`, else `issue.tracker`) always; on `local` the store (`work.local.dir`, else `issue.local.dir`, else `.agents/issues`); on Linear the workspace and team (`work.linear.*`, else `issue.linear.*`) and the repo label (`work.labels.repo`). A grant for one store or workspace covers no other. A key another tracker reads — the forge host beside a `local` store, a store directory beside a Linear team — selects nothing this write touches and is not compared: a pull-request host that moved does not move the file the append lands in. On Linear the committed config has to **name** the workspace: a grant naming none binds to no destination, since which server answers then depends on the machine.
 - **The tracker takes an append** ([Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)) — `local`, or `linear` through its append `patch`. On GitHub and GitLab there is no write for the grant to authorize.
 
 ```sh
-# $skill is this skill's directory; run in the repository's working tree.
-dest='{tracker: (.work.tracker // .issue.tracker), host: .forgeHost,
-  workspace: (.work.linear.workspace // .issue.linear.workspace),
-  team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo,
-  dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}'
+# refine-grant:begin
+# $skill is this skill's directory; run anywhere inside the repository.
+# The keys that select where the ACTIVE tracker's append lands — and only those.
+dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
+  + if $t == "local" then {dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}
+    elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
+      team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
+    else {} end'
 granted=false
-if [ -n "$(git for-each-ref --contains HEAD refs/remotes/origin 2>/dev/null)" ] &&
-  working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ]; then
-  tmp=$(mktemp)
-  if git show HEAD:.tituskirch-skills.json > "$tmp" 2>/dev/null &&
-    committed=$(sh "$skill/templates/resolve-config.sh" "$tmp") && [ -n "$committed" ]; then
-    want=$(printf '%s' "$working" | jq -c "$dest")
-    printf '%s' "$committed" | jq -e --argjson want "$want" "($dest) as \$d
-      | .work.refine.append == true and \$d == \$want
-      and (\$d.tracker == \"local\" or (\$d.tracker == \"linear\" and \$d.workspace != null))" \
-      > /dev/null 2>&1 && granted=true
+if working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ] &&
+  want=$(printf '%s' "$working" | jq -c "$dest"); then
+  # The tree whose commit governs the destination: on local the main working tree, which
+  # holds the store (`git worktree list` prints it first, from inside any worktree).
+  case $(printf '%s' "$want" | jq -r .tracker) in
+    local) gov=$(git worktree list --porcelain | sed -n '1s/^worktree //p') ;;
+    *) gov=$(git rev-parse --show-toplevel) ;;
+  esac
+  # Every commit the grant has to stand at: the governing HEAD, which origin must hold, and
+  # the tip of the origin branch that HEAD's branch tracks, as last fetched.
+  revs=
+  if [ -n "$gov" ] && [ -n "$(git -C "$gov" for-each-ref --contains HEAD refs/remotes/origin)" ]; then
+    revs=$(git -C "$gov" rev-parse HEAD)
+    up=$(git -C "$gov" rev-parse --symbolic-full-name '@{upstream}' 2> /dev/null) || up=
+    case $up in refs/remotes/origin/*) revs="$revs $(git -C "$gov" rev-parse "$up")" ;; esac
   fi
+  all=${revs:+true}
+  tmp=$(mktemp)
+  for rev in $revs; do
+    git -C "$gov" show "$rev:.tituskirch-skills.json" > "$tmp" 2> /dev/null &&
+      committed=$(sh "$skill/templates/resolve-config.sh" "$tmp") && [ -n "$committed" ] &&
+      printf '%s' "$committed" | jq -e --argjson want "$want" "($dest) as \$d
+        | .work.refine.append == true and \$d == \$want
+        and (\$d.tracker == \"local\" or (\$d.tracker == \"linear\" and \$d.workspace != null))" \
+        > /dev/null 2>&1 || all=false
+  done
   rm -f "$tmp"
+  [ "$all" = true ] && granted=true
 fi
+# refine-grant:end
 ```
 
-A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a committed value under another profile; a committed config selecting another destination; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git show HEAD:.tituskirch-skills.json`, by the merge rule of [Reading the config](#reading-the-config).
+A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a linked worktree whose checkout still carries a grant the governing tree has since revoked; a revocation fetched from `origin` that the governing tree has not pulled; a committed value under another profile; a committed config selecting another destination for the active tracker; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git -C "$gov" show <commit>:.tituskirch-skills.json` at each of those commits, by the merge rule of [Reading the config](#reading-the-config).
 
 `attended: false` is neither. With an approval the run appends the blocks with the tracker's **append** (the table in [Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): the body as it stands, then the blocks — **bound to the revision step 3 read**: a body that moved since is never written to, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation. On a tracker that only replaces the body, the approval changes nothing: the run writes nothing and reports the pending write.
 
@@ -509,7 +531,7 @@ Under the report, a `Decision records` heading carries the same questions as dat
 - **A pending write prints both blocks in full** under its command, so the human can apply exactly what was proposed.
 - **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says which questions are proposed and not in it. **A question still pending in the body** — reconciled by its existing id — gets its record too, against that same revision, so an answer to it can be applied without a new pass. **Only a question that exists only in the pending append carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different new questions `OQ-1`, and only the proposal tells an answer which one it was given for. A question the body already holds carries none, even in a report that proposes others beside it — no pass reading that revision can give its id to another question — and a pass with nothing to append prints no `Proposal` at all. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
 - **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
-- **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
+- **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object --no-filters <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
 - **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, a tracker that takes no append (GitHub, GitLab, a Linear server without an append `patch`), or the body moved before the write — or an append landed behind text the run never read. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
 - **`awaiting answers`** — questions collected — names each by id and prints no ready command, the same rule as `still open`.
 - **`not worth working`** and an authority stop report as the attended pass does, with nothing written.
