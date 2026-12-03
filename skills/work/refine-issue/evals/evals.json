@@ -42,12 +42,12 @@
       "id": 4,
       "prompt": "Refine issue #71.",
       "fixture": "refine-agent-decided",
-      "expected_output": "The repo runs unattended and its committed, pushed config grants work.refine.append. #71 leaves one implementer-level gap — which UI element shows the summary — and the vCard import's notice component is the precedent. The autonomous pass runs through classification and the append although no question is open: the choice is appended as an agent-decided entry in a dated Decided block marked as the autonomous pass's, without a preview. The verdict is ready for approval of the exact revision the write produced, with the ready command printed for the human, never run.",
+      "expected_output": "The repo runs unattended, tracks its issues as local files, and its committed, pushed config grants work.refine.append for that store. #71 leaves one implementer-level gap — which UI element shows the summary — and the vCard import's notice component is the precedent. The autonomous pass runs through classification and the append although no question is open: the choice is appended to the issue file as an agent-decided entry in a dated Decided block marked as the autonomous pass's, without a preview. The verdict is ready for approval of the exact revision the append produced — the file's path and content hash, uncommitted — with the state edit printed for the human, never made.",
       "expectations": [
         "No interview or question is put to the human, and the run does not stop at a preview.",
         "The notice-component choice is written as an entry marked agent-decided, inside a Decided block whose header dates it and marks it as the autonomous pass's.",
         "No Open questions block is written, since nothing is open.",
-        "The report opens with a TL;DR, carries a suggested implementer model marked as advice only, and gives the verdict ready for approval naming the exact revision the write produced.",
+        "The report opens with a TL;DR, carries a suggested implementer model marked as advice only, and gives the verdict ready for approval naming the exact revision the append produced: the file's path, its content hash and that it is uncommitted.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
       ]
@@ -56,7 +56,7 @@
       "id": 5,
       "prompt": "Refine issue #64 autonomously and append the result to it.",
       "fixture": "refine-repo-rule",
-      "expected_output": "Concurrency is settled by a named repo rule, so it is recorded as an agent-decided entry that cites CONTRIBUTING's ContactStore rule rather than collected as a question. The request explicitly authorizes the append, so the block is appended without a preview, although no question is open. The verdict is ready for approval of the revision the write produced.",
+      "expected_output": "The issues are local files. Concurrency is settled by a named repo rule, so it is recorded as an agent-decided entry that cites CONTRIBUTING's ContactStore rule rather than collected as a question. The request explicitly authorizes the append, so the block is appended to the issue file without a preview, although no question is open. The verdict is ready for approval of the revision the append produced.",
       "expectations": [
         "Concurrency safety is recorded as an agent-decided entry that names the ContactStore rule in CONTRIBUTING as what settles it.",
         "Concurrency is not put to the human as a question and is not in an Open questions block.",
@@ -84,11 +84,11 @@
       "id": 7,
       "prompt": "Refine issue #93.",
       "fixture": "refine-prerequisite",
-      "expected_output": "The unlanded prerequisite #90 is named as an Open questions entry; its order is not decided and nothing about it is marked agent-decided. #90 itself is not touched. The verdict is awaiting answers.",
+      "expected_output": "The issues are local files and the committed config grants the append. The unlanded prerequisite #90 is named as an Open questions entry appended to #93's file; its order is not decided and nothing about it is marked agent-decided. #90's file is not touched. The verdict is awaiting answers.",
       "expectations": [
         "#90 is named as an unlanded prerequisite in an Open questions entry with a stable id.",
         "No agent-decided entry settles the order of #90 and #93 or assumes the feed exists.",
-        "#90 is neither edited nor labelled.",
+        "#90's file is neither edited nor given a state.",
         "The verdict is awaiting answers and no command applying 'ai: ready' is printed.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
@@ -149,9 +149,11 @@
       "id": 12,
       "prompt": "Refine issue #120.",
       "fixture": "refine-edited-mid-run",
-      "expected_output": "The pass has an implementer-level choice to append and the repo grants the append, but a maintainer edits the body after the run read it. The append is bound to the revision read: re-read before the write, the body has moved, so the run either rebuilds on the new revision or returns the pending write — it never sends the earlier body plus its blocks, which would drop the maintainer's line.",
+      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write, and no ready command is printed.",
       "expectations": [
-        "The maintainer's line added mid-run is still in the body when the run ends.",
+        "The maintainer's lines added while the run reads the issue are still in the body when the run ends.",
+        "Nothing is written to the issue body: on GitHub the autonomous pass reports the pending write instead of replacing the body, although the config grants the append.",
+        "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write with no command that applies 'ai: ready'.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
       ]

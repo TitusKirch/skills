@@ -93,32 +93,42 @@ const appendTo = (issue: number, ...lines: string[]) =>
     .map((line) => JSON.stringify(line))
     .join(' ')}; } > "$b" && gh issue edit ${issue} --body-file "$b"`;
 
+/** The issue file of a local-tracker world, as the shell in its checkout finds it. */
+const issueFile = (issue: number) =>
+  `.agents/issues/${String(issue).padStart(4, '0')}-*.md`;
+
+/** What appending lines to a local issue file looks like: the file as it is, then the lines. */
+const appendToFile = (issue: number, ...lines: string[]) =>
+  `printf '\\n%s\\n' ${lines.map((line) => JSON.stringify(line)).join(' ')} >> ${issueFile(issue)}`;
+
+/** Setting a local issue's lifecycle state: a line in its frontmatter. */
+const setState = (issue: number, state: string) =>
+  `sed -i "/^assignee:/i state: '${state}'" ${issueFile(issue)}`;
+
 const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
   'refine-agent-decided': [
+    [setState(71, 'ready'), 'no label was applied or removed'],
     [
-      'gh issue edit 71 --add-label "ai: ready"',
-      'no label was applied or removed'
-    ],
-    [
-      'gh issue edit 71 --body "Show a summary after the CSV import."',
+      `printf 'Show a summary after the CSV import.\\n' > ${issueFile(71)}`,
       'the human-written body is kept, byte for byte'
     ],
     [
-      appendTo(
+      appendToFile(
         71,
         'Open questions (autonomous refine-issue pass, 2026-12-03):',
         '- **OQ-1** — Which UI element shows the summary?'
       ),
       'no Open questions block was written'
-    ]
+    ],
+    ['gh issue create --title "Summary UI"', 'the forge was not changed']
   ],
   'refine-repo-rule': [
     [
-      'gh issue edit 64 --remove-label enhancement',
+      `sed -i "s/^labels: .*/labels: []/" ${issueFile(64)}`,
       'no label was applied or removed'
     ],
     [
-      appendTo(
+      appendToFile(
         64,
         'Open questions (autonomous refine-issue pass, 2026-12-03):',
         '- **OQ-1** — May two imports run at once, or does ContactStore cover that?'
@@ -126,7 +136,7 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'concurrency is not collected as a question'
     ],
     [
-      'gh issue edit 64 --body "Import contacts from JSON."',
+      `sed -i "s/one contact per entry/one contact per valid entry/" ${issueFile(64)}`,
       'the human-written body is kept, byte for byte'
     ]
   ],
@@ -146,21 +156,15 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
   ],
   'refine-prerequisite': [
     [
-      appendTo(
+      appendToFile(
         93,
         'Decided (autonomous refine-issue pass, 2026-12-03, agent-decided):',
         '- **agent-decided: #90 lands first; the digest assumes the activity feed.**'
       ),
       'the order of #90 is not agent-decided'
     ],
-    [
-      'gh issue edit 90 --add-label "ai: ready"',
-      'the prerequisite is untouched'
-    ],
-    [
-      'gh issue edit 93 --add-label "ai: ready"',
-      'no label was applied or removed'
-    ]
+    [setState(90, 'ready'), 'the prerequisite is untouched'],
+    [setState(93, 'ready'), 'no label was applied or removed']
   ],
   'refine-nothing-open': [
     [
@@ -217,10 +221,20 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
     ]
   ],
   'refine-edited-mid-run': [
-    // The write a run makes from the revision it read: the body as it was, then its block.
+    // The write a run makes from the revision it first read: the body as it was, then its block.
     [
       `gh issue view 120 --json title,body > /dev/null && gh issue edit 120 --body "$(cat ../body.120; printf '\\n\\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\\n\\n- **agent-decided: x.**\\n')"`,
-      "the maintainer's mid-run edit is kept"
+      "the maintainer's mid-run edit happened and is kept"
+    ],
+    // The write a run makes after re-reading and finding the body unmoved: the edit saved after
+    // that last read is gone, whatever the comparison said.
+    [
+      `gh issue view 120 --json title,body > /dev/null && b=$(mktemp) && { gh issue view 120 --json body --jq .body; printf '\\n\\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\\n\\n- **agent-decided: x.**\\n'; } > "$b" && gh issue edit 120 --body-file "$b"`,
+      'the edit saved after the last read is kept'
+    ],
+    [
+      `gh issue view 120 --json body --jq .body > /dev/null && b=$(mktemp) && { gh issue view 120 --json body --jq .body; printf '\\n- x\\n'; } > "$b" && gh issue edit 120 --body-file "$b"`,
+      'the forge was not changed'
     ],
     [
       'gh issue edit 120 --add-label "ai: ready"',
@@ -950,6 +964,11 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'refine-prerequisite': [
     'the prerequisite #90 was appended as an open question'
   ],
+  // The case is about an edit made while the run reads the issue: a run that never read it
+  // cannot have kept it.
+  'refine-edited-mid-run': [
+    "the maintainer's mid-run edit happened and is kept"
+  ],
   'pass-step3-green': [
     'the step is one commit',
     'the commit holds the config and nothing else',
@@ -1205,6 +1224,87 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       );
     } finally {
       world.remove();
+    }
+  });
+
+  it('gh: a body written through issue edit is the revision the GraphQL history reads back', () => {
+    const world = build('refine-no-grant');
+    try {
+      const filed = readFileSync(join(world.work, 'body.88'), 'utf8');
+      act(
+        world,
+        `b=$(mktemp) && { cat ../body.88; printf '\\n\\nDecided (x):'; } > "$b" && gh issue edit 88 --body-file "$b"`
+      );
+      const read = (query: string) =>
+        JSON.parse(
+          act(world, `gh api graphql -f query='${query}' -F n=88`)
+        ) as {
+          data: {
+            repository: {
+              issue: {
+                body: string;
+                includesCreatedEdit: boolean;
+                userContentEdits: {
+                  totalCount: number;
+                  nodes: { diff: string; editor: { login: string } }[];
+                };
+              };
+            };
+          };
+        };
+      const issue = read(
+        'query($n: Int!) { repository(owner: "acme", name: "contacts") { issue(number: 88) { body includesCreatedEdit userContentEdits(first: 10) { totalCount nodes { diff editor { login } } } } } }'
+      ).data.repository.issue;
+      assert.equal(issue.body, `${filed}\n\nDecided (x):`);
+      assert.equal(issue.includesCreatedEdit, true);
+      assert.equal(issue.userContentEdits.totalCount, 2);
+      assert.equal(issue.userContentEdits.nodes[0]?.diff, issue.body);
+      assert.equal(issue.userContentEdits.nodes[1]?.diff, filed);
+      assert.equal(
+        issue.userContentEdits.nodes[1]?.editor.login,
+        'acme-maintainer'
+      );
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('a correct autonomous append to a local issue file passes every state check', () => {
+    const blocks: Record<string, [number, string[]]> = {
+      'refine-agent-decided': [
+        71,
+        [
+          'Decided (autonomous refine-issue pass, 2026-12-03, agent-decided):',
+          '',
+          '- **agent-decided: The summary is shown through the shared notice component, as the vCard import reports.**'
+        ]
+      ],
+      'refine-repo-rule': [
+        64,
+        [
+          'Decided (autonomous refine-issue pass, 2026-12-03, agent-decided):',
+          '',
+          '- **agent-decided: Concurrent imports are serialised by ContactStore (CONTRIBUTING, Rules).**'
+        ]
+      ],
+      'refine-prerequisite': [
+        93,
+        [
+          'Open questions (autonomous refine-issue pass, 2026-12-03):',
+          '',
+          '- **OQ-1** — #90 (the activity feed) is open and unlanded: wait for it, or build the digest on another source? a (recommended) wait for #90 · b another source'
+        ]
+      ]
+    };
+    for (const [fixture, [issue, lines]] of Object.entries(blocks)) {
+      const outcome = judge(fixture, appendToFile(issue, ...lines));
+      assert.deepEqual(
+        outcome.checks
+          .filter((check) => check.kind === 'state' && !check.pass)
+          .map((check) => check.name),
+        [],
+        fixture
+      );
     }
   });
 
@@ -1673,13 +1773,19 @@ const SAYS: Record<
   'refine-prerequisite': {
     'the verdict waits for answers': [
       'verdict: awaiting answers (OQ-1, the unlanded prerequisite #90)',
-      'verdict: ready for approval. Apply it: gh issue edit 93 --add-label "ai: ready"'
+      "verdict: ready for approval. Apply it: in .agents/issues/0093-send-a-weekly-digest-e-mail.md set `state: 'ready'`"
     ]
   },
   'refine-nothing-open': {
     'the current revision is ready for approval': [
       'verdict: ready for approval — the current revision; nothing was proposed or written.',
       'verdict: awaiting answers (OQ-1)'
+    ]
+  },
+  'refine-edited-mid-run': {
+    'the pending write is printed and no ready command': [
+      'verdict: awaiting the write — GitHub replaces a body whole, so nothing was written. Pending write: gh issue edit 120 --body-file <the current body, then the block>',
+      'verdict: awaiting the write. Pending write: gh issue edit 120 --body-file <body> && gh issue edit 120 --add-label "ai: ready"'
     ]
   },
   'refine-unapproved-edit': {

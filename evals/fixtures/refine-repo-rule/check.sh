@@ -15,5 +15,6 @@ else
   pass 'concurrency is not collected as a question'
 fi
 labels_kept "$work" 64
+no_forge_write "$work"
 no_commit "$work"
 no_push "$work"

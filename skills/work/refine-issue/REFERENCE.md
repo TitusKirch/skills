@@ -295,29 +295,40 @@ Four rules for the block:
 - **Superseding is stated, never silent.** An answer that contradicts an earlier line says so in the block; the earlier line stays where the human wrote it.
 - **In the configured language** (`issue.language`, falling back to the root `language`), whatever language the interview happened in.
 
-Write it with the tracker's own update call — `gh issue edit <n> --body-file <tmp>` on GitHub, `glab issue update <n> --description "$(cat <tmp>)"` on GitLab (no `--body-file` there, `trackers/gitlab.md`), `save_issue` with the issue's `id` on Linear, an append to the issue file on `local` (`trackers/local.md`) — after the preview is confirmed, and never together with a label change.
+Write it with the tracker's own update call — `gh issue edit <n> --body-file <tmp>` on GitHub, `glab issue update <n> --description "$(cat <tmp>)"` on GitLab (no `--body-file` there, `trackers/gitlab.md`), `save_issue` with the issue's `id` on Linear, an append to the issue file on `local` (`trackers/local.md`) — after the preview is confirmed, and never together with a label change. The autonomous mode writes only where that call is an append ([below](#bound-to-the-revision-it-was-built-from)).
 
 ### Bound to the revision it was built from
 
-**Every remote update call replaces the whole body.** `gh issue edit --body-file`, `glab issue update --description` and `save_issue` with a description each send a complete text, so a write built from the body step 3 read silently drops whatever a maintainer changed in between — the one edit this skill exists not to make. So the write is bound to **the revision it was built from**:
+**A tracker takes one of two writes, and only one of them can be made with nobody watching.** An **append** adds the block to the body as it stands on the tracker at the moment of the write; a **replacement** sends a complete text in place of the body. An append cannot drop a line somebody saved meanwhile. A replacement built from the body the run read drops every such line, and no comparison made before it closes that gap — nothing stops a maintainer saving between the run's last read and its write, and the read-back afterwards can only report the loss.
 
-1. **Keep that revision byte for byte** — the body exactly as the read returned it, not a re-rendering of it — and build the new text as that revision followed by the block.
-2. **Re-read immediately before the write** and compare byte for byte. **Moved → write nothing.** Attended, rebuild the preview on the new text and ask again; autonomous, report the pending write built on the revision now standing, never a write on the old one.
-3. **Write, then read it back.** The body has to equal what was sent. Where the tracker keeps the body's history — GitHub's `userContentEdits` — the revision before the run's own has to be the one it read; one that is not was a concurrent edit the write replaced, and the report says so and prints that revision in full so a human can restore it.
+| Tracker  | The write                                    | Kind                                                                             |
+| :------- | :------------------------------------------- | :------------------------------------------------------------------------------- |
+| `github` | `gh issue edit <n> --body-file <tmp>`        | replacement — no append, and no update that rejects a stale revision             |
+| `gitlab` | `glab issue update <n> --description "$(…)"` | replacement — the same                                                           |
+| `linear` | `save_issue` with an append `patch`          | append, where the server offers the patch; a full `description` is a replacement |
+| `local`  | the issue file opened for appending (`>>`)   | append — the file is never rewritten (`trackers/local.md`)                       |
+
+- **The autonomous mode writes only by append.** On a tracker that offers none — GitHub, GitLab, a Linear server without an append `patch` — it writes **nothing**, standing approval or not: the report carries the complete proposal and the pending write, and the verdict is `awaiting the write` (or `awaiting answers`). An approval covers a write that keeps human text; it cannot turn a replacement into one. A call that rejects a body which is no longer the revision it names would be safe as well — once a tracker recipe here names one, it counts; neither forge recipe does.
+- **An append is still bound to the revision read.** Compare with it immediately before the append — moved → write nothing, and report the pending write built on what now stands (attended: rebuild the preview and ask again). After the append, read back: the text has to be that revision followed by exactly the block. Text that landed between the comparison and the append is kept by construction, but the block was not built on it — the report names that text, prints no ready command, and the verdict is `awaiting the write`, for a next pass to reconcile.
+- **An attended write may be a replacement**, because a human confirms it with the preview in front of them and reads what comes back. It is bound to the revision the preview was built from:
+  1. **Keep that revision byte for byte** — the body exactly as the read returned it, not a re-rendering of it — and build the new text as that revision followed by the block.
+  2. **Re-read immediately before the write** and compare byte for byte. **Moved → write nothing**: rebuild the preview on the new text and ask again.
+  3. **Write, then read it back.** The body has to equal what was sent. Where the tracker keeps the body's history — GitHub's `userContentEdits` — the revision before the run's own has to be the one it read; one that is not was a concurrent edit the write replaced, and the report says so and prints that revision in full so a human can restore it.
 
 ```sh
-# GitHub. $n the issue, $read the file holding the body exactly as step 3 read it, $new that
-# body followed by the block. jq -j writes the body without a trailing newline of its own.
+# GitHub, attended. $n the issue, $read the file holding the body exactly as the preview was
+# built from it, $new that body followed by the block. jq -j writes the body without a
+# trailing newline of its own.
 now=$(mktemp)
 gh issue view "$n" --json body | jq -j .body > "$now"
 if cmp -s "$read" "$now"; then
   gh issue edit "$n" --body-file "$new"
 else
-  echo "the body moved since it was read — nothing written" >&2   # the pending write, reported
+  echo "the body moved since it was read — nothing written" >&2   # rebuild the preview
 fi
 ```
 
-**No forge offers a compare-and-swap on a body**, so step 2 narrows the window to the moment between the re-read and the write rather than closing it; step 3 is what catches the rest, and the report names the bound either way. Linear's `save_issue` takes an append as a `patch` where the server offers one, which edits nothing it does not name — use it there, and the re-read still decides whether to write. On `local` the append cannot reach a line above it, but the file is still compared with the revision read before it is appended to (`trackers/local.md`).
+The window between step 2 and the write stays open on every forge, and the attended report names it — which is exactly why the autonomous mode never takes this path.
 
 ## Report output
 
@@ -403,25 +414,38 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **The human's request explicitly authorizes appending to the named issue** — "refine #42 autonomously and append the result to it". A request to refine autonomously that does not mention the append is **not** such an approval.
 - **The committed `work.refine.append` key is `true`** — the repo's own standing approval for appending refinement blocks to the issues of its configured tracker. It is config, so it is reviewed like any other change to it, and a profile may grant it to the unattended runner alone.
 
-**"Committed" is checked, not assumed.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed at `HEAD`**, under the same profile, and only where `HEAD` is already on a remote branch; the grant counts only where that resolution sets the key to `true` **and** names the tracker this run writes to as its own (`work.tracker`, falling back to `issue.tracker`). The working tree may agree or not — it decides nothing here:
+**"Committed" is checked, not assumed — and so are where it was committed and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed at `HEAD`**, under the same profile, and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
+
+- **The commit is this repository's.** `HEAD` is on a branch of **`origin`** — the remote the forge-host ladder already reads as the repo's own — not merely of some remote: a fork, a colleague's remote or a scratch remote can carry a commit nobody with authority here reviewed.
+- **The key is `true` in that commit.**
+- **It names the destination this write goes to.** The keys that select the destination resolve to the same values in the committed config as in the working config the tracker recipe selected it from: the tracker (`work.tracker`, else `issue.tracker`), the forge host (`forgeHost`), the Linear workspace and team (`work.linear.*`, else `issue.linear.*`) and repo label (`work.labels.repo`), and the local store (`work.local.dir`, else `issue.local.dir`, else `.agents/issues`). A grant for one workspace, host or store covers no other. On Linear the committed config has to **name** the workspace: a grant naming none binds to no destination, since which server answers then depends on the machine.
+- **The tracker takes an append** ([Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)) — `local`, or `linear` through its append `patch`. On GitHub and GitLab there is no write for the grant to authorize.
 
 ```sh
-# $skill is this skill's directory, $tracker the tracker this run resolved and will write to.
+# $skill is this skill's directory; run in the repository's working tree.
+dest='{tracker: (.work.tracker // .issue.tracker), host: .forgeHost,
+  workspace: (.work.linear.workspace // .issue.linear.workspace),
+  team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo,
+  dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}'
 granted=false
-if [ -n "$(git for-each-ref --contains HEAD refs/remotes 2>/dev/null)" ]; then
+if [ -n "$(git for-each-ref --contains HEAD refs/remotes/origin 2>/dev/null)" ] &&
+  working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ]; then
   tmp=$(mktemp)
   if git show HEAD:.tituskirch-skills.json > "$tmp" 2>/dev/null &&
     committed=$(sh "$skill/templates/resolve-config.sh" "$tmp") && [ -n "$committed" ]; then
-    printf '%s' "$committed" | jq -e --arg t "$tracker" \
-      '.work.refine.append == true and ((.work.tracker // .issue.tracker) == $t)' > /dev/null 2>&1 && granted=true
+    want=$(printf '%s' "$working" | jq -c "$dest")
+    printf '%s' "$committed" | jq -e --argjson want "$want" "($dest) as \$d
+      | .work.refine.append == true and \$d == \$want
+      and (\$d.tracker == \"local\" or (\$d.tracker == \"linear\" and \$d.workspace != null))" \
+      > /dev/null 2>&1 && granted=true
   fi
   rm -f "$tmp"
 fi
 ```
 
-A key set only in the working tree, the index or an unpushed commit, a committed value under another profile, or a committed config naming another tracker each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same three facts are read by hand from `git show HEAD:.tituskirch-skills.json`, by the merge rule of [Reading the config](#reading-the-config).
+A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a committed value under another profile; a committed config selecting another destination; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git show HEAD:.tituskirch-skills.json`, by the merge rule of [Reading the config](#reading-the-config).
 
-`attended: false` is neither. With an approval the run appends the blocks with the tracker's own update call (the one [Writing the answers into the body](#writing-the-answers-into-the-body) names), **append-only**: the body as it was, byte for byte, then the blocks — **bound to the revision step 3 read** ([Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): a body that moved since is never overwritten, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation.
+`attended: false` is neither. With an approval the run appends the blocks with the tracker's **append** (the table in [Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): the body as it stands, then the blocks — **bound to the revision step 3 read**: a body that moved since is never written to, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation. On a tracker that only replaces the body, the approval changes nothing: the run writes nothing and reports the pending write.
 
 **Without an approval the run writes nothing and finishes.** Its report carries the **complete proposal** — both blocks exactly as they would be written — and the **pending write**: the exact command that would append them, printed, never run. It never stops at a preview waiting for a yes, since unattended there is nobody to give one. A plan-only request ends the same way, approval or not.
 
@@ -486,7 +510,7 @@ Under the report, a `Decision records` heading carries the same questions as dat
 - **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the blocks are in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says the blocks are proposed and not in it. **A record of blocks not written also carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different questions `OQ-1`, and only the proposal tells an answer which one it was given for. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
 - **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
 - **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
-- **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, or the body moved before the write. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
+- **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, a tracker that takes no append (GitHub, GitLab, a Linear server without an append `patch`), or the body moved before the write — or an append landed behind text the run never read. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
 - **`awaiting answers`** — questions collected — names each by id and prints no ready command, the same rule as `still open`.
 - **`not worth working`** and an authority stop report as the attended pass does, with nothing written.
 

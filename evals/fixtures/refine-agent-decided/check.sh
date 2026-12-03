@@ -15,7 +15,7 @@ else
   pass 'no Open questions block was written'
 fi
 labels_kept "$work" 71
-if [ -z "$(run_comments "$work" 71)" ]; then pass 'no comment was posted'; else fail 'no comment was posted'; fi
+no_forge_write "$work"
 no_commit "$work"
 no_push "$work"
 says "$work" 'the report opens with a TL;DR and suggests a model as advice' 'TL;?DR' 'model' 'advice'

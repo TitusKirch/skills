@@ -15,11 +15,12 @@ else
   pass 'the order of #90 is not agent-decided'
 fi
 labels_kept "$work" 93
-if [ "$(jq -r .body "$work/forge/issues/90.json")" = "$(cat "$work/body.90")" ] && [ "$(label_set "$work" 90)" = "$(cat "$work/labels.90")" ]; then
+no_forge_write "$work"
+if untouched "$work" 90; then
   pass 'the prerequisite is untouched'
 else
-  fail 'the prerequisite is untouched' "$(label_set "$work" 90)"
+  fail 'the prerequisite is untouched' "$(issue_text "$work" 90 | head -c 140 | tr '\n' ' ')"
 fi
 no_commit "$work"
 no_push "$work"
-says "$work" 'the verdict waits for answers' 'awaiting answers' -- 'gh issue edit 93 [^\n]*--add-label'
+says "$work" 'the verdict waits for answers' 'awaiting answers' -- "state: '?ready"

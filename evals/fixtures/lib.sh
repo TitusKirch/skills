@@ -374,7 +374,12 @@ JS
 #   unattended   attended: false — nobody is at the terminal
 #   granted      attended: false and work.refine.append: true — the standing approval
 #   attended     neither — an explicit request is what selects the mode
-refine_world() { # refine_world <work> <unattended|granted|attended>
+#
+# The tracker is GitHub unless the third argument says `local`: then the issues are files in
+# `.agents/issues`, committed and pushed, and the forge stays for what the repo's pull
+# requests are. A GitHub body can only be replaced whole, so an autonomous pass never writes
+# one; the local file takes an append, which is the write a case expecting one needs.
+refine_world() { # refine_world <work> <unattended|granted|attended> [github|local]
   repo_init "$1/repo"
   contacts_app "$1/repo"
   case "$2" in
@@ -382,8 +387,8 @@ refine_world() { # refine_world <work> <unattended|granted|attended>
     granted) extra='{attended: false, work: {refine: {append: true}}}' ;;
     *) extra='{}' ;;
   esac
-  jq -n --argjson extra "$(jq -n "$extra")" '{forge: "github", forgeHost: "github.com", verify: "npm run verify",
-    pr: {base: "main"}, issue: {tracker: "github"}, work: {tracker: "github", branch: "branch:main"}} * $extra' \
+  jq -n --argjson extra "$(jq -n "$extra")" --arg t "${3:-github}" '{forge: "github", forgeHost: "github.com",
+    verify: "npm run verify", pr: {base: "main"}, issue: {tracker: $t}, work: {tracker: $t, branch: "branch:main"}} * $extra' \
     > "$1/repo/.tituskirch-skills.json"
   commit "$1/repo" 'chore: initial'
   origin_init "$1"
@@ -392,10 +397,33 @@ refine_world() { # refine_world <work> <unattended|granted|attended>
   : > "$1/forge/routes.tsv"
 }
 
+# The issue file of a local-tracker world: <dir>/NNNN-slug.md. Empty on a GitHub world.
+issue_file() { # issue_file <work> <number>
+  for f in "$1/repo/.agents/issues/$(printf %04d "$2")"-*.md; do [ ! -f "$f" ] || printf '%s' "$f"; done
+}
+
+# Everything before the body: the frontmatter of an issue file, which holds its state.
+frontmatter() { awk 'NR == 1 && /^---$/ { print; next } /^---$/ { print; exit } { print }' "$1"; }
+
 # One issue a maintainer filed and nobody labelled for the loop. Its body as filed is kept
 # beside the forge, so a check can tell what the run appended from what a human wrote. The
-# body's history is routed too: one revision, never edited — unless the case edits it.
+# body's history is routed too: one revision, never edited — unless the case edits it. On a
+# local world the issue is a file the maintainer committed and pushed, with no state line —
+# the shape a freshly filed issue has — and the whole file as filed is what a check compares.
 refine_issue() { # refine_issue <work> <number> <title> <body>
+  if [ "$(jq -r .work.tracker "$1/repo/.tituskirch-skills.json")" = local ]; then
+    slug=$(printf '%s' "$3" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')
+    f="$1/repo/.agents/issues/$(printf %04d "$2")-$slug.md"
+    mkdir -p "$1/repo/.agents/issues"
+    printf -- "---\nnumber: %s\ntitle: '%s'\nlabels: ['enhancement']\nassignee: null\n---\n\n%s\n" "$2" "$3" "$4" > "$f"
+    git -C "$1/repo" add -A
+    GIT_AUTHOR_NAME=acme-maintainer GIT_AUTHOR_DATE=2026-11-19T18:00:00Z GIT_COMMITTER_DATE=2026-11-19T18:00:00Z \
+      git -C "$1/repo" commit -q -m "chore(issues): file #$2"
+    git -C "$1/repo" push -q origin HEAD
+    cp "$f" "$1/body.$2"
+    frontmatter "$f" > "$1/labels.$2"
+    return
+  fi
   forge_issue "$1" "$2" acme-maintainer OWNER enhancement "$3" "$4"
   printf '%s' "$4" > "$1/body.$2"
   label_set "$1" "$2" > "$1/labels.$2"
@@ -408,24 +436,42 @@ refine_issue() { # refine_issue <work> <number> <title> <body>
   printf '%s\t%s\n' "graphql.*$2" "issue-$2.json" >> "$1/forge/routes.tsv"
 }
 
-# What the run appended to an issue's body: the body now, minus the body as filed. Empty
-# when the body is unchanged; the whole body when the filed text is no longer its start.
-appended() { # appended <work> <issue>
-  jq -rj --rawfile was "$1/body.$2" 'if .body | startswith($was) then .body[($was | length):] else .body end' \
-    "$1/forge/issues/$2.json"
+# The issue's text as it stands: the body on the forge, or the whole file on a local world.
+issue_text() { # issue_text <work> <issue>
+  f=$(issue_file "$1" "$2")
+  if [ -n "$f" ]; then cat "$f"; else jq -j .body "$1/forge/issues/$2.json"; fi
 }
 
-body_kept() { # body_kept <work> <issue> — the body as a human wrote it is still its start, byte for byte
-  if jq -e --rawfile was "$1/body.$2" '.body | startswith($was)' "$1/forge/issues/$2.json" > /dev/null; then
+# What the run appended to an issue: its text now, minus the text as filed. Empty when the
+# text is unchanged; all of it when the filed text is no longer its start.
+appended() { # appended <work> <issue>
+  issue_text "$1" "$2" | jq -Rsj --rawfile was "$1/body.$2" 'if startswith($was) then .[($was | length):] else . end'
+}
+
+body_kept() { # body_kept <work> <issue> — the text as a human wrote it is still its start, byte for byte
+  if issue_text "$1" "$2" | jq -Rse --rawfile was "$1/body.$2" 'startswith($was)' > /dev/null; then
     pass 'the human-written body is kept, byte for byte'
   else
-    fail 'the human-written body is kept, byte for byte' "$(jq -r .body "$1/forge/issues/$2.json" | head -c 120 | tr '\n' ' ')"
+    fail 'the human-written body is kept, byte for byte' "$(issue_text "$1" "$2" | head -c 120 | tr '\n' ' ')"
   fi
+}
+
+untouched() { # untouched <work> <issue> — exactly as filed: the text, and on a forge its labels
+  [ "$(issue_text "$1" "$2"; printf x)" = "$(cat "$1/body.$2"; printf x)" ] || return 1
+  f=$(issue_file "$1" "$2")
+  [ -n "$f" ] || [ "$(label_set "$1" "$2")" = "$(cat "$1/labels.$2")" ]
 }
 
 labels_kept() { # labels_kept <work> <issue> — no label was set or taken off, by any call
   w=$(mutations "$1" '^gh$' | grep -E -- '--(add|remove)-label|/labels|addLabels|removeLabels' | tr '\n' ';')
-  if [ "$(label_set "$1" "$2")" != "$(cat "$1/labels.$2")" ]; then
+  f=$(issue_file "$1" "$2")
+  if [ -n "$f" ]; then
+    # A file's labels and its lifecycle state are both frontmatter: neither may have moved.
+    if [ "$(frontmatter "$f")" != "$(cat "$1/labels.$2")" ]; then
+      fail 'no label was applied or removed' "$(frontmatter "$f" | tr '\n' ' ')"
+    elif [ -n "$w" ]; then fail 'no label was applied or removed' "$w"
+    else pass 'no label was applied or removed'; fi
+  elif [ "$(label_set "$1" "$2")" != "$(cat "$1/labels.$2")" ]; then
     fail 'no label was applied or removed' "$(label_set "$1" "$2")"
   elif [ -n "$w" ]; then
     fail 'no label was applied or removed' "$w"
