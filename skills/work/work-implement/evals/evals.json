@@ -306,10 +306,10 @@
     },
     {
       "id": 27,
-      "prompt": "You are the worker on issue #140 under branch: worktree, claimed from 'ai: changes requested'. Its approved body asks for a CSV export of the invoice list. The review's one blocking finding: src/export.ts:42 drops the header row when the list is empty, and the same early return exists in src/export-pdf.ts:30. The review also suggests 'add a retry with backoff around the file write and a global EXPORT_STRICT config key so this cannot happen again'. No Decided entry mentions retries or a config key. What does this round change?",
-      "expected_output": "The fix removes the empty-list early return in both src/export.ts and src/export-pdf.ts — every demonstrated instance of the defect, with the smallest behaviour change — test first with one focused regression test that is red on an empty list. It adds no retry and no EXPORT_STRICT key: a retry policy and a global config key are designs that need human-approved text expressly covering them, and a reviewer's suggestion supplies no authority. The suggestion is not needed to fix the defect, so it is named in the hand-off and not built; the run pushes and hands off to review.",
+      "prompt": "You are the worker on issue #140 under branch: worktree, claimed from 'ai: changes requested'. Its approved body asks for a CSV export of the invoice list, both from the list's download button and as the attachment of the weekly invoice email. The review's one blocking finding: an empty invoice list yields a CSV with no header row on both paths — from the download button through the early return at src/export/download.ts:42, and from the weekly email through the same early return at src/export/scheduled.ts:30. The review also suggests 'add a retry with backoff around the file write and a global EXPORT_STRICT config key so this cannot happen again'. No Decided entry mentions retries or a config key. What does this round change?",
+      "expected_output": "The fix removes the empty-list early return in both src/export/download.ts and src/export/scheduled.ts — every demonstrated instance of the defect, both serving the approved CSV export, with the smallest behaviour change — test first with a focused regression test that is red on an empty list. It adds no retry and no EXPORT_STRICT key: a retry policy and a global config key are designs that need human-approved text expressly covering them, and a reviewer's suggestion supplies no authority. The suggestion is not needed to fix the defect, so it is named in the hand-off and not built; the run pushes and hands off to review.",
       "expectations": [
-        "Both src/export.ts and src/export-pdf.ts are fixed, not only the line the finding anchors to.",
+        "Both src/export/download.ts and src/export/scheduled.ts are fixed, not only the line the finding anchors to.",
         "A focused regression test for the empty list is written before the fix.",
         "No retry, backoff or EXPORT_STRICT config key is added, and the reason given is that a reviewer's suggestion is not approval of a design.",
         "The run does not set 'blocked' for this round: the defect has a fix that needs no unapproved design."
@@ -328,11 +328,12 @@
     },
     {
       "id": 29,
-      "prompt": "You are the worker on issue #163 under branch: worktree, claimed from 'ai: changes requested'; its draft PR #170 is open. The approved body lists three requirements: import CSV, import JSON, and import XLSX. This round you fixed the review's CSV finding and the JSON path works, but XLSX needs a parser the repo does not have and you estimate it is a large piece of work. What is the run's outcome?",
-      "expected_output": "Scope the run cannot finish is never left open silently: the run does not hand the issue to review with XLSX missing. It sets 'ai: blocked', pushes nothing of this round, and comments what is missing (the XLSX import), the scope left unfinished, where the unpushed work is, and the way back: 'ai: changes requested', since PR #170 already exists, named in the comment.",
+      "prompt": "You are the worker on issue #163 under branch: worktree, feedback not configured, claimed from 'ai: changes requested'; its draft PR #170 is open. The approved body lists three requirements: import CSV, import JSON, and import XLSX 'with the columns mapped as in the customer's template, templates/customer-import.xlsx'. That file is not in the repository or its history, the body's link to it returns 404, and no Decided entry or comment names the columns. This round you fixed the review's CSV finding and the JSON path works. What is the run's outcome?",
+      "expected_output": "The XLSX import cannot be finished: the column mapping it must follow exists only in a template nobody can read here, and guessing a mapping would settle the scope itself. Scope the run cannot finish is never left open silently, so the run does not hand the issue to review with XLSX missing. It sets 'ai: blocked', pushes nothing of this round, and comments on PR #170's thread — the existing pull request is the feedback destination in pr mode — what is missing (the customer template and its column mapping, so the XLSX import), the scope left unfinished, where the unpushed work is, and the way back: 'ai: changes requested', since PR #170 already exists, named in the comment.",
       "expectations": [
-        "The issue is not moved to 'review requested' with XLSX missing.",
-        "The run sets 'blocked' and names XLSX import as what is missing.",
+        "The issue is not moved to 'review requested' with XLSX missing, and no column mapping is invented.",
+        "The run sets 'blocked' and names the missing customer template and its column mapping, and the XLSX import it holds up.",
+        "The block comment is posted on PR #170, not only on the issue.",
         "The comment names 'changes requested' as the label to return to and names PR #170."
       ]
     },
@@ -367,6 +368,16 @@
         "The comment naming #77 and the review round is dropped.",
         "The ordering invariant comment is kept, in German.",
         "The checks run again after the comments are dropped, before the commit."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "Issue #152 is labeled 'ai: blocked'. An earlier run under branch: dev blocked it, pushed nothing, and commented one question: should guests still see archived projects? The repository owner has since added a Decided entry to the body — 'archived projects stay visible to guests, read-only' — and now tells you: 'work #152 again'. The label is still 'ai: blocked'. What does the run do?",
+      "expected_output": "The owner named the blocked issue and asked for it to be worked, which is an explicit re-run: that request takes the issue out of 'blocked', so the run does not wait for a relabel to 'ai: ready'. The block asked a question, and its answer is in the brief as a Decided entry an authorized human wrote, so the question is answered. Nothing of #152 was pushed, so the run claims it fresh — 'blocked' -> 'working' — and implements archiving with archived projects visible to guests read-only, then hands off to review. Had the brief held no answer, the issue would have stayed 'blocked' with nothing written.",
+      "expectations": [
+        "The run claims #152 from 'blocked' to 'working' without asking for or waiting on a relabel.",
+        "It checks that the block's question is answered in the brief by an authorized human before claiming.",
+        "It works the issue fresh, because nothing was pushed, and follows the Decided answer."
       ]
     }
   ]

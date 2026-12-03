@@ -6,19 +6,19 @@ Shared mechanics for [`work-implement`](SKILL.md) (the unit) and `work-implement
 
 **Read what this run needs, not the whole file.** One worker run uses a fraction of it; the sections below are what each situation adds. Every run reads **Config**, **Reading the config**, **Lifecycle state machine**, **Lease & race rules** and **The single-flight lock**, plus its one tracker recipe under `trackers/`.
 
-| The run is …                         | Add                                                                                                                                                                                            |
-| :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
-| `worktree` mode                      | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
-| `branch:<name>` mode                 | [Branch strategy](#branch-strategy), [Dependency ordering](#dependency-ordering)                                                                                                               |
-| `work.queueBranch` on                | [Queue branch](#queue-branch)                                                                                                                                                                  |
-| changing code                        | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
-| reading issue text, comments or a PR | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
-| a drain, not a single issue          | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
-| a parallel drain                     | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
-| a bug fix or regression              | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
-| a re-work, or an open choice         | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
-| stuck on a rebase                    | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
+| The run is …                                    | Add                                                                                                                                                                                            |
+| :---------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| on a forge (`github`, `gitlab`)                 | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
+| `worktree` mode                                 | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
+| `branch:<name>` mode                            | [Branch strategy](#branch-strategy), [Dependency ordering](#dependency-ordering)                                                                                                               |
+| `work.queueBranch` on                           | [Queue branch](#queue-branch)                                                                                                                                                                  |
+| changing code                                   | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
+| reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
+| a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
+| a parallel drain                                | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
+| a bug fix or regression                         | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
+| a re-work, an open choice or a `blocked` re-run | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
+| stuck on a rebase                               | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
 
 A section this table does not name is still binding when the run reaches what it governs — the table says where to start, not what may be skipped.
 
@@ -609,13 +609,23 @@ Scope the run cannot finish — for effort, for a missing decision, for a cause 
 
 ### What the block carries, and the way back
 
-Each of these exits is step 7's `blocked`: nothing of this round is pushed, the label moves `working → blocked`, and the reason is commented at the [feedback destination](#feedback-destination) — the issue, where no pull request exists yet. The comment carries:
+Each of these exits is step 7's `blocked`: nothing of this round is pushed, the label moves `working → blocked`, and the reason is commented at the [feedback destination](#feedback-destination) — in `pr` mode the issue's existing pull request where a re-work has one, the issue where no pull request exists yet. The comment carries:
 
 - **the question** — the concrete design or product choice with its options, or what is missing;
 - **the scope left unfinished**, and where any unpushed work of this run is;
 - **the way back**, with the label that fits and the artifact it rests on: `ready` where **nothing** of this issue was pushed, `changesRequested` where a **pushed branch or pull request exists** — named by its url or, under `branch:<name>`, by the issue's commit range on the shared branch.
 
 **An answered question returns to the queue through a human, exactly as any `blocked` issue does.** An authorized human records the answer **in the brief** first — an edit of the body, or a `Decided` entry — and then either re-runs the issue explicitly or relabels it to the label the comment named. Until then the issue **stays `blocked`**, and no drain selects it.
+
+### An explicit re-run of a blocked issue
+
+A human who names a `blocked` issue and asks for it to be worked has given the approval a relabel would give, so the run claims it **straight from `blocked`** — `blocked → working` — and the human need not relabel first. Before the claim, at step 3:
+
+- **Is the question answered?** Where the block comment asked a question — a design, a product decision, what is missing — the answer has to be **in the brief**: a body edit or a `Decided` entry an authorized human made after the block ([author authority](#author-authority)). A reply in a comment, an entry marked agent-decided, or nothing at all is no answer: the issue **stays `blocked`**, the run writes nothing to the tracker, and its report names the open question. A block that asked nothing (red checks, a rebase conflict) needs only the request.
+- **Fresh or re-work?** The pushed artifact decides, as it decides the label the block comment named: **nothing** of this issue pushed → work it **fresh** from the body; a **pushed branch or pull request** → work it as a **re-work** of that artifact, reading the block comment and any earlier review feedback the way step 6 reads a `changes-requested` round.
+- **Which text is approved?** The scope is read against the issue's last approval — the last `ready` or `changesRequested` label event, though that label has since moved on — with each later revision counting only where its own editor has authority ([which revision the label approved](#which-revision-the-label-approved)); the answer the human recorded is one such revision.
+
+From the claim on it is an ordinary run. A stop before the push takes step 4's way back to where it was claimed from — `blocked` — and the hand-off is `reviewRequested` as always.
 
 ## Comments in the change
 
@@ -708,6 +718,7 @@ flowchart LR
   changes -->|"lease, re-work"| working
 
   working -->|"checks unfixable,<br/>an open decision"| blocked(["blocked"])
+  blocked -.->|"explicit re-run,<br/>answered"| working
   working -.->|"brief changed,<br/>before the push"| ready
   reviewing -->|"broken"| blocked
   reviewing -.->|"orphan reclaim"| review
@@ -731,6 +742,7 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 | `reviewing → reviewRequested`              | review reconcile — **orphan reclaim**: a crashed review returns to `reviewRequested`, assignee/age-guarded     |
 | `needs human → done \| changes-requested`  | the human's verdict, applied by `work-review`                                                                  |
 | `blocked → ready \| changes-requested`     | the human, once answered in the brief — `ready` if nothing was pushed, else `changes-requested`                |
+| `blocked → working`                        | implement — an **explicit re-run** a human asked for, once answered in the brief; fresh or re-work by artifact |
 
 **When `labels.reviewing` is off (the default)** there is no `reviewRequested → reviewing` lease and no `reviewing → reviewRequested` reclaim: the review verdicts (`done` / `changes-requested` / `needs human` / `blocked`) come **straight off `reviewRequested`**, exactly as before this label existed. The transitions above then read with `reviewRequested` in `reviewing`'s place.
 
@@ -1023,7 +1035,7 @@ fi
 
 **Only writing is routed — reading never is.** A re-work reads the review feedback, and a re-review reads the round before it, from **both** places regardless of the mode: the mode may have been switched between rounds, and **existing comments are not migrated** — they stay where they were written. A run that reads only its own mode's side silently loses the round it is supposed to be answering.
 
-**`pr` mode with no pull request falls back to the issue, and says so in the run report.** Two ways that happens, and the routine one is not a misconfiguration: a `worktree` run that exits `blocked` at [verify](#running-the-repos-checks) never reached the push, so its PR does not exist yet — and the reason it blocked is exactly the output worth keeping. The other is a repo that sets `feedback: pr` on a `branch:<name>` loop, which opens no PR at all; there the fallback keeps the loop working and the run report names the mode as the thing to fix. Feedback is never dropped for want of a destination — the key routes it, it does not gate it.
+**`pr` mode with no pull request falls back to the issue, and says so in the run report.** Two ways that happens, and the routine one is not a misconfiguration: a fresh `worktree` run that exits `blocked` at [verify](#running-the-repos-checks) never reached the push, so its PR does not exist yet — and the reason it blocked is exactly the output worth keeping. A **re-work** that blocks already has its PR, and the reason goes on that thread like any other round. The other is a repo that sets `feedback: pr` on a `branch:<name>` loop, which opens no PR at all; there the fallback keeps the loop working and the run report names the mode as the thing to fix. Feedback is never dropped for want of a destination — the key routes it, it does not gate it.
 
 **Finding the thread.** On **GitHub** it is the PR for this issue — `gh pr list --head <branch>` for the branch this run pushed, or the [bound pull request](#binding-the-pushed-artifact) the reconcile already finds, and in either case only one of **this** repository — written with `gh pr comment <pr>`. On **GitLab** it is the merge request — `glab mr list --source-branch <branch>`, or the `related_merge_requests` call the reconcile uses — written with `glab mr note <iid> --message <text>`; GitLab has no self-review refusal to work around, because it has no separate review verb here at all, so the note **is** the primitive rather than the fallback. On **Linear** the code PR is a **GitHub** PR: first apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), then read feedback or post with its numeric PR and explicit bound repository (`gh pr comment "$pr" --repo "$pr_repo" …`). Linear's **own** diff threads are not that thread — they belong to Linear-native diffs, which this loop never produces — so nothing here reaches for them; only a complete readable attachment set with no PR candidate is the no-pull-request case above. A foreign, ambiguous, malformed or unreadable PR attachment instead stops this issue and reports the binding failure on its selected immutable Linear id, never on the candidate PR.
 
