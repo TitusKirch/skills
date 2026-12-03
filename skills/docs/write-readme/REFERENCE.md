@@ -196,9 +196,9 @@ The `## 🛣️ Versioning` and `## 📄 License` blocks are fixed and live verb
 Read it with the recipe under **Attended or not** below — `$resolved` comes from the resolver, and without `jq` the value is the one your own read of the file found. Unattended, the questions resolve one way each:
 
 - **An editorial choice left open** — a tagline no manifest description fits, a hero emoji, which of several hooks leads, an optional section the request does not settle — is **reported** as open. The run ends at the draft and writes nothing; a guessed choice is the drift this skill exists to prevent.
-- **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, and neither the working tree nor the index differs from `HEAD`. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
+- **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, neither the working tree nor the index differs from `HEAD`, and a checkout of `HEAD` gives back the working file **byte for byte**. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
 
-An empty `git status` is not that answer: with `status.showUntrackedFiles=no` an untracked README prints nothing, and so does a tracked one whose edits hide behind `skip-worktree` or `assume-unchanged`, which `git diff` skips too. So the flags are read from the index first, and only then are both diffs asked:
+An empty `git status` is not that answer: with `status.showUntrackedFiles=no` an untracked README prints nothing, and so does a tracked one whose edits hide behind `skip-worktree` or `assume-unchanged`, which `git diff` skips too. Both diffs can pass and still lose bytes, too: they compare the working file **after** its clean filter, so a filter that keeps a line out of every commit — a draft, a local note — leaves `git diff` quiet while the file holds bytes no commit has. So the flags are read from the index first, then both diffs are asked, and last the file is hashed raw against what a checkout of `HEAD` would write; a filter or line-ending conversion that does not give back the same bytes holds, and so does one that fails:
 
 ```sh
 # readme-restorable:begin
@@ -222,6 +222,10 @@ case $entry in
 esac
 git diff --quiet -- "$f" || hold "$f differs in the working tree, or git diff failed"
 git diff --cached --quiet -- "$f" || hold "$f has a staged change, or git diff failed"
+git cat-file --filters "HEAD:$f" >/dev/null || hold "git could not check out $f from HEAD"
+want=$(git cat-file --filters "HEAD:$f" | git hash-object --no-filters --stdin) || hold "git could not hash a checkout of $f"
+have=$(git hash-object --no-filters -- "$f") || hold "git could not hash $f"
+[ -n "$want" ] && [ "$want" = "$have" ] || hold "a checkout of HEAD does not give back $f byte for byte (a filter or line-ending conversion keeps bytes out of the commit)"
 echo restorable
 # readme-restorable:end
 ```

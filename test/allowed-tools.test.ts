@@ -221,6 +221,8 @@ const EXEC_CLEARED: Record<string, string> = {
   'git fsck': 'checks object connectivity; takes no command as an argument',
   'git log':
     'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ. `--output=<file>` writes them to a file instead — a write, not an exec route, so this list does not rule it out and a skill that writes nothing leaves the grant off',
+  'git hash-object':
+    'hashes content and prints the id; takes no command as an argument, and `--no-filters` keeps even a configured clean filter out of it. `-w` stores the object — an object-database write, not an exec route',
   'git ls-files': 'reads the index and prints paths; writes nothing',
   'git merge-base': 'prints a common ancestor; takes no command as an argument',
   'git reflog': 'prints the ref log; takes no command as an argument',

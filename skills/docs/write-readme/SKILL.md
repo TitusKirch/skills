@@ -12,6 +12,8 @@ allowed-tools:
   - Bash(jq:*)
   - Bash(git ls-files:*)
   - Bash(git diff:*)
+  - Bash(git cat-file:*)
+  - Bash(git hash-object:*)
 ---
 
 # write-readme
@@ -57,7 +59,7 @@ allowed-tools:
 
 1. **Gather** — name, tagline, hero emoji, hook snippet, public-or-internal, list of needed domain sections.
 2. **Draft** — fill `templates/README.template.md`; pick domain-section emojis from [REFERENCE.md](REFERENCE.md).
-3. **Review** — present the draft, confirm which optional sections to keep, then write the file. **Unattended**, there is nobody to confirm: a requested, fully scoped write over a `README.md` git tracks with no uncommitted changes is **announced** — the draft shown — **and written**; anything else stops at the draft and reports what it waits on ([REFERENCE.md](REFERENCE.md#config)).
+3. **Review** — present the draft, confirm which optional sections to keep, then write the file. **Unattended**, there is nobody to confirm: a requested, fully scoped write over a `README.md` git tracks with no uncommitted changes, and that a checkout of `HEAD` gives back byte for byte, is **announced** — the draft shown — **and written**; anything else stops at the draft and reports what it waits on ([REFERENCE.md](REFERENCE.md#config)).
 4. **Gap report** — see below.
 
 ## Gap report (mandatory final step)

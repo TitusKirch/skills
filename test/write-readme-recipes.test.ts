@@ -122,6 +122,47 @@ describe('an unattended README write proceeds only where git can restore it', ()
     holds(dir, /staged/);
   });
 
+  it('a draft a clean filter keeps out of the commit holds', () => {
+    // Both diffs compare the *cleaned* working file with the index, so they pass while the
+    // working file holds bytes no commit has: restoring would give back only the 4-byte line.
+    const { dir, git } = repo('none');
+    git('config', 'filter.nodraft.clean', "sed '/^DRAFT/d'");
+    writeFileSync(join(dir, '.gitattributes'), 'README.md filter=nodraft\n');
+    writeFileSync(join(dir, 'README.md'), '# A\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: readme');
+    writeFileSync(
+      join(dir, 'README.md'),
+      '# A\nDRAFT: a line the clean filter drops\n'
+    );
+    holds(dir, /byte for byte/);
+  });
+
+  it('a filter whose checkout fails holds', () => {
+    const { dir, git } = repo('none');
+    git('config', 'filter.broken.clean', 'cat');
+    git('config', 'filter.broken.smudge', 'false');
+    git('config', 'filter.broken.required', 'true');
+    writeFileSync(join(dir, '.gitattributes'), 'README.md filter=broken\n');
+    writeFileSync(join(dir, 'README.md'), '');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: readme');
+    holds(dir, /byte for byte|could not/);
+  });
+
+  it('a clean, tracked README behind a filter that round-trips proceeds', () => {
+    const { dir, git } = repo('none');
+    git('config', 'filter.same.clean', 'cat');
+    git('config', 'filter.same.smudge', 'cat');
+    writeFileSync(join(dir, '.gitattributes'), 'README.md filter=same\n');
+    writeFileSync(join(dir, 'README.md'), '# A\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: readme');
+    const v = verdict(dir);
+    assert.equal(v.status, 0, v.out);
+    assert.equal(v.out, 'restorable');
+  });
+
   it('a tracked symlink holds', () => {
     const { dir, git } = repo('none');
     symlinkSync('a.txt', join(dir, 'README.md'));
