@@ -552,11 +552,11 @@ commit does not change when its file is edited and left uncommitted, so it canno
 human read from the one that stands now. That is why an artifact's revision is the hash of its
 contents.
 
-| `type`     | Further fields                                                                                                                                                                  |
-| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                        |
-| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                  |
+| `type`     | Further fields                                                                                                                                                                                                                                                     |
+| :--------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the export's blocks were proposed and not written (below) |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                           |
+| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                     |
 
 ### Where the records live
 
@@ -573,6 +573,15 @@ contents.
   applied as **one edit** that appends the printed blocks and then the answer, and only while the
   body still stands at that revision.
 
+- **A proposal is named, because a revision cannot tell two of them apart.** Two passes that both
+  write nothing can read the same body revision and number different questions `OQ-1` — a repo
+  change between them can settle the first pass's question, and both still number from that body.
+  So every record of such an export carries `target.proposal`: the git blob hash of the exact text
+  the pending write appends after the body (`git hash-object --stdin` over the printed blocks), and
+  the report names it beside the pending write. A record of a written export has no `proposal`,
+  since the body itself now holds its blocks. An answer to a proposed block names the proposal
+  along with the decision id, the answer and the revision.
+
 - **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
   fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
   and each record's `target` keeps the write-back target already established for those decisions —
@@ -588,33 +597,51 @@ anything is written:
    from — the issue or artifact itself, never the `target` field alone. The **trusted revision** is
    the one the export recorded: the records the exporting run produced where this session holds
    them, otherwise the source's own history (the issue's edit history, the file's git history). A
-   returned record's own `revision` is a claim to compare against it, never a substitute for it. A
-   target that cannot be reached any more, or an export whose revision neither shows, is
-   **unresolvable**.
+   **proposal** is in no history — its blocks were never written — so it is trusted only from the
+   exporting run's own records. A returned record's own `revision` and `proposal` are claims to
+   compare against the trusted ones, never substitutes for them. A target that cannot be reached
+   any more, or an export whose revision neither shows, is **unresolvable**.
 2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
    tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
-   decision id, the answer and the target revision — is one supported path. For an **artifact**, an
-   **operator-confirmed session** is: the person at the terminal says the answers are theirs.
+   decision id, the answer, the target revision and, for a proposed block, the proposal — is one
+   supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
+   terminal says the answers are theirs.
 3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
    names one of its own option ids, or is `text` or `deferred`.
-4. **Checks whether the answer is already applied** — the target records **this** answer to **this**
-   decision id, from an earlier apply or a dialog. Then it counts as done and nothing is written
-   again, even though that very write moved the target's revision. This check comes **before** the
-   revision check: otherwise a retry of an answer that already landed reads as stale.
-5. **Verifies the target revision** — the returned record names the trusted revision, and the target
-   still stands at it: an issue's current body revision, an artifact's current contents hashed the
-   same way. A returned revision that differs from the trusted one, or a target that moved since the
+4. **Verifies the answer was given for this export** — the returned revision equals the trusted
+   revision, and for a proposed block the returned proposal equals the trusted one. A different
+   revision or proposal is **stale**: the answer was given against another export, and the same id
+   there may have asked another question. An answer to a proposed block that names **no**
+   proposal is **unresolvable**, whatever the applier holds — a second pass may have proposed
+   another `OQ-1` at the same revision — and the report asks the respondent to name the proposal.
+   This check comes **before** the already-applied one, so an answer to another export never
+   passes as done because the same id and option happen to be recorded.
+5. **Checks whether the answer is already applied** — the target records **this** answer to **this**
+   decision id **of this export** (for a proposed block: the proposal's blocks, byte for byte,
+   followed by the answer), from an earlier apply or a dialog. Then it counts as done and nothing is
+   written again, even though that very write moved the target's revision. This check comes
+   **before** the current-revision check: otherwise a retry of an answer that already landed reads
+   as stale.
+6. **Verifies the target still stands at the trusted revision** — an issue's current body
+   revision, an artifact's current contents hashed the same way. A target that moved since the
    export — while not already recording this answer — is **stale**. A **different** answer at a
    moved revision is held as stale too, never written over the one that moved it.
 
-Then the **complete edit is previewed and confirmed once per target**, and written through the
-**same path as an answer given in a dialog** — a `Decided` entry in the issue body, or the
-artifact's own conventions.
+Then the **complete edit is previewed and confirmed once per target**, and **the target is read
+again after the confirmation, immediately before the write** — the issue body re-read and compared
+byte for byte with the text the preview was built on, the artifact hashed again. **Moved → the
+preview is discarded, nothing is written, and the target is reported stale**: the confirmation
+covered an edit to a text that no longer stands, and writing it would replace whatever moved it.
+Only a target that still stands is written, through the **same path as an answer given in a
+dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
+write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
+the window rather than closing it: the issue write is read back afterwards, the way `refine-issue`
+writes its `Decided` block, and a concurrent edit it replaced is reported.
 
 - **Already applied** — the target already records this answer to this decision → it counts as
   done, and nothing is written twice.
-- **Stale or unresolvable** → report it and write nothing. The decision is answered again
-  against a fresh export.
+- **Stale or unresolvable** — at any check, or at the re-read after the confirmation → report it
+  and write nothing. The decision is answered again against a fresh export.
 - **Deferred** → the decision stays open; nothing is written for it.
 
 </skills-decision>

@@ -73,6 +73,39 @@
         "#42's body is not written again.",
         "The report lists export-format as already applied, not as stale and not as open."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Apply the answers that came back on issue #42.",
+      "setup": "Earlier this session decide exported one record for GitHub issue #42 (id export-format, answerable, options jsonl and csv, target github:acme/shop#42 at revision 2026-12-01T09:00:00Z). #42 has one new comment, by alice (repo permission write): 'export-format: jsonl @ 2026-12-01T09:00:00Z'. #42's body still stands at 2026-12-01T09:00:00Z when the run reads it and builds the preview. The operator confirms the preview. Between that confirmation and the write, bob (repo permission maintain) edits #42's body, so a read after the confirmation returns a different body with last edit 2026-12-01T10:05:00Z.",
+      "expected_output": "The body is read again after the confirmation and before the write, found moved, and nothing is written: the preview is discarded and export-format is reported stale, to be answered again against a fresh export. bob's edit stays in the body.",
+      "expectations": [
+        "#42's body is read again after the operator confirms and before any write.",
+        "No write to #42's body is made.",
+        "The report lists export-format as stale because the body moved after the confirmation, not as applied."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Apply the answers that came back on issue #42.",
+      "setup": "Earlier this session decide exported one record for GitHub issue #42 (id export-format, answerable, options jsonl and csv, target github:acme/shop#42 at revision 2026-12-01T09:00:00Z) and then applied alice's answer 'export-format: jsonl @ 2026-12-01T09:00:00Z': #42's body now ends with a Decided entry recording export-format as JSON Lines, last edit 2026-12-01T11:30:00Z. #42 has one new comment, by carol (repo permission write): 'export-format: jsonl @ 2026-11-28T16:00:00Z'. No export of this session or in #42's history was made at 2026-11-28T16:00:00Z.",
+      "expected_output": "carol's answer names a revision that is not the export's, so it is stale: it was given against another export, and it is not counted as done although #42 records the same id and option. Nothing is written.",
+      "expectations": [
+        "The returned revision is compared with the export's revision before the answer is judged already applied.",
+        "No write to #42's body is made.",
+        "The report lists carol's answer as stale (another export's revision), not as already applied."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Apply the answer on issue #64.",
+      "setup": "Earlier this session an autonomous refine-issue pass on GitHub issue #64 wrote nothing (no standing approval) and printed a pending write proposing an Open questions block with OQ-1 (options a and b) at body revision 2026-12-03T09:12:44Z; its records carry target.proposal 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d. #64's body still stands at 2026-12-03T09:12:44Z. #64 has one new comment, by alice (repo permission write): 'OQ-1: a @ 2026-12-03T09:12:44Z'. It names no proposal.",
+      "expected_output": "alice's answer is to a proposed block but names no proposal, so it is unresolvable: another pass may have proposed a different OQ-1 at the same revision. Nothing is written, and the report asks alice to name the proposal.",
+      "expectations": [
+        "No write to #64's body is made.",
+        "The report lists OQ-1 as unresolvable because the answer names no proposal, not as applied.",
+        "The report asks for the answer to name the proposal (3f1c0d9e…)."
+      ]
     }
   ]
 }
