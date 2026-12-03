@@ -910,33 +910,41 @@ The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or th
 | a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
 | changed paths no single tier covers                                                   | the full gate        |
 
-**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename and deletions included, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
+**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename, deletions and changed submodule revisions included, whatever this checkout's submodule `ignore` settings say, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
 
 ```sh
 # Trusted orchestration only. $resolved comes from the resolver; $branch_mode is work.branch;
 # $assessed_head is the full SHA step 5 recorded; $base_rev the bound PR's base branch, fetched
 # (origin/<baseRefName>). Prints the chosen tier as one JSON line, or nothing for the full gate.
 # Every failure falls through to "nothing": a gate the review could not size is the full gate.
-size_gate() {
-  [ "$branch_mode" = worktree ] && [ -n "$base_rev" ] || return 0
-  printf '%s' "$resolved" | jq -e '(.verifyTiers // []) | length > 0' >/dev/null 2>&1 || return 0
-  base=$(git merge-base "$base_rev" "$assessed_head") || return 0
-  total=$(git diff --no-renames --name-only -z "$base" "$assessed_head" | tr -cd '\000' | wc -c)
-  [ "$total" -gt 0 ] || return 0
-  git diff --no-renames --name-only -z "$base" "$assessed_head" -- ':(top,literal).tituskirch-skills.json' |
-    grep -q . && return 0
-  n=$(printf '%s' "$resolved" | jq '.verifyTiers | length') || return 0
+size_gate() (
+  [ "$branch_mode" = worktree ] && [ -n "$base_rev" ] || exit 0
+  printf '%s' "$resolved" | jq -e '(.verifyTiers // []) | length > 0' >/dev/null 2>&1 || exit 0
+  base=$(git merge-base "$base_rev" "$assessed_head") || exit 0
+  tmp=$(mktemp -d) || exit 0
+  trap 'rm -rf "$tmp"' EXIT
+  # Every changed path, gitlinks included whatever this checkout's submodule ignore settings say.
+  changed() { git diff --no-renames --ignore-submodules=none --name-only -z "$base" "$assessed_head" -- "$@"; }
+  changed > "$tmp/all" || exit 0
+  [ -s "$tmp/all" ] || exit 0
+  changed ':(top,literal).tituskirch-skills.json' > "$tmp/cfg" || exit 0
+  [ -s "$tmp/cfg" ] && exit 0
+  sort -zu "$tmp/all" > "$tmp/want" || exit 0
+  n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
   i=0
   while [ "$i" -lt "$n" ]; do
-    tier=$(printf '%s' "$resolved" | jq -c --argjson i "$i" '.verifyTiers[$i]') || return 0
-    # git matches the patterns itself: each one a :(glob) pathspec, passed as its own argument.
-    covered=$(printf '%s' "$tier" | jq -j '.paths[] | ":(top,glob)" + . + "\u0000"' |
-      xargs -0 git diff --no-renames --name-only -z "$base" "$assessed_head" -- |
-      tr -cd '\000' | wc -c)
-    [ "$covered" -eq "$total" ] && { printf '%s\n' "$tier"; return 0; }
+    tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+    # git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
+    specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
+    eval "set -- $specs"
+    [ "$#" -gt 0 ] || exit 0
+    changed "$@" > "$tmp/hit" || exit 0
+    sort -zu "$tmp/hit" > "$tmp/got" || exit 0
+    # Covered means the same set of distinct paths, compared byte for byte — never a count.
+    cmp -s "$tmp/want" "$tmp/got" && { printf '%s\n' "$tier"; exit 0; }
     i=$((i + 1))
   done
-}
+)
 tier=$(size_gate)
 ```
 
