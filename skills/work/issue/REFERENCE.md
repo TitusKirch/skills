@@ -328,7 +328,7 @@ Step 4 drafts from the free-text description plus session context. When that inp
 
 **It lives at the root, not under `issue.*`.** The engine has **two** callers here — this skill and the `refine-issue` skill, which drives it at its step 6 — and an interview style is a property of the **repo**, not of one skill. A per-skill key would duplicate the same value and let the two drift apart.
 
-**Three values means three states, so ask whether the key is there before reading it.** The `labelOrOff` recipe used for `work.labels.*` — `select(. != null)` and fall through to a default — is the wrong shape here: it filters an explicit `null` exactly as it filters an absent key, so `"grillWith": null` reads as absent and the run drives `grilling`. A configured **never grill** would silently become **grill with the default engine** — the same failure the table below refuses one row lower, arrived at through the read rather than through a substitution. (`false` survives that recipe; only `null` inverts, and `null` is the value a `ci` profile uses to switch the interview off where nobody is present to notice one starting.) So presence first, value second:
+**Three values means three states, so ask whether the key is there before reading it.** The `labelOrOff` recipe used for `work.labels.*` — `select(. != null)` and fall through to a default — is the wrong shape here: it filters an explicit `null` exactly as it filters an absent key, so `"grillWith": null` reads as absent and the run drives `grilling`. A configured **never grill** would silently become **grill with the default engine** — the same failure the table below refuses one row lower, arrived at through the read rather than through a substitution. (`false` survives that recipe; only `null` inverts.) So presence first, value second:
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -343,6 +343,8 @@ fi
 ```
 
 `has("grillWith")` is asked of the **resolved root**, not of `.issue` — the key is a root key, and asking `(.issue // {}) | has("grillWith")` reports every config as absent.
+
+**`attended: false` is read before any of this, and wins.** Nobody at the terminal means nobody to interview, so an unattended run drives no engine whatever `grillWith` names — `--grill` included — and drafts directly; `grillWith` keeps its three states for attended runs only. A profile switching the interview off for a runner therefore sets `attended: false` ([Attended or not](#attended-or-not)), not `grillWith: null`, which would leave that run's confirmation gate still waiting for an answer.
 
 ### What is a valid value
 
