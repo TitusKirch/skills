@@ -732,3 +732,194 @@ describe('GitLab recipes use what the CLI has', () => {
     assert.match(failed.stderr, /could not read !7/);
   });
 });
+
+// --- a brief-changed stop on a shared branch ------------------------------------------------
+//
+// The stop moves this run's unpushed work off the shared branch onto its kept ref and puts the
+// local tracker's own commits back. The review found the printed recipe resetting when its
+// own preconditions failed: a mixed commit dropped from the replay, a merge replayed after
+// the reset, a store directory read as a regular expression, a kept ref never checked. The
+// recipe is cut out of the REFERENCE and run against real histories of each kind.
+
+describe('work-implement keeps a stopped run’s work off the shared branch', () => {
+  const keep = between('skills/work/work-implement/REFERENCE.md', 'keep-work');
+
+  /** A clone of `dev` whose remote-tracking ref sits at its first commit. */
+  function shared() {
+    const dir = mkdtempSync(join(tmpdir(), 'keep-work-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+      return done.stdout.trim();
+    };
+    git('init', '-q', '-b', 'dev');
+    git('config', 'user.name', 't');
+    git('config', 'user.email', 't@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    /** Commit these files (path → content) with this subject; hand back its SHA. */
+    const commit = (subject: string, files: Record<string, string>) => {
+      for (const [path, body] of Object.entries(files)) {
+        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        writeFileSync(join(dir, path), body);
+        git('add', '--', path);
+      }
+      git('commit', '-qm', subject, '--allow-empty');
+      return git('rev-parse', 'HEAD');
+    };
+    const base = commit('init', {
+      '.agents/issues/0088-export.md': 'state: ready\n',
+      'src/a.ts': 'a\n'
+    });
+    git('update-ref', 'refs/remotes/origin/dev', base);
+    const run = (dir_ = '.agents/issues') => {
+      const done = spawnSync('sh', ['-c', keep], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, name: 'dev', ref: '88', dir: dir_ }
+      });
+      return { status: done.status, said: `${done.stdout}${done.stderr}` };
+    };
+    const subjects = (rev: string) =>
+      git('log', '--format=%s', `${base}..${rev}`).split('\n').filter(Boolean);
+    return {
+      dir,
+      git,
+      commit,
+      base,
+      run,
+      subjects,
+      remove: () => rmSync(dir, { recursive: true, force: true })
+    };
+  }
+
+  it('work goes to the kept ref only, and the store commits come back in order', () => {
+    const r = shared();
+    try {
+      r.commit('S1 lease', {
+        '.agents/issues/0088-export.md': 'state: working\n'
+      });
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.commit('S2 decided', {
+        '.agents/issues/0088-export.md': 'state: working\nDecided\n'
+      });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+      assert.deepEqual(r.subjects('dev'), ['S2 decided', 'S1 lease']);
+      assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
+      assert.equal(
+        r.git('show', 'dev:.agents/issues/0088-export.md'),
+        'state: working\nDecided'
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  /** The recipe stopped, said why, and left `dev` and the kept ref as they were. */
+  function stopped(r: ReturnType<typeof shared>, head: string, why: RegExp) {
+    const done = r.run();
+    assert.equal(done.status, 1, done.said);
+    assert.match(done.said, why);
+    assert.equal(r.git('rev-parse', 'HEAD'), head);
+    assert.equal(r.git('symbolic-ref', '--short', 'HEAD'), 'dev');
+    assert.equal(r.git('status', '--porcelain'), '');
+  }
+
+  it('a commit touching the store and src/ stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.commit('S1 lease', {
+        '.agents/issues/0088-export.md': 'state: working\n'
+      });
+      r.commit('M1 mixed', {
+        '.agents/issues/0088-export.md': 'state: working\nnote\n',
+        'src/a.ts': 'b\n'
+      });
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: .* touches the store and other paths/m
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a merge commit in the range stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.git('checkout', '-qb', 'side');
+      r.commit('X side', { 'src/b.ts': 'x\n' });
+      r.git('checkout', '-q', 'dev');
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: a merge commit in the range/m
+      );
+      assert.equal(
+        spawnSync(
+          'git',
+          ['rev-parse', '-q', '--verify', 'refs/heads/ai/kept/88'],
+          {
+            cwd: r.dir
+          }
+        ).status,
+        1
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a directory that only looks like the store is work, not tracker state', () => {
+    const r = shared();
+    try {
+      r.commit('W1 lookalike', { 'xagents/issues/0088-export.md': 'work\n' });
+      r.commit('W2 dotted', { '.agents/issuesX/note.md': 'work\n' });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'HEAD'), r.base);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a kept ref that cannot be created stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.git('branch', 'ai/kept', r.base); // ai/kept/88 can no longer be a ref
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: cannot create ai\/kept\/88/m
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a kept ref holding a commit HEAD lacks is not overwritten', () => {
+    const r = shared();
+    try {
+      r.git('checkout', '-qb', 'ai/kept/88');
+      const earlier = r.commit('W0 earlier', { 'src/c.ts': 'c\n' });
+      r.git('checkout', '-q', 'dev');
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: ai\/kept\/88 holds commits HEAD lacks/m
+      );
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), earlier);
+    } finally {
+      r.remove();
+    }
+  });
+});

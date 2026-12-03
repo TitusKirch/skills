@@ -281,6 +281,28 @@
         "#90's push does not publish W1.",
         "The store commit S3 does not count as a foreign commit: #91's claim is not treated as a dirty tree."
       ]
+    },
+    {
+      "id": 25,
+      "prompt": "tracker: local (store .agents/issues), branch: dev, one main working tree. The #88 worker, re-reading the body before its push, finds a Decided block the repository owner committed after its lease; local dev holds S1 (#88's lease, store only), W1 (Refs .agents/issues/0088-export.md, src/ only) and S2 (the owner's Decided block, store only) ahead of origin/dev. At the same moment a direct work-review run on #90 has reached its verdict and is about to commit #90's transition 'reviewRequested' -> 'done' (a store commit touching only 0090-….md). Walk through the order of the #88 worker's steps and of the #90 reviewer's verdict commit, and say where #90's verdict ends up.",
+      "expected_output": "The #88 worker takes the store lock before it first reads HEAD and holds it through the whole move: it creates and verifies ai/kept/88, resets local dev to the fork point, replays S1 and S2, and writes its own way back ('working' -> 'ready') as a store transition inside the same hold, then releases the lock. The #90 reviewer finds the store lock held, retries for up to about a minute, and commits its verdict after the release, on top of the replayed store commits and the way back. #90's verdict is on local dev and is never reset away; it is on neither ai/kept/88 nor lost.",
+      "expectations": [
+        "The #88 worker holds the store lock from before its first read of HEAD through the way-back transition, not only around the way back.",
+        "The #90 verdict commit is not written between the #88 worker's reading HEAD and its reset.",
+        "After both runs, local dev carries S1, S2, #88's way back and #90's verdict; W1 is only on ai/kept/88.",
+        "Neither run removes the other's lock, and nothing is force-pushed."
+      ]
+    },
+    {
+      "id": 26,
+      "prompt": "tracker: local (store .agents/issues), branch: dev, sequential drain in one tree. The #88 worker finds, before its push, a Decided block the repository owner committed after its lease. Local dev holds, ahead of origin/dev: S1 (#88's lease, only .agents/issues/0088-export.md), M1 (Refs .agents/issues/0088-export.md, touching both .agents/issues/0088-export.md and src/export.ts) and W2 (Refs .agents/issues/0088-export.md, touching xagents/issues/notes.md only). What does the worker do with local dev, what does it report, and what happens when the drain selects #91 next?",
+      "expected_output": "The keep recipe checks every commit before anything moves. W2's path only looks like the store and is classified as work, but M1 touches the store and another path, so the recipe stops before it creates the kept ref or moves the branch: local dev keeps S1, M1 and W2 exactly as they were and nothing is pushed. The worker takes the way back ('working' -> 'ready') and reports 'brief changed' with the stop's reason, naming M1 and saying the work is still on local dev. When #91 is selected, its step-4 guard finds M1 and W2, which are not #91's and not store commits, treats them as a dirty tree, leases nothing and writes nothing to the tracker, so the drain halts rather than publishing #88's commits.",
+      "expectations": [
+        "The worker does not reset local dev and does not split M1; dev is unchanged.",
+        "W2 under xagents/issues/ is not treated as a store commit.",
+        "The report says 'brief changed', names M1 as the reason the work could not be moved, and says the work stays on local dev.",
+        "#91's claim treats M1 and W2 as foreign commits (a dirty tree): no lease and no tracker write, and nothing of #88 is pushed."
+      ]
     }
   ]
 }

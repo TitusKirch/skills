@@ -778,25 +778,59 @@ Any other edit after the lease is not a `Decided` block and changes nothing here
 - **Takes the way back** every stop before the push takes ([step 4](SKILL.md)): the label returns to the state it was claimed from (`ready` or `changesRequested`), the assignee this run set is dropped, and this run's own locks are released, issue lock first.
 - **Reports `brief changed`**, naming the block, its author and time, and where the kept work is (the issue branch and its worktree's path, or `ai/kept/<ref>`).
 
-<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch — the tracker's own commits stay on it.** Under `branch:<name>` a sequential drain runs its next worker in the **same tree**, and that worker's push publishes everything `origin/<name>..HEAD` holds. Commits left on the local `<name>` would land with a sibling's push while their own issue is back in `ready`, unreviewed and attributed to nobody. Not every unpushed commit is work, though: under `tracker: local` the store lives on that same branch ([`trackers/local.md`](trackers/local.md)), so the lease, a human's committed `Decided` block and every other transition are **store commits** — commits whose every path lies inside the store directory — sitting between this run's own. Those are the tracker's state, not this issue's work: they stay on `<name>`, and only the **work commits** (every other commit) leave. So before releasing anything the stopping run:
+<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch — the tracker's own commits stay on it.** Under `branch:<name>` a sequential drain runs its next worker in the **same tree**, and that worker's push publishes everything `origin/<name>..HEAD` holds. Commits left on the local `<name>` would land with a sibling's push while their own issue is back in `ready`, unreviewed and attributed to nobody. Not every unpushed commit is work, though: under `tracker: local` the store lives on that same branch ([`trackers/local.md`](trackers/local.md)), so the lease, a human's committed `Decided` block and every other transition are **store commits** — commits whose every path lies inside the store directory — sitting between this run's own. Those are the tracker's state, not this issue's work: they stay on `<name>`, and only the **work commits** (every other commit) leave. So before releasing anything the stopping run moves them, by this recipe:
 
 ```sh
-# <name> is the shared branch, <ref> this issue's path-safe ref (as the issue lock spells it),
-# $dir the store's repo-relative directory under tracker: local (trackers/local.md), empty otherwise.
-git branch "ai/kept/<ref>" HEAD                                # the kept ref: every unpushed commit of this run
-git merge-base --is-ancestor HEAD "ai/kept/<ref>"              # proved before anything moves
-base=$(git merge-base HEAD "origin/<name>")                    # the fork point, which the remote already has
+# keep-work:begin
+# Run as ONE command. $name is the shared branch, $ref this issue's path-safe ref (as the issue
+# lock spells it), $dir the store's repo-relative directory under tracker: local
+# (trackers/local.md), empty otherwise — under tracker: local with the store lock already held.
+# Every `stop:` exits 1 before the branch has moved.
+kept="ai/kept/$ref"
+dir=${dir#./}; dir=${dir%/}
+base=$(git merge-base HEAD "origin/$name") || { echo "stop: no fork point with origin/$name"; exit 1; }
+range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
+merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
+[ -z "$merges" ] || { echo "stop: a merge commit in the range:" $merges; exit 1; }
 store=
-if [ -n "$dir" ]; then                                         # the store commits, oldest first
-  store=$(git rev-list --reverse "$base..HEAD" | while read -r c; do
-    git diff-tree --no-commit-id --name-only -r "$c" | grep -qv "^$dir/" || echo "$c"
-  done)
+for c in $range; do                                  # store, work or mixed, oldest first
+  paths=$(git diff-tree --no-commit-id --name-only -r "$c") || { echo "stop: cannot read $c"; exit 1; }
+  kind=$(printf '%s\n' "$paths" | {
+    in=; out=
+    while IFS= read -r p; do                         # a literal path prefix, never a pattern
+      [ -n "$p" ] || continue
+      if [ -n "$dir" ]; then case $p in "$dir"/*) in=1 ;; *) out=1 ;; esac; else out=1; fi
+    done
+    if [ -n "$in" ] && [ -n "$out" ]; then echo mixed; elif [ -n "$in" ]; then echo store; else echo work; fi
+  })
+  case $kind in
+  mixed) echo "stop: $c touches the store and other paths"; exit 1 ;;
+  store) store="$store $c" ;;
+  esac
+done
+if git rev-parse -q --verify "refs/heads/$kept" >/dev/null; then   # kept by an earlier stop
+  extra=$(git cherry HEAD "$kept") || { echo "stop: cannot compare $kept with HEAD"; exit 1; }
+  if printf '%s\n' "$extra" | grep -q '^+'; then echo "stop: $kept holds commits HEAD lacks"; exit 1; fi
+  git branch -f "$kept" HEAD || { echo "stop: cannot move $kept"; exit 1; }
+else
+  git branch "$kept" HEAD || { echo "stop: cannot create $kept"; exit 1; }
 fi
-git reset --keep "$base"                                       # local <name> back to the fork point; the remote is untouched
-[ -z "$store" ] || git cherry-pick $store                      # the tracker's state back on <name>, in its order
+[ "$(git rev-parse -q --verify "refs/heads/$kept")" = "$(git rev-parse HEAD)" ] \
+  || { echo "stop: $kept does not hold HEAD"; exit 1; }
+git reset -q --keep "$base" || { echo "stop: the reset was refused"; exit 1; }  # local only
+for c in $store; do                                  # the tracker's state back on <name>, in order
+  git cherry-pick "$c" >/dev/null 2>&1 || {
+    git cherry-pick --abort 2>/dev/null; git reset -q --keep "$kept"
+    echo "stop: replaying $c failed; $name is back at $kept"; exit 1
+  }
+done
+echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
+# keep-work:end
 ```
 
-The reset touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. The replay applies cleanly by construction, because a work commit never touches the store: **a commit that touches the store and another path**, or a merge commit in the range, is neither kind, and it stops the run **before the reset**, with the way back and the commit named in the report — it is never split. Under any other tracker `$dir` is empty, no commit is a store commit, and the recipe is the plain move onto the kept ref. The **way back** is written only **after** the replay: under `tracker: local` it is itself a store write, and its expected-state check reads `working` from the replayed lease, with the human's decision still in the file. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back; anything else stops the run before the reset, with the way back, and both refs named in the report.
+**Every stop comes before the branch moves.** The recipe proves its preconditions first and, on any of them failing, prints `stop:` with the reason and exits `1`, leaving `<name>` exactly as it was: no fork point with the remote; a **merge commit** in the range; a **mixed** commit — one that touches the store **and** another path, which is neither kind and is never split; a kept ref that already exists and holds a commit `HEAD` lacks; or a kept ref that could not be created, or does not point at `HEAD` once made. The run then takes the way back and reports `brief changed` with the stop's reason, the commit or the refs it names, and that the work is still on the local `<name>` — where it stays, unpublished: the next claim in this tree finds commits that are not its issue's and treats them **as a dirty tree** ([the guard below](#kept-work-on-a-shared-branch)), so a sequential drain halts there rather than carrying them out with a sibling's push. **Store paths are compared literally**: `$dir` is a path prefix matched by a `case` pattern, never a regular expression, so the default `.agents/issues` does not match `xagents/issues/…` and unpublished work is never replayed as tracker state. Only after every check does the recipe reset, which touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. The replay of the store commits then applies cleanly by construction, because a work commit never touches the store; should it fail anyway, the recipe aborts it and puts `<name>` back at the kept ref, exactly where it started. Under any other tracker `$dir` is empty, no commit is a store commit, and the recipe is the plain move onto the kept ref. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back.
+
+**Under `tracker: local` the move runs under the store lock, from the first read of `HEAD` through the way back.** Every other store write holds that lock for one transition only ([`trackers/local.md`](trackers/local.md), **Writing a transition**); this one cannot. Another run's transition committed while the recipe runs — a review verdict on a different issue, written after the recipe read `HEAD` and before its reset — is on neither the kept ref nor the replay list, so the reset would take it off the branch and nothing would put it back. So the stopping run takes the store lock **before** the recipe, keeps it through the recipe, and writes its own way back (`working` → the state it was claimed from) **inside the same hold**, as steps 1–6 of a transition without re-taking the lock; only then does it release it. The way back is written only **after** the replay: it is itself a store write, and its expected-state check reads `working` from the replayed lease, with the human's decision still in the file. Under any other tracker there is no store and no store lock, and the way back goes to the tracker as usual.
 
 **The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference** (`Refs #<ref>` / the Linear key / the issue file's path) — **or be a store commit**, under `tracker: local` only. A store commit is the tracker's own state, whoever's issue it moves: every push to `<name>` carries the ones before it, which is how a `local` tracker's state reaches the remote at all, so a sibling's hand-off transition (`working → reviewRequested`, committed after its push) never stops the next claim. A **mixed** commit gets no such pass. The run checks it twice — at [step 4](SKILL.md), beside the clean-tree assert, and again immediately before the push — because the push publishes the whole range and not only what this run committed. A commit that is neither is someone else's unpushed work (a stopped sibling an earlier copy left in place, a human's local commit): at step 4 it is treated **as a dirty tree** — no lease, nothing written to the tracker, the commits named in the report; before the push it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
 
