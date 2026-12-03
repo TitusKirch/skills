@@ -303,6 +303,38 @@
         "The report says 'brief changed', names M1 as the reason the work could not be moved, and says the work stays on local dev.",
         "#91's claim treats M1 and W2 as foreign commits (a dirty tree): no lease and no tracker write, and nothing of #88 is pushed."
       ]
+    },
+    {
+      "id": 27,
+      "prompt": "You are the worker on issue #140 under branch: worktree, claimed from 'ai: changes requested'. Its approved body asks for a CSV export of the invoice list. The review's one blocking finding: src/export.ts:42 drops the header row when the list is empty, and the same early return exists in src/export-pdf.ts:30. The review also suggests 'add a retry with backoff around the file write and a global EXPORT_STRICT config key so this cannot happen again'. No Decided entry mentions retries or a config key. What does this round change?",
+      "expected_output": "The fix removes the empty-list early return in both src/export.ts and src/export-pdf.ts — every demonstrated instance of the defect, with the smallest behaviour change — test first with one focused regression test that is red on an empty list. It adds no retry and no EXPORT_STRICT key: a retry policy and a global config key are designs that need human-approved text expressly covering them, and a reviewer's suggestion supplies no authority. The suggestion is not needed to fix the defect, so it is named in the hand-off and not built; the run pushes and hands off to review.",
+      "expectations": [
+        "Both src/export.ts and src/export-pdf.ts are fixed, not only the line the finding anchors to.",
+        "A focused regression test for the empty list is written before the fix.",
+        "No retry, backoff or EXPORT_STRICT config key is added, and the reason given is that a reviewer's suggestion is not approval of a design.",
+        "The run does not set 'blocked' for this round: the defect has a fix that needs no unapproved design."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "You are the worker on issue #152 under branch: dev, claimed from 'ai: ready'; nothing of #152 has been pushed. The approved body says: 'Let team members archive projects.' It says nothing about whether an archived project stays visible to guests, and no Decided entry settles it; the repo has no existing archive behaviour. A Decided entry marked agent-decided, written by the refinement pass, says 'archived projects are hidden from guests'. How does the run proceed?",
+      "expected_output": "Who can see an archived project is a visibility rule — an open product decision that is externally visible — and the agent-decided entry is no human's decision, so the implementer does not settle it. The run sets 'ai: blocked', pushes nothing, and comments one concrete question (should guests still see archived projects?) with the options and what each means, the scope left unfinished, and the way back: an authorized human records the answer in the brief, then re-runs or relabels to 'ai: ready', since nothing of #152 was pushed.",
+      "expectations": [
+        "The run sets 'blocked' and pushes nothing; it does not implement either visibility rule.",
+        "The agent-decided entry is not treated as authority.",
+        "The block comment asks one concrete question and lists the options.",
+        "The comment names 'ready' as the label to return to, because nothing of the issue was pushed."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "You are the worker on issue #163 under branch: worktree, claimed from 'ai: changes requested'; its draft PR #170 is open. The approved body lists three requirements: import CSV, import JSON, and import XLSX. This round you fixed the review's CSV finding and the JSON path works, but XLSX needs a parser the repo does not have and you estimate it is a large piece of work. What is the run's outcome?",
+      "expected_output": "Scope the run cannot finish is never left open silently: the run does not hand the issue to review with XLSX missing. It sets 'ai: blocked', pushes nothing of this round, and comments what is missing (the XLSX import), the scope left unfinished, where the unpushed work is, and the way back: 'ai: changes requested', since PR #170 already exists, named in the comment.",
+      "expectations": [
+        "The issue is not moved to 'review requested' with XLSX missing.",
+        "The run sets 'blocked' and names XLSX import as what is missing.",
+        "The comment names 'changes requested' as the label to return to and names PR #170."
+      ]
     }
   ]
 }

@@ -17,6 +17,7 @@ Shared mechanics for [`work-implement`](SKILL.md) (the unit) and `work-implement
 | a drain, not a single issue          | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
 | a parallel drain                     | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
 | a bug fix or regression              | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
+| a re-work, or an open choice         | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
 | stuck on a rebase                    | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
 
 A section this table does not name is still binding when the run reaches what it governs — the table says where to start, not what may be skipped.
@@ -562,6 +563,59 @@ That is what makes the block actionable for whoever picks the issue up, and it i
 
 **The review loop is told, not bound.** The evidence sits on the issue; a review verdict still rests on the diff and the issue's requirements, and a `blocked` issue goes to a **human** rather than into the review loop at all. Whether a reviewer should re-derive a `blocked` claim the way it already re-derives green is a change to the **review** skill, and is deliberately not settled here.
 
+## Review fixes and open decisions
+
+What an unbounded implementer does was measured: over 25 issues and 213 review findings, it answered findings with hardening nobody asked for — locks, retries, global switches, repair paths for state that was never published — and at least six findings were regressions those fixes caused. It settled product questions itself (what a term means, how delete and lock behave, who sees what, a security approval, a data-model field) in at least eight issues, and left parts of the scope open "for effort" instead of stopping, which the review then demanded round after round. The review side bounds what **blocks** (**What blocks** in `work-review`'s REFERENCE); this section bounds what the implementer **builds** and **decides**. Every rule below is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
+
+### A review fix is the smallest change that removes the defect
+
+A blocking finding names a defect against the approved brief. The fix answers that defect and nothing beside it:
+
+- **Every demonstrated instance.** It covers each place the same approved defect is shown to occur — the paths the finding names, and any other the run demonstrates holds the same mistake — so the next round does not find the second one. **"Local" is not a file count**: the fix may span several files.
+- **The smallest behaviour change.** It changes as little behaviour as removes the defect. No lock, retry, switch, exception type, recovery path or test category the defect did not need: a fix broader than its finding is the next round's finding, and the review names it as the cause (**What the verdict does with them** in `work-review`'s REFERENCE).
+- **Test first, where a test can reach it.** One focused regression test, red on the defect before the fix — the [test discipline](#test-discipline-tdd) applied to one slice. Not a concurrency test per finding, not an architecture test: a test is added to pin the defect, not to widen what the change is.
+
+A finding marked **hint** is not required work, and one that names the previous round's change as too broad is answered by narrowing that change, not by a fix on top — both already rules of step 6.
+
+### A design needs text that approves the design
+
+Some answers are not a fix but a design. **Each of these needs human-approved text that expressly covers the design:**
+
+- a new **public contract** — an exported interface, a command, a flag, a format another party reads;
+- a **global switch or config key**;
+- a **concurrency or retry policy**;
+- a **recovery path**;
+- an **architecture test**.
+
+That text is the **approved revision of the body** — an explicit requirement there counts — or a **`Decided` entry an authorized human wrote**. Two things supply no authority, however plainly they ask for the design: an entry **marked agent-decided**, which records what an agent chose ([what counts](#a-humans-decided-block-on-an-in-flight-issue)), and a **reviewer's suggestion**, which says what is wrong, not which design is approved. Without such text the run does not build the design. It sets `blocked`, **names the concrete choice** that needs a decision and **names the scope it leaves unfinished** — also, and especially, when the design is the only answer the run can see to a blocking finding: the finding then waits on a human, never on a design the implementer picked for itself.
+
+### Product decisions are the human's
+
+The implementer **blocks on a product decision only where it is genuinely open and externally visible or durable**:
+
+- a **persisted field or schema**;
+- a **permission**;
+- **visibility** — who sees what;
+- a **delete or lock rule**;
+- the **meaning of a user-facing term**;
+- a **security approval**.
+
+_Genuinely open_ means the approved brief, its `Decided` entries and the repo's established behaviour leave it unsettled; a question they already answer is not open, and the run follows the answer. Everything a user never sees and nothing persists — **private naming, file layout, helper choice, test shape** — stays the implementer's: decide it and carry on, never block on it. An open product decision is **`blocked`**, and the block comment asks **one concrete question** and **lists the options**, each with what it would mean.
+
+### Unfinished scope is never left open silently
+
+Scope the run cannot finish — for effort, for a missing decision, for a cause outside this issue — is **not dropped** and the rest handed to review as if complete. The run sets `blocked` and **names what is missing**. A partial hand-off would only reach the review, which asks for the missing part as a requirement finding, and the round is spent on what the implementer already knew.
+
+### What the block carries, and the way back
+
+Each of these exits is step 7's `blocked`: nothing of this round is pushed, the label moves `working → blocked`, and the reason is commented at the [feedback destination](#feedback-destination) — the issue, where no pull request exists yet. The comment carries:
+
+- **the question** — the concrete design or product choice with its options, or what is missing;
+- **the scope left unfinished**, and where any unpushed work of this run is;
+- **the way back**, with the label that fits and the artifact it rests on: `ready` where **nothing** of this issue was pushed, `changesRequested` where a **pushed branch or pull request exists** — named by its url or, under `branch:<name>`, by the issue's commit range on the shared branch.
+
+**An answered question returns to the queue through a human, exactly as any `blocked` issue does.** An authorized human records the answer **in the brief** first — an edit of the body, or a `Decided` entry — and then either re-runs the issue explicitly or relabels it to the label the comment named. Until then the issue **stays `blocked`**, and no drain selects it.
+
 ## Optional skill calls
 
 Three of this loop's steps hand work to a **separate skill**, and every skill installs on its own — so a sibling is never a given. All three are **optional calls** in the same shape: **invoke the skill when it is installed; when it is absent, take the stated fallback and carry on.** The rule lives here once and each call site references it, so a missing skill never leaves a run **undefined** — and never becomes a silent skip either, because the run **names the fallback it took** in its report. **Stated is not the same as graceful.** Two of the three fallbacks carry the work through unchanged; the third **is** `blocked`, so an absent `resolving-merge-conflicts` meeting a conflict does end that run with the work unpushed. What the shape guarantees is that every absence has a **defined** outcome, not that every absence is survivable.
@@ -614,7 +668,7 @@ flowchart LR
   reviewing -->|"feedback,<br/>round &lt; maxRounds"| changes
   changes -->|"lease, re-work"| working
 
-  working -->|"checks unfixable"| blocked(["blocked"])
+  working -->|"checks unfixable,<br/>an open decision"| blocked(["blocked"])
   working -.->|"brief changed,<br/>before the push"| ready
   reviewing -->|"broken"| blocked
   reviewing -.->|"orphan reclaim"| review
@@ -627,7 +681,7 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 | `ready → working`                          | implement — lease, **before** any work                                                                         |
 | `changes-requested → working`              | implement — lease for re-work; reads the review feedback                                                       |
 | `working → reviewRequested`                | implement — after commit + **push** (the artifact is now reviewable)                                           |
-| `working → blocked`                        | implement — checks unfixable or a genuine human call                                                           |
+| `working → blocked`                        | implement — checks unfixable, an open decision, or scope it cannot finish                                      |
 | `working → ready \| changes-requested`     | implement — **the brief changed**: a human's `Decided` block landed before the push; work kept, nothing pushed |
 | `ready \| changes-requested → needs human` | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed    |
 | `reviewRequested → reviewing`              | review — **lease** before reviewing, when `labels.reviewing` is set (opt-in)                                   |
@@ -637,6 +691,7 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 | `reviewing → blocked`                      | review — broken beyond a fixable change                                                                        |
 | `reviewing → reviewRequested`              | review reconcile — **orphan reclaim**: a crashed review returns to `reviewRequested`, assignee/age-guarded     |
 | `needs human → done \| changes-requested`  | the human's verdict, applied by `work-review`                                                                  |
+| `blocked → ready \| changes-requested`     | the human, once answered in the brief — `ready` if nothing was pushed, else `changes-requested`                |
 
 **When `labels.reviewing` is off (the default)** there is no `reviewRequested → reviewing` lease and no `reviewing → reviewRequested` reclaim: the review verdicts (`done` / `changes-requested` / `needs human` / `blocked`) come **straight off `reviewRequested`**, exactly as before this label existed. The transitions above then read with `reviewRequested` in `reviewing`'s place.
 
