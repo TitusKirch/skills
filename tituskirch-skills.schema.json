@@ -617,7 +617,13 @@
         "comment": {
           "type": "boolean",
           "default": false,
-          "description": "The repo's standing approval for posting the assessment: true → one marked comment per issue (a marked entry in the issue file on the local tracker), updated in place and bound to the revision it assessed; attended runs still confirm before posting. false or absent → the assessment goes into the run report only, in every run."
+          "description": "The repo's standing approval for posting the assessment: true → one marked comment per issue (a marked entry in the issue file on the local tracker), updated in place and bound to the revision it assessed; attended runs still confirm before posting. false or absent → the assessment goes into the run report only, in every run.",
+          "x-feature": {
+            "id": "triage-comment",
+            "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
+            "recommend": "no",
+            "since": "0.31.0"
+          }
         },
         "cap": {
           "type": "integer",
@@ -1015,7 +1021,13 @@
             "append": {
               "type": "boolean",
               "default": false,
-              "description": "Standing approval for refine-issue's autonomous mode to append its refinement blocks — the agent-decided Decided block and the Open questions block — to the bodies of issues on this repo's configured tracker. The write stays append-only, dated and marked as the autonomous pass's; it changes no line a human wrote and never accompanies a label change. false or absent → an autonomous run writes nothing and returns the complete proposal and the pending write in its report, unless the human's own request explicitly authorizes appending to the named issue. attended: false grants nothing here by itself."
+              "description": "Standing approval for refine-issue's autonomous mode to append its refinement blocks — the agent-decided Decided block and the Open questions block — to the bodies of issues on this repo's configured tracker. The write stays append-only, dated and marked as the autonomous pass's; it changes no line a human wrote and never accompanies a label change. false or absent → an autonomous run writes nothing and returns the complete proposal and the pending write in its report, unless the human's own request explicitly authorizes appending to the named issue. attended: false grants nothing here by itself.",
+              "x-feature": {
+                "id": "refine-append",
+                "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
+                "recommend": "no",
+                "since": "0.31.0"
+              }
             }
           }
         },

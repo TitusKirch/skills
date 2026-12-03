@@ -218,7 +218,9 @@ describe("the real schema's marks", () => {
       'work.parallel',
       'work.queueBranch',
       'work.labels.reviewing',
-      'work.labels.needsTriage'
+      'work.labels.needsTriage',
+      'work.refine.append',
+      'triageInbox.comment'
     ])
       assert.ok(keys.includes(key), `${key} is not offered`);
   });

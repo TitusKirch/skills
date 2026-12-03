@@ -30,6 +30,13 @@
       "since": "0.11.0"
     },
     {
+      "id": "triage-comment",
+      "key": "triageInbox.comment",
+      "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
       "id": "triage-check",
       "key": "work.labels.needsTriage",
       "summary": "The work loops skip an issue that carries your triage label next to a ready label, instead of working it.",
@@ -56,6 +63,13 @@
       "summary": "A worktree drain groups its pull requests behind one queue branch that the repo's own workflow cuts and lands.",
       "recommend": "no",
       "since": "0.17.0"
+    },
+    {
+      "id": "refine-append",
+      "key": "work.refine.append",
+      "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
+      "recommend": "no",
+      "since": "0.31.0"
     }
   ]
 }
