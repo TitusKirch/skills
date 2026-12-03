@@ -794,21 +794,18 @@ range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base
 merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
 [ -z "$merges" ] || { echo "stop: a merge commit in the range:" $merges; exit 1; }
 store=
-for c in $range; do                                  # store, work or mixed, oldest first
-  paths=$(git diff-tree --no-commit-id --name-only -r "$c") || { echo "stop: cannot read $c"; exit 1; }
-  kind=$(printf '%s\n' "$paths" | {
-    in=; out=
-    while IFS= read -r p; do                         # a literal path prefix, never a pattern
-      [ -n "$p" ] || continue
-      if [ -n "$dir" ]; then case $p in "$dir"/*) in=1 ;; *) out=1 ;; esac; else out=1; fi
-    done
-    if [ -n "$in" ] && [ -n "$out" ]; then echo mixed; elif [ -n "$in" ]; then echo store; else echo work; fi
-  })
-  case $kind in
-  mixed) echo "stop: $c touches the store and other paths"; exit 1 ;;
-  store) store="$store $c" ;;
-  esac
-done
+if [ -n "$dir" ]; then
+  for c in $range; do                                # store, work or mixed, oldest first
+    # git's own literal pathspec match, never a parse of its display: a name git quotes
+    # (`tâches/…`, a quote in it) has no prefix left to compare. 0 untouched · 1 touched.
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null
+    case $? in 0) in= ;; 1) in=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+    case $? in 0) out= ;; 1) out=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+    [ -z "$in" ] || [ -z "$out" ] || { echo "stop: $c touches the store and other paths"; exit 1; }
+    [ -z "$in" ] || store="$store $c"
+  done
+fi
 if git rev-parse -q --verify "refs/heads/$kept" >/dev/null; then   # kept by an earlier stop
   extra=$(git cherry HEAD "$kept") || { echo "stop: cannot compare $kept with HEAD"; exit 1; }
   if printf '%s\n' "$extra" | grep -q '^+'; then echo "stop: $kept holds commits HEAD lacks"; exit 1; fi
@@ -829,7 +826,7 @@ echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
 # keep-work:end
 ```
 
-**Every stop comes before the branch moves.** The recipe proves its preconditions first and, on any of them failing, prints `stop:` with the reason and exits `1`, leaving `<name>` exactly as it was: no fork point with the remote; a **merge commit** in the range; a **mixed** commit — one that touches the store **and** another path, which is neither kind and is never split; a kept ref that already exists and holds a commit `HEAD` lacks; or a kept ref that could not be created, or does not point at `HEAD` once made. The run then takes the way back and reports `brief changed` with the stop's reason, the commit or the refs it names, and that the work is still on the local `<name>` — where it stays, unpublished: the next claim in this tree finds commits that are not its issue's and treats them **as a dirty tree** ([the guard below](#kept-work-on-a-shared-branch)), so a sequential drain halts there rather than carrying them out with a sibling's push. **Store paths are compared literally**: `$dir` is a path prefix matched by a `case` pattern, never a regular expression, so the default `.agents/issues` does not match `xagents/issues/…` and unpublished work is never replayed as tracker state. Only after every check does the recipe reset, which touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. The replay of the store commits then applies cleanly by construction, because a work commit never touches the store; should it fail anyway, the recipe aborts it and puts `<name>` back at the kept ref, exactly where it started. Under any other tracker `$dir` is empty, no commit is a store commit, and the recipe is the plain move onto the kept ref. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back.
+**Every stop comes before the branch moves.** The recipe proves its preconditions first and, on any of them failing, prints `stop:` with the reason and exits `1`, leaving `<name>` exactly as it was: no fork point with the remote; a **merge commit** in the range; a **mixed** commit — one that touches the store **and** another path, which is neither kind and is never split; a kept ref that already exists and holds a commit `HEAD` lacks; or a kept ref that could not be created, or does not point at `HEAD` once made. The run then takes the way back and reports `brief changed` with the stop's reason, the commit or the refs it names, and that the work is still on the local `<name>` — where it stays, unpublished: the next claim in this tree finds commits that are not its issue's and treats them **as a dirty tree** ([the guard below](#kept-work-on-a-shared-branch)), so a sequential drain halts there rather than carrying them out with a sibling's push. **Store paths are matched by git, literally, and never read back from its display**: each commit is asked twice through a `:(top,literal)` pathspec — does it touch the store, does it touch anything outside it — so `$dir` is neither a regular expression nor a glob, the default `.agents/issues` does not match `xagents/issues/…` or `.agents/issuesX/…`, and unpublished work is never replayed as tracker state. Parsing the names `diff-tree` prints would not do: git quotes a name holding a non-ASCII byte, a quote or a backslash (`core.quotePath`), so a store named `tâches` or an issue file named `0088-café.md` would lose its prefix and read as work — the human's decision reset off the branch with the recipe exiting `0`. Only after every check does the recipe reset, which touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. The replay of the store commits then applies cleanly by construction, because a work commit never touches the store; should it fail anyway, the recipe aborts it and puts `<name>` back at the kept ref, exactly where it started. Under any other tracker `$dir` is empty, no commit is a store commit, and the recipe is the plain move onto the kept ref. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back.
 
 **Under `tracker: local` the move runs under the store lock, from the first read of `HEAD` through the way back.** Every other store write holds that lock for one transition only ([`trackers/local.md`](trackers/local.md), **Writing a transition**); this one cannot. Another run's transition committed while the recipe runs — a review verdict on a different issue, written after the recipe read `HEAD` and before its reset — is on neither the kept ref nor the replay list, so the reset would take it off the branch and nothing would put it back. So the stopping run takes the store lock **before** the recipe, keeps it through the recipe, and writes its own way back (`working` → the state it was claimed from) **inside the same hold**, as steps 1–6 of a transition without re-taking the lock; only then does it release it. The way back is written only **after** the replay: it is itself a store write, and its expected-state check reads `working` from the replayed lease, with the human's decision still in the file. Under any other tracker there is no store and no store lock, and the way back goes to the tracker as usual.
 

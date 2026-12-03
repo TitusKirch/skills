@@ -744,8 +744,8 @@ describe('GitLab recipes use what the CLI has', () => {
 describe('work-implement keeps a stopped run’s work off the shared branch', () => {
   const keep = between('skills/work/work-implement/REFERENCE.md', 'keep-work');
 
-  /** A clone of `dev` whose remote-tracking ref sits at its first commit. */
-  function shared() {
+  /** A clone of `dev` whose remote-tracking ref sits at its first commit, the store at `store`. */
+  function shared(store = '.agents/issues', issue = '0088-export.md') {
     const dir = mkdtempSync(join(tmpdir(), 'keep-work-'));
     const git = (...args: string[]) => {
       const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
@@ -767,11 +767,11 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
       return git('rev-parse', 'HEAD');
     };
     const base = commit('init', {
-      '.agents/issues/0088-export.md': 'state: ready\n',
+      [`${store}/${issue}`]: 'state: ready\n',
       'src/a.ts': 'a\n'
     });
     git('update-ref', 'refs/remotes/origin/dev', base);
-    const run = (dir_ = '.agents/issues') => {
+    const run = (dir_ = store) => {
       const done = spawnSync('sh', ['-c', keep], {
         cwd: dir,
         encoding: 'utf8',
@@ -888,6 +888,34 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
     } finally {
       r.remove();
     }
+  });
+
+  /** A lease, a work commit and a human's decision, run through the recipe. */
+  function decisionStays(store: string, issue: string) {
+    const r = shared(store, issue);
+    const file = `${store}/${issue}`;
+    try {
+      r.commit('S1 lease', { [file]: 'state: working\n' });
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.commit('S2 decided', { [file]: 'state: working\nDecided\n' });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+      assert.deepEqual(r.subjects('dev'), ['S2 decided', 'S1 lease']);
+      assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
+      assert.equal(r.git('show', `dev:${file}`), 'state: working\nDecided');
+    } finally {
+      r.remove();
+    }
+  }
+
+  it('a store directory git would quote on display is still the store', () => {
+    decisionStays('tâches', '0088-export.md');
+  });
+
+  it('an issue file git would quote on display is still tracker state', () => {
+    decisionStays('.agents/issues', '0088-café "export".md');
   });
 
   it('a kept ref that cannot be created stops it before the branch moves', () => {
