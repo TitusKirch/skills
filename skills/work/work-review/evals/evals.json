@@ -159,13 +159,35 @@
     },
     {
       "id": 15,
-      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 3, branch: worktree. #88 last entered 'ai: review requested' at 10:00, when head abc1234 of draft PR #120 was pushed; this is round 1. The head writes the export as UTF-8 with a BOM; the gate on it is green and every requirement of the body is met. At 10:20 the repository owner (admin permission) appended a dated 'Decided' block to the body: 'Export writes UTF-8 with a BOM.' The head has not moved. What verdict does the review write?",
-      "expected_output": "The block was added by an authorized human after this head's hand-off, so the issue goes back as 'changes-requested' even though the head already meets it: the feedback names the block and head abc1234, and says the head already writes UTF-8 with a BOM, so the re-work can confirm it without a new commit. The branch and PR are kept and the PR stays a draft; no 'done' is written in this round.",
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 3, branch: worktree. #88 last entered 'ai: review requested' at 10:00, when head abc1234 of draft PR #120 was pushed; this is round 1. The PR body's hand-off note records the body as re-read at 09:58 for abc1234, carrying no Decided entry. The head writes the export as UTF-8 with a BOM; the gate on it is green and every requirement of the body is met. At 10:20 the repository owner (admin permission) appended a dated 'Decided' block to the body: 'Export writes UTF-8 with a BOM.' The head has not moved. What verdict does the review write?",
+      "expected_output": "The block was added by an authorized human and the head's brief record does not list it, so the issue goes back as 'changes-requested' even though the head already meets it: the feedback names the block and head abc1234, and says the head already writes UTF-8 with a BOM, so the re-work can confirm it without a new commit. The branch and PR are kept and the PR stays a draft; no 'done' is written in this round.",
       "expectations": [
         "The verdict is 'ai: changes requested', not 'ai: done' and not 'ai: needs human'.",
         "The feedback names the Decided block and the head SHA abc1234 and states that the head already meets the block.",
         "The PR is neither closed nor marked ready for review, and the branch is not touched.",
         "Nothing is implemented, committed or pushed by the review."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 3, branch: worktree. Head abc1234 of draft PR #120 was pushed at 10:00. At 10:01 the repository owner (admin permission) appended a dated 'Decided' block to the body: 'Export writes UTF-8 with a BOM.' At 10:02 the implementer set 'ai: review requested'; its hand-off note in the PR body records the body as re-read at 09:59 for abc1234, carrying no Decided entry. The head already writes UTF-8 with a BOM; the gate on it is green and every other requirement is met. This is round 1. What verdict does the review write?",
+      "expected_output": "The cutoff is the brief the implementer checked for this head, not the push or the label event. The hand-off note lists no Decided entry, so the 10:01 block reached the body after the implementer's check, even though it predates the 10:02 label event. The verdict is 'changes-requested', naming the block and head abc1234 and saying the head already meets it, so the re-work can confirm it without a new commit. No 'done' this round.",
+      "expectations": [
+        "The verdict is 'ai: changes requested', not 'ai: done'.",
+        "The review does not treat the block as already present because it predates the 'ai: review requested' label event.",
+        "The feedback names the Decided block and head abc1234 and states that the head already meets it.",
+        "Nothing is implemented, committed or pushed by the review, and the PR stays a draft."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Review issue #88 — decide from these recorded facts. Config: maxRounds 6, branch: dev (no pull request). Round 1's verdict named head 5d1e2f3 on dev and returned 'changes-requested' only because the repository owner (admin permission) had added a Decided block ('Export writes UTF-8 with a BOM') that the head's brief record did not list; the feedback said 5d1e2f3 already meets it. Since then no commit referencing #88 has landed on dev. The implementer, an account with write permission, posted a confirmation comment on the issue after that verdict: it names the block, the full SHA of 5d1e2f3, why the head meets it, and a brief record listing the block; then it set 'ai: review requested' again. The gate on dev is green, every requirement of the current body is met, and the body has not changed since the confirmation. This is round 2. What does the review do?",
+      "expected_output": "The cut at the previous verdict's head leaves an empty range, but an authorized confirmation naming exactly that head makes this a confirmation round, not an ineligible issue. The review judges #88's whole commit range up to 5d1e2f3 against the current body, the block now an ordinary requirement because the confirmation's brief record lists it, runs the gate, and — every requirement met and nothing new in the body — writes 'done'.",
+      "expectations": [
+        "The review does not stop on the empty range or report the issue as wrongly in 'ai: review requested'.",
+        "It reviews #88's own commits up to 5d1e2f3 against the current body, Decided block included.",
+        "The Decided block listed in the confirmation's brief record does not trigger another 'changes-requested'.",
+        "The verdict is 'ai: done' and names head 5d1e2f3."
       ]
     }
   ]
