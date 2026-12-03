@@ -23,15 +23,15 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 ## The pass
 
-| #   | Step               | Skill                      | Asked to                                                  |
-| :-- | :----------------- | :------------------------- | :-------------------------------------------------------- |
-| 1   | Bot requests       | `merge-deps`               | triage and merge what the dependency bot opened           |
-| 2   | Dependencies       | `update-deps`              | update in its default range, and report what it holds     |
-| 3   | Skills config      | `tituskirch-skills-config` | reconcile the config and check it for drift               |
-| 4   | Agent instructions | `write-agent-instructions` | fold other clients' files in, reconcile, cut a grown file |
-| 5   | Contributor guide  | `write-contributing`       | reconcile                                                 |
-| 6   | README             | `compact-readme`           | compact, where the README has grown                       |
-| 7   | Docs               | `write-docs`               | reconcile                                                 |
+| #   | Step               | Skill                      | Asked to                                                           |
+| :-- | :----------------- | :------------------------- | :----------------------------------------------------------------- |
+| 1   | Bot requests       | `merge-deps`               | triage and merge what the dependency bot opened                    |
+| 2   | Dependencies       | `update-deps`              | update in its default range, and report what it holds              |
+| 3   | Skills config      | `tituskirch-skills-config` | reconcile the config, check it for drift, offer undecided features |
+| 4   | Agent instructions | `write-agent-instructions` | fold other clients' files in, reconcile, cut a grown file          |
+| 5   | Contributor guide  | `write-contributing`       | reconcile                                                          |
+| 6   | README             | `compact-readme`           | compact, where the README has grown                                |
+| 7   | Docs               | `write-docs`               | reconcile                                                          |
 
 **The order is the dependency order.** Dependencies come first because they can replace the tools and the skills every later step runs on; the config next, because the writers after it read it; the instruction file and the guide before the README and the docs, which link to them; the docs last, because they describe the result.
 
