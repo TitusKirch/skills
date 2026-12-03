@@ -21,7 +21,7 @@ Take the decisions a run has **already named** and close them — each one arriv
 
 **Where this sits next to `grilling`.** `grilling` **generates** questions — it probes freely and adversarially, and widens until nothing is left unexamined. This skill **closes** questions that already exist: it takes a list that is fixed before the run starts, and the run is over when that list is answered. Same territory, opposite direction. `grilling` is not this repo's skill, so the boundary is drawn here alone: the reading of it above is `decide`'s, and what the line binds is **this skill's own limit** — `grilling` is under no obligation to know the line exists.
 
-**Manually invoked, never inside a drain.** The entire product is a question a human answers, so it has no meaning unattended — the work-loop queues remove the dialog tool outright, and this skill lives on the other side of that line: somebody types `/decide`.
+**Manually invoked, never inside a drain.** The entire product is a question a human answers, so it has no meaning unattended — the work-loop queues remove the dialog tool outright, the root `attended: false` says the same in every client, and this skill lives on the other side of that line: somebody types `/decide`.
 
 **It is not itself an interview engine.** `grillWith` names the skill that conducts an interview; this one is a **caller** of that skill, so it never belongs in that key. A repo that names it there has configured a loop.
 
@@ -39,8 +39,9 @@ Where the decisions come from and what disqualifies one: [REFERENCE.md](REFERENC
 
 ### 2. Load config and resolve the engine
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Two root keys, and nothing else: **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in. This skill owns no config section, resolves no forge, and reads no tracker.
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Three root keys, and nothing else: **`attended`** says whether anyone is there to answer, **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in. This skill owns no config section, resolves no forge, and reads no tracker.
 
+- **Unattended (`attended: false`) → ask nothing and write nothing.** List the decisions step 1 collected, each with its recommended answer, say that the run is unattended, and stop: no engine, no dialog, no write. Every question here is the human's, so the fallback below — which still asks — has nobody to ask.
 - **Three values means three states, so read `grillWith` by presence** — absent means `grilling`, a name means that skill, and an explicit `null` / `false` means no engine at all. The `// empty` recipe collapses an explicit `null` into an absent key and would drive `grilling` where the repo configured otherwise: [REFERENCE.md](REFERENCE.md#reading-grillwith--three-states-not-two) states the read.
 - **The engine is an optional call, and its fallback is not a stop.** Installed → drive it, seeded with the decisions from step 1. **Absent, or `null` / `false` → drive no engine**: take the decisions step 1 collected — those, and no question of this run's own making — form their options from the context, and **still ask them as dialogs**. The dialog is what this skill contributes, and it survives the engine's absence — which is the one way it differs from `refine-issue`, whose run has nothing left to do without one.
 - **An engine no skill may drive is a config error, not a substitution.** `grill-me` and `batch-grill-me` declare `disable-model-invocation: true`, so neither is a valid value. Report the error, then take the no-engine path above — never quietly swap in a different engine.
@@ -111,7 +112,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. The only thing it writes is the answers, into the target it previewed.
 - **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — ask the decisions the session named anyway, with options formed from the context — the list is still step 1's, never one made up to have something to ask. An engine that is present but declares `disable-model-invocation` is reported as a config error and never silently swapped for another.
-- **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving.
+- **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving; under `attended: false` it lists them with their recommendations and stops.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written; scan the answers and the context for secrets and exclude them.
 
 ## Reference

@@ -8,11 +8,11 @@ Mechanics for the [`decide`](SKILL.md) skill. No tracker, no forge, no branch fi
 
 ## Config
 
-**No section of its own.** `decide` reads two shared root keys and nothing else: `grillWith` (the interview engine) and `language` (the prose the questions and the written answers are in). Precedent for owning no section: `tldr`, `handoff` and `update-deps`. There is nothing here for a repo to vary — the dialog form is the skill, so a `decide.*` key could only ever switch off the one thing it does.
+**No section of its own.** `decide` reads three shared root keys and nothing else: `attended` (whether anyone is there to answer — [Attended or not](#attended-or-not)), `grillWith` (the interview engine) and `language` (the prose the questions and the written answers are in). Precedent for owning no section: `tldr`, `handoff` and `update-deps`. There is nothing here for a repo to vary — the dialog form is the skill, so a `decide.*` key could only ever switch off the one thing it does.
 
 ### Reading `grillWith` — three states, not two
 
-`grillWith` has three states and the ordinary recipe collapses two of them, silently. `select(. != null)` filters an explicit `null` **exactly as it filters an absent key** — both yield the empty string and fall through to the default — so `"grillWith": null` would read as absent and this run would drive `grilling` where the repo said no engine. (`false` survives that recipe, stringifying to `"false"`; only `null` inverts, and `null` is what a `ci` profile sets.) So ask for **presence** first and the **value** second:
+`grillWith` has three states and the ordinary recipe collapses two of them, silently. `select(. != null)` filters an explicit `null` **exactly as it filters an absent key** — both yield the empty string and fall through to the default — so `"grillWith": null` would read as absent and this run would drive `grilling` where the repo said no engine. (`false` survives that recipe, stringifying to `"false"`; only `null` inverts.) So ask for **presence** first and the **value** second:
 
 ```sh
 engine=grilling
