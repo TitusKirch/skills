@@ -10,7 +10,8 @@ allowed-tools:
   - Glob
   - Grep
   - Bash(jq:*)
-  - Bash(git status:*)
+  - Bash(git ls-files:*)
+  - Bash(git diff:*)
 ---
 
 # write-readme

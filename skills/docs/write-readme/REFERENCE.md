@@ -196,7 +196,35 @@ The `## 🛣️ Versioning` and `## 📄 License` blocks are fixed and live verb
 Read it with the recipe under **Attended or not** below — `$resolved` comes from the resolver, and without `jq` the value is the one your own read of the file found. Unattended, the questions resolve one way each:
 
 - **An editorial choice left open** — a tagline no manifest description fits, a hero emoji, which of several hooks leads, an optional section the request does not settle — is **reported** as open. The run ends at the draft and writes nothing; a guessed choice is the drift this skill exists to prevent.
-- **The write itself** is a scoped working-tree edit git can restore **only where `README.md` is tracked and carries no uncommitted change**: the file exists and `git status --porcelain --ignored -- README.md` prints nothing. Then the draft is shown and the file written without waiting. An untracked, ignored or modified `README.md`, a missing one, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
+- **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, and neither the working tree nor the index differs from `HEAD`. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
+
+An empty `git status` is not that answer: with `status.showUntrackedFiles=no` an untracked README prints nothing, and so does a tracked one whose edits hide behind `skip-worktree` or `assume-unchanged`, which `git diff` skips too. So the flags are read from the index first, and only then are both diffs asked:
+
+```sh
+# readme-restorable:begin
+# From the repository root. `restorable` and exit 0 only where git can give back every byte
+# the write replaces; anything else — a check that fails included — prints `hold: <reason>`.
+f=README.md
+hold() { echo "hold: $1"; exit 1; }
+[ -e "$f" ] || [ -L "$f" ] || hold "$f is missing"
+[ -f "$f" ] && [ ! -L "$f" ] || hold "$f is not a regular file"
+flags=$(git ls-files -v -- "$f") || hold "git could not read the index"
+case $flags in
+  "H $f") ;;
+  "") hold "$f is not tracked (untracked or ignored)" ;;
+  "S $f" | "h $f" | "s $f") hold "an index flag (skip-worktree or assume-unchanged) hides its edits" ;;
+  *) hold "$f is not one cleanly tracked entry: $flags" ;;
+esac
+entry=$(git ls-files -s -- "$f") || hold "git could not read the index"
+case $entry in
+  "100644 "* | "100755 "*) ;;
+  *) hold "$f is not tracked as a regular file" ;;
+esac
+git diff --quiet -- "$f" || hold "$f differs in the working tree, or git diff failed"
+git diff --cached --quiet -- "$f" || hold "$f has a staged change, or git diff failed"
+echo restorable
+# readme-restorable:end
+```
 
 <skills-config>
 
