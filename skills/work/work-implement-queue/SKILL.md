@@ -21,6 +21,8 @@ Drain the repo's queue of **implementable** issues — every `ready` issue plus 
 
 **OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/work-implement-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent work-implement-queue "Run the implementation queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
 
+**Say "unattended" in config too, whatever the client.** A tool guard removes the question; it does not tell the skills a drain drives — `atomic-commit`, `pull-request`, `issue` — that nobody will answer. Launch an unattended drain under a profile setting the root `attended: false` (the documented one: `TITUSKIRCH_SKILLS_PROFILE=unattended`), and every skill reads the same answer through the resolver in Claude Code, Codex and OpenCode alike: **Attended or not** in `work-implement`'s REFERENCE.
+
 ## Workflow
 
 ### 1. Load config & lock
