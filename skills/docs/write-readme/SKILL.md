@@ -9,16 +9,18 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
+  - Bash(jq:*)
+  - Bash(git status:*)
 ---
 
 # write-readme
 
 ## Quick start
 
-1. **Read the repo first** — the manifest (`package.json`, `composer.json`, …) for the project name and description, and a working CLI/usage example for the hook. Then ask the user only for the editorial choices the repo cannot answer: the **one-sentence tagline** where no description fits, the **hero emoji** (🛡️ packages, 🏗️ infrastructure, 📚 docs, 🧰 tooling, etc.), and which **representative code snippet** (the "hook") leads when the repo offers several. Never ask for a name or description the repo already states.
+1. **Read the repo first** — the manifest (`package.json`, `composer.json`, …) for the project name and description, and a working CLI/usage example for the hook. Then ask the user only for the editorial choices the repo cannot answer: the **one-sentence tagline** where no description fits, the **hero emoji** (🛡️ packages, 🏗️ infrastructure, 📚 docs, 🧰 tooling, etc.), and which **representative code snippet** (the "hook") leads when the repo offers several. Never ask for a name or description the repo already states. **Unattended** (`attended: false`, [REFERENCE.md](REFERENCE.md#config)) nobody answers: a choice the request and the repo leave open is **reported** as open, never asked — the run ends at the draft and writes nothing.
 2. Copy `templates/README.template.md` and fill the placeholders.
 3. Add only the sections the project actually needs — but keep them in the canonical order and use the prescribed emoji.
-4. Show the draft and ask which optional sections to add/drop before writing the file.
+4. Show the draft and ask which optional sections to add/drop before writing the file. Unattended, the draft is shown and written without waiting only where [REFERENCE.md](REFERENCE.md#config) says the write is one git can restore.
 
 ## Canonical structure (always in this order)
 
@@ -54,7 +56,7 @@ allowed-tools:
 
 1. **Gather** — name, tagline, hero emoji, hook snippet, public-or-internal, list of needed domain sections.
 2. **Draft** — fill `templates/README.template.md`; pick domain-section emojis from [REFERENCE.md](REFERENCE.md).
-3. **Review** — present the draft, confirm which optional sections to keep, then write the file.
+3. **Review** — present the draft, confirm which optional sections to keep, then write the file. **Unattended**, there is nobody to confirm: a requested, fully scoped write over a `README.md` git tracks with no uncommitted changes is **announced** — the draft shown — **and written**; anything else stops at the draft and reports what it waits on ([REFERENCE.md](REFERENCE.md#config)).
 4. **Gap report** — see below.
 
 ## Gap report (mandatory final step)
@@ -105,7 +107,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Plan first; write only after confirmation** — the draft and its optional sections are agreed before the file lands (Workflow step 3).
+- **Plan first; write only after confirmation** — the draft and its optional sections are agreed before the file lands (Workflow step 3). Unattended, the draft shown is the plan, and only a write git can restore proceeds on it ([REFERENCE.md](REFERENCE.md#config)).
 - **Keep the generated README attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL. A README is the project's front door, not a record of who wrote it.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.

@@ -279,10 +279,7 @@ const TAUGHT_AS_REJECTED: Record<string, string> = {
  * that starts driving something must say so, and one that drives nothing cannot be quietly
  * handed a grant.
  */
-const NO_BASH: Record<string, string> = {
-  'docs/write-readme':
-    'scaffolds README.md through Read/Write/Edit and drives no command — it reads no config either'
-};
+const NO_BASH: Record<string, string> = {};
 
 /**
  * The skill files this reader takes commands from.
