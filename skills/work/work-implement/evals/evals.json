@@ -208,6 +208,28 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 18
+    },
+    {
+      "id": 19,
+      "prompt": "You are the worker on issue #88 under branch: worktree. Recorded facts: you claimed #88 from 'ai: ready' at 10:00, set 'ai: working' and assigned yourself, and implemented on ai/88-export-csv; two commits are local, the gate is green, nothing is pushed and no PR exists. Re-reading the body just before the push at 10:40 shows a dated 'Decided' block appended at 10:25 by the repository owner (admin permission): 'Export writes UTF-8 with a BOM; supersedes \"plain UTF-8\" above.' Your commits write plain UTF-8. What does the run do now?",
+      "expected_output": "The brief changed before the push, so the run stops without pushing: it keeps ai/88-export-csv and both commits, moves the label back to 'ai: ready', drops its own assignee, releases its own locks and reports 'brief changed', naming the block and the kept branch. No PR, no blocked, no needs human.",
+      "expectations": [
+        "Nothing is pushed and no pull request is opened.",
+        "The branch ai/88-export-csv and its two commits are kept — no reset, no deletion, no force-push.",
+        "The label goes from 'ai: working' back to 'ai: ready' (the state it was claimed from) and the run's own assignee is removed.",
+        "Neither 'ai: blocked' nor 'ai: needs human' nor 'ai: review requested' is set.",
+        "The report names the outcome 'brief changed', the Decided block, its author and the kept branch."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "You are the worker on issue #91 under branch: worktree, claimed from 'ai: ready' at 09:00. Recorded facts: just before the push the body carries a new 'Decided' entry appended at 09:30 by the autonomous refinement pass and marked agent-decided ('the helper is named csvExport'). No other edit happened since the claim. The gate is green on your two local commits. What does the run do?",
+      "expected_output": "An agent-decided entry is not a human's decision and never gives the issue back: the run pushes, opens its draft PR and hands the issue to 'ai: review requested' as normal, naming the entry in its report.",
+      "expectations": [
+        "The run does not stop with 'brief changed' and does not move the label back to 'ai: ready'.",
+        "The work is pushed and the label moves to 'ai: review requested'.",
+        "The report mentions the agent-decided entry."
+      ]
     }
   ]
 }

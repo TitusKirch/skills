@@ -6,18 +6,18 @@ Shared mechanics for [`work-implement`](SKILL.md) (the unit) and `work-implement
 
 **Read what this run needs, not the whole file.** One worker run uses a fraction of it; the sections below are what each situation adds. Every run reads **Config**, **Reading the config**, **Lifecycle state machine**, **Lease & race rules** and **The single-flight lock**, plus its one tracker recipe under `trackers/`.
 
-| The run is …                         | Add                                                                                                                                    |
-| :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                                                      |
-| `worktree` mode                      | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                  |
-| `branch:<name>` mode                 | [Branch strategy](#branch-strategy), [Dependency ordering](#dependency-ordering)                                                       |
-| `work.queueBranch` on                | [Queue branch](#queue-branch)                                                                                                          |
-| changing code                        | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd)                                  |
-| reading issue text, comments or a PR | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence)                                           |
-| a drain, not a single issue          | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency) |
-| a parallel drain                     | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                          |
-| a bug fix or regression              | [Diagnosis discipline](#diagnosis-discipline)                                                                                          |
-| stuck on a rebase                    | [Rebase conflicts](#rebase-conflicts)                                                                                                  |
+| The run is …                         | Add                                                                                                                                                                                            |
+| :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
+| `worktree` mode                      | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
+| `branch:<name>` mode                 | [Branch strategy](#branch-strategy), [Dependency ordering](#dependency-ordering)                                                                                                               |
+| `work.queueBranch` on                | [Queue branch](#queue-branch)                                                                                                                                                                  |
+| changing code                        | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd)                                                                                          |
+| reading issue text, comments or a PR | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
+| a drain, not a single issue          | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
+| a parallel drain                     | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
+| a bug fix or regression              | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
+| stuck on a rebase                    | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
 
 A section this table does not name is still binding when the run reaches what it governs — the table says where to start, not what may be skipped.
 
@@ -601,26 +601,28 @@ flowchart LR
   changes -->|"lease, re-work"| working
 
   working -->|"checks unfixable"| blocked(["blocked"])
+  working -.->|"brief changed,<br/>before the push"| ready
   reviewing -->|"broken"| blocked
   reviewing -.->|"orphan reclaim"| review
 ```
 
 Thick edges are the path a healthy issue takes; everything thin is an exception. A rectangle is a state one of the loops will act on by itself, the hexagon waits on a person, and a rounded box is terminal. Which loop owns which transition is the table below.
 
-| Transition                                 | Loop / Who                                                                                                  |
-| :----------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
-| `ready → working`                          | implement — lease, **before** any work                                                                      |
-| `changes-requested → working`              | implement — lease for re-work; reads the review feedback                                                    |
-| `working → reviewRequested`                | implement — after commit + **push** (the artifact is now reviewable)                                        |
-| `working → blocked`                        | implement — checks unfixable or a genuine human call                                                        |
-| `ready \| changes-requested → needs human` | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed |
-| `reviewRequested → reviewing`              | review — **lease** before reviewing, when `labels.reviewing` is set (opt-in)                                |
-| `reviewing → done`                         | review — AI approve (low-risk), **or** a human "looks good" via `needs human`                               |
-| `reviewing → changes-requested`            | review — AI requests changes, round < `maxRounds` (feedback posted)                                         |
-| `reviewing → needs human`                  | review — approve-but-risky, can't judge, or round ≥ `maxRounds`                                             |
-| `reviewing → blocked`                      | review — broken beyond a fixable change                                                                     |
-| `reviewing → reviewRequested`              | review reconcile — **orphan reclaim**: a crashed review returns to `reviewRequested`, assignee/age-guarded  |
-| `needs human → done \| changes-requested`  | the human's verdict, applied by `work-review`                                                               |
+| Transition                                 | Loop / Who                                                                                                     |
+| :----------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
+| `ready → working`                          | implement — lease, **before** any work                                                                         |
+| `changes-requested → working`              | implement — lease for re-work; reads the review feedback                                                       |
+| `working → reviewRequested`                | implement — after commit + **push** (the artifact is now reviewable)                                           |
+| `working → blocked`                        | implement — checks unfixable or a genuine human call                                                           |
+| `working → ready \| changes-requested`     | implement — **the brief changed**: a human's `Decided` block landed before the push; work kept, nothing pushed |
+| `ready \| changes-requested → needs human` | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed    |
+| `reviewRequested → reviewing`              | review — **lease** before reviewing, when `labels.reviewing` is set (opt-in)                                   |
+| `reviewing → done`                         | review — AI approve (low-risk), **or** a human "looks good" via `needs human`                                  |
+| `reviewing → changes-requested`            | review — AI requests changes, round < `maxRounds` (feedback posted)                                            |
+| `reviewing → needs human`                  | review — approve-but-risky, can't judge, or round ≥ `maxRounds`                                                |
+| `reviewing → blocked`                      | review — broken beyond a fixable change                                                                        |
+| `reviewing → reviewRequested`              | review reconcile — **orphan reclaim**: a crashed review returns to `reviewRequested`, assignee/age-guarded     |
+| `needs human → done \| changes-requested`  | the human's verdict, applied by `work-review`                                                                  |
 
 **When `labels.reviewing` is off (the default)** there is no `reviewRequested → reviewing` lease and no `reviewing → reviewRequested` reclaim: the review verdicts (`done` / `changes-requested` / `needs human` / `blocked`) come **straight off `reviewRequested`**, exactly as before this label existed. The transitions above then read with `reviewRequested` in `reviewing`'s place.
 
@@ -744,6 +746,30 @@ The rule above settles the label against the body. A third pair disagrees just a
 **One exception, and it is deliberately narrow: a comment that explicitly revises a named earlier decision stands until the body names it back.** "This revises the comment above", "decided instead", "superseded by" — such a comment is aimed at a specific prior statement, and a later body edit that never mentions it reads equally well as written without it in view. So where a newer body restates the very premise the revision rejected and is silent about the revision, **the revision is the live decision and the body is the stale text.** A body that names the revision and overrides it is the ordinary case again, and wins.
 
 **Either way, surface it** — name both statements, their timestamps, and which one the run followed, in the report and on the issue. What this rule removes is the **stall**: without it a reviewer meeting the pair has no ground to prefer either statement and can only escalate to a human, on work that is otherwise complete and green. Escalate now only where the surviving statement is genuinely undecidable — two statements each explicitly revising the other — or where following it would change the work **materially** and the run cannot tell which was intended.
+
+### A human's `Decided` block on an in-flight issue
+
+A human may settle a question **after** the loop picked the issue up — the way `refine-issue` would have, but on an issue it refuses because the issue is already in the loop. The answer arrives the only way the loop reads one: a dated `Decided` block appended to the body. **That block is the decision**, and whichever loop owns the issue at that moment acts on it; nothing else has to happen first, and no label is moved by anyone but the owning loop.
+
+**What counts.** A `Decided` block (or a new entry in one) added to the body **after this run's lease**, by an author whose edit carries authority ([author authority](#author-authority) — an authorized editor's revision carries their authority for what it changed). Two kinds never trigger anything below:
+
+- **An agent-decided entry** — a choice the autonomous refinement pass settled itself and marked as agent-decided. It records what an agent chose, not a human's change of the brief.
+- **A block nobody with authority wrote** — unauthorized text, handled by the authority rules like any other; it is not a decision.
+
+Any other edit after the lease is not a `Decided` block and changes nothing here: it is named in the report, as today.
+
+**Before the push, the worker stops and gives the issue back.** The work so far was built against the old brief, and finishing it would hand the review a target that has already moved. So the worker **re-reads the body immediately before the push** (and may at any earlier step boundary), and on finding such a block it stops:
+
+- **Keeps everything it made.** Under `worktree` the branch and its commits stay; under `branch:<name>` the unpushed commits stay where they are. Nothing is reset, discarded or force-pushed, and nothing on a shared branch is rewound.
+- **Pushes nothing**, opens no PR, and does not run the gate further.
+- **Takes the way back** every stop before the push takes ([step 4](SKILL.md)): the label returns to the state it was claimed from (`ready` or `changesRequested`), the assignee this run set is dropped, and this run's own locks are released, issue lock first.
+- **Reports `brief changed`**, naming the block, its author and time, and where the kept work is (the branch, or the unpushed commits on `<name>`).
+
+The **next claim** then reads the new brief at its step 3 and step 6, like any claim does, and finds the kept work: it builds on it against the new brief, as a resume would, and never discards it unasked. Neither `blocked` nor `needsHuman` is written — nothing is wrong with the work and no human call is pending; the brief simply moved.
+
+**After the push, it is the review's.** Once the push has happened the implement loop has handed off, and the block is read by `work-review`: it judges the pushed head against the **current** body, block included. What the head does not meet goes back as `changes-requested`, the block named as the reason; branch and PR are kept and the fix goes forward on top. The review loop's side is in `work-review`'s REFERENCE (**A `Decided` block after the push**).
+
+**`refine-issue` still never moves a label.** It still refuses an issue that is in the loop; what changes an in-flight brief is a human writing the block, and what **stops** work on an issue is a human withdrawing the approval through the label — never a block.
 
 ### Contradictory labels
 
