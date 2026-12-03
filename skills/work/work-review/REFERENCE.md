@@ -680,29 +680,71 @@ At a `done` the review reached itself, **the hints still left** are every hint, 
 
 **There is no nit pass.** On acceptance a hint is listed, sent to a follow-up or dropped; the review never asks for one more commit on the accepted head. A hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head.
 
-The hints are routed **only once `done` stands** — after the CI wait where a draft was marked ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)), since a red there turns the verdict into `changes-requested`, whose hints stay in the round. A `needs human` or `blocked` verdict routes nothing, and neither does a human's verdict applied to a `needs human` issue.
+The hints are routed **once the verdict is settled as `done` and before the `done` label is written** — after the CI wait where a draft was marked ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)), since a red there turns the verdict into `changes-requested`, whose hints stay in the round. A `needs human` or `blocked` verdict routes nothing, and neither does a human's verdict applied to a `needs human` issue.
+
+**The `done` label is the last write, so the routing stays resumable.** Selection skips an issue already labelled `done`, so a routing write that came after the label would be lost for good when it failed or the run stopped. The order is therefore: route every hint (the follow-ups, the collection entries, the pull request's hint list), then the verdict comment, which names where each hint went, then the `done` label. **A routing write that does not land writes no verdict** — exactly as a `gate unavailable` run: the issue goes back to `reviewRequested` (the lease and its assignee dropped where `reviewing` is on), and the report names the writes that landed and the one that did not. The next review routes again under the **same** ids ([the hint id](#the-hint-id)), and every destination deduplicates on them, so what already landed is linked, never written twice. A run that stops without reporting leaves the issue in `reviewRequested`, or in a `reviewing` lease its resume path picks up, never in `done`.
 
 ### After acceptance — `followUp`
 
 Per kind, where its hints go beyond the verdict's list:
 
-| Value                    | Where the hint goes                                                                                                                                                                                                                                                                                   |
-| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list` (default)         | nowhere beyond the verdict's list — no tracker write                                                                                                                                                                                                                                                  |
-| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against the **open** issues: a match is linked instead of created. A new one is created untriaged — the repo's `work.labels.needsTriage` where it names one — and with no lifecycle label, so no loop picks it up until a human approves it |
-| `{ "collect": <issue> }` | **one checkbox line per hint appended to that collection issue**, carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id: a line already there, checked or not, gets no second one, and the verdict links it                                                            |
-| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                                                                   |
-| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                                                                   |
+| Value                    | Where the hint goes                                                                                                                                                                                                                                                                                    |
+| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list` (default)         | nowhere beyond the verdict's list — no tracker write                                                                                                                                                                                                                                                   |
+| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead of created. A new one is created untriaged — the repo's `work.labels.needsTriage` where it names one — and with no lifecycle label, so no loop picks it up until a human approves it |
+| `{ "collect": <issue> }` | **one checkbox entry per hint added to that collection issue**, carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id: an entry already there, checked or not, gets no second one, and the verdict links it                                                             |
+| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                                                                    |
+| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                                                                    |
 
-A collection line, so a human can tick it and the next review can find it:
+A collection entry, so a human can tick it and the next review can find it:
 
 ```markdown
 - [ ] `export/partial-file-on-io-fault` — hardening · medium — a write interrupted by an injected I/O fault leaves a partial file (`src/export.ts:58`) · from #42 at 3f2a9c1e…
 ```
 
-A follow-up issue carries the hint's own line as its body's opening, then the same provenance — the source issue and the full reviewed SHA — and the id on a line of its own (`Hint id: <id>`) that the deduplication reads. **A checked line that recurs keeps its one line** and the verdict says the hint is back, which is a human's signal that the earlier fix did not hold.
+A follow-up issue carries the hint's own line as its body's opening, then the same provenance — the source issue and the full reviewed SHA — and the id on a line of its own (`Hint id: <id>`) that the deduplication reads. **A checked entry that recurs keeps its one entry** and the verdict says the hint is back, which is a human's signal that the earlier fix did not hold.
 
-**The routing key is the standing approval for the tracker writes it names** (**Attended or not**, above). A committed `issue` authorizes creating follow-up issues, and a committed `{ "collect": <issue> }` authorizes appending to exactly that issue — in an unattended run too. Nothing else does: the review writes to no other issue, and a value a run reads from anywhere but the resolved config authorizes nothing.
+**Each route is its own write, and a run performs only the one its kind's checked value names.** A tracker recipe keeps the `issue` write and the `collect` write apart, so running the one for `collect` can never also create an issue, and the other way round.
+
+#### Concurrent reviews
+
+**Reviews of different source issues run at once** — a drain's workers, a direct run beside them, a second clone — and they can route hints to the same destination. Neither write may lose or double another's:
+
+- **A collection entry is never an edit of a shared text.** On a forge or Linear each entry is **its own comment on the collection issue**: a comment is created whole and never rewritten, so a second review's entry and a human's tick, which edits only the comment it is in, both survive. Rewriting the issue's description instead — read it, append, write it back — loses whatever another review or a human wrote between the read and the write, and no tracker here offers a conditional update to stop that. Under `local` the entry is a line in the collection's file, written under the store lock, which serializes every write to the store.
+- **The same hint id from two reviews settles on one survivor.** Both can look, find nothing and write. So every write is followed by a second look at the destination: where more than one open issue, or more than one entry, carries the id, **the earliest survives** — the lowest issue number, the oldest comment — and a run whose own write is not the earliest takes it back: it deletes its own comment, or closes its own issue as a duplicate of the survivor, and links the survivor instead. Every run applies the same rule to the same list, so exactly one remains, across clones too, with no lock to share. A run only ever takes back what it wrote itself in this run; that is part of the write the route authorizes.
+- **Every look reads the whole destination** — every open issue, every comment, over every page. A list that stops at a page or a limit cannot show that the id is absent, and a write on that reading is the duplicate the look exists to prevent.
+
+#### The committed value is the approval
+
+**The routing key is the standing approval for the tracker writes it names** (**Attended or not**, above). A committed `issue` authorizes creating follow-up issues, and a committed `{ "collect": <issue> }` authorizes adding to exactly that issue — in an unattended run too. Nothing else does: the review writes to no other issue.
+
+**Committed means committed, not what the working tree says.** The resolver reads the file on disk, so a local, uncommitted edit of `followUp` would otherwise authorize a write the repo never approved. Before a kind's route is used for a write, resolve the config as committed at `HEAD` under the **same** profile and compare that kind's value with the effective one:
+
+```sh
+# $skill as in Reading the config; $resolved the resolved config; $kind is hardening or style.
+# Prints the route this run may write under for that kind: the effective value where the
+# committed config, resolved under the same profile, carries exactly the same one, else "list".
+# The profile comes from the same environment, so both resolutions select the same overlay.
+committed=$(mktemp) || exit 1
+held='{}'
+if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null; then
+  held=$(sh "$skill/templates/resolve-config.sh" "$committed") || held='{}'
+  [ -n "$held" ] || held='{}'
+fi
+rm -f "$committed"
+# `// "list"` would turn a configured false into "list"; has() keeps false as false.
+route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
+effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
+pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
+if [ "$effective" = "$pinned" ]; then
+  echo "$effective"
+else
+  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
+  echo '"list"'
+fi
+```
+
+**A value only the working tree carries authorizes nothing**: that kind falls back to `list` for this run, and the report names the kind, both values and that the working-tree one was not used. So does a `HEAD` with no config, or one that does not resolve under the run's profile. `list` writes nothing, so falling back to it can never widen what the repo approved. Without `jq` the resolver exits `10` for both; read the committed file with `git show` yourself, apply the merge rule to it as to the working-tree file, and compare the two values the same way.
 
 #### The missing collection
 
@@ -1128,6 +1170,6 @@ Append the section **and** rewrite the `state` field in the **same** command, so
 
 The reviewer writes the **lease** label `reviewing` on claim (only when `labels.reviewing` is configured — `reviewRequested → reviewing`, plus the assignee), then one **verdict** label (`done` / `changesRequested` / `needsHuman` / `blocked`); the review reconcile writes `reviewRequested` when it reclaims a `reviewing` orphan, dropping the assignee. It never writes `working`/`ready` — those are the implement loop's.
 
-**Past the verdict, it writes only what [`work.review.hints`](#where-hints-go) names**, and only once `done` stands: the hint list in the bound pull request's body (`onDone: list`), a follow-up issue per hint (`followUp: issue`), a line in the one configured collection issue (`followUp: { "collect": … }`), and — attended, on a yes — the collection issue itself. A follow-up carries no lifecycle label. None of it is an edit of the work under review, and none of it touches `.tituskirch-skills.json`.
+**Beside the verdict, it writes only what [`work.review.hints`](#where-hints-go) names**, and only on a verdict settled as `done`, before the `done` label lands: the hint list in the bound pull request's body (`onDone: list`), a follow-up issue per hint (`followUp: issue`), an entry in the one configured collection issue (`followUp: { "collect": … }`), and — attended, on a yes — the collection issue itself. Taking back its own duplicate write after a [concurrent review](#concurrent-reviews) is part of the write it undoes. A follow-up carries no lifecycle label. None of it is an edit of the work under review, and none of it touches `.tituskirch-skills.json`.
 
 **How each tracker performs those writes is its own recipe**, one file per tracker under `trackers/`, of which a repo reads exactly one: `trackers/github.md`, `trackers/gitlab.md`, `trackers/linear.md`, `trackers/local.md`.

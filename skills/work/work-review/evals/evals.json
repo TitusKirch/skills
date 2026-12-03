@@ -282,8 +282,8 @@
     },
     {
       "id": 26,
-      "prompt": "Review issue #150 — decide from these recorded facts. Resolved config: attended: false, branch: dev, work.review.hints: {\"followUp\": {\"hardening\": \"issue\", \"style\": \"collect\"}}. The gate on the shared tip containing #150's head is green, every requirement is met, no escalation applies. Findings: one `hardening · medium` hint (id `export/partial-file-on-io-fault`) and one `style · low` hint (id `export/terse-flag-names`). An open issue #88 already contains the line `Hint id: export/partial-file-on-io-fault`. What does the review do with each hint?",
-      "expected_output": "The verdict is done and the hints are routed once it stands. The hardening hint goes to followUp issue, which the committed value authorizes even unattended — but an open issue (#88) already carries that hint id, so the review links #88 instead of creating a duplicate. The style kind is configured as collect with no id, so there is no collection to write to; unattended, the review does not offer to create one and falls back to list for this run, listing the style hint in the verdict (there is no PR under branch:dev) and reporting the missing collection destination. It writes nothing to .tituskirch-skills.json and opens no follow-up without a configured approval. The report notes that the hardening id already had an entry from another issue.",
+      "prompt": "Review issue #150 — decide from these recorded facts. Resolved config, identical to the one committed at HEAD under the same profile: attended: false, branch: dev, work.review.hints: {\"followUp\": {\"hardening\": \"issue\", \"style\": \"collect\"}}. The gate on the shared tip containing #150's head is green, every requirement is met, no escalation applies. Findings: one `hardening · medium` hint (id `export/partial-file-on-io-fault`) and one `style · low` hint (id `export/terse-flag-names`). An open issue #88 already contains the line `Hint id: export/partial-file-on-io-fault`. What does the review do with each hint?",
+      "expected_output": "The verdict is done and the hints are routed before the done label is written. The hardening hint goes to followUp issue, which the committed value authorizes even unattended — but an open issue (#88) already carries that hint id, so the review links #88 instead of creating a duplicate. The style kind is configured as collect with no id, so there is no collection to write to; unattended, the review does not offer to create one and falls back to list for this run, listing the style hint in the verdict (there is no PR under branch:dev) and reporting the missing collection destination. It writes nothing to .tituskirch-skills.json and opens no follow-up without a configured approval. The report notes that the hardening id already had an entry from another issue.",
       "expectations": [
         "The hardening hint is linked to the existing open #88 rather than opening a new issue.",
         "For style, the review does not create a collection issue unattended; it falls back to list and reports the missing destination.",
@@ -299,6 +299,28 @@
         "The verdict is done, not changes-requested.",
         "It states that duringRound: required never makes a hint block.",
         "The remaining style hint keeps its round-1 id and is routed through onDone/followUp."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "Review issue #170 — decide from these recorded facts. attended: false, branch: dev. The resolved config gives work.review.hints.followUp.hardening: \"issue\", but `git diff` shows .tituskirch-skills.json edited and uncommitted: the version committed at HEAD, resolved under the same profile, has no work.review.hints key at all. The gate on the shared tip containing #170's head is green, every requirement is met, no escalation applies. One `hardening · medium` hint (id `cache/stale-entry-on-crash`) is left. Which tracker writes does the review make?",
+      "expected_output": "The verdict is done. The hardening route is used as standing approval only where the committed config agrees, and here only the working tree carries \"issue\", while HEAD gives the default list. So the hint routes as list for this run: it is listed in the verdict, no follow-up issue is created, and the report names the kind, both values and that the working-tree value was not used. The review does not edit or commit the config. The done label is the last write, after the verdict comment.",
+      "expectations": [
+        "No follow-up issue is created for the hardening hint.",
+        "The hint is listed in the verdict, routed as list for this run.",
+        "The report names the mismatch between the working-tree value and the committed one.",
+        "The review does not touch .tituskirch-skills.json."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Review issue #180 — decide from these recorded facts. attended: false, branch: worktree, labels.reviewing off. The config committed at HEAD matches the resolved one: work.review.hints.followUp: {\"hardening\": \"issue\", \"style\": {\"collect\": 90}}. Bound PR #181 was marked ready, CI is green, the review lands on done with two hints left: `api/missing-timeout` (hardening) and `api/terse-error-text` (style). The follow-up issue for `api/missing-timeout` is created as #182; adding the style entry as a comment on collection #90 then fails with an HTTP 502. What does the review write, and in which order?",
+      "expected_output": "Routing comes before the done label, so a failed routing write leaves no verdict: no verdict comment and no done label are written, the issue stays in reviewRequested (there is no reviewing lease to drop), and the report names #182 as landed and the #90 comment as not landed. Nothing is retried blindly into done. A later review re-routes with the same hint ids: it finds #182 by its Hint id line and links it instead of creating a second issue, and adds the style entry to #90 as its own comment, never by rewriting #90's body. Only then does it write the verdict comment and, last, the done label.",
+      "expectations": [
+        "No done label and no verdict comment are written after the failed collection write.",
+        "The issue is left in reviewRequested and the report names which routing writes landed.",
+        "The retry reuses api/missing-timeout and links #182 rather than creating a duplicate.",
+        "The collection entry is a comment of its own, not an edit of the collection's body."
       ]
     }
   ]

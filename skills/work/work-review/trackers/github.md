@@ -66,30 +66,79 @@ approved_revision
 
 `$label` is the label that opened the issue for the implement loop (`ready`, or `changes-requested` on a re-work). The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `needs human`, never a review against the newer text; `none` → nothing was approved. A failed read of either call is not a verdict.
 
-**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, only once `done` stands and only for the kinds a committed `work.review.hints.followUp` sends there. `$id` is the hint id, `$title` the hint in a few words, `$line` the hint's own verdict line, `$entry` its collection line in the format that section shows, `$n` the source issue, `$sha` the full reviewed SHA, `$c` the configured collection:
+**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `done` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, writes, looks again and takes back its own write where a [concurrent review](REFERENCE.md#concurrent-reviews) landed the same id first. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line — `created`, `linked` or `added` and the destination — and exits non-zero where a write did not land, which keeps the issue out of `done`.
+
+The `issue` route — `$title` is the hint in a few words, `$line` its own verdict line, `$triage` the repo's `work.labels.needsTriage` where it names a label, else empty; never a lifecycle label:
 
 ```bash
-# hint-followup:begin
-# followUp: issue — deduplicate against the OPEN issues by the id line, then create.
-# --limit 1000: without it the list stops at 30 rows. The id is matched as data, never as filter text.
-open=$(gh issue list --state open --limit 1000 --json number,body) || exit 1
-match=$(printf '%s' "$open" |
-  jq -r --arg want "Hint id: $id" 'map(select(.body | split("\n") | index($want))) | first | .number // empty')
-# $triage is work.labels.needsTriage where it names a label, else empty; never a lifecycle label.
-[ -n "$match" ] || gh issue create --title "$title" \
+# hint-followup-issue:begin
+# Every OPEN issue whose body carries the id line, lowest number first, over every page. The REST
+# list pages through all of them (gh issue list stops at its --limit) and carries pull requests
+# too, which are dropped. The id is matched as a whole line of data, never as search text.
+carrying() {
+  gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}' |
+    jq -s -r --arg want "Hint id: $id" '
+      map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+      | sort_by(.number) | .[].number'
+}
+found=$(carrying) || exit 1
+if [ -n "$found" ]; then
+  echo "linked #$(printf '%s\n' "$found" | head -n 1)"
+  exit 0
+fi
+url=$(gh issue create --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$line" "$n" "$sha" "$id")" \
-  ${triage:+--label "$triage"}
+  ${triage:+--label "$triage"}) || exit 1
+mine=${url##*/}
+# A concurrent review may have created the same id meanwhile: the lowest number survives.
+found=$(carrying) || exit 1
+keep=$(printf '%s\n' "$found" | head -n 1)
+if [ -n "$keep" ] && [ "$keep" != "$mine" ]; then
+  gh issue close "$mine" --reason "not planned" --comment "Duplicate of #$keep (hint id \`$id\`)." || exit 1
+  echo "linked #$keep"
+else
+  echo "created #$mine"
+fi
+# hint-followup-issue:end
+```
 
-# followUp: { collect: $c } — the collection must be an open issue; anything else is
-# "the missing collection" in REFERENCE.md, never a write.
+The `collect` route — `$c` is the collection the checked route names, `$entry` the hint's collection entry in the format **Where hints go** shows. The entry is a **comment** of its own on the collection, never an edit of its body: a comment is created whole, so a concurrent review's entry and a human's tick survive, where reading the body and writing it back would overwrite both:
+
+```bash
+# hint-followup-collect:begin
+# The collection must be an open issue; anything else is "the missing collection" in
+# REFERENCE.md, never a write.
 state=$(gh issue view "$c" --json state --jq .state 2>/dev/null) || state=
-[ "$state" = OPEN ] || { echo "collection #$c unusable: ${state:-not an issue}"; exit 1; }
-# Deduplicate by id, checked or not, then append one line. The body is re-read immediately
-# before the edit, so a human's tick or a sibling review's line written meanwhile is kept.
-body=$(gh issue view "$c" --json body --jq .body) || exit 1
-printf '%s\n' "$body" | grep -qF -e "- [ ] \`$id\`" -e "- [x] \`$id\`" -e "- [X] \`$id\`" ||
-  gh issue edit "$c" --body "$(printf '%s\n%s\n' "$body" "$entry")"
-# hint-followup:end
+[ "$state" = OPEN ] || { echo "collection #$c unusable: ${state:-not an issue}" >&2; exit 1; }
+# Every comment on the collection holding this id's entry, checked or not, oldest first,
+# over every page.
+holding() {
+  gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+    --jq '.[] | {id, created_at, body: (.body // "")}' |
+    jq -s -r --arg id "$id" '
+      ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"] as $heads
+      | map(select(.body | split("\n") | map(rtrimstr("\r"))
+                   | any(. as $l | $heads | any(. as $h | $l | startswith($h)))))
+      | sort_by(.created_at, .id) | .[].id'
+}
+found=$(holding) || exit 1
+if [ -n "$found" ]; then
+  echo "linked #$c"
+  exit 0
+fi
+url=$(gh issue comment "$c" --body "$entry") || exit 1
+mine=${url##*issuecomment-}
+# A concurrent review may have added the same id meanwhile: the oldest entry survives.
+found=$(holding) || exit 1
+keep=$(printf '%s\n' "$found" | head -n 1)
+if [ -n "$keep" ] && [ "$keep" != "$mine" ]; then
+  gh api -X DELETE "repos/{owner}/{repo}/issues/comments/$mine" >/dev/null || exit 1
+  echo "linked #$c"
+else
+  echo "added #$c"
+fi
+# hint-followup-collect:end
 ```
 
 The pull request's hint list (`onDone: list`) is a section of the bound PR's body under its own heading (`## Review hints`), written with `gh pr edit "$pr" --repo "$pr_repo" --body …` — the body re-read first, the section replaced where it exists and appended where not, everything outside it kept byte for byte.
