@@ -20,7 +20,7 @@ A repo with no working forge/tracker just lands on `none` — no special-casing.
 
 **`forgeHost` is proposed whenever the host is not the forge's public one**, and only then: a self-hosted GitLab or a GitHub Enterprise remote gets the key written outright, while a `github.com` / `gitlab.com` remote leaves it out, because deriving it from the remote is already correct there and a key set to its own default is the drift this skill exists to prevent. Never write a URL or a path into it — the schema takes a bare hostname with an optional port.
 
-**Six keys live at the root, not in a section** — `forge`, `forgeHost`, `language`, `verify`, `grillWith` and `trustedBots` — because each is a fact about the **repo** that several skills need: which forge and host, which language, which check command, which interview engine, and which bots' words count as instruction. Put a shared fact in one skill's section and disabling that skill silently withdraws it from the others, so when a repo states its check command, write it as the root `verify`.
+**Seven keys live at the root, not in a section** — `forge`, `forgeHost`, `language`, `verify`, `grillWith`, `attended` and `trustedBots` — because each is a fact about the **repo** or the **run** that several skills need: which forge and host, which language, which check command, which interview engine, whether a human is at the terminal, and which bots' words count as instruction. Put a shared fact in one skill's section and disabling that skill silently withdraws it from the others, so when a repo states its check command, write it as the root `verify`.
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — usually omit the whole block; `scopes` defaults to `auto`. Add `scopeVocab` / `instructions` only on an explicit preference.
@@ -32,7 +32,8 @@ A repo with no working forge/tracker just lands on `none` — no special-casing.
 - **`docs`** — `preset` from project type (cli / package / app / service / infra), or `false` to opt out; language inherits root. `docs.instructions` for repo-wide docs wording, only on an explicit preference. **`render` is the one key here that must never be inferred** — it names the rendering theme the repo publishes its `docs/` through, and the tree that most needs it is often the one carrying no trace of it (a `docs/` pulled into someone else's multi-repo site has no dependency to find). So detect nothing: write it only when the user states the target, and leave it out otherwise, where absent correctly means the portable default.
 - **`work`** — only when the repo runs the queue. Pick the tracker (above); it, `linear.team`, `linear.workspace` and `local.dir` fall back to `issue.*`. **On `local` the schema requires nothing alongside the tracker** — every key there has a default — so write the tracker and stop; the lifecycle `labels` are still read as **config keys** (they name the `state` field's values), while their strings go unused. Set `cap` (default 10), `branch` (`worktree` default), and the lifecycle `labels`. **On Linear the schema requires `linear.team`, `linear.statuses` (startable states) and `labels.repo` (the repo discriminator) — set all three.** Also offer `linear.states` — the workflow-state map. It has no default (state names are per-team), and without it the worker moves the label but never the board, so propose it from the team's real states rather than leaving it out silently. **Two of its keys need care.** `accepted` is where AI review lands an issue and is deliberately **not** a terminal column — the work is still on `pr.base`, so propose a `Ready for release` / `Accepted` state and put it in `statuses` as well, because a human hands an accepted issue back by relabelling it without moving the state. `done` is terminal-shipped and **no work skill writes it**: propose it only where something will — Linear's own integration when `pr.base` **is** the default branch, or the `release` skill when the repo runs it — and otherwise leave it unmapped rather than mapping a `Done` nothing observes. **Say what the mapping is worth while proposing it:** every state in it is a **best-effort write**, because Linear's GitHub integration writes that same field on any pull-request event, label-blind, and nothing in the skills puts it back. So the team turns that integration's state automation off **and** keeps `statuses` wide enough to hold every state an eligible issue legitimately sits in — a human moving a card writes the same field, so that much stays required either way, and otherwise a state the repo never chose silently drops issues out of the queue. Widening it **further**, to cover what the integration writes, is a separate call and worth it only where `labels.ready` is a real label: under `labels.ready: false` there is no label gate left, `statuses` becomes the sole positive one, and widening hands the queue to the foreign writer instead. **What that repo does instead** is silence the automation, or restore a positive label gate — **not** leave `linear.states` unmapped: that settles what the board claims and nothing about the queue, because `statuses` is a separate key the schema requires and the selection query reads either way. **`labels.needsTriage` is the one label here the loops only read, never write, and it is off by default** — propose it, with the repo's exact spelling, whenever the repo's issue templates declare an untriaged marker (`needs triage`, `triage`, `status: needs-triage`); it is the repo's own label, so it can only ever be pinned, never defaulted, and left unset the skills stay blind to it.
 
-- **`profiles`** — never propose one during setup. A profile answers "this context wants different values", which a fresh repo has no evidence for; write one only when the user names the context and what should differ in it.
+- **`attended`** — never written to the base config. It defaults to `true`, and the base is what a local session reads, so `false` there would tell an attended human's skills that nobody is listening. It belongs in the profile an unattended runner selects — the next bullet.
+- **`profiles`** — never propose one during setup. A profile answers "this context wants different values", which a fresh repo has no evidence for; write one only when the user names the context and what should differ in it. **The one exception is an offer, not a proposal:** the documented [`unattended` profile](#the-unattended-profile), offered when the repo runs a work loop (a `work` section other than `false`) or the user names an unattended runner, and no profile already sets `attended: false`. A declined offer writes nothing.
 
 **Fast-path** — most repos reduce to one real decision (commit auto-detects from commitlint, languages default to `en`, forges/trackers resolve to a single viable option or `none`). After detection, name only what is actually non-default and ask those — don't walk every section aloud when just `docs.preset` is open.
 
@@ -58,7 +59,21 @@ Four rules govern what may go in one:
 
 **Selection is explicit.** `TITUSKIRCH_SKILLS_PROFILE` names the profile; failing that, `CI` holding a truthy value selects `ci`. An unset name, or a detected `ci` the config does not define, resolves to the base config unchanged. An explicitly named profile that does not exist fails the resolver (exit `11`) — a typo or a renamed profile would otherwise drop its overlay silently, and an overlay that isolates work (worktrees, PRs) is exactly what must not vanish unnoticed. **Renaming a profile is therefore a breaking change for whatever launches it**: update every scheduler and launcher that sets the old name in the same change. When writing a profile, say which variable the context sets, because a profile nothing selects is dead config.
 
-**In reconcile & check**, treat profiles as first-class: a profile referencing a branch, label or template that no longer exists is the same drift as in the base, and an overlay whose every value now equals the base is worth reporting as removable.
+### The unattended profile
+
+No profile is built in — profile names stay the repo's own, and the resolver treats `unattended` like any other name: selected only by `TITUSKIRCH_SKILLS_PROFILE=unattended`, an exit `11` where the config does not define it. What the docs publish is a profile to copy, and this skill offers to scaffold it:
+
+```json
+{
+  "profiles": {
+    "unattended": { "attended": false }
+  }
+}
+```
+
+`attended: false` is the whole delta. It turns every interview off whatever `grillWith` says, so the profile needs no `grillWith` of its own, and it grants no permission by itself — what an unattended run may still do outward comes from standing approvals the repo already has (the `ready` label, `mergeDeps.merge`), never from this profile. Name the variable in the plan: a launcher that does not set `TITUSKIRCH_SKILLS_PROFILE=unattended` runs attended, and its first question hangs. Where the repo already has a `ci` profile for the same runner, offer `"attended": false` inside that one instead of a second profile, since only one profile is selected per run.
+
+**In reconcile & check**, treat profiles as first-class: a profile referencing a branch, label or template that no longer exists is the same drift as in the base, and an overlay whose every value now equals the base is worth reporting as removable. A repo that runs a work loop and defines no profile setting `attended: false` gets the [`unattended` profile](#the-unattended-profile) offered once in the plan's prompt group, never auto-fixed; a base config setting `attended: false` is reported, since every local session would read it too.
 
 Write the file with a leading `$schema` key pointing at the canonical raw URL so editors validate it. Plan → confirm → write.
 
@@ -120,5 +135,35 @@ value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) ||
 **Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
 
 **Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+
+### Attended or not
+
+**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before, and an attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+
+```sh
+attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
+```
+
+**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
+
+```json
+{ "profiles": { "unattended": { "attended": false } } }
+```
+
+Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+
+| The step would …                              | Unattended, the skill                                                                                  |
+| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
+| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
+
+**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
+
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+
+**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered. `attended: false` grants no permission by itself.
+
+**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
 
 </skills-config>

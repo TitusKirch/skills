@@ -965,3 +965,32 @@ describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
     );
   });
 });
+
+describe('attended — whether a human is at the terminal', () => {
+  test('a root boolean, true by default', () => {
+    accepts({ attended: false }, 'nobody at the terminal');
+    accepts({ attended: true }, 'attended, said out loud');
+    accepts({}, 'absent is attended');
+    const property = (
+      schema as { properties: Record<string, { default?: unknown }> }
+    ).properties.attended;
+    assert.equal(property?.default, true, 'the default is attended');
+  });
+
+  test('anything but a boolean is refused', () => {
+    rejects({ attended: 'no' }, 'a word is not the switch');
+    rejects({ attended: null }, 'null is not a third state');
+    rejects({ attended: 0 }, 'a number is not the switch');
+  });
+
+  test('the published unattended profile is a valid overlay', () => {
+    accepts(
+      { profiles: { unattended: { attended: false } } },
+      'the copyable unattended profile'
+    );
+    rejects(
+      { profiles: { unattended: { attended: 'false' } } },
+      'a string inside a profile'
+    );
+  });
+});

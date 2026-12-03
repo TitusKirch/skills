@@ -37,7 +37,12 @@
     },
     "grillWith": {
       "$ref": "#/$defs/grillWith",
-      "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart."
+      "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
+    },
+    "attended": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the ready label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too."
     },
     "commit": {
       "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",
@@ -868,7 +873,11 @@
         },
         "grillWith": {
           "$ref": "#/$defs/grillWith",
-          "description": "The interview engine for this execution context — null or false where nobody is at the terminal to answer, so an unattended profile drafts directly instead of offering a pass that cannot be taken."
+          "description": "The interview engine for this execution context. Where nobody is at the terminal, set attended: false instead — it turns every interview off whatever this key says, while grillWith keeps its three-state meaning for attended runs."
+        },
+        "attended": {
+          "type": "boolean",
+          "description": "Whether a human is at the terminal, overlaid for this execution context — false in the profile an unattended runner selects (the documented one is named unattended). Same meaning as the root key."
         },
         "commit": {
           "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",

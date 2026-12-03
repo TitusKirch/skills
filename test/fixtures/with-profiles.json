@@ -21,6 +21,7 @@
     "audit": {
       "commit": { "scopeVocab": ["only-this"] },
       "verify": null
-    }
+    },
+    "unattended": { "attended": false }
   }
 }

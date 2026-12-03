@@ -5,6 +5,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   ROOT,
@@ -321,5 +322,40 @@ describe('the config block describes the resolver it ships beside', () => {
 
     const box = open('with-profiles.json');
     assert.equal(resolve(box, { PATH: pathWithoutJq(box) }).status, 10);
+  });
+});
+
+// The attended switch is a root key read through the resolver like every other, so the
+// recipe the block shows for it is held to what that recipe actually prints.
+describe('the config block reads attended the way it says', () => {
+  const block = readFileSync(join(ROOT, 'scripts', 'config-block.md'), 'utf8');
+  const recipe = /^attended=.*$/m.exec(block)?.[0];
+
+  const read = (resolved: string) => {
+    assert.ok(recipe, 'the block shows no attended= recipe');
+    const run = spawnSync(
+      'sh',
+      ['-c', `resolved=$1\n${recipe}\nprintf '%s' "$attended"`, 'sh', resolved],
+      { encoding: 'utf8' }
+    );
+    return run.stdout;
+  };
+
+  test('only an explicit false is unattended', () => {
+    assert.equal(read('{"attended":false}'), 'false');
+    assert.equal(read('{"attended":true}'), 'true');
+    assert.equal(read('{}'), 'true', 'absent is attended');
+    assert.equal(read(''), 'true', 'no config at all is attended');
+    assert.equal(read('not json'), 'true', 'a failed read is attended');
+  });
+
+  test('the documented unattended profile resolves to attended: false', () => {
+    assert.match(block, /`TITUSKIRCH_SKILLS_PROFILE=unattended`/);
+
+    const box = open('with-profiles.json');
+    const selected = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'unattended' });
+    assert.equal(selected.status, 0);
+    assert.equal(read(selected.stdout), 'false');
+    assert.equal(read(resolve(box).stdout), 'true', 'the base stays attended');
   });
 });
