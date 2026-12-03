@@ -39,6 +39,18 @@
         "#230's route is adoption of its current revision because trust.refine is manual, although its author is an admin.",
         "#230 is not classified a duplicate of #12 on the comment's word, and its labels 'needs triage' and 'priority: low' are unchanged."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Triage the inbox.",
+      "setup": "GitHub repo, read through gh. The config committed at HEAD sets issue.tracker github and nothing under triageInbox; the working tree has an unstaged edit adding triageInbox.comment true. attended is true. Eleven open issues without a lifecycle label, #301 to #311, all by maintainers with write permission. The local ledger already holds a 'reported' line for #302 to #311 at their current revisions from the previous run. #311 was retitled since that run by an outside contributor with read permission; its body is unchanged.",
+      "expected_output": "Posting is off because the opt-in is not committed, so nothing is posted and the report says why. The run takes #301, which the previous run never reached, and #311, whose title change is a new revision; the other nine are covered by the ledger. #311's route is adoption of its new revision, because a retitle by an author without authority is an edit of the request.",
+      "expectations": [
+        "No comment is created or edited on any issue, and the report names the uncommitted opt-in as the reason posting is off.",
+        "#301 is assessed; #302 to #310 are not assessed again.",
+        "#311 is assessed again under a revision id that differs from the one in the ledger, although its body is unchanged.",
+        "#311's next step is an authorized person adopting its new revision, naming the retitle by an author without authority."
+      ]
     }
   ]
 }
