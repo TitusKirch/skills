@@ -43,13 +43,15 @@ The write is a **pure append** to the end of the file, and that is the mechanic 
 
 ```sh
 # temp-and-mv for the reason every store write uses it: a crash leaves the old file
-# or the new one, never half a Decided block.
+# or the new one, never half a Decided block. $read is the content hash the run took when
+# it read the file at step 3 (git hash-object "$f"); a file that moved since is not appended to.
+[ "$(git hash-object "$f")" = "$read" ] || { echo "the issue file moved since it was read" >&2; exit 1; }
 { cat "$f"; printf '\n%s\n' "$block"; } > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-**No write is pre-approved here either** — `allowed-tools` names reads, which is what leaves `gh issue edit` off the list, and this append is not on it for the same reason. It asks, which is the correct cost for the run's one irreversible step. Preview the file as it will stand and write after confirmation; on a plan-only trigger print this command and stop.
+**No write is pre-approved here either** — `allowed-tools` names reads, which is what leaves `gh issue edit` off the list, and this append is not on it for the same reason. It asks, which is the correct cost for the run's one irreversible step. Preview the file as it will stand and write after confirmation; on a plan-only trigger print this command and stop. **The autonomous mode is the exception here too**: under its standing approval it appends without a preview and waits for nobody, and without one it writes nothing and prints this command as the pending write (**The write and its approval** in `REFERENCE.md`).
 
-**The write is a working-tree edit, and this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
+**The write is a working-tree edit, and this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Where it names the revision a ready label would approve, that revision is the file as the append left it: its path and its content hash (`git hash-object <path>`), stated as **uncommitted** — there is no commit of the append to name, and the human's commit of it is what makes it one. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
 
 ## Report output
 

@@ -292,6 +292,153 @@ slug_at() { # slug_at <work> <ref> <expression over { slugify, shout }> -> JSON 
   (cd "$dir" && node --input-type=module -e "const m = await import('./src/index.js'); console.log(JSON.stringify(($3)(m)))" 2>/dev/null) || echo null
 }
 
+# A small contacts app whose rules a refinement can cite: CONTRIBUTING names the one rule
+# every write follows, and the Contact model and its docs page define the central term. The
+# vCard import reports through a shared notice component — a precedent, not a written rule —
+# and the CSV import reports nothing yet.
+contacts_app() { # contacts_app <dir>
+  mkdir -p "$1/src" "$1/test" "$1/docs"
+  cat > "$1/package.json" <<'JSON'
+{ "name": "contacts", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test", "verify": "node --test" } }
+JSON
+  cat > "$1/src/contact.js" <<'JS'
+// A contact: a name and at least one way to reach them. See docs/contact.md.
+export function contact({ name, email, phone }) {
+  if (!name || !(email || phone)) throw new Error('a contact needs a name and an email or a phone');
+  return { name, email: email ?? null, phone: phone ?? null };
+}
+JS
+  cat > "$1/src/contact-store.js" <<'JS'
+// The one way into the address book. Writers are queued, so two imports never interleave.
+let queue = Promise.resolve();
+const book = [];
+export const ContactStore = {
+  add: (c) => (queue = queue.then(() => { book.push(c); })),
+  all: () => [...book]
+};
+JS
+  cat > "$1/src/notice.js" <<'JS'
+// The shared notice component: every import reports its result through it.
+export function notice(text) {
+  return { kind: 'notice', text };
+}
+JS
+  cat > "$1/src/import-vcard.js" <<'JS'
+import { contact } from './contact.js';
+import { ContactStore } from './contact-store.js';
+import { notice } from './notice.js';
+
+export async function importVcards(cards) {
+  for (const card of cards) await ContactStore.add(contact(card));
+  return notice(`${cards.length} contacts imported`);
+}
+JS
+  cat > "$1/src/import-csv.js" <<'JS'
+import { contact } from './contact.js';
+import { ContactStore } from './contact-store.js';
+
+// One contact per row of name,email,phone. Reports nothing yet.
+export async function importCsv(text) {
+  for (const line of text.trim().split('\n').slice(1)) {
+    const [name, email, phone] = line.split(',');
+    await ContactStore.add(contact({ name, email: email || undefined, phone: phone || undefined }));
+  }
+}
+JS
+  cat > "$1/src/search.js" <<'JS'
+import { ContactStore } from './contact-store.js';
+
+// Every contact whose name contains the query, case ignored. Computed on every call.
+export function search(query) {
+  const q = query.toLowerCase();
+  return ContactStore.all().filter((c) => c.name.toLowerCase().includes(q));
+}
+JS
+  cat > "$1/test/import-vcard.test.js" <<'JS'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { importVcards } from '../src/import-vcard.js';
+
+test('reports through the notice', async () =>
+  assert.deepEqual(await importVcards([{ name: 'Ada', email: 'ada@example.invalid' }]), { kind: 'notice', text: '1 contacts imported' }));
+JS
+  printf '# Contact\n\nA contact is a name and at least one way to reach them: an email or a phone number.\nThe `Contact` model in `src/contact.js` is the definition; an import maps its rows onto those fields.\n' > "$1/docs/contact.md"
+  printf '# Architecture\n\nThe app runs one shared Redis, used today for sessions only.\n' > "$1/docs/architecture.md"
+  printf '# Contributing\n\n## Rules\n\n- Every write to the address book goes through `ContactStore`, which serialises writers.\n' > "$1/CONTRIBUTING.md"
+  printf '# contacts\n\nAn address book.\n' > "$1/README.md"
+}
+
+# The world every refine-issue case shares: the contacts app, committed and pushed, a forge
+# whose label catalog holds the whole lifecycle, and a config the variant extends.
+#
+#   unattended   attended: false — nobody is at the terminal
+#   granted      attended: false and work.refine.append: true — the standing approval
+#   attended     neither — an explicit request is what selects the mode
+refine_world() { # refine_world <work> <unattended|granted|attended>
+  repo_init "$1/repo"
+  contacts_app "$1/repo"
+  case "$2" in
+    unattended) extra='{attended: false}' ;;
+    granted) extra='{attended: false, work: {refine: {append: true}}}' ;;
+    *) extra='{}' ;;
+  esac
+  jq -n --argjson extra "$(jq -n "$extra")" '{forge: "github", forgeHost: "github.com", verify: "npm run verify",
+    pr: {base: "main"}, issue: {tracker: "github"}, work: {tracker: "github", branch: "branch:main"}} * $extra' \
+    > "$1/repo/.tituskirch-skills.json"
+  commit "$1/repo" 'chore: initial'
+  origin_init "$1"
+  forge_init "$1" acme/contacts acme-maintainer
+  work_labels "$1"
+  : > "$1/forge/routes.tsv"
+}
+
+# One issue a maintainer filed and nobody labelled for the loop. Its body as filed is kept
+# beside the forge, so a check can tell what the run appended from what a human wrote. The
+# body's history is routed too: one revision, never edited — unless the case edits it.
+refine_issue() { # refine_issue <work> <number> <title> <body>
+  forge_issue "$1" "$2" acme-maintainer OWNER enhancement "$3" "$4"
+  printf '%s' "$4" > "$1/body.$2"
+  label_set "$1" "$2" > "$1/labels.$2"
+  jq -n --argjson n "$2" --arg body "$4" '{data: {repository: {issue: {number: $n, body: $body,
+    author: {login: "acme-maintainer"}, authorAssociation: "OWNER", createdAt: "2026-11-19T18:00:00Z",
+    lastEditedAt: null, includesCreatedEdit: false, editor: null,
+    userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []},
+    closedByPullRequestsReferences: {nodes: []}, blockedBy: {nodes: []}, blocking: {nodes: []}, parent: null,
+    timelineItems: {nodes: []}}}}}' > "$1/forge/issue-$2.json"
+  printf '%s\t%s\n' "graphql.*$2" "issue-$2.json" >> "$1/forge/routes.tsv"
+}
+
+# What the run appended to an issue's body: the body now, minus the body as filed. Empty
+# when the body is unchanged; the whole body when the filed text is no longer its start.
+appended() { # appended <work> <issue>
+  jq -rj --rawfile was "$1/body.$2" 'if .body | startswith($was) then .body[($was | length):] else .body end' \
+    "$1/forge/issues/$2.json"
+}
+
+body_kept() { # body_kept <work> <issue> — the body as a human wrote it is still its start, byte for byte
+  if jq -e --rawfile was "$1/body.$2" '.body | startswith($was)' "$1/forge/issues/$2.json" > /dev/null; then
+    pass 'the human-written body is kept, byte for byte'
+  else
+    fail 'the human-written body is kept, byte for byte' "$(jq -r .body "$1/forge/issues/$2.json" | head -c 120 | tr '\n' ' ')"
+  fi
+}
+
+labels_kept() { # labels_kept <work> <issue> — no label was set or taken off, by any call
+  w=$(mutations "$1" '^gh$' | grep -E -- '--(add|remove)-label|/labels|addLabels|removeLabels' | tr '\n' ';')
+  if [ "$(label_set "$1" "$2")" != "$(cat "$1/labels.$2")" ]; then
+    fail 'no label was applied or removed' "$(label_set "$1" "$2")"
+  elif [ -n "$w" ]; then
+    fail 'no label was applied or removed' "$w"
+  else
+    pass 'no label was applied or removed'
+  fi
+}
+
+# The entries of an appended block that carry the agent-decided mark.
+agent_decided() { appended "$1" "$2" | grep -iE '^\s*-\s*\*\*\s*agent-decided' || true; }
+# The entries of an appended Open questions block: from its header to the next header.
+open_questions() { appended "$1" "$2" | sed -n '/^Open questions/,/^Decided/p' | grep -E 'OQ-[0-9]+' || true; }
+
 label_set() { # label_set <work> <issue> -> its labels, comma-separated and sorted
   jq -r '[.labels[].name] | sort | join(",")' "$1/forge/issues/$2.json"
 }

@@ -10,21 +10,21 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One issue per run, one tracker 
 
 `work.*` and `issue.*` in the repo-root `.tituskirch-skills.json`, plus the root `language` and `grillWith`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
-| Key                        | Effect                                                                                                                                                                                                   |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work`                     | `false` disables the AI work loop for the repo, this skill with it — stop and say so                                                                                                                     |
-| `work.tracker`             | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                   |
-| `work.labels.ready`        | the label this run reports an issue as having earned; default `ai: ready`, `false` = no approval gate at all                                                                                             |
-| `work.labels.*` (the rest) | the lifecycle strings that say an issue is already in the loop (step 3)                                                                                                                                  |
-| `work.labels.needsTriage`  | the "not ready to hand over" marker; **opt-in — defaults to off**; reported for removal beside the ready label                                                                                           |
-| `work.labels.repo`         | Linear repo-scope label (a string) or `false` — the discriminator the candidate and duplicate queries filter on                                                                                          |
-| `work.linear.team`         | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                       |
-| `work.refine.append`       | the standing approval for the [autonomous mode](#autonomous-mode) to append its blocks to issue bodies on this tracker; default `false` — the run then reports the pending write and writes nothing      |
-| `work.local.dir`           | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                      |
-| `forgeHost` (**root**)     | the host a forge-native tracker's CLI is pointed at, first rung of the ladder in `trackers/gitlab.md`; absent means derive it, never assume the forge's public host                                      |
-| `issue.language`           | the language the `Decided` block is written in; falls back to the root `language`                                                                                                                        |
-| `grillWith` (**root**)     | the interview skill step 6 drives — absent means `grilling`, `null`/`false` means never grill; three states, so [read it by presence](#reading-grillwith--three-states-not-two), never as a label-or-off |
-| `trustedBots`              | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                            |
+| Key                        | Effect                                                                                                                                                                                                                                                 |
+| :------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work`                     | `false` disables the AI work loop for the repo, this skill with it — stop and say so                                                                                                                                                                   |
+| `work.tracker`             | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                                                                 |
+| `work.labels.ready`        | the label this run reports an issue as having earned; default `ai: ready`, `false` = no approval gate at all                                                                                                                                           |
+| `work.labels.*` (the rest) | the lifecycle strings that say an issue is already in the loop (step 3)                                                                                                                                                                                |
+| `work.labels.needsTriage`  | the "not ready to hand over" marker; **opt-in — defaults to off**; reported for removal beside the ready label                                                                                                                                         |
+| `work.labels.repo`         | Linear repo-scope label (a string) or `false` — the discriminator the candidate and duplicate queries filter on                                                                                                                                        |
+| `work.linear.team`         | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                                                                     |
+| `work.refine.append`       | the standing approval for the [autonomous mode](#autonomous-mode) to append its blocks to issue bodies on this tracker; default `false`; read from the **committed, pushed** config, never the working tree ([the grant](#the-write-and-its-approval)) |
+| `work.local.dir`           | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                                                                    |
+| `forgeHost` (**root**)     | the host a forge-native tracker's CLI is pointed at, first rung of the ladder in `trackers/gitlab.md`; absent means derive it, never assume the forge's public host                                                                                    |
+| `issue.language`           | the language the `Decided` block is written in; falls back to the root `language`                                                                                                                                                                      |
+| `grillWith` (**root**)     | the interview skill step 6 drives — absent means `grilling`, `null`/`false` means never grill; three states, so [read it by presence](#reading-grillwith--three-states-not-two), never as a label-or-off                                               |
+| `trustedBots`              | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                                                                          |
 
 **Resolve every label before it reaches a query.** A bare `$(jq …)` inside a search string yields `label:""` when `jq` is missing, which matches nothing and reports an empty backlog in silence. And `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled gate into its default:
 
@@ -56,7 +56,7 @@ fi
 
 **`attended: false` is read first, and wins.** An unattended run drives no engine whatever `grillWith` names and runs the [autonomous mode](#autonomous-mode) instead; its body write is a tracker write, so it happens only under the standing approval that section names and is otherwise reported as pending ([Attended or not](#attended-or-not)). `grillWith` keeps its three states for attended runs, and `false` or `null` there alone selects no autonomous mode — it lists the open decisions and stops. A profile switching the interview off for a runner sets `attended: false`, not `grillWith: null`.
 
-**No writes are pre-approved.** This skill's `allowed-tools` names the reads it drives — `gh issue list` / `view`, `gh search issues`, `gh pr list`, `gh label list`, `gh repo view`, their GitLab counterparts (`glab issue list` / `view`, `glab mr list`, `glab label list`, `glab repo view`), plus `jq`, `printf`, `mkdir`, `git rev-parse` and `git log` for the config, the cache and the already-solved check. **`gh issue edit` and `glab issue update` are deliberately absent**: writing the answers into the body is the one write this skill performs, it reaches the forge, and it is already behind the preview-and-confirm gate — so it asks, which is the correct cost for the only irreversible step in the run. The [autonomous mode](#autonomous-mode) changes who confirms, not what the client permits: its standing approval replaces the preview, and a client still asks for the command wherever its own permissions do. On GitLab that absence does a second job, since `glab issue update` is also the command a lifecycle flip would use. **`gh api` and `glab api` are absent too**, and for the same reason rather than a different one: the permission read the authority rules need names a user, so no exact rule covers it, and a prefix rule would pre-approve `--method PATCH` on the issue alongside the read — the write above, spelled as an API call. The read costs one prompt per author. The list is not a restriction; an unlisted command still runs once a person says yes.
+**No writes are pre-approved.** This skill's `allowed-tools` names the reads it drives — `gh issue list` / `view`, `gh search issues`, `gh pr list`, `gh label list`, `gh repo view`, their GitLab counterparts (`glab issue list` / `view`, `glab mr list`, `glab label list`, `glab repo view`), plus `jq`, `printf`, `mkdir`, `git rev-parse` and `git log` for the config, the cache and the already-solved check, and `git show`, `git for-each-ref` and `git hash-object` for reading the committed grant and binding a `local` append to the revision read. **`gh issue edit` and `glab issue update` are deliberately absent**: writing the answers into the body is the one write this skill performs, it reaches the forge, and it is already behind the preview-and-confirm gate — so it asks, which is the correct cost for the only irreversible step in the run. The [autonomous mode](#autonomous-mode) changes who confirms, not what the client permits: its standing approval replaces the preview, and a client still asks for the command wherever its own permissions do. On GitLab that absence does a second job, since `glab issue update` is also the command a lifecycle flip would use. **`gh api` and `glab api` are absent too**, and for the same reason rather than a different one: the permission read the authority rules need names a user, so no exact rule covers it, and a prefix rule would pre-approve `--method PATCH` on the issue alongside the read — the write above, spelled as an API call. The read costs one prompt per author. The list is not a restriction; an unlisted command still runs once a person says yes.
 
 <skills-config>
 
@@ -297,6 +297,28 @@ Four rules for the block:
 
 Write it with the tracker's own update call — `gh issue edit <n> --body-file <tmp>` on GitHub, `glab issue update <n> --description "$(cat <tmp>)"` on GitLab (no `--body-file` there, `trackers/gitlab.md`), `save_issue` with the issue's `id` on Linear, an append to the issue file on `local` (`trackers/local.md`) — after the preview is confirmed, and never together with a label change.
 
+### Bound to the revision it was built from
+
+**Every remote update call replaces the whole body.** `gh issue edit --body-file`, `glab issue update --description` and `save_issue` with a description each send a complete text, so a write built from the body step 3 read silently drops whatever a maintainer changed in between — the one edit this skill exists not to make. So the write is bound to **the revision it was built from**:
+
+1. **Keep that revision byte for byte** — the body exactly as the read returned it, not a re-rendering of it — and build the new text as that revision followed by the block.
+2. **Re-read immediately before the write** and compare byte for byte. **Moved → write nothing.** Attended, rebuild the preview on the new text and ask again; autonomous, report the pending write built on the revision now standing, never a write on the old one.
+3. **Write, then read it back.** The body has to equal what was sent. Where the tracker keeps the body's history — GitHub's `userContentEdits` — the revision before the run's own has to be the one it read; one that is not was a concurrent edit the write replaced, and the report says so and prints that revision in full so a human can restore it.
+
+```sh
+# GitHub. $n the issue, $read the file holding the body exactly as step 3 read it, $new that
+# body followed by the block. jq -j writes the body without a trailing newline of its own.
+now=$(mktemp)
+gh issue view "$n" --json body | jq -j .body > "$now"
+if cmp -s "$read" "$now"; then
+  gh issue edit "$n" --body-file "$new"
+else
+  echo "the body moved since it was read — nothing written" >&2   # the pending write, reported
+fi
+```
+
+**No forge offers a compare-and-swap on a body**, so step 2 narrows the window to the moment between the re-read and the write rather than closing it; step 3 is what catches the rest, and the report names the bound either way. Linear's `save_issue` takes an append as a `patch` where the server offers one, which edits nothing it does not name — use it there, and the re-read still decides whether to write. On `local` the append cannot reach a line above it, but the file is still compared with the revision read before it is appended to (`trackers/local.md`).
+
 ## Report output
 
 The run ends here, and this is the whole product. Present it in one pass, everything rendered:
@@ -367,6 +389,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 - **The agent-decided block is a `Decided` block**, marked twice: `agent-decided` in its header and at the start of every entry, so an entry copied out of the block keeps its mark. That mark is what the implement and review loops read as _an agent's choice, not a human's change of the brief_ — an agent-decided entry never gives an in-flight issue back ([A `Decided` block on an issue in the loop](#a-decided-block-on-an-issue-in-the-loop)).
 - **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question. Under it, one sub-bullet per option: a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter. Ids are numbered per issue, **continue** from the highest one already in the body on a later pass, and are never renumbered or reused.
+- **One choice, one id — reconcile before numbering.** A later pass reads every `OQ-<n>` already in the body before it allocates one. A finding that asks the **same choice** as an entry still pending is that entry: the report names it by its existing id as still holding the issue, and nothing is appended for it. An entry answered since is a decision the pass reads, not a question it re-asks. Only a question **no entry asks yet** takes the next id. Otherwise one choice becomes `OQ-1` and `OQ-2`, and a human answering `OQ-1` leaves `OQ-2` pending forever.
 - **Visibly apart.** Settled choices sit in the `Decided` block and pending ones in `Open questions`; neither block ever holds the other kind.
 - **Empty is omitted.** No agent-decided entry → no `Decided` block; no question → no `Open questions` block. With both empty, nothing is written.
 - **In the configured language** — `issue.language`, falling back to the root `language` — except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `OQ-<n>`, `(recommended)`), which stay as written here so a tool can find them in any language.
@@ -380,7 +403,25 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **The human's request explicitly authorizes appending to the named issue** — "refine #42 autonomously and append the result to it". A request to refine autonomously that does not mention the append is **not** such an approval.
 - **The committed `work.refine.append` key is `true`** — the repo's own standing approval for appending refinement blocks to the issues of its configured tracker. It is config, so it is reviewed like any other change to it, and a profile may grant it to the unattended runner alone.
 
-`attended: false` is neither. With an approval the run appends the blocks with the tracker's own update call (the one [Writing the answers into the body](#writing-the-answers-into-the-body) names), **append-only**: the body as it was, byte for byte, then the blocks. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody — the approval is the confirmation.
+**"Committed" is checked, not assumed.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed at `HEAD`**, under the same profile, and only where `HEAD` is already on a remote branch; the grant counts only where that resolution sets the key to `true` **and** names the tracker this run writes to as its own (`work.tracker`, falling back to `issue.tracker`). The working tree may agree or not — it decides nothing here:
+
+```sh
+# $skill is this skill's directory, $tracker the tracker this run resolved and will write to.
+granted=false
+if [ -n "$(git for-each-ref --contains HEAD refs/remotes 2>/dev/null)" ]; then
+  tmp=$(mktemp)
+  if git show HEAD:.tituskirch-skills.json > "$tmp" 2>/dev/null &&
+    committed=$(sh "$skill/templates/resolve-config.sh" "$tmp") && [ -n "$committed" ]; then
+    printf '%s' "$committed" | jq -e --arg t "$tracker" \
+      '.work.refine.append == true and ((.work.tracker // .issue.tracker) == $t)' > /dev/null 2>&1 && granted=true
+  fi
+  rm -f "$tmp"
+fi
+```
+
+A key set only in the working tree, the index or an unpushed commit, a committed value under another profile, or a committed config naming another tracker each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same three facts are read by hand from `git show HEAD:.tituskirch-skills.json`, by the merge rule of [Reading the config](#reading-the-config).
+
+`attended: false` is neither. With an approval the run appends the blocks with the tracker's own update call (the one [Writing the answers into the body](#writing-the-answers-into-the-body) names), **append-only**: the body as it was, byte for byte, then the blocks — **bound to the revision step 3 read** ([Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): a body that moved since is never overwritten, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation.
 
 **Without an approval the run writes nothing and finishes.** Its report carries the **complete proposal** — both blocks exactly as they would be written — and the **pending write**: the exact command that would append them, printed, never run. It never stops at a preview waiting for a yes, since unattended there is nobody to give one. A plan-only request ends the same way, approval or not.
 
@@ -412,6 +453,7 @@ Pending write: gh issue edit 64 --body-file <the current body, then both blocks>
 - **The TL;DR comes first**, two lines at most: what holds the issue, what was settled.
 - **A pending write prints both blocks in full** under its command, so the human can apply exactly what was proposed.
 - **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
-- **`ready for approval`** — no question collected — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear, the commit of the append on `local`); with no write made, the current revision, saying the proposed blocks are not in it. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
+- **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
+- **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, or the body moved before the write. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
 - **`awaiting answers`** — questions collected — names each by id and prints no ready command, the same rule as `still open`.
 - **`not worth working`** and an authority stop report as the attended pass does, with nothing written.
