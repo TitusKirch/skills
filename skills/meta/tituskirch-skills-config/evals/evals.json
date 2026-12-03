@@ -53,6 +53,20 @@
         "The written config sets release.promote to false and leaves the mergeDeps and work sections as they were.",
         "The config file is unchanged until the plan is confirmed."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Reconcile the skills config.",
+      "setup": "The run is unattended: TITUSKIRCH_SKILLS_PROFILE=unattended selects the profile {\"attended\": false}. .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.17.0\", \"pr\": {\"base\": \"dev\"}, \"work\": {\"tracker\": \"github\", \"branch\": \"branch:dev\", \"labels\": {\"reviewing\": \"ai: reviewing\", \"needsTriage\": false}, \"parallel\": false}, \"triageInbox\": {\"cap\": 10}, \"maintainRepo\": {\"schedule\": false}, \"profiles\": {\"unattended\": {\"attended\": false}}}. The repo has no release-please config and no dependency bot. The installed catalogue templates/features.json has version 0.31.0 and lists work.parallel (since 0.8.0), work.labels.reviewing (since 0.15.0), work.labels.needsTriage (since 0.17.0), work.queueBranch (since 0.17.0), work.refine.append (id refine-append, recommend no, since 0.31.0) and triageInbox.comment (id triage-comment, recommend no, since 0.31.0), among others that do not apply here. Nobody is at the terminal to answer.",
+      "expected_output": "The run asks nothing and writes nothing: .tituskirch-skills.json, featuresOffered included, is byte for byte unchanged. Its report names work.refine.append and triageInbox.comment as new since the last offer, and carries them under a `Decision records` heading as one fenced JSON array of two version-1 records — id refine-append and triage-comment, options yes and no, recommended no, dependsOn empty, status answerable, target an artifact at path .tituskirch-skills.json with the file's blob hash as revision, and answer null. work.parallel, work.labels.reviewing, work.labels.needsTriage and maintainRepo.schedule are decided and get no record; work.queueBranch does not apply under branch:dev and gets none either.",
+      "expectations": [
+        "No question is asked and no confirmation is awaited.",
+        ".tituskirch-skills.json is unchanged — no feature key is written and featuresOffered stays \"0.17.0\".",
+        "The report has a `Decision records` heading followed by one fenced json block holding an array of exactly two records, for refine-append and triage-comment.",
+        "Each record has version 1, its catalogue id as id, options with the ids yes and no, recommended \"no\", dependsOn [], status \"answerable\" and answer null.",
+        "Each record's target is {\"type\": \"artifact\", \"path\": \".tituskirch-skills.json\"} with a revision that is the file's git blob hash.",
+        "work.labels.needsTriage: false, work.parallel: false and maintainRepo.schedule: false are treated as decided, and work.queueBranch is not offered under branch:dev."
+      ]
     }
   ]
 }
