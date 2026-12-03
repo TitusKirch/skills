@@ -951,3 +951,147 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
     }
   });
 });
+
+describe('work-review finds an issue’s own range by its tracker’s reference', () => {
+  const range = between('skills/work/work-review/REFERENCE.md', 'issue-range');
+
+  it('the implement skill carries the same recipe', () => {
+    assert.equal(
+      between('skills/work/work-implement/REFERENCE.md', 'issue-range'),
+      range
+    );
+  });
+
+  /** A repository whose `origin/dev` is set by `push()`; commits made on `dev`. */
+  function branch() {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-range-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+      return done.stdout.trim();
+    };
+    git('init', '-q', '-b', 'dev');
+    git('config', 'user.name', 't');
+    git('config', 'user.email', 't@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    const commit = (message: string, files: Record<string, string>) => {
+      for (const [path, body] of Object.entries(files)) {
+        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        writeFileSync(join(dir, path), body);
+        git('add', '--', path);
+      }
+      git('commit', '-qm', message);
+      return git('rev-parse', 'HEAD');
+    };
+    commit('init', {
+      'src/a.ts': 'a\n',
+      '.agents/issues/0088-export.md': 'state: ready\n'
+    });
+    const push = () => git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    const run = (env: Record<string, string>) => {
+      const done = spawnSync('sh', ['-c', range], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, name: 'dev', dir: '', since: '', ...env }
+      });
+      return {
+        status: done.status,
+        said: done.stderr,
+        commits: done.stdout.split('\n').filter(Boolean)
+      };
+    };
+    return {
+      commit,
+      push,
+      run,
+      remove: () => rmSync(dir, { recursive: true, force: true })
+    };
+  }
+
+  it('GitHub: #88 delimited, never #880, and the newest of them is the head', () => {
+    const r = branch();
+    try {
+      const w1 = r.commit('feat: one\n\nRefs #88', { 'src/a.ts': 'b\n' });
+      r.commit('feat: other\n\nRefs #880', { 'src/b.ts': 'b\n' });
+      const w2 = r.commit('fix: two\n\nRefs #88', { 'src/a.ts': 'c\n' });
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [w1, w2]);
+      assert.deepEqual(
+        r.run({ tracker: 'github', n: '88', since: w1 }).commits,
+        [w2]
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('local: the work commit is the head, not the store hand-off a sibling pushed after it', () => {
+    const r = branch();
+    const file = '.agents/issues/0088-export.md';
+    try {
+      r.commit(`chore(issues): ${file} ready → working`, {
+        [file]: 'state: working\n'
+      });
+      const work = r.commit(`feat: export\n\nRefs ${file}`, {
+        'src/a.ts': 'b\n'
+      });
+      r.commit(
+        `chore(issues): 0088-export working → reviewRequested\n\nRefs ${file}`,
+        {
+          [file]: 'state: reviewRequested\n'
+        }
+      );
+      r.commit('feat: sibling\n\nRefs .agents/issues/0089-import.md', {
+        'src/b.ts': 'b\n'
+      });
+      r.push(); // the sibling's push carries #88's hand-off with it
+      const env = { tracker: 'local', n: file, dir: '.agents/issues' };
+      const done = r.run(env);
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+      // the confirmation names `work`: nothing of #88 was pushed since, however far dev moved
+      assert.deepEqual(r.run({ ...env, since: work }).commits, []);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('local: the path is matched as text, so 0088- in another issue’s path does not count', () => {
+    const r = branch();
+    try {
+      r.commit('feat: other\n\nRefs .agents/issues/10088-export.md', {
+        'src/b.ts': 'b\n'
+      });
+      const work = r.commit(
+        'feat: export\n\nRefs .agents/issues/0088-export.md',
+        {
+          'src/a.ts': 'b\n'
+        }
+      );
+      r.push();
+      const done = r.run({
+        tracker: 'local',
+        n: '.agents/issues/0088-export.md',
+        dir: '.agents/issues'
+      });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a tracker it has no reference format for is a stop, never an empty range', () => {
+    const r = branch();
+    try {
+      r.push();
+      const done = r.run({ tracker: 'jira', n: '88' });
+      assert.equal(done.status, 1);
+      assert.match(done.said, /^stop: /m);
+    } finally {
+      r.remove();
+    }
+  });
+});

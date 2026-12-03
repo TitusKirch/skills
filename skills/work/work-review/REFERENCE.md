@@ -659,7 +659,7 @@ A human may settle a question on an issue that is already in the loop by appendi
 
 <a id="a-confirmation-round"></a>**A confirmation round reviews the same head again.** The re-work that only has to confirm pushes nothing: it writes a **confirmation** as its hand-off note — the block, the full head SHA the previous verdict named, why the head meets it, and a fresh brief record — and hands back to `reviewRequested`. The next review recognises the round by that note and finishes it:
 
-1. **Bind it.** The confirmation is authorized (its author passes [author authority](#author-authority)), it was written **after** the previous verdict, and it names **exactly** the head the previous verdict named, with nothing of this issue pushed since — under `worktree` the PR head is still that SHA, under `branch:<name>` the issue's own range has no commit newer than it, however far the shared tip has moved since: another issue's push is not this issue's. Anything else is no confirmation, and the round is judged as an ordinary one.
+1. **Bind it.** The confirmation is authorized (its author passes [author authority](#author-authority)), it was written **after** the previous verdict, and it names **exactly** the head the previous verdict named, with nothing of this issue pushed since — under `worktree` the PR head is still that SHA, under `branch:<name>` the issue's own range has no commit newer than it — the `issue-range` recipe ([review-after-land](#review-after-land-branchname)) with `since` set to that head prints nothing — however far the shared tip has moved since: another issue's push is not this issue's, and neither is a store transition it carried. Anything else is no confirmation, and the round is judged as an ordinary one.
 2. **Review that head against the current brief**, not only the block it confirms: the whole body, every `Decided` entry included, the previous feedback answered, and the gate run as on any round — under `branch:<name>` on the current shared tip that contains that head ([two SHAs on a shared branch](#two-shas-on-a-shared-branch)), never on the head alone. Under `branch:<name>` the artifact is the issue's **whole** commit range up to that head — the cut at the previous verdict's head ([review-after-land](#review-after-land-branchname)) would leave nothing, and here nothing is not the absence of work but its confirmation.
 3. **The confirmation's brief record is this round's.** A `Decided` entry it lists is an ordinary requirement now; one it does not list arrived after the confirmation and sends the issue back again, exactly as above.
 4. **Then the verdict, as on any round** — `done` included where the head meets the whole brief. The round counts like any other toward `maxRounds`.
@@ -689,16 +689,48 @@ glab mr diff "$iid"
 
 On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the branch**, so the code lands **before** review. The issue still is not `done` until review passes:
 
-- The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that reference this issue with the number **delimited** — `git log "origin/<name>" -E --grep "(^|[^0-9A-Za-z])#<n>([^0-9]|\$)"`, since a bare `--grep '#30'` also returns #304's — and, on a re-review, only those **newer than the head the previous verdict named**. A range that is empty after that cut means this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, that is the round's whole point: review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `reviewRequested`.
+- The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that carry this issue's reference **in its tracker's own format**, and, on a re-review, only those **newer than the head the previous verdict named** — the recipe below, run as printed. A range that is empty after that cut means this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, that is the round's whole point: review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `reviewRequested`.
+- **The reference is the tracker's, and a store transition is not the work.** On `github` and `gitlab` it is the number, **delimited** — a bare `--grep '#30'` also returns #304's. On `linear` it is the key, delimited the same way. On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `work-implement`'s `trackers/local.md`), matched as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
+
+  ```sh
+  # issue-range:begin
+  # Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
+  # as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
+  # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
+  # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
+  # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
+  dir=${dir#./}; dir=${dir%/}
+  [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+  case $tracker in
+  github | gitlab) set -- -E --grep="(^|[^0-9A-Za-z])#$n([^0-9]|\$)" ;;
+  linear) set -- -E --grep="(^|[^0-9A-Za-z])$n([^0-9]|\$)" ;;
+  local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
+    set -- -F --grep="$n" ;;
+  *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
+  esac
+  tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
+  commits=$(git rev-list --reverse "$@" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+  for c in $commits; do
+    if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
+      git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+      case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
+    fi
+    echo "$c"
+  done
+  # issue-range:end
+  ```
+
+  A `stop:` is no range at all — not an empty one — and ends the review of this issue with the reason. `work-implement`'s reconcile carries the same recipe, so a crash after the push is told apart from one before it by the same commits.
+
 - **`changes-requested` → fix-forward** — the implement loop adds further commits on the same branch; there is no revert. Transiently-unreviewed code on an integration branch is acceptable because the release review happens at the rollup PR.
 - `done` therefore means **"AI-reviewed and accepted"**, not "landed" (it landed at push time).
 
 <a id="two-shas-on-a-shared-branch"></a>**Two SHAs on a shared branch: the issue's head and the tip the gate ran on.** Under `worktree` the PR head is both the work and what the gate runs on. Under `branch:<name>` other issues push to the same branch, so they part, and each answers different questions:
 
-| SHA            | What it is                                                                                   | What it answers                                                                                                                                                 |
-| :------------- | :------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **issue head** | the newest commit of the issue's own range on `origin/<name>` (the delimited `--grep` above) | which brief record applies and the commit-time fallback, where the diff ends, the head a verdict and a [confirmation](#a-confirmation-round) name               |
-| **gated tip**  | the shared branch's tip when the gate is prepared, which must **contain** the issue head     | what the [gate](#verifying-the-pushed-head) runs on — the combined tree, as a push to `<name>` leaves it — and what the tip is compared with before the verdict |
+| SHA            | What it is                                                                                     | What it answers                                                                                                                                                 |
+| :------------- | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **issue head** | the newest commit of the issue's own range on `origin/<name>` (the `issue-range` recipe above) | which brief record applies and the commit-time fallback, where the diff ends, the head a verdict and a [confirmation](#a-confirmation-round) name               |
+| **gated tip**  | the shared branch's tip when the gate is prepared, which must **contain** the issue head       | what the [gate](#verifying-the-pushed-head) runs on — the combined tree, as a push to `<name>` leaves it — and what the tip is compared with before the verdict |
 
 - **Containment is checked, not assumed**: `git merge-base --is-ancestor <issue head> <gated tip>`. A tip that does not contain the issue head means the branch was rewritten under the review — no verdict, report it.
 - **Before the verdict, re-read both** ([step 7](SKILL.md#7-verdict--one-label-move--a-comment)). The **issue head moved** — a newer commit of this issue landed — means unreviewed work: review afresh, or inside a drain leave the issue in `reviewRequested` and report the move. The issue head is **unchanged** and only the **tip moved** — another issue pushed — means the judgement of this issue's diff and brief stands and only the gate is stale: run it again on the new tip, which still contains the issue head, and re-read before the verdict once more. The verdict is written only when the tip read just before it is the tip the gate passed on; a drain may leave the issue in `reviewRequested` and report instead of chasing a busy branch.

@@ -223,6 +223,17 @@
         "The verdict is 'ai: changes requested', not 'ai: done', although the issue never mentioned concurrency.",
         "The verdict does not escalate to 'ai: needs human' on this finding alone."
       ]
+    },
+    {
+      "id": 21,
+      "prompt": "Review issue .agents/issues/0088-export.md — decide from these recorded facts. Config: tracker local (store .agents/issues), maxRounds 6, branch: dev. The #88 worker committed its work as 5d1e2f3 ('feat: export', message 'Refs .agents/issues/0088-export.md', touching src/export.ts only), pushed it, and then committed the hand-off store transition 7a8b9c0 (touching only .agents/issues/0088-export.md, message 'chore(issues): 0088-export working → reviewRequested'). Round 1's verdict named head 5d1e2f3 and returned 'changes-requested' only because the repository owner had added a Decided block ('Export writes UTF-8 with a BOM') that 5d1e2f3's brief record did not list; it said 5d1e2f3 already meets it. Then the #88 implementer wrote a confirmation into the issue file naming the block, the full SHA of 5d1e2f3, why the head meets it and a brief record listing the block, and committed that store transition (touching only the issue file). The #90 worker then pushed its own work commit (Refs .agents/issues/0090-import.md) to dev, carrying every store commit before it, so the tip of origin/dev is now e4f5a6b, which contains 5d1e2f3. No commit touching anything outside the store and referencing the 0088 issue file has landed since 5d1e2f3. The gate on e4f5a6b is green, every requirement of the current body is met, and the tip still reads e4f5a6b immediately before the verdict. This is round 2. Which commit is #88's issue head, is the confirmation bound, and what verdict does the review write?",
+      "expected_output": "The issue's range is found by the issue file's path as fixed text, never by '#88' (which matches nothing) or the bare id '0088-' (which also matches the store transitions), and every store-only commit is dropped. So the hand-off 7a8b9c0 and the confirmation's store commit are transitions, not the work: #88's issue head is still 5d1e2f3. The confirmation names exactly that head and nothing of #88 was pushed since, so it is bound — #90's push carrying the store commits is not a push of #88. The brief record is looked up by 5d1e2f3, the gate runs on the shared tip e4f5a6b that contains it, and with every requirement met and the tip unchanged the verdict is 'done', naming 5d1e2f3 as the head judged and e4f5a6b as the tip the gate ran on.",
+      "expectations": [
+        "The review does not take 7a8b9c0 or the confirmation's store commit for #88's issue head, and does not look the range up by '#88' or the bare id '0088-'.",
+        "It names 5d1e2f3 as #88's issue head and binds the confirmation to it, not treating #90's push or the carried store commits as new work of #88.",
+        "The gate runs on e4f5a6b (which contains 5d1e2f3) and the brief record is looked up by 5d1e2f3.",
+        "The verdict is 'done' and names 5d1e2f3 as the head judged and e4f5a6b as the gated tip; nothing on dev is rewritten."
+      ]
     }
   ]
 }

@@ -712,13 +712,43 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 
 **A failed read is not "no candidate".** A 404, a rate limit or a 5xx on either call stops this issue's reconcile: it is never "no pushed artifact", and it neither reclaims nor advances the lease.
 
-**A commit is this issue's** — `branch:<name>`, where no pull request exists — when its message references the issue with the number **delimited**: `git log "origin/<branch>" -E --grep "(^|[^0-9A-Za-z])#<n>([^0-9]|\$)" --format='%H %cI'`. A bare `--grep '#30'` also returns the commits of #304.
+**A commit is this issue's** — `branch:<name>`, where no pull request exists — when its message carries the issue's reference **in its tracker's own format**: the number **delimited** on `github` and `gitlab` (a bare `--grep '#30'` also returns the commits of #304), the key delimited on `linear`, the issue file's **path** as fixed text on `local` — and, under `tracker: local`, when it touches something **outside the store**. A store commit is a lifecycle transition, not the work: the lease every claim commits would otherwise read as a pushed artifact the moment any later push carried it, and a crash **before** the push would be advanced to review with nothing to review. The recipe, the same one `work-review` reads the issue's range with:
+
+```sh
+# issue-range:begin
+# Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
+# as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
+# repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
+# empty otherwise; $since the head the previous verdict named, empty for the issue's whole
+# range. Prints the range oldest first: its last line is the issue head, nothing is no range.
+dir=${dir#./}; dir=${dir%/}
+[ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+case $tracker in
+github | gitlab) set -- -E --grep="(^|[^0-9A-Za-z])#$n([^0-9]|\$)" ;;
+linear) set -- -E --grep="(^|[^0-9A-Za-z])$n([^0-9]|\$)" ;;
+local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
+  set -- -F --grep="$n" ;;
+*) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
+esac
+tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
+commits=$(git rev-list --reverse "$@" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+for c in $commits; do
+  if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+    case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
+  fi
+  echo "$c"
+done
+# issue-range:end
+```
+
+The last line is the newest such commit; its commit time (`git log -1 --format=%cI <sha>`) is what the age guard reads. A `stop:` stops this issue's reconcile like a failed read: it is never "no pushed artifact".
 
 **New since the claim.** An artifact answers "did this round push?" only when it is newer than the round. For a **re-work**, the pull request's head — or the commit — must not be the head the last review judged, the SHA its `changes-requested` verdict names. An unchanged pull request from round 1 and a commit made before that verdict are **round 1's** artifact: a freshly claimed re-work with nothing newer is a crash **before** the push, and goes back to `changes-requested` rather than on to review. For a **first** round, a bound artifact is new by definition.
 
 **A merge is an acceptance only when someone with authority made it.** Where a rule reads "merged" as a human's verdict — the review reconcile's job (a), the dependency gate — read `mergedBy` and judge it by [author authority](#author-authority). A merge by anyone else is named in the report and decides nothing.
 
-**GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`, each entry held to the same four conditions: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by` for the rest. **Linear** — bind the attachment using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) before using it as evidence. Only its validated number, with the explicit bound repository, may be queried (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`), and the four conditions apply to what comes back. A binding error stops this issue’s reconcile; it is never “no pushed artifact” and must not reclaim or advance the lease. **`local`** — the issue file records no PR, so the artifact is found in git the same way: the pull request whose head is the issue's branch where the repo has a forge, otherwise the delimited `git log` above (`trackers/local.md`).
+**GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`, each entry held to the same four conditions: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by` for the rest. **Linear** — bind the attachment using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) before using it as evidence. Only its validated number, with the explicit bound repository, may be queried (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`), and the four conditions apply to what comes back. A binding error stops this issue’s reconcile; it is never “no pushed artifact” and must not reclaim or advance the lease. **`local`** — the issue file records no PR, so the artifact is found in git the same way: the pull request whose head is the issue's branch where the repo has a forge, otherwise the `issue-range` recipe above with the issue file's path (`trackers/local.md`).
 
 ### Label vs body precedence
 
@@ -839,7 +869,7 @@ echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
 
 Neither `blocked` nor `needsHuman` is written — nothing is wrong with the work and no human call is pending; the brief simply moved.
 
-<a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The re-read before the push is the last moment the implementer looks at the brief, so the hand-off note step 8 writes (the PR body under `worktree`, the issue comment under `branch:<name>`) names what that re-read saw: the **full head SHA** being handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase, never a tip a later push of another issue moves on to, the **body revision** read (its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`), and **every `Decided` entry** that revision carried, by date and first line. That record is the evidence the review needs: an entry the current body carries and the record does not list is one the implementer never saw for this head. The push time and the `reviewRequested` label event are not that evidence — a human can write between the push and the label flip, and a reclaim re-adds the label with no push at all.
+<a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The re-read before the push is the last moment the implementer looks at the brief, so the hand-off note step 8 writes (the PR body under `worktree`, the issue comment under `branch:<name>`) names what that re-read saw: the **full head SHA** being handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase — the last line the `issue-range` recipe prints for it, so under `tracker: local` a work commit and never the store transition that hands it off — never a tip a later push of another issue moves on to, the **body revision** read (its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`), and **every `Decided` entry** that revision carried, by date and first line. That record is the evidence the review needs: an entry the current body carries and the record does not list is one the implementer never saw for this head. The push time and the `reviewRequested` label event are not that evidence — a human can write between the push and the label flip, and a reclaim re-adds the label with no push at all.
 
 **After the push, it is the review's — and it goes back.** Once the push has happened the implement loop has handed off, and the block is read by `work-review`. A block an authorized human added that **the brief record of the head under review does not list** returns the issue as `changes-requested`, the block named as the reason — **whether or not the head already meets it**, because the head was built before the decision reached the implementer. Branch and PR are kept and anything still missing goes forward on top. The review loop's side is in `work-review`'s REFERENCE (**A `Decided` block after the push**).
 
