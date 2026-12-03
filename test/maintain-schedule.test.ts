@@ -462,7 +462,6 @@ describe('calls it cannot serve', () => {
     ['maintainRepo: true', true],
     ['maintainRepo as a string', 'weekly'],
     ['maintainRepo as an array', []],
-    ['schedule: false', { schedule: false }],
     ['schedule as an array', { schedule: [] }],
     ['a step entry that is not an object', { schedule: { 'update-deps': 7 } }],
     ['a step entry without days', { schedule: { 'update-deps': {} } }],
@@ -485,7 +484,8 @@ describe('calls it cannot serve', () => {
 
   for (const [what, maintainRepo] of [
     ['an empty maintainRepo', {}],
-    ['an empty schedule', { schedule: {} }]
+    ['an empty schedule', { schedule: {} }],
+    ['schedule: false, the recorded decline', { schedule: false }]
   ] as const)
     it(`${what} is genuinely no schedule → nothing to act on`, () => {
       const done = run(repo({ pr: { base: 'dev' }, maintainRepo }), ['check']);

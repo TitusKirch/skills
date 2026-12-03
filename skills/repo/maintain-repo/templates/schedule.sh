@@ -129,15 +129,15 @@ fi
 
 # "<step> <days>" per scheduled step, in the config's order. A section, a schedule or an entry
 # of another shape than the schema's prints one "!<what>" line instead: a schedule that cannot
-# be read is unknown, never read as an empty one. Only an absent section or schedule, or an
-# empty one, is no schedule.
+# be read is unknown, never read as an empty one. Only an absent section or schedule, an
+# empty one, or `schedule: false` — the recorded decline of the feature — is no schedule.
 schedule=$(printf '%s' "$resolved" | jq -r '
   if has("maintainRepo") | not then empty
   else .maintainRepo as $m
   | if $m == false then empty
     elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
-    elif ($m | has("schedule") | not) then empty
-    elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is not an object"
+    elif ($m | has("schedule") | not) or $m.schedule == false then empty
+    elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
     else $m.schedule | to_entries[]
       | if (.value | type) != "object" then "!maintainRepo.schedule.\(.key) is not an object"
         elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1

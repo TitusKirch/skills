@@ -152,7 +152,7 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 
 **It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about what it already saw. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id.
 
-**A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is not an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. Only an absent or empty section or schedule is no schedule.
+**A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither `false` nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
 
 **It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
 
@@ -205,14 +205,14 @@ the held major below.
 
 `.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads three root keys, each a fact about the repo; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
-| Key                     | Effect                                                                                                                        |
-| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| `pr.base`               | the branch the pass runs on, and the base the run log is scoped to; unset means ask, never guess                              |
-| `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                    |
-| `language`              | the language of the pass plan and the report; a reply follows the conversation                                                |
-| `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does |
-| `maintainRepo.schedule` | per step, `{ "days": <n> }` — opt-in; only a step named here is ever due ([Schedule](#schedule))                              |
-| `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                               |
+| Key                     | Effect                                                                                                                            |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.base`               | the branch the pass runs on, and the base the run log is scoped to; unset means ask, never guess                                  |
+| `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                        |
+| `language`              | the language of the pass plan and the report; a reply follows the conversation                                                    |
+| `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does     |
+| `maintainRepo.schedule` | per step, `{ "days": <n> }` — opt-in; only a step named here is ever due; `false` is the recorded decline ([Schedule](#schedule)) |
+| `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                                   |
 
 ```json
 {
