@@ -444,6 +444,8 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 
 **What `confirm` cannot do.** It governs only the low-risk tier; it can neither raise the [ceiling](#merge-modes) — a mode still excludes what it excludes, so a major under `"grouped"` is held whatever `confirm` says — nor lower a gate: an `unknown` check list, a failed verify or an undeterminable update type still holds the PR. And the plan/report is shown first in every mode; `"always"` stays available for a repo that wants the old hand-on-every-merge posture.
 
+**Unattended, the default branch is out of reach of both keys.** Under `attended: false` a merge into the default branch is never covered by a standing approval ([Attended or not](#attended-or-not)), so a request whose own base is the default branch is held and reported even where `merge` and `confirm` would let it merge on the opt-in — the security patch that targets the default branch is exactly that request. The run goes on with the requests on every other base. Attended, the table above is the whole rule.
+
 ## The two bases
 
 The single most important fact about a Dependabot queue: **it is not all on one base.**
