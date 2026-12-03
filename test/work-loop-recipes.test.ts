@@ -320,11 +320,17 @@ done
 }
 
 const READY = 'ai: ready';
-const labelled = (at: string, login: string, event = 'labeled') => ({
+const CHANGES = 'ai: changes requested';
+const labelled = (
+  at: string,
+  login: string,
+  event = 'labeled',
+  name = READY
+) => ({
   event,
   created_at: at,
   actor: { login, id: login === 'maintainer' ? 1001 : 555 },
-  label: { name: READY }
+  label: { name }
 });
 const issue = (
   body: string,
@@ -470,6 +476,71 @@ describe('GitHub: which revision the label approved', () => {
     assert.equal(verdict.later.length, 104);
   });
 
+  describe('an explicit re-run of a blocked issue', () => {
+    const rerun = (pages: Record<string, unknown>) =>
+      against(
+        recipe,
+        'gh',
+        pages,
+        `n=7; label='${READY}'; rerun='${CHANGES}'`
+      )[0] as Record<string, any>;
+    // The prior run's lease took the label off, then the run stopped at `blocked`.
+    const leased = labelled('2026-11-20T10:00:00Z', 'maintainer', 'unlabeled');
+
+    it('reads the approval the lease took off; an ordinary pickup still finds none', () => {
+      const pages = {
+        'timeline-1': [labelled(approvedAt, 'maintainer'), leased],
+        'graphql-1': issue('the bug', [])
+      };
+      assert.equal(run(pages).approved, 'none');
+      const verdict = rerun(pages);
+      assert.equal(verdict.approved, 'current');
+      assert.equal(verdict.approval.login, 'maintainer');
+      assert.equal(verdict.approval.at, approvedAt);
+    });
+
+    it('the later of the two opening labels decides', () => {
+      const reworkAt = '2026-11-21T09:00:00Z';
+      const verdict = rerun({
+        'timeline-1': [
+          labelled(approvedAt, 'outsider'),
+          leased,
+          labelled(reworkAt, 'maintainer', 'labeled', CHANGES),
+          labelled('2026-11-21T10:00:00Z', 'maintainer', 'unlabeled', CHANGES)
+        ],
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(verdict.approval.login, 'maintainer');
+      assert.equal(verdict.approval.at, reworkAt);
+    });
+
+    it('the answer recorded after the block is a later revision, judged by its own editor', () => {
+      const answered = edit(
+        '2026-11-22T10:00:00Z',
+        'maintainer',
+        'the bug\n\nDecided: option B'
+      );
+      const verdict = rerun({
+        'timeline-1': [labelled(approvedAt, 'maintainer'), leased],
+        'graphql-1': issue('the bug\n\nDecided: option B', [answered, filed])
+      });
+      assert.equal(verdict.approved, 'revision');
+      assert.equal(verdict.text, 'the bug');
+      assert.deepEqual(
+        verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+        [['maintainer', 'the bug\n\nDecided: option B']]
+      );
+    });
+
+    it('no opening label ever set approves nothing', () => {
+      const verdict = rerun({
+        'timeline-1': [],
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(verdict.approved, 'none');
+    });
+  });
+
   it('a history that cannot show the approved text is unreadable, never the newer text', () => {
     const cases: [string, Record<string, unknown>][] = [
       // A page is missing: the count says more revisions exist than were read.
@@ -572,6 +643,40 @@ describe('GitLab: who set the label is read from the label events', () => {
     });
     assert.deepEqual(approval, { approved: 'none' });
     assert.equal(changes, undefined);
+  });
+
+  it('an explicit re-run reads the last opening label set, though the lease took it off', () => {
+    const pages = {
+      'labels-1': [
+        event('2026-11-20T09:01:00.000Z', 'add', 'reporter'),
+        event('2026-11-20T10:00:00.000Z', 'remove', 'maintainer'),
+        event('2026-11-21T09:00:00.000Z', 'add', 'maintainer', CHANGES),
+        event('2026-11-21T10:00:00.000Z', 'remove', 'maintainer', CHANGES)
+      ],
+      'notes-1': [
+        note(
+          '2026-11-22T10:00:00.000Z',
+          'maintainer',
+          'changed the description'
+        )
+      ]
+    };
+    assert.deepEqual(run(pages)[0], { approved: 'none' });
+    const [approval, changes] = against(
+      recipe,
+      'glab',
+      pages,
+      `iid=7; label='${READY}'; rerun='${CHANGES}'`
+    );
+    assert.deepEqual(approval, {
+      approved: 'label',
+      login: 'maintainer',
+      id: 11,
+      at: '2026-11-21T09:00:00.000Z'
+    });
+    assert.deepEqual(changes, [
+      { login: 'maintainer', id: 11, at: '2026-11-22T10:00:00.000Z' }
+    ]);
   });
 
   it('a description changed after the approval is named with its author — the earlier text is not there to read', () => {

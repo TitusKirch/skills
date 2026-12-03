@@ -14,14 +14,20 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
 
   ```bash
   # approved-label:begin
-  # $iid is the issue, $label the label that opened it for the loop. Prints the approval, then
-  # every change of the description since.
+  # $iid is the issue, $label the label that opened it for the loop. On an explicit re-run of a
+  # blocked issue, $label is the ready label and $rerun the changes-requested one. Prints the
+  # approval, then every change of the description since.
   #
   # Label events are not notes. They have an endpoint of their own, which says who added or
   # removed which label and when — a label taken off and set again is two events, and the
-  # LAST one decides. `glab api --paginate` prints one array per page, hence the `add`.
+  # LAST one decides. On a re-run the blocked run's lease took the label off, so the last
+  # time either opening label was added decides. `glab api --paginate` prints one array per
+  # page, hence the `add`.
   approval=$(glab api "projects/:id/issues/$iid/resource_label_events" --paginate |
-    jq -sc --arg want "$label" 'add // [] | map(select(.label.name == $want)) | sort_by(.created_at) | last
+    jq -sc --arg want "$label" --arg rerun "${rerun-}" 'add // []
+      | map(select(.label.name == $want or ($rerun != "" and .label.name == $rerun)))
+      | if $rerun != "" then map(select(.action == "add")) else . end
+      | sort_by(.created_at) | last
       | if . == null or .action != "add" then {approved: "none"}
         else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
   printf '%s\n' "$approval"
@@ -34,4 +40,4 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
   # approved-label:end
   ```
 
-  `approved: none` → the label is not on record as standing, and nothing was approved. Otherwise the member API settles the approver, and each later change is judged by its own author. **An empty second line** → the description is the approved text. **A change by someone below Developer** → GitLab does not hand back the earlier description on every instance, so there is usually no approved revision to read — which is the rule's stop for a human, not a reason to work from the newer text. A change by an authorized author vouches for what it changed, and for nothing an earlier change by someone else put there.
+  `approved: none` → the label is not on record as standing (on a re-run: neither opening label was ever added), and nothing was approved. Otherwise the member API settles the approver, and each later change is judged by its own author. **An empty second line** → the description is the approved text. **A change by someone below Developer** → GitLab does not hand back the earlier description on every instance, so there is usually no approved revision to read — which is the rule's stop for a human, not a reason to work from the newer text. A change by an authorized author vouches for what it changed, and for nothing an earlier change by someone else put there.

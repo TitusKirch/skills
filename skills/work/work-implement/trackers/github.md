@@ -13,16 +13,21 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
   ```bash
   # approved-revision:begin
   # $n is the issue number, $label the label that opened it for the loop (ready, or
-  # changes-requested on a re-work). Prints one JSON verdict.
+  # changes-requested on a re-work). On an explicit re-run of a blocked issue, $label is the
+  # ready label and $rerun the changes-requested one. Prints one JSON verdict.
   approved_revision() {
     # 1. The approval: who set the label last, and when. The label events are merged over ALL
     #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
     #    the last of each page, not of the issue. A label that was taken off again approves
-    #    nothing.
+    #    nothing — except on a re-run, where the lease of the blocked run took it off: there
+    #    the last time either opening label was set is the approval.
     approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
-      --jq ".[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"$label\")
-            | {event, login: .actor.login, id: .actor.id, at: .created_at}" |
-      jq -sc 'sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
+      --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
+            | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
+      jq -sc --arg want "$label" --arg rerun "${rerun-}" '
+        map(select(.name == $want or ($rerun != "" and .name == $rerun)))
+        | if $rerun != "" then map(select(.event == "labeled")) else . end
+        | sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
     [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
     # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
@@ -70,12 +75,12 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
 
   The verdict decides what the run works from:
 
-  | `approved`   | What it means                                                                                                       | The run                                                                                                                                                                                                               |
-  | :----------- | :------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `current`    | Nobody edited the body after the label was set.                                                                     | Works from the body — once `approval.login` is settled by `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.                                                                          |
-  | `revision`   | The body was edited after the label; `text` is the body as it was approved, `later` every revision since, in order. | Works from `text`. Each entry of `later` is judged by **its own** editor: an authorized editor's revision adds what it changed against the one before, an entry with no `editor` or an unauthorized one adds nothing. |
-  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.             | Stops: `needsHuman` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                |
-  | `none`       | The label is not on record as standing — it was never set through an event, or was taken off again.                 | Not eligible; nothing was approved.                                                                                                                                                                                   |
+  | `approved`   | What it means                                                                                                                                        | The run                                                                                                                                                                                                               |
+  | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `current`    | Nobody edited the body after the label was set.                                                                                                      | Works from the body — once `approval.login` is settled by `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.                                                                          |
+  | `revision`   | The body was edited after the label; `text` is the body as it was approved, `later` every revision since, in order.                                  | Works from `text`. Each entry of `later` is judged by **its own** editor: an authorized editor's revision adds what it changed against the one before, an entry with no `editor` or an unauthorized one adds nothing. |
+  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.                                              | Stops: `needsHuman` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                |
+  | `none`       | The label is not on record as standing — it was never set through an event, or was taken off again; on a re-run, neither opening label was ever set. | Not eligible; nothing was approved.                                                                                                                                                                                   |
 
   A failed read of either call is not a verdict: the function returns non-zero and the issue is left as it is.
 

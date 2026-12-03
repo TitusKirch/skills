@@ -8,14 +8,20 @@ Every write is a label move, and they mirror the implement loop's own **Tracker 
 
 ```bash
 # approved-label:begin
-# $iid is the issue, $label the label that opened it for the loop. Prints the approval, then
-# every change of the description since.
+# $iid is the issue, $label the label that opened it for the loop. On an explicit re-run of a
+# blocked issue, $label is the ready label and $rerun the changes-requested one. Prints the
+# approval, then every change of the description since.
 #
 # Label events are not notes. They have an endpoint of their own, which says who added or
 # removed which label and when — a label taken off and set again is two events, and the
-# LAST one decides. `glab api --paginate` prints one array per page, hence the `add`.
+# LAST one decides. On a re-run the blocked run's lease took the label off, so the last
+# time either opening label was added decides. `glab api --paginate` prints one array per
+# page, hence the `add`.
 approval=$(glab api "projects/:id/issues/$iid/resource_label_events" --paginate |
-  jq -sc --arg want "$label" 'add // [] | map(select(.label.name == $want)) | sort_by(.created_at) | last
+  jq -sc --arg want "$label" --arg rerun "${rerun-}" 'add // []
+    | map(select(.label.name == $want or ($rerun != "" and .label.name == $rerun)))
+    | if $rerun != "" then map(select(.action == "add")) else . end
+    | sort_by(.created_at) | last
     | if . == null or .action != "add" then {approved: "none"}
       else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
 printf '%s\n' "$approval"
