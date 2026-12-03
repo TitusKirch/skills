@@ -102,6 +102,7 @@ const withVerifyIsolated = skillsWithTag('<skills-verify-isolated>');
 const withPlanBlock = skillsWithTag('<skills-plan>');
 const withTldrBlock = skillsWithTag('<skills-tldr>');
 const withForgeBlock = skillsWithTag('<skills-forge>');
+const withDecisionBlock = skillsWithTag('<skills-decision>');
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -221,6 +222,21 @@ const TLDR_CARRIERS = [
  * the block. The two queue skills are absent for the standing reason — they name their
  * worker's REFERENCE instead of mirroring, which the suite at the bottom of this file pins.
  */
+/**
+ * Which skills emit or apply decision records — an open decision as structured data.
+ *
+ * A data contract, not a rule of conduct: the reader on the other end is a tool parsing
+ * fields, so a skill that writes records from its own memory of the shape produces a second
+ * format that only looks like the first. `decide` exports records and applies the answers
+ * that come back. Autonomous refinement and the units' machine-readable result join the
+ * roster once they emit the same records.
+ *
+ * Declared, because both failure directions are silent: a skill that starts emitting records
+ * without the block invents the fields, and a listed one that lost its block keeps prose
+ * promising a format it no longer defines.
+ */
+const DECISION_CARRIERS = ['work/decide'];
+
 const FORGE_CARRIERS = [
   'repo/merge-deps',
   'repo/prune-branches',
@@ -454,6 +470,11 @@ const authorityClass: Record<
 > = {
   // FULL — acts on text from an identifiable author.
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'work/decide': {
+    tier: 'full',
+    reads:
+      'a returned answer on the tracker — its respondent is what licenses the write'
+  },
   'work/handoff': { tier: 'full', reads: 'a handoff document author' },
   'work/issue': { tier: 'full', reads: 'issue and comment authors' },
   'work/refine-issue': {
@@ -545,11 +566,6 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
-  },
-  'work/decide': {
-    tier: 'none',
-    reason:
-      "the session's own named decisions and the artifact they belong to — it is steered by the human's answers, not by text it reads"
   },
   'work/tldr': {
     tier: 'none',
@@ -1035,6 +1051,32 @@ describe('the report a run ends with has to lead with its result', () => {
           assert.ok(
             !target.startsWith('..'),
             `${path}: tldr block links out of the skill via "${target}"`
+          );
+        }
+      }
+    }
+  });
+});
+
+describe('a decision record is one shape, not one per skill', () => {
+  test('the tags on disk are exactly the roster', () => {
+    assert.deepEqual(withDecisionBlock.sort(), [...DECISION_CARRIERS].sort());
+  });
+
+  test('no link inside the decision block leaves the skill folder', () => {
+    for (const path of withDecisionBlock) {
+      const dir = join(ROOT, 'skills', path);
+      for (const file of docsOf(dir)) {
+        const body = readFileSync(file, 'utf8');
+        const from = body.indexOf('<skills-decision>');
+        if (from === -1) continue;
+        const block = body.slice(from, body.indexOf('</skills-decision>'));
+        for (const target of relativeLinks(file).filter((t) =>
+          block.includes(`(${t}`)
+        )) {
+          assert.ok(
+            !target.startsWith('..'),
+            `${path}: decision block links out of the skill via "${target}"`
           );
         }
       }

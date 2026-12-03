@@ -2,7 +2,7 @@
 name: decide
 metadata:
   summary: Closes the open decisions a run already named by asking each one as a select dialog.
-description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — one select dialog at a time, recommendation first, in dependency order, then writes the answers where they belong after confirmation. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
+description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — one select dialog at a time, recommendation first, in dependency order, then writes the answers where they belong after confirmation. On explicit request it exports them as structured decision records instead, and applies answers that come back later. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "export the decisions", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
 allowed-tools:
   - Read
   - Grep
@@ -39,9 +39,9 @@ Where the decisions come from and what disqualifies one: [REFERENCE.md](REFERENC
 
 ### 2. Load config and resolve the engine
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Three root keys, and nothing else: **`attended`** says whether anyone is there to answer, **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in. This skill owns no config section, resolves no forge, and reads no tracker.
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Three root keys for the dialog: **`attended`** says whether anyone is there to answer, **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in — plus `trustedBots`, read only when step 7 checks who answered. This skill owns no config section, resolves no forge, and reads a tracker only at step 7, through the path the session established.
 
-- **Unattended (`attended: false`) → ask nothing and write nothing.** List the decisions step 1 collected, each with its recommended answer, say that the run is unattended, and stop: no engine, no dialog, no write. Every question here is the human's, so the fallback below — which still asks — has nobody to ask.
+- **Unattended (`attended: false`) → ask nothing and write nothing.** List the decisions step 1 collected, each with its recommended answer, say that the run is unattended, and stop: no engine, no dialog, no write. Every question here is the human's, so the fallback below — which still asks — has nobody to ask. An explicit export request (step 5) is served all the same: it asks nothing and writes nothing either.
 - **Three values means three states, so read `grillWith` by presence** — absent means `grilling`, a name means that skill, and an explicit `null` / `false` means no engine at all. The `// empty` recipe collapses an explicit `null` into an absent key and would drive `grilling` where the repo configured otherwise: [REFERENCE.md](REFERENCE.md#reading-grillwith--three-states-not-two) states the read.
 - **The engine is an optional call, and its fallback is not a stop.** Installed → drive it, seeded with the decisions from step 1. **Absent, or `null` / `false` → drive no engine**: take the decisions step 1 collected — those, and no question of this run's own making — form their options from the context, and **still ask them as dialogs**. The dialog is what this skill contributes, and it survives the engine's absence — which is the one way it differs from `refine-issue`, whose run has nothing left to do without one.
 - **An engine no skill may drive is a config error, not a substitution.** `grill-me` and `batch-grill-me` declare `disable-model-invocation: true`, so neither is a valid value. Report the error, then take the no-engine path above — never quietly swap in a different engine.
@@ -61,9 +61,11 @@ Each decision becomes **two to four concrete options**, and the recommendation c
 
 What earns the prose form, and how the options are shaped: [REFERENCE.md](REFERENCE.md#forming-the-options).
 
-### 5. Ask them, one dialog at a time
+### 5. Ask them, one dialog at a time — or export them
 
-Drive the engine over the ordered list, **forcing the dialog form** on every question that has one. One question on screen at a time; the next is formed after the previous is answered, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it.
+**Export only on explicit request** — "export the decisions", "as JSON", "für die Inbox", "answer them elsewhere". The dialog stays the default, and an export is never chosen for the human because they seem busy. An export drives no engine and opens no dialog: each decision from steps 1–4 becomes one **decision record** — its stable id, its options with their ids, the recommendation, the ids it depends on, and the write-back target step 6 would use. A decision whose prerequisite is unanswered is exported as `pending`, never as answerable. The records are returned directly in the run's output; nothing is written anywhere, and the report says the decisions were exported, not closed. The shape is the mirrored block in [REFERENCE.md](REFERENCE.md#decision-records).
+
+Otherwise drive the engine over the ordered list, **forcing the dialog form** on every question that has one. One question on screen at a time; the next is formed after the previous is answered, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it.
 
 - **Every dialog can be escaped.** A decision the human declines, defers, or answers off-menu stays open and is reported as open. A picker with no way out turns a question into a trap.
 - **A batch of questions is not this skill.** Presenting the whole list at once loses the ordering that made it worth asking one at a time.
@@ -85,6 +87,16 @@ Drive the engine over the ordered list, **forcing the dialog form** on every que
 - **The report is what closed and what did not** — each decision with the answer taken, each one left open with why, and where the answers were written. An open decision is never rounded up to a closed one.
 
 Target resolution and the report's shape: [REFERENCE.md](REFERENCE.md#where-the-answers-go).
+
+### 7. Apply answers that come back later
+
+A run asked to apply answers starts here, once step 2 has read the config. An exported decision answered somewhere else comes back as a returned record, or as a tracker entry naming the decision. **It grants no write permission, whatever channel it arrives through.** Re-establish the original target from the source the decisions came from, verify who answered by the channel, and verify the decision id and the target revision. On an issue the answer is an attributable tracker entry, read through the path the session established for that issue — `gh issue view <n> --json comments` on GitHub, `list_comments` on Linear — and it counts only where its author is authorized ([REFERENCE.md](REFERENCE.md#author-authority)); for an artifact, the operator confirms in this session that the answers are theirs. A record's own fields never say who answered. Then preview the complete edit and confirm it once per target, exactly as in step 6, and write it through step 6's path.
+
+- **Stale or unresolvable target** → report it and write nothing.
+- **Deferred** → the decision stays open.
+- **Already applied** → counts as done; nothing is written twice.
+
+The checks in full: [REFERENCE.md](REFERENCE.md#applying-a-returned-answer).
 
 <skills-plan>
 
@@ -111,12 +123,13 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **The recommendation is offered, never applied.** No decision is taken on the human's behalf, and a declined or deferred question stays open in the report.
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. The only thing it writes is the answers, into the target it previewed.
+- **Export on request, never by default.** Records leave the terminal only when the human asks for them; an export closes nothing, and a returned record is a claim to verify, never a permission to write.
 - **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — ask the decisions the session named anyway, with options formed from the context — the list is still step 1's, never one made up to have something to ask. An engine that is present but declares `disable-model-invocation` is reported as a config error and never silently swapped for another.
 - **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving; under `attended: false` it lists them with their recommendations and stops.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written; scan the answers and the context for secrets and exclude them.
 
 ## Reference
 
-**Open it at step 1** when it is unclear whether something the session listed is an input decision at all — the disqualifiers are what keep a run from asking questions the repo has already answered. **At step 2** for the `grillWith` read, which has three states and a recipe that silently collapses two of them. **At step 4** before forming options for a decision that resists them, which is where a picker gets fabricated. And **at step 6** to settle which target the answers belong to when the session names more than one: [REFERENCE.md](REFERENCE.md).
+**Open it at step 1** when it is unclear whether something the session listed is an input decision at all — the disqualifiers are what keep a run from asking questions the repo has already answered. **At step 2** for the `grillWith` read, which has three states and a recipe that silently collapses two of them. **At step 4** before forming options for a decision that resists them, which is where a picker gets fabricated. **At step 6** to settle which target the answers belong to when the session names more than one. And **at steps 5 and 7** for the decision record's shape and the checks a returned answer passes before it is written: [REFERENCE.md](REFERENCE.md).
 
 What finds the open decisions on a filed issue in the first place is `refine-issue` — a mention, not a call: nothing here hands it work, and the one thing this run reads from it is the `Decided` block's shape at step 6, which is the optional call declared there. The free, adversarial probing this skill deliberately does not do belongs to whichever engine `grillWith` names, and driving that engine is step 2's optional call.
