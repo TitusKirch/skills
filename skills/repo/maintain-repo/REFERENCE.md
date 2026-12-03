@@ -112,6 +112,71 @@ One word per step, the same in the plan and in the report:
 
 **"Could not run" is never folded into "nothing to do".** A skill that could not reach the forge, read a registry or find its tool reports that itself; the pass repeats it under what it could not establish, in the skill's words.
 
+## Schedule
+
+Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) is the whole mechanism: the run log, the due check, and the one writer of the log.
+
+```sh
+# $skill is this skill's own directory. Run from inside the repo; --base defaults to pr.base.
+sh "$skill/templates/schedule.sh" status          # one line per scheduled step, then the verdict
+sh "$skill/templates/schedule.sh" check           # the verdict alone — what a loop or scheduler runs
+sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was held>"]
+```
+
+| Exit | `check` / `status`                                                                                       | `record`     |
+| :--- | :------------------------------------------------------------------------------------------------------- | :----------- |
+| `0`  | **due** — at least one scheduled step; the last line names them (`due: update-deps write-docs`)          | recorded     |
+| `10` | **nothing to act on** — nothing due, no schedule configured, or the skill is switched off; it says which | —            |
+| `11` | **unknown** — no base, the base not in this clone, a corrupt log, no `jq`, a schedule it cannot read     | not recorded |
+| `2`  | a call it cannot serve — a bad verb, an unknown step or outcome                                          | the same     |
+
+**A caller starts an agent on `0` only, and reads only `10` as nothing to act on.** Every other exit, a crash included, is unknown — reported, never folded into either. `check`, `status` and `steps` write nothing: no log, no directory, no ref.
+
+### The steps and what makes them due
+
+A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (`schedule.sh steps`), and the repo's tests hold the two together.
+
+| Step                       | Relevant paths                                                                                                             |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `merge-deps`               | none — bot requests are outside events; by interval only                                                                   |
+| `update-deps`              | none — registry releases are outside events; by interval only                                                              |
+| `tituskirch-skills-config` | `.tituskirch-skills.json`                                                                                                  |
+| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
+| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
+| `compact-readme`           | `README.md`                                                                                                                |
+| `write-docs`               | `docs`                                                                                                                     |
+
+A per-repo override of these paths is deliberately absent: it comes once there is evidence a repo needs one.
+
+### The run log
+
+**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. **A corrupt log is reported** — exit `11` with the line — never read as a missing one, and `record` appends nothing to it.
+
+**It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
+
+| The step ended …                                              | `record` outcome | Baseline | Wakes a worker again                                                                          |
+| :------------------------------------------------------------ | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
+| **ran — changed**                                             | `changed`        | advances | at the next interval or relevant change                                                       |
+| **ran — nothing to do**, **skipped — nothing to reconcile**   | `unchanged`      | advances | at the next interval or relevant change                                                       |
+| **stopped**, **stopped — gate unavailable**                   | `failed`         | stays    | yes — the step is still due                                                                   |
+| **declined**                                                  | `declined`       | stays    | yes — the step is still due                                                                   |
+| **held** as a whole — unattended, not installed, switched off | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
+| **skipped — not asked for**                                   | not recorded     | —        | —                                                                                             |
+
+A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held. **Held work is recorded once**, shown in the status and in the report, and delivered nowhere else.
+
+### Unattended
+
+Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
+
+| Step          | Runs, limited to                                    | Held for a human                                            |
+| :------------ | :-------------------------------------------------- | :---------------------------------------------------------- |
+| `merge-deps`  | triage and report — the pass passes "merge nothing" | every merge, whatever `mergeDeps.merge` and `confirm` allow |
+| `update-deps` | its default range — the pass passes "no majors"     | every major, reported by the skill                          |
+| steps 3–7     | the step, under each skill's own unattended rules   | whatever that skill itself holds                            |
+
+**A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` lets `merge-deps` merge when someone runs it — it is not a reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
+
 ## The report
 
 ```text
@@ -136,15 +201,30 @@ the held major below.
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns **no section of its own** — it reads three keys, each a fact about the repo, and every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
+`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads three root keys, each a fact about the repo; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
-| Key        | Effect                                                                         |
-| :--------- | :----------------------------------------------------------------------------- |
-| `pr.base`  | the branch the pass runs on; unset means ask, never guess                      |
-| `verify`   | the repo's gate, run between steps ([contract](#running-the-repos-checks))     |
-| `language` | the language of the pass plan and the report; a reply follows the conversation |
+| Key                     | Effect                                                                                                                        |
+| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| `pr.base`               | the branch the pass runs on, and the base the run log is scoped to; unset means ask, never guess                              |
+| `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                    |
+| `language`              | the language of the pass plan and the report; a reply follows the conversation                                                |
+| `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does |
+| `maintainRepo.schedule` | per step, `{ "days": <n> }` — opt-in; only a step named here is ever due ([Schedule](#schedule))                              |
+| `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                               |
 
-This skill keeps **no cache** and no state between runs: what a pass did is in the commits and in its report.
+```json
+{
+  "maintainRepo": {
+    "schedule": {
+      "merge-deps": { "days": 1 },
+      "update-deps": { "days": 7 },
+      "write-docs": { "days": 30 }
+    }
+  }
+}
+```
+
+This skill keeps **no cache**. The ordinary pass keeps no state between runs: what it did is in the commits and in its report. The scheduled modes keep one thing, the [run log](#the-run-log), local to the clone.
 
 <skills-config>
 

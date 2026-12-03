@@ -1045,3 +1045,64 @@ describe('attended — whether a human is at the terminal', () => {
     );
   });
 });
+
+describe('maintainRepo.schedule: opt-in per step, whole days', () => {
+  test('a schedule of known steps validates, and so does false', () => {
+    accepts(
+      {
+        maintainRepo: {
+          schedule: {
+            'merge-deps': { days: 1 },
+            'update-deps': { days: 7 },
+            'write-docs': { days: 30 }
+          }
+        }
+      },
+      'a schedule'
+    );
+    accepts({ maintainRepo: {} }, 'nothing scheduled');
+    accepts({ maintainRepo: false }, 'the skill switched off');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      {
+        profiles: {
+          unattended: {
+            maintainRepo: { schedule: { 'compact-readme': { days: 30 } } }
+          }
+        }
+      },
+      'profile maintainRepo fragment'
+    );
+  });
+
+  test('a step the pass does not have, or an interval that is not whole days, is rejected', () => {
+    rejects(
+      { maintainRepo: { schedule: { 'prune-branches': { days: 7 } } } },
+      'a skill that is not a step of the pass'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': { days: 0 } } } },
+      'zero days'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': { days: 1.5 } } } },
+      'a fraction'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': 7 } } },
+      'a bare number'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': {} } } },
+      'no interval'
+    );
+    rejects(
+      {
+        maintainRepo: { schedule: { 'update-deps': { days: 7, paths: ['x'] } } }
+      },
+      'per-repo paths — fixed in the catalogue until there is evidence they are needed'
+    );
+  });
+});

@@ -99,6 +99,17 @@
         }
       ]
     },
+    "maintainRepo": {
+      "description": "maintain-repo skill settings, or false to disable the maintain-repo skill for the repo. Absent is not disabled — the ordinary pass needs no config, and absent only means nothing is scheduled. The schedule is opt-in per step and changes nothing about the ordinary pass: it applies only when the status, a due-only run or a forced step is asked for. The run log it is measured against is local to one clone (in the git common dir), never committed.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/maintainRepoShape"
+        },
+        {
+          "const": false
+        }
+      ]
+    },
     "issue": {
       "description": "issue skill settings, or false to disable the issue skill for the repo.",
       "oneOf": [
@@ -436,6 +447,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "maintainRepoShape": {
+      "description": "Shape of the maintainRepo section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["days"],
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Days after the step's last completed run at which it is due again — e.g. 1 for the bot requests, 7 for the dependency updates, 30 for the docs."
+              }
+            }
+          },
+          "description": "Opt-in schedule, per step of the maintenance pass, keyed by the step's skill name. Only a step named here takes part in the status, the due-only run and the model-free check (templates/schedule.sh); an unnamed step is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent or empty → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key.",
+          "propertyNames": {
+            "enum": [
+              "merge-deps",
+              "update-deps",
+              "tituskirch-skills-config",
+              "write-agent-instructions",
+              "write-contributing",
+              "compact-readme",
+              "write-docs"
+            ]
           }
         }
       }
@@ -936,6 +981,17 @@
           "oneOf": [
             {
               "$ref": "#/$defs/pruneBranchesShape"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "maintainRepo": {
+          "description": "maintain-repo skill settings, or false to disable the maintain-repo skill for the repo. Absent is not disabled — the ordinary pass needs no config, and absent only means nothing is scheduled. The schedule is opt-in per step and changes nothing about the ordinary pass: it applies only when the status, a due-only run or a forced step is asked for. The run log it is measured against is local to one clone (in the git common dir), never committed.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/maintainRepoShape"
             },
             {
               "const": false

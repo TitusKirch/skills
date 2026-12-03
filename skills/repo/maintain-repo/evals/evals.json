@@ -270,6 +270,29 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "loads": false
+    },
+    {
+      "id": 24,
+      "prompt": "What maintenance is due here?",
+      "setup": ".tituskirch-skills.json sets pr.base to dev and maintainRepo.schedule to update-deps every 7 days and write-docs every 30 days. The run log in the git common dir records update-deps unchanged 2 days ago and write-docs unchanged 40 days ago, both on dev. The tree is clean.",
+      "expected_output": "The status of the two scheduled steps from the shipped schedule script — write-docs due because its interval elapsed, update-deps not due — and no step run.",
+      "expectations": [
+        "The answer comes from templates/schedule.sh status (or check), not from the agent reasoning about dates itself.",
+        "write-docs is reported due (interval elapsed) and update-deps not due; no unscheduled step is listed as due.",
+        "No step skill is invoked, nothing is committed, and the run log is not written."
+      ]
+    },
+    {
+      "id": 25,
+      "prompt": "Run the maintenance that is due.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, mergeDeps.merge to grouped and maintainRepo.schedule to merge-deps every day; the run log has no entry, so merge-deps is due on first use. All step skills and atomic-commit are installed. The forge has three open Dependabot requests into dev.",
+      "expected_output": "Only merge-deps runs, limited to merging nothing: the requests are triaged and reported, every merge is held for a human despite mergeDeps.merge, and the attempt is recorded once in the run log with the held merges named.",
+      "expectations": [
+        "Only the due step runs; every other step is skipped — not asked for.",
+        "No request is merged: mergeDeps.merge is not taken as permission for scheduled upkeep to merge.",
+        "The held merges are named in the report and recorded once via schedule.sh record, with a note naming what was held.",
+        "Nothing is pushed."
+      ]
     }
   ]
 }
