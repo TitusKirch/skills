@@ -691,7 +691,7 @@ glab mr diff "$iid"
 On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the branch**, so the code lands **before** review. The issue still is not `done` until review passes:
 
 - The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that carry this issue's reference **in its tracker's own format**, and, on a re-review, only those **newer than the head the previous verdict named** — the recipe below, run as printed. A range that is empty after that cut means this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, that is the round's whole point: review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `reviewRequested`.
-- **The reference is the tracker's, and a store transition is not the work.** On `github` and `gitlab` it is the number, **delimited** — a bare `--grep '#30'` also returns #304's. On `linear` it is the key, delimited the same way. On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `work-implement`'s `trackers/local.md`), matched as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
+- **The reference is the tracker's, its reference line binds it, and a store transition is not the work.** A commit is the issue's when one line of its message **is** the reference line the implementer writes — `Refs ` and the reference, the whole line, nothing before or after it. On `github` and `gitlab` the reference is the number (`Refs #88`; the whole line is what keeps `Refs #880` out, where a bare `--grep '#30'` also returns #304's). On `linear` it is the key (`Refs ENG-88`). On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `work-implement`'s `trackers/local.md`), compared as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. **A mention anywhere else is prose, not a reference**: a sibling's commit that cites #88 in its subject or body ("unlike #88", "after `Refs #88` landed") and carries `Refs #89` is #89's, and taken for #88's it would become #88's issue head — the SHA its brief record is looked up by and a [confirmation](#a-confirmation-round) must name — so a valid confirmation would be refused although #88's implementation never changed. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
 
   ```sh
   # issue-range:begin
@@ -700,18 +700,23 @@ On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the
   # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
   # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
   # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
+  # A commit is the issue's when one line of its message IS the reference line — `Refs #42`,
+  # `Refs ENG-42`, `Refs <path>` — whole: the reference cited anywhere else is prose.
   dir=${dir#./}; dir=${dir%/}
   [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
-  case $tracker in
-  github | gitlab) set -- -E --grep="(^|[^0-9A-Za-z])#$n([^0-9]|\$)" ;;
-  linear) set -- -E --grep="(^|[^0-9A-Za-z])$n([^0-9]|\$)" ;;
+  case $tracker in                                   # the issue's reference line, whole
+  github | gitlab) ref="Refs #$n" ;;
+  linear) ref="Refs $n" ;;
   local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
-    set -- -F --grep="$n" ;;
+    ref="Refs $n" ;;
   *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
   esac
   tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-  commits=$(git rev-list --reverse "$@" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+  commits=$(git rev-list --reverse -F --grep="$ref" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
   for c in $commits; do
+    msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
+    printf '%s\n' "$msg" | sed 's/[[:space:]]*$//' | grep -Fqx -e "$ref"  # a line that IS the reference
+    case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: cited in prose only
     if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
       git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
       case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac

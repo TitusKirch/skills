@@ -1083,6 +1083,47 @@ describe('work-review finds an issue’s own range by its tracker’s reference'
     }
   });
 
+  for (const [tracker, own, other, dir] of [
+    ['github', '#88', '#89', ''],
+    ['gitlab', '#88', '#89', ''],
+    ['linear', 'ENG-88', 'ENG-89', ''],
+    [
+      'local',
+      '.agents/issues/0088-export.md',
+      '.agents/issues/0089-import.md',
+      '.agents/issues'
+    ]
+  ] as const) {
+    it(`${tracker}: a sibling that cites ${own} in prose is not ${own}’s, only its reference line binds`, () => {
+      const r = branch();
+      const n = own.replace(/^#/, '');
+      try {
+        const work = r.commit(`feat: export\n\nRefs ${own}`, {
+          'src/a.ts': 'b\n'
+        });
+        r.push();
+        r.commit(
+          `fix: importer, after ${own}\n\n` +
+            `Unlike ${own}, this changes only the importer.\n` +
+            `Refs ${own} is what the export carries; this is not it.\n\n` +
+            `Refs ${other}`,
+          { 'src/b.ts': 'b\n' }
+        );
+        r.push();
+        const env = { tracker, n, dir };
+        const done = r.run(env);
+        assert.equal(done.status, 0, done.said);
+        assert.deepEqual(done.commits, [work]);
+        // the confirmation names `work`: the sibling's mention is no push of this issue
+        const since = r.run({ ...env, since: work });
+        assert.equal(since.status, 0, since.said);
+        assert.deepEqual(since.commits, []);
+      } finally {
+        r.remove();
+      }
+    });
+  }
+
   it('a tracker it has no reference format for is a stop, never an empty range', () => {
     const r = branch();
     try {
