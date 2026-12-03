@@ -135,6 +135,8 @@ The store lock covers steps 1 to 6 and nothing else. It is **never** held across
 
 Reference the issue by its **path** — `Refs .agents/issues/0042-….md` — and **not** by `#42`. On a repo whose forge is GitHub a bare `#42` renders as a link to an unrelated GitHub issue, which is worse than no reference at all. The branch name needs no new rule: `ai/<ref>-<slug>` with the padded number as the ref (`ai/0042-add-a-local-tracker`), derivable from the filename alone.
 
+**Under `branch:<name>` every transition is a store commit on the shared branch itself** — a commit touching only the issue file, between the work commits of whichever issue is in flight. It is the tracker's state, not anyone's work: the next push to `<name>` carries it whoever makes that push, so the step-4 guard that keeps foreign commits out of a push lets it pass, and a `brief changed` stop moves only the **work** commits onto its kept ref and puts the store commits back on `<name>` before it writes its own way back (**A human's `Decided` block on an in-flight issue** in `REFERENCE.md`). A commit that touches the issue file **and** other paths is neither kind and stops either run.
+
 That path is also the reconcile's artifact query (**Reconcile** in `REFERENCE.md`) — `git log origin/<branch> --grep '0042-'` for a shared branch, or the PR whose head is the issue's branch where the repo has a forge.
 
 ## What is inert here
