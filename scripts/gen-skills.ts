@@ -79,6 +79,8 @@ export interface Paths {
   resolver: string;
   worklock: string;
   verifyRun: string;
+  schema: string;
+  configSkill: string;
 }
 
 export function paths(root: string): Paths {
@@ -97,7 +99,9 @@ export function paths(root: string): Paths {
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
     worklock: join(root, 'scripts', 'worklock.sh'),
-    verifyRun: join(root, 'scripts', 'verify-run.sh')
+    verifyRun: join(root, 'scripts', 'verify-run.sh'),
+    schema: join(root, 'tituskirch-skills.schema.json'),
+    configSkill: join(root, 'skills', 'meta', 'tituskirch-skills-config')
   };
 }
 
@@ -770,6 +774,140 @@ function syncContracts(
   return stale;
 }
 
+// The opt-in features a repo is offered. Which config keys count as one is marked in the
+// schema itself — an `x-feature` annotation beside the key — and this projects those marks
+// into the catalogue `tituskirch-skills-config` ships, so the skill can say what an
+// installed version supports without fetching the schema, and a feature exists in exactly
+// one place. The catalogue is versioned by the newest release among its features rather
+// than by the package version: release-please bumps the package without running this
+// generator, and a version read from there would leave every release PR drifted.
+export interface Feature {
+  id: string;
+  key: string;
+  summary: string;
+  recommend: 'yes' | 'no';
+  since: string;
+}
+
+export interface FeatureCatalogue {
+  version: string;
+  features: Feature[];
+}
+
+const FEATURE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const SEMVER = /^\d+\.\d+\.\d+$/;
+const FEATURES_PATH = join('templates', 'features.json');
+
+const compareVersions = (a: string, b: string): number => {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++)
+    if ((x[i] as number) !== (y[i] as number))
+      return (x[i] as number) - (y[i] as number);
+  return 0;
+};
+
+type SchemaNode = Record<string, unknown>;
+
+export function featureCatalogue(schema: SchemaNode): FeatureCatalogue {
+  const defs = (schema.$defs ?? {}) as Record<string, SchemaNode>;
+  const found = new Map<string, Feature>();
+  const byId = new Map<string, string>();
+
+  const resolve = (node: SchemaNode): SchemaNode => {
+    const ref = node.$ref;
+    if (typeof ref !== 'string' || !ref.startsWith('#/$defs/')) return node;
+    return defs[ref.slice('#/$defs/'.length)] ?? node;
+  };
+
+  const record = (key: string, raw: unknown) => {
+    if (found.has(key)) return;
+    const mark = (raw ?? {}) as Partial<Feature>;
+    const fault = (what: string) => {
+      throw new Error(`schema: ${key} carries an x-feature mark ${what}`);
+    };
+    if (typeof mark.id !== 'string' || !FEATURE_ID.test(mark.id))
+      fault('without a kebab-case id');
+    if (typeof mark.summary !== 'string' || !mark.summary.trim())
+      fault('without a summary sentence');
+    if (mark.recommend !== 'yes' && mark.recommend !== 'no')
+      fault('whose recommend is neither "yes" nor "no"');
+    if (typeof mark.since !== 'string' || !SEMVER.test(mark.since))
+      fault('whose since is not a release version');
+    const id = mark.id as string;
+    const other = byId.get(id);
+    if (other)
+      throw new Error(
+        `schema: ${key} and ${other} both claim the feature id ${id}`
+      );
+    byId.set(id, key);
+    found.set(key, {
+      id,
+      key,
+      summary: mark.summary as string,
+      recommend: mark.recommend as 'yes' | 'no',
+      since: mark.since as string
+    });
+  };
+
+  // Walks the shapes a config can take, from the root properties down. Combinators are
+  // looked through rather than followed as keys, and each `$def` is entered once per
+  // path so a shape that references itself cannot loop.
+  const walk = (node: SchemaNode, path: string[], seen: Set<string>) => {
+    const ref = node.$ref;
+    if (typeof ref === 'string') {
+      if (seen.has(ref)) return;
+      seen = new Set(seen).add(ref);
+    }
+    const target = resolve(node);
+    for (const combinator of ['oneOf', 'anyOf', 'allOf'])
+      for (const branch of (target[combinator] ?? []) as SchemaNode[])
+        walk(branch, path, seen);
+    const props = (target.properties ?? {}) as Record<string, SchemaNode>;
+    for (const [name, child] of Object.entries(props)) {
+      const key = [...path, name];
+      if ('x-feature' in child) record(key.join('.'), child['x-feature']);
+      walk(child, key, seen);
+    }
+  };
+
+  const root = (schema.properties ?? {}) as Record<string, SchemaNode>;
+  for (const [name, child] of Object.entries(root)) {
+    // A profile overlays the same shapes; its keys are the root's, never features of
+    // their own.
+    if (name === 'profiles') continue;
+    if ('x-feature' in child) record(name, child['x-feature']);
+    walk(child, [name], new Set());
+  }
+
+  // Code-unit order, not locale order: the file is compared byte for byte, and a
+  // collation that differs between machines would read as drift.
+  const features = [...found.values()].sort((a, b) =>
+    a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+  );
+  const version = features
+    .map((f) => f.since)
+    .reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b), '0.0.0');
+  return { version, features };
+}
+
+function syncFeatures(
+  p: Paths,
+  check: boolean,
+  documents: Documents
+): string[] {
+  if (!existsSync(join(p.configSkill, 'SKILL.md'))) return [];
+  const schema = JSON.parse(readText(p.schema)) as SchemaNode;
+  const expected = `${JSON.stringify(featureCatalogue(schema), null, 2)}\n`;
+  const target = join(p.configSkill, FEATURES_PATH);
+  if (documents.read(target) === expected) return [];
+  if (!check) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, expected);
+  }
+  return ['skills/meta/tituskirch-skills-config/templates/features.json'];
+}
+
 // Description limits and YAML punctuation are stricter than our discovery parser.
 export function lintFrontmatter(skills: Skill[]): string[] {
   const problems: string[] = [];
@@ -856,6 +994,7 @@ export function main(argv: string[], root: string = ROOT): RunResult {
   if (syncSkillsSh(p, groups, check)) stale.push('skills.sh.json groupings');
   stale.push(...syncCategoryReadmes(p, groups, check));
   stale.push(...syncContracts(p, skills, check, documents));
+  stale.push(...syncFeatures(p, check, documents));
 
   if (check && stale.length) {
     return {
