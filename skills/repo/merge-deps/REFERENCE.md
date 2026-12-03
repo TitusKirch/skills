@@ -543,6 +543,8 @@ methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
 # $assessed_head is the full SHA recorded by this run's successful assessment.
 test -n "$assessed_head" || exit 1
 gh pr merge "$n" --squash --delete-branch --match-head-commit "$assessed_head"
+# Unattended (attended: false) the same call WITHOUT --delete-branch: deleting a ref stays a
+# human's, and the report lists the branch under Branch cleanup.
 
 # What the command said is not what happened: a merge queue takes the request and returns
 # success, and so does an armed auto-merge. Read the state back.
@@ -625,6 +627,7 @@ test -n "$assessed_head" || exit 1
 # `glab mr merge` sets AUTO-MERGE by default: it returns success and merges later, or never.
 # This skill merges now or not at all.
 glab mr merge "$n" --auto-merge=false --squash --remove-source-branch --yes --sha "$assessed_head"
+# Unattended (attended: false) the same call WITHOUT --remove-source-branch, for the same reason.
 
 # …and what the command said is not what happened. Read the state back.
 after=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n after the merge" >&2; exit 1; }
@@ -634,6 +637,7 @@ printf '%s' "$after" | jq '{state, merge_commit_sha, merged_at}'   # only state 
 - **`ff` is the one that bites.** A fast-forward-only project **rejects** a merge commit, so an MR behind its target has to be rebased before it can land at all — hand it back ([below](#cascading-rebase)), then assess the resulting head from scratch. Do not use merge-time `--rebase`: rebasing changes the commit that the gate and approval covered.
 - **`squash_option: "never"` means never pass `--squash`**, not "prefer not to": GitLab refuses the merge rather than ignoring the flag.
 - **`--remove-source-branch` is `--delete-branch`'s counterpart**, and `remove_source_branch_after_merge` on the project may already do it — passing it anyway is harmless and keeps the close-out this skill's.
+- **Unattended, neither flag is passed.** The committed `mergeDeps.merge` is a standing approval for the merge into that base and for nothing else; a ref deletion is a human's however it is reached ([Attended or not](#attended-or-not)). The run leaves the source branch and reports it under **Branch cleanup**. A deletion the forge makes on its own — GitHub's _Automatically delete head branches_, a merge request created with `force_remove_source_branch` — is a setting a human chose on the forge, not this run's flag; the report lists the branch either way and never claims it still stands.
 
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 
