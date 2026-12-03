@@ -50,23 +50,24 @@ new version.
 }
 ```
 
-| Field         | Holds                                                                                                                                                       |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`     | `1`.                                                                                                                                                        |
-| `id`          | The question's stable id — lowercase, `[a-z0-9-]`, unique within its set. The same decision keeps its id across exports; a new one never reuses an old one. |
-| `question`    | The decision as the run named it, in the configured language.                                                                                               |
-| `options`     | Each option's stable `id` and its `text`, stated as a decision taken. Empty for a decision asked in prose.                                                  |
-| `recommended` | The id of the recommended option, or `null` where there is none.                                                                                            |
-| `dependsOn`   | The ids of the decisions whose answers this one waits on; empty when it waits on none.                                                                      |
-| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                                           |
-| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                               |
-| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                                  |
+| Field         | Holds                                                                                                                                                                                                                                       |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`     | `1`.                                                                                                                                                                                                                                        |
+| `id`          | The question's stable id, unique within its set. The same decision keeps its id across exports; a new one never reuses an old one. Ids a source already gives its decisions are taken as they are; otherwise a lowercase slug, `[a-z0-9-]`. |
+| `question`    | The decision as the run named it, in the configured language.                                                                                                                                                                               |
+| `options`     | Each option's stable `id` — the source's own, such as an option letter, where it has one — and its `text`, stated as a decision taken. Empty for a decision asked in prose.                                                                 |
+| `recommended` | The id of the recommended option, or `null` where there is none.                                                                                                                                                                            |
+| `dependsOn`   | The ids of the decisions whose answers this one waits on; empty when it waits on none.                                                                                                                                                      |
+| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                                                                                                                           |
+| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                                                                                                               |
+| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                                                                                                                  |
 
 **Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
 form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
 prose has no options and takes `text` only.
 
-**Only an answerable record can be answered.** A `pending` one is listed so the whole set is
+**`status` is about answerability, not about being answered** — an answered decision is not
+exported at all. **Only an answerable record can be answered.** A `pending` one is listed so the whole set is
 visible, never offered for an answer: its question may change once its prerequisite is answered, so
 it is reconsidered then — re-exported as `answerable`, reshaped, or dropped because the answer closed
 it.
@@ -84,25 +85,12 @@ given for:
 
 **The source decides, never the channel the answers come back through.**
 
-- **Issue refinement** keeps **one marked block in the issue body** holding the current set, and the
-  same records in its unit result. The block is a dated heading line, then the records as one JSON
-  array in a fenced `json` code block between two markers, so a tool finds it without parsing prose:
-
-  ````markdown
-  Open questions (refine-issue pass, 2026-12-03):
-
-  <!-- decision-records:start -->
-
-  ```json
-  [{ "version": 1, "id": "export-format", "…": "…" }]
-  ```
-
-  <!-- decision-records:end -->
-  ````
-
-  The block is the refinement's own, and it holds the **current** set: a later pass replaces what
-  sits between the markers and touches no other line. A human answers through a `Decided` entry,
-  never by editing the block.
+- **Issue refinement** keeps the current set in the issue body as the `Open questions` block that
+  `refine-issue` defines — readable entries, appended and never edited — and carries the same
+  decisions as records in its unit result. A record for such an entry takes the entry's ids: the
+  question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
+  name one decision the same way. Which entries are still open — none named by a later `Decided`
+  entry — is `refine-issue`'s rule, and an answered entry is not exported again.
 
 - **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
   fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
