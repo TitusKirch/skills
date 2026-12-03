@@ -329,17 +329,31 @@ describe('the config block describes the resolver it ships beside', () => {
 // recipe the block shows for it is held to what that recipe actually prints.
 describe('the config block reads attended the way it says', () => {
   const block = readFileSync(join(ROOT, 'scripts', 'config-block.md'), 'utf8');
-  const recipe = /^attended=.*$/m.exec(block)?.[0];
+  // The whole fenced recipe under the section's heading, not one line of it: the jq-free
+  // branch is part of what the block promises.
+  const section = block.slice(block.indexOf('### Attended or not'));
+  const recipe = /```sh\n([\s\S]*?)```/.exec(section)?.[1];
 
-  const read = (resolved: string) => {
-    assert.ok(recipe, 'the block shows no attended= recipe');
-    const run = spawnSync(
+  // `manual` is the recipe's blank to fill — what a reader's own read of the file found
+  // when the resolver exited 10. Left unset, the blank stays empty, as an agent that
+  // forgot it would leave it.
+  const run = (
+    resolved: string,
+    opts: { manual?: string; path?: string } = {}
+  ) => {
+    assert.ok(recipe, 'the block shows no attended recipe');
+    assert.match(recipe, /^manual=$/m, 'the recipe shows no manual= blank');
+    const filled = recipe.replace(/^manual=$/m, `manual=${opts.manual ?? ''}`);
+    return spawnSync(
       'sh',
-      ['-c', `resolved=$1\n${recipe}\nprintf '%s' "$attended"`, 'sh', resolved],
-      { encoding: 'utf8' }
+      ['-c', `resolved=$1\n${filled}\nprintf '%s' "$attended"`, 'sh', resolved],
+      {
+        encoding: 'utf8',
+        env: opts.path ? { PATH: opts.path } : process.env
+      }
     );
-    return run.stdout;
   };
+  const read = (resolved: string) => run(resolved).stdout;
 
   test('only an explicit false is unattended', () => {
     assert.equal(read('{"attended":false}'), 'false');
@@ -357,5 +371,28 @@ describe('the config block reads attended the way it says', () => {
     assert.equal(selected.status, 0);
     assert.equal(read(selected.stdout), 'false');
     assert.equal(read(resolve(box).stdout), 'true', 'the base stays attended');
+  });
+
+  // The supported no-jq path: the resolver exits 10 and the reader takes the value from
+  // its own read of the file. An explicit false found there must stay false, and a blank
+  // left unfilled must stop the run rather than read as attended — attended is the one
+  // answer that has an unattended session wait for input nobody gives.
+  test('without jq, the value read from the file decides, and an explicit false survives', () => {
+    const box = open('with-profiles.json');
+    const path = pathWithoutJq(box);
+    const off = run('{"attended":false}', { manual: 'false', path });
+    assert.equal(off.status, 0, off.stderr);
+    assert.equal(off.stdout, 'false');
+    const on = run('', { manual: 'true', path });
+    assert.equal(on.status, 0, on.stderr);
+    assert.equal(on.stdout, 'true');
+  });
+
+  test('without jq, an unfilled blank stops instead of reading as attended', () => {
+    const box = open('with-profiles.json');
+    const blank = run('{"attended":false}', { path: pathWithoutJq(box) });
+    assert.notEqual(blank.status, 0, 'an unfilled blank must not pass');
+    assert.notEqual(blank.stdout, 'true', 'and must not print attended');
+    assert.match(blank.stderr, /manual/, 'it names the blank to fill');
   });
 });
