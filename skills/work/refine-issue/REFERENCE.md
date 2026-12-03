@@ -449,6 +449,7 @@ refine-issue (autonomous) — #64 "Import contacts from a CSV file"
   written  : nothing — no standing approval (pending write below)
   verdict  : awaiting answers (OQ-1)
 Pending write: gh issue edit 64 --body-file <the current body, then both blocks>
+Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to OQ-1
 ```
 
 Under the report, a `Decision records` heading carries the same questions as data, in one fenced `json` block — here the one record for `OQ-1`:
@@ -472,7 +473,8 @@ Under the report, a `Decision records` heading carries the same questions as dat
     "target": {
       "type": "issue",
       "ref": "github:octo/app#64",
-      "revision": "2026-12-03T09:12:44Z"
+      "revision": "2026-12-03T09:12:44Z",
+      "proposal": "3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
     },
     "answer": null
   }
@@ -481,7 +483,7 @@ Under the report, a `Decision records` heading carries the same questions as dat
 
 - **The TL;DR comes first**, two lines at most: what holds the issue, what was settled.
 - **A pending write prints both blocks in full** under its command, so the human can apply exactly what was proposed.
-- **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the blocks are in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says the blocks are proposed and not in it. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
+- **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the blocks are in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says the blocks are proposed and not in it. **A record of blocks not written also carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different questions `OQ-1`, and only the proposal tells an answer which one it was given for. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
 - **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
 - **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the file's path, its content hash `git hash-object <path>`, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
 - **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, or the body moved before the write. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
