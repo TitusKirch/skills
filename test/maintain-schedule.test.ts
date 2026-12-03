@@ -235,6 +235,36 @@ describe('held work is shown, and does not wake a worker again', () => {
     assert.match(done.out, /last completed: never/);
   });
 
+  it('a hold taken while origin/<base> was ahead stays quiet; a later relevant change wakes it', () => {
+    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const head = git(dir, 'rev-parse', 'HEAD');
+    const moved = commit(dir, 'README.md');
+    git(dir, 'update-ref', 'refs/remotes/origin/dev', moved);
+    git(dir, 'reset', '-q', '--hard', head);
+    assert.equal(run(dir, ['record', 'compact-readme', 'held']).status, 0);
+    const quiet = run(dir, ['check']);
+    assert.equal(quiet.status, NOTHING, quiet.out + quiet.err);
+    // A new relevant commit on either history wakes it again.
+    commit(dir, 'README.md');
+    assert.equal(run(dir, ['check']).status, DUE);
+  });
+
+  it('a hold taken while the local base and origin/<base> diverged stays quiet on both', () => {
+    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const head = git(dir, 'rev-parse', 'HEAD');
+    const remote = commit(dir, 'README.md');
+    git(dir, 'update-ref', 'refs/remotes/origin/dev', remote);
+    git(dir, 'reset', '-q', '--hard', head);
+    commit(dir, 'README.md');
+    assert.equal(run(dir, ['record', 'compact-readme', 'held']).status, 0);
+    assert.equal(run(dir, ['check']).status, NOTHING);
+    git(dir, 'checkout', '-q', '--detach', remote);
+    const later = commit(dir, 'README.md');
+    git(dir, 'checkout', '-q', 'dev');
+    git(dir, 'update-ref', 'refs/remotes/origin/dev', later);
+    assert.equal(run(dir, ['check']).status, DUE);
+  });
+
   it('a completed run that held part of its work shows it, and advances the baseline', () => {
     const dir = repo(scheduled({ 'update-deps': 7 }));
     run(dir, ['record', 'update-deps', 'changed', '--note', '2 majors held']);
@@ -271,6 +301,20 @@ describe('a relevant committed change on the base makes a step due', () => {
     git(dir, 'update-ref', 'refs/remotes/origin/dev', moved);
     git(dir, 'reset', '-q', '--hard', head);
     assert.equal(run(dir, ['check']).status, DUE);
+  });
+
+  it('a scheduler started in a subdirectory sees the same work as one at the root', () => {
+    const dir = repo(scheduled({ 'compact-readme': 30, 'write-docs': 30 }));
+    commit(dir, 'sub/keep.txt');
+    run(dir, ['record', 'compact-readme', 'unchanged']);
+    run(dir, ['record', 'write-docs', 'unchanged']);
+    commit(dir, 'README.md');
+    const atRoot = run(dir, ['check']);
+    const inSub = run(join(dir, 'sub'), ['check']);
+    assert.equal(atRoot.status, DUE, atRoot.out + atRoot.err);
+    assert.equal(inSub.status, DUE, inSub.out + inSub.err);
+    assert.equal(inSub.verdict, atRoot.verdict);
+    assert.match(inSub.verdict, /^due: compact-readme$/);
   });
 
   it('the commit the last run recorded is gone → due, never silently not', () => {
@@ -355,6 +399,37 @@ describe('the log belongs to one clone and stays out of the tree', () => {
     assert.equal(rec.status, UNKNOWN);
     assert.equal(readFileSync(logPath(dir), 'utf8').split('\n').length, 3);
   });
+
+  const malformed: [string, (dir: string) => void][] = [
+    [
+      'a step the catalogue does not know',
+      (dir) => logged(dir, 'compact-readmX', 'unchanged', DAY)
+    ],
+    [
+      'a commit that is not a full object id',
+      (dir) => logged(dir, 'compact-readme', 'unchanged', DAY, 'abc1234')
+    ],
+    [
+      'a commit list with an empty entry',
+      (dir) =>
+        logged(dir, 'compact-readme', 'unchanged', DAY, `${'a'.repeat(40)},`)
+    ]
+  ];
+  for (const [what, write] of malformed)
+    it(`a record with ${what} is corrupt, for check, status and record alike`, () => {
+      const dir = repo(scheduled({ 'compact-readme': 30 }));
+      logged(dir, 'compact-readme', 'unchanged', DAY);
+      write(dir);
+      for (const verb of ['check', 'status']) {
+        const done = run(dir, [verb]);
+        assert.equal(done.status, UNKNOWN, `${verb}: ${done.out}${done.err}`);
+        assert.match(done.verdict, /corrupt at line 2/);
+      }
+      const rec = run(dir, ['record', 'compact-readme', 'changed']);
+      assert.equal(rec.status, UNKNOWN, rec.out + rec.err);
+      assert.match(rec.out, /corrupt at line 2/);
+      assert.equal(readFileSync(logPath(dir), 'utf8').split('\n').length, 3);
+    });
 });
 
 describe('calls it cannot serve', () => {
@@ -382,6 +457,41 @@ describe('calls it cannot serve', () => {
       UNKNOWN
     );
   });
+
+  const invalid: [string, unknown][] = [
+    ['maintainRepo: true', true],
+    ['maintainRepo as a string', 'weekly'],
+    ['maintainRepo as an array', []],
+    ['schedule: false', { schedule: false }],
+    ['schedule as an array', { schedule: [] }],
+    ['a step entry that is not an object', { schedule: { 'update-deps': 7 } }],
+    ['a step entry without days', { schedule: { 'update-deps': {} } }],
+    ['days as a string', { schedule: { 'update-deps': { days: '7' } } }],
+    ['days that are not whole', { schedule: { 'update-deps': { days: 1.5 } } }],
+    ['days below one', { schedule: { 'update-deps': { days: -3 } } }]
+  ];
+  for (const [what, maintainRepo] of invalid)
+    it(`${what} is a schedule it cannot read → unknown, for check and record`, () => {
+      const dir = repo({ pr: { base: 'dev' }, maintainRepo });
+      const done = run(dir, ['check']);
+      assert.equal(done.status, UNKNOWN, done.out + done.err);
+      assert.match(done.verdict, /^unknown: /);
+      assert.equal(
+        run(dir, ['record', 'update-deps', 'changed']).status,
+        UNKNOWN
+      );
+      assert.equal(existsSync(logPath(dir)), false);
+    });
+
+  for (const [what, maintainRepo] of [
+    ['an empty maintainRepo', {}],
+    ['an empty schedule', { schedule: {} }]
+  ] as const)
+    it(`${what} is genuinely no schedule → nothing to act on`, () => {
+      const done = run(repo({ pr: { base: 'dev' }, maintainRepo }), ['check']);
+      assert.equal(done.status, NOTHING, done.out + done.err);
+      assert.match(done.verdict, /no schedule/);
+    });
 });
 
 describe('the catalogue the script uses is the one the reference documents', () => {

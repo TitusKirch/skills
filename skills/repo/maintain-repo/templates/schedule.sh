@@ -19,7 +19,11 @@
 # shares it, and nothing of it is committed. A new clone has no history, so every scheduled
 # step is due there on first use. One line per attempt, tab-separated:
 #
-#   1 <epoch> <base> <step> <outcome> <commit> <note>
+#   1 <epoch> <base> <step> <outcome> <commits> <note>
+#
+# <commits> is the history the step saw: the tips of the local base and of origin/<base>, an
+# ancestor dropped, as full object ids joined by commas — or the one --commit names. A change
+# reachable from none of them is new to the step.
 #
 # <outcome> is changed · unchanged · failed · declined · held. changed and unchanged advance the
 # step's baseline; held does not, but it is the point a held step's clock restarts from, so the
@@ -37,6 +41,8 @@ set -f
 
 here=$(dirname "$0")
 tab=$(printf '\t')
+nl='
+'
 
 usage() {
   echo "usage: schedule.sh check|status [--base <branch>] · steps · record <step> <outcome> [--note <text>] [--commit <rev>] [--base <branch>]" >&2
@@ -121,10 +127,28 @@ if [ "$verb" != record ] && [ "$switched" = true ]; then
   exit 10
 fi
 
-# "<step> <days>" per scheduled step, in the config's order.
+# "<step> <days>" per scheduled step, in the config's order. A section, a schedule or an entry
+# of another shape than the schema's prints one "!<what>" line instead: a schedule that cannot
+# be read is unknown, never read as an empty one. Only an absent section or schedule, or an
+# empty one, is no schedule.
 schedule=$(printf '%s' "$resolved" | jq -r '
-  (.maintainRepo | if type == "object" then .schedule // {} else {} end)
-  | to_entries[] | "\(.key) \(.value.days // "")"') || unknown "the schedule could not be read"
+  if has("maintainRepo") | not then empty
+  else .maintainRepo as $m
+  | if $m == false then empty
+    elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
+    elif ($m | has("schedule") | not) then empty
+    elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is not an object"
+    else $m.schedule | to_entries[]
+      | if (.value | type) != "object" then "!maintainRepo.schedule.\(.key) is not an object"
+        elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
+        then "!\(.key) has no interval of whole days (maintainRepo.schedule.\(.key).days)"
+        else "\(.key) \(.value.days)" end
+    end
+  end') || unknown "the schedule could not be read"
+case $nl$schedule in *"$nl!"*)
+  unknown "the schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
+  ;;
+esac
 
 if [ "$verb" != record ] && [ -z "$schedule" ]; then
   echo "nothing to act on: no schedule configured (maintainRepo.schedule) — the ordinary pass is unchanged"
@@ -156,22 +180,37 @@ log="$common/tituskirch-skills/maintain-repo/runs.log"
 case $base in *"$tab"* | *[[:space:]]*) unknown "the base name holds whitespace: $base" ;; esac
 
 # The refs the base is read from — the local branch and its remote-tracking ref, as this clone
-# last saw them. Nothing is fetched.
-refs=
+# last saw them — and their tips. Nothing is fetched.
+refs= tips=
 for r in "refs/heads/$base" "refs/remotes/origin/$base"; do
-  git rev-parse --verify --quiet "$r^{commit}" >/dev/null && refs="$refs $r"
+  c=$(git rev-parse --verify --quiet "$r^{commit}") || continue
+  refs="$refs $r" tips="$tips $c"
 done
 [ -n "$refs" ] || unknown "the base $base is not in this clone (no local branch, no origin/$base)"
+# A full object id is as long as this clone's: 40 hex digits under SHA-1, 64 under SHA-256.
+for c in $tips; do hexlen=${#c} && break; done
 
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
   [ -f "$log" ] && [ -r "$log" ] || unknown "the run log cannot be read: $log"
-  bad=$(awk -F '\t' '
-    NF != 7 || $1 != "1" || $2 !~ /^[0-9]+$/ || $3 == "" || $4 == "" ||
-    $5 !~ /^(changed|unchanged|failed|declined|held)$/ || $6 !~ /^[0-9a-f]+$/ { print NR; exit }
+  bad=$(awk -F '\t' -v steps=" $STEPS " -v hexlen="$hexlen" '
+    function ids(f, n, a, i) {
+      n = split(f, a, ",")
+      if (n < 1) return 0
+      for (i = 1; i <= n; i++) if (length(a[i]) != hexlen || a[i] !~ /^[0-9a-f]+$/) return 0
+      return 1
+    }
+    NF != 7 || $1 != "1" || $2 !~ /^[0-9]+$/ || $3 == "" || $3 ~ /[[:space:]]/ ||
+    $4 !~ /^[a-z-]+$/ || index(steps, " " $4 " ") == 0 ||
+    $5 !~ /^(changed|unchanged|failed|declined|held)$/ || !ids($6) { print NR; exit }
   ' "$log") || unknown "the run log cannot be read: $log"
   [ -z "$bad" ] || unknown "the run log is corrupt at line $bad: $log"
 fi
+
+# A commit list as its abbreviations: "1a2b3c4,5d6e7f8".
+short() {
+  printf '%s' "$1" | awk -F , '{ for (i = 1; i <= NF; i++) printf "%s%s", (i > 1 ? "," : ""), substr($i, 1, 7) }'
+}
 
 # --- record ------------------------------------------------------------------------------------
 
@@ -179,9 +218,14 @@ if [ "$verb" = record ]; then
   if [ -n "$rev" ]; then
     sha=$(git rev-parse --verify --quiet "$rev^{commit}") || unknown "not a commit: $rev"
   else
+    # Every tip the step saw, less one the other already contains: a hold taken while origin/<base>
+    # was ahead has seen that history too, so the next check stays quiet about it.
     sha=
-    for r in $refs; do
-      sha=$(git rev-parse --verify --quiet "$r^{commit}") && break
+    for c in $tips; do
+      for o in $tips; do
+        [ "$o" != "$c" ] && git merge-base --is-ancestor "$c" "$o" 2>/dev/null && continue 2
+      done
+      case ,$sha, in *",$c,"*) ;; *) sha=${sha:+$sha,}$c ;; esac
     done
   fi
   [ -n "$sha" ] || unknown "the base $base has no commit to record against"
@@ -189,7 +233,7 @@ if [ "$verb" = record ]; then
   mkdir -p "$(dirname "$log")" || unknown "the run log's directory cannot be made: $(dirname "$log")"
   printf '1\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$base" "$step" "$outcome" "$sha" "$note" >>"$log" ||
     unknown "the run log cannot be written: $log"
-  echo "recorded: $step $outcome on $base at $(printf '%.7s' "$sha")"
+  echo "recorded: $step $outcome on $base at $(short "$sha")"
   exit 0
 fi
 
@@ -230,8 +274,6 @@ read_log() {
 
 due=
 lines=
-nl='
-'
 for s in $(printf '%s\n' "$schedule" | awk '{ print $1 }'); do
   days=$(printf '%s\n' "$schedule" | awk -v s="$s" '$1 == s { print $2; exit }')
   IFS="$tab" read -r bt bo bc rt rc lt lo held <<EOT
@@ -245,13 +287,21 @@ EOT
   else
     paths=$(paths_of "$s")
     if [ -n "$paths" ]; then
-      if ! git cat-file -e "$rc^{commit}" 2>/dev/null; then
+      # Pathspecs from the worktree root, wherever inside the repo the caller stands.
+      set --
+      for p in $paths; do set -- "$@" ":(top)$p"; done
+      seen= gone=
+      for c in $(printf '%s' "$rc" | tr , ' '); do
+        git cat-file -e "$c^{commit}" 2>/dev/null || gone=1
+        seen="$seen ^$c"
+      done
+      if [ -n "$gone" ]; then
         state=due reason="the commit of its last run is no longer in this clone"
       else
         for r in $refs; do
-          hit=$(git rev-list -1 "$rc..$r" -- $paths 2>/dev/null) || unknown "git history could not be read for $s"
+          hit=$(git rev-list -1 "$r" $seen -- "$@" 2>/dev/null) || unknown "git history could not be read for $s"
           if [ -n "$hit" ]; then
-            state=due reason="relevant change on $base since $(printf '%.7s' "$rc"): $(printf '%.7s' "$hit")"
+            state=due reason="relevant change on $base since $(short "$rc"): $(printf '%.7s' "$hit")"
             break
           fi
         done
@@ -263,7 +313,7 @@ EOT
     fi
   fi
   [ "$state" = due ] && due="$due $s"
-  if [ "$bt" = - ]; then last=never; else last="$(when "$bt") $bo $(printf '%.7s' "$bc")"; fi
+  if [ "$bt" = - ]; then last=never; else last="$(when "$bt") $bo $(short "$bc")"; fi
   attempt=-
   [ "$lt" = - ] || [ "$lt" = "$bt" ] || attempt="$lo $(when "$lt")"
   lines="$lines$s$tab$state$tab$reason${tab}every $days d${tab}last completed: $last${tab}last attempt: $attempt${tab}held: $held$nl"

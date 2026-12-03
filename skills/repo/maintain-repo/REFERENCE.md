@@ -127,14 +127,14 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 | :--- | :------------------------------------------------------------------------------------------------------- | :----------- |
 | `0`  | **due** — at least one scheduled step; the last line names them (`due: update-deps write-docs`)          | recorded     |
 | `10` | **nothing to act on** — nothing due, no schedule configured, or the skill is switched off; it says which | —            |
-| `11` | **unknown** — no base, the base not in this clone, a corrupt log, no `jq`, a schedule it cannot read     | not recorded |
+| `11` | **unknown** — no base, the base not in this clone, a corrupt log, no `jq`, a schedule of another shape   | not recorded |
 | `2`  | a call it cannot serve — a bad verb, an unknown step or outcome                                          | the same     |
 
 **A caller starts an agent on `0` only, and reads only `10` as nothing to act on.** Every other exit, a crash included, is unknown — reported, never folded into either. `check`, `status` and `steps` write nothing: no log, no directory, no ref.
 
 ### The steps and what makes them due
 
-A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (`schedule.sh steps`), and the repo's tests hold the two together.
+A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (`schedule.sh steps`), and the repo's tests hold the two together.
 
 | Step                       | Relevant paths                                                                                                             |
 | :------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -150,7 +150,9 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 
 ### The run log
 
-**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. **A corrupt log is reported** — exit `11` with the line — never read as a missing one, and `record` appends nothing to it.
+**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about what it already saw. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id.
+
+**A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is not an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. Only an absent or empty section or schedule is no schedule.
 
 **It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
 
