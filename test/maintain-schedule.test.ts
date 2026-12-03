@@ -467,20 +467,63 @@ describe('calls it cannot serve', () => {
     ['a step entry without days', { schedule: { 'update-deps': {} } }],
     ['days as a string', { schedule: { 'update-deps': { days: '7' } } }],
     ['days that are not whole', { schedule: { 'update-deps': { days: 1.5 } } }],
-    ['days below one', { schedule: { 'update-deps': { days: -3 } } }]
+    ['days below one', { schedule: { 'update-deps': { days: -3 } } }],
+    // Keys the schema does not know are read before anything is converted to shell fields,
+    // so a typo is reported rather than dropped, ignored or trimmed into a valid name.
+    ['a misspelt schedule key', { schedules: { 'update-deps': { days: 7 } } }],
+    [
+      'a step entry with a key beside days',
+      { schedule: { 'write-docs': { days: 30, paths: ['guide'] } } }
+    ],
+    [
+      'a step name with a trailing space',
+      { schedule: { 'update-deps ': { days: 7 } } }
+    ]
   ];
   for (const [what, maintainRepo] of invalid)
-    it(`${what} is a schedule it cannot read → unknown, for check and record`, () => {
+    it(`${what} is a schedule it cannot read → unknown, for check, status and record`, () => {
       const dir = repo({ pr: { base: 'dev' }, maintainRepo });
       const done = run(dir, ['check']);
       assert.equal(done.status, UNKNOWN, done.out + done.err);
       assert.match(done.verdict, /^unknown: /);
+      const status = run(dir, ['status']);
+      assert.equal(status.status, UNKNOWN, status.out + status.err);
+      assert.match(status.verdict, /^unknown: /);
       assert.equal(
         run(dir, ['record', 'update-deps', 'changed']).status,
         UNKNOWN
       );
       assert.equal(existsSync(logPath(dir)), false);
     });
+
+  it('an unreadable schedule leaves an existing run log as it was', () => {
+    const dir = repo({
+      pr: { base: 'dev' },
+      maintainRepo: {
+        schedule: { 'write-docs': { days: 30, paths: ['guide'] } }
+      }
+    });
+    logged(dir, 'write-docs', 'unchanged', DAY);
+    const before = readFileSync(logPath(dir), 'utf8');
+    for (const args of [
+      ['check'],
+      ['status'],
+      ['record', 'write-docs', 'changed']
+    ])
+      assert.equal(run(dir, args).status, UNKNOWN, args.join(' '));
+    assert.equal(readFileSync(logPath(dir), 'utf8'), before);
+  });
+
+  it('a step name with a trailing space is named as it was written', () => {
+    const done = run(
+      repo({
+        pr: { base: 'dev' },
+        maintainRepo: { schedule: { 'update-deps ': { days: 7 } } }
+      }),
+      ['check']
+    );
+    assert.match(done.verdict, /"update-deps "/);
+  });
 
   for (const [what, maintainRepo] of [
     ['an empty maintainRepo', {}],

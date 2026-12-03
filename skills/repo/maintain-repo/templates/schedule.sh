@@ -131,18 +131,30 @@ fi
 # of another shape than the schema's prints one "!<what>" line instead: a schedule that cannot
 # be read is unknown, never read as an empty one. Only an absent section or schedule, an
 # empty one, or `schedule: false` — the recorded decline of the feature — is no schedule.
-schedule=$(printf '%s' "$resolved" | jq -r '
-  if has("maintainRepo") | not then empty
+# Every key is held against the schema here, on the JSON itself and before anything becomes
+# a shell field: a key the schema does not know — a misspelt section key, a second key beside
+# days, a step name with a stray space — is reported as written, never dropped, ignored or
+# trimmed into a name the catalogue knows.
+schedule=$(printf '%s' "$resolved" | jq -r --arg steps "$STEPS" '
+  ($steps | split(" ")) as $known
+  | if has("maintainRepo") | not then empty
   else .maintainRepo as $m
   | if $m == false then empty
     elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
+    elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
+    then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
     elif ($m | has("schedule") | not) or $m.schedule == false then empty
     elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
     else $m.schedule | to_entries[]
-      | if (.value | type) != "object" then "!maintainRepo.schedule.\(.key) is not an object"
+      | .key as $k
+      | if ($known | index([$k])) == null
+        then "!the schedule names a step the catalogue does not know: \($k | tojson)"
+        elif (.value | type) != "object" then "!maintainRepo.schedule.\($k) is not an object"
+        elif (.value | keys_unsorted | map(select(. != "days")) | length) > 0
+        then "!maintainRepo.schedule.\($k) holds a key the schema does not know: \(.value | keys_unsorted | map(select(. != "days"))[0] | tojson)"
         elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
-        then "!\(.key) has no interval of whole days (maintainRepo.schedule.\(.key).days)"
-        else "\(.key) \(.value.days)" end
+        then "!\($k) has no interval of whole days (maintainRepo.schedule.\($k).days)"
+        else "\($k) \(.value.days)" end
     end
   end') || unknown "the schedule could not be read"
 case $nl$schedule in *"$nl!"*)
