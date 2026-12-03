@@ -10,6 +10,7 @@ Mechanics for [`work-review`](SKILL.md) (the unit) and `work-review-queue` (the 
 | :----------------------------------- | :--------------------------------------------------------------------------------------------------------- |
 | on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                          |
 | about to accept a draft PR           | [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)                                   |
+| under `worktree`, `verifyTiers` set  | [Sizing the gate to the change](#sizing-the-gate-to-the-change)                                            |
 | under `branch:<name>`                | [Review-after-land](#review-after-land-branchname)                                                         |
 | with `work.labels.reviewing` set     | [The `reviewing` lease](#the-reviewing-lease)                                                              |
 | reading issue text, comments or a PR | [Author authority](#author-authority), [A `Decided` block after the push](#a-decided-block-after-the-push) |
@@ -28,21 +29,22 @@ The two loops meet at two hand-off labels: `reviewRequested` (implement → revi
 
 Reads the shared `work.*` section (schema: **Config** in `work-implement`'s REFERENCE). Review-specific keys:
 
-| Key                            | Effect                                                                                                                                                                                                                                                                                                                                                  |
-| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `work.review.maxRounds`        | Max AI-review rounds before escalating to `needs human` instead of `changes-requested`. Default: **3**.                                                                                                                                                                                                                                                 |
-| `work.review.blockOn`          | Finding kinds that send the work back **in addition to** the three that always do — `hardening`, `style`, or both. The floor (a red gate, an unmet approved requirement, a severe reachable defect) cannot be removed. Decides only whether a finding blocks, never escalation ([what blocks](#what-blocks)). Default: **`[]`**.                        |
-| `work.review.timeout`          | Seconds bounding the wait for CI after the reviewer marks a draft pull request ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)). Still running when it elapses → `needs human`. Sized per repo because CI duration is: left at the default on a pipeline that outlasts it, every issue escalates. Default: **600**.     |
-| `work.feedback`                | Where the verdict's comment is written — `pr` (the pull request's thread) or `issue`. **No fixed default**: it follows `work.branch`, so a PR-opening loop writes to the PR and a shared-branch loop to the issue. Full rule: **Feedback destination** in `work-implement`'s REFERENCE.                                                                 |
-| `work.labels.reviewRequested`  | The "awaiting AI review" label — the review queue's **input**. Default `ai: review requested`; a repo that labels differently pins its own string under this key.                                                                                                                                                                                       |
-| `work.labels.reviewing`        | The review loop's **lease** label — claimed `reviewRequested → reviewing` before reviewing, the tracker-global counterpart of `working` — **except on [`local`](#the-reviewing-lease), where it is not tracker-global and is best left off**. **Opt-in: defaults to off**; when off, the review loop uses its lock alone (today's behaviour, no lease). |
-| `work.labels.changesRequested` | The "review requested changes" label — hands back to the implement loop.                                                                                                                                                                                                                                                                                |
-| `work.labels.needsHuman`       | The "escalated to a human" label.                                                                                                                                                                                                                                                                                                                       |
-| `work.labels.done`             | Terminal "accepted" — the AI is finished with this issue, **not** "shipped". On Linear its state is `work.linear.states.accepted`; `states.done` is the shipped state, and the reviewer never writes it ([why](#accepted-is-not-shipped)).                                                                                                              |
-| `work.loop.mode`               | How a **backpressure** wait is paced — `fixed`, `adaptive`, or `auto`, which blocks on the implement lock's heartbeat and degrades to `adaptive`. Default: **`auto`**. Full rule: **Queue state** in `work-implement`'s REFERENCE.                                                                                                                      |
-| `work.loop.wait`               | Seconds a repeating driver waits before re-checking a review drain that ended in **backpressure** (nothing to review, but the implement loop can still produce input); the **floor** under `adaptive`. Default: **120**.                                                                                                                                |
-| `work.loop.maxWait`            | Ceiling on a **single** wait — the backoff's cap, and the cap on one blocking wait — not a budget for the run's total waiting. Default: **600**.                                                                                                                                                                                                        |
-| `verify` _(root)_              | The repo's own check command, run here against the **pushed head** — the review establishes green rather than inheriting the implementer's. Reading and detection: [Running the repo's checks](#running-the-repos-checks).                                                                                                                              |
+| Key                            | Effect                                                                                                                                                                                                                                                                                                                                                                             |
+| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work.review.maxRounds`        | Max AI-review rounds before escalating to `needs human` instead of `changes-requested`. Default: **3**.                                                                                                                                                                                                                                                                            |
+| `work.review.blockOn`          | Finding kinds that send the work back **in addition to** the three that always do — `hardening`, `style`, or both. The floor (a red gate, an unmet approved requirement, a severe reachable defect) cannot be removed. Decides only whether a finding blocks, never escalation ([what blocks](#what-blocks)). Default: **`[]`**.                                                   |
+| `work.review.timeout`          | Seconds bounding the wait for CI after the reviewer marks a draft pull request ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)). Still running when it elapses → `needs human`. Sized per repo because CI duration is: left at the default on a pipeline that outlasts it, every issue escalates. Default: **600**.                                |
+| `work.feedback`                | Where the verdict's comment is written — `pr` (the pull request's thread) or `issue`. **No fixed default**: it follows `work.branch`, so a PR-opening loop writes to the PR and a shared-branch loop to the issue. Full rule: **Feedback destination** in `work-implement`'s REFERENCE.                                                                                            |
+| `work.labels.reviewRequested`  | The "awaiting AI review" label — the review queue's **input**. Default `ai: review requested`; a repo that labels differently pins its own string under this key.                                                                                                                                                                                                                  |
+| `work.labels.reviewing`        | The review loop's **lease** label — claimed `reviewRequested → reviewing` before reviewing, the tracker-global counterpart of `working` — **except on [`local`](#the-reviewing-lease), where it is not tracker-global and is best left off**. **Opt-in: defaults to off**; when off, the review loop uses its lock alone (today's behaviour, no lease).                            |
+| `work.labels.changesRequested` | The "review requested changes" label — hands back to the implement loop.                                                                                                                                                                                                                                                                                                           |
+| `work.labels.needsHuman`       | The "escalated to a human" label.                                                                                                                                                                                                                                                                                                                                                  |
+| `work.labels.done`             | Terminal "accepted" — the AI is finished with this issue, **not** "shipped". On Linear its state is `work.linear.states.accepted`; `states.done` is the shipped state, and the reviewer never writes it ([why](#accepted-is-not-shipped)).                                                                                                                                         |
+| `work.loop.mode`               | How a **backpressure** wait is paced — `fixed`, `adaptive`, or `auto`, which blocks on the implement lock's heartbeat and degrades to `adaptive`. Default: **`auto`**. Full rule: **Queue state** in `work-implement`'s REFERENCE.                                                                                                                                                 |
+| `work.loop.wait`               | Seconds a repeating driver waits before re-checking a review drain that ended in **backpressure** (nothing to review, but the implement loop can still produce input); the **floor** under `adaptive`. Default: **120**.                                                                                                                                                           |
+| `work.loop.maxWait`            | Ceiling on a **single** wait — the backoff's cap, and the cap on one blocking wait — not a budget for the run's total waiting. Default: **600**.                                                                                                                                                                                                                                   |
+| `verify` _(root)_              | The repo's own check command, run here against the **pushed head** — the review establishes green rather than inheriting the implementer's. Reading and detection: [Running the repo's checks](#running-the-repos-checks).                                                                                                                                                         |
+| `verifyTiers` _(root)_         | Narrower gates the repo declares beside `verify`, narrowest first, each `{name, paths, verify}`. Under `worktree` the review runs the first tier covering every changed path instead of the full gate; under `branch:<name>`, with none declared, or in any doubt, the full gate. Rule and recipe: [Sizing the gate to the change](#sizing-the-gate-to-the-change). Default: none. |
 
 Every key, type and default lives once in the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
 
@@ -773,7 +775,8 @@ git fetch origin "$source_ref" \
 # $assessed_head with every filter driver and hook of this checkout switched off — which is
 # the command behind "target hooks and filters are disabled" — and runs the install and the
 # gate in it without network, credentials or a way to write anywhere but its scratch.
-# $skill is this skill's directory; $install and $verify are the resolved commands.
+# $skill is this skill's directory; $install and $verify are the resolved commands — $verify the
+# full gate, or the tier's command where Sizing the gate to the change chose one.
 tool=$(dirname "$(dirname "$(command -v node)")")
 sh "$skill/templates/verify-run.sh" --commit "$assessed_head" \
   --tool "$tool" --expect "node=$(node --version)" \
@@ -792,6 +795,75 @@ The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or th
 **On a shared branch, red is not automatically _this_ issue's fault.** `branch:dev` means the head carries every issue that landed before this one, so the gate judges the combined tree. That is the right thing to run — a branch that does not pass is a fact worth having — but attributing it is a separate step: check whether the failure touches this issue's own commit range before writing `changes-requested` against it. It does not → the finding is real and belongs on the branch, so escalate to `needs human` rather than bouncing an issue whose diff is fine.
 
 **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, and `unknown` is never a pass. Report what could not be run, in those words.
+
+## Sizing the gate to the change
+
+**The full gate is the default; a narrower one is the repo's to declare, never the review's to infer.** A one-paragraph edit in one skill's prose and a change to a shared script both get the root `verify` unless the repo said otherwise. Where it did, `verifyTiers` — at the root, beside `verify` — is an **ordered list of tiers, narrowest first**, each a `name`, the `paths` it covers (globs matched the way git matches a `:(glob)` pathspec: `*` stays inside one directory, `**` crosses them) and the `verify` command it runs in place of the full gate:
+
+```json
+{
+  "verify": "pnpm verify",
+  "verifyTiers": [
+    { "name": "prose", "paths": ["docs/**/*.md"], "verify": "pnpm check" },
+    {
+      "name": "skills",
+      "paths": ["skills/**", "scripts/*-block.md"],
+      "verify": "pnpm check && pnpm skills:check"
+    }
+  ]
+}
+```
+
+**The review matches paths and nothing else.** No estimate of risk, no diff size, no file kind, no guess at what depends on what: a tier that should also check what its files feed — generated artifacts, mirrored blocks, a CI-gate guard — says so in its own `paths` and `verify`, because the repo knows its dependency graph and the review does not.
+
+**Only under `worktree`, and only for a bound pull/merge request.** There CI runs the full gate once the review [marks the PR ready](#marking-ready-then-waiting-for-ci), so the review's own run can be sized to the change without the full gate going unrun. Under **`branch:<name>`** the review's run is the only gate the shared branch ever gets before it is promoted, so it **always runs the full gate**, whatever tiers are declared. `work-implement` never narrows either: its run is the only check before the commit lands.
+
+**Which gate, in this order — the first that applies decides:**
+
+| The review finds …                                                                    | Gate                 |
+| :------------------------------------------------------------------------------------ | :------------------- |
+| `branch:<name>`, or no bound pull/merge request                                       | the full gate        |
+| no `verifyTiers` (absent or `null`)                                                   | the full gate        |
+| a diff it cannot read, or one that changes no path                                    | the full gate        |
+| a changed path that is the config file itself (`.tituskirch-skills.json`)             | the full gate        |
+| a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
+| changed paths no single tier covers                                                   | the full gate        |
+
+**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename and deletions included, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
+
+```sh
+# Trusted orchestration only. $resolved comes from the resolver; $branch_mode is work.branch;
+# $assessed_head is the full SHA step 5 recorded; $base_rev the bound PR's base branch, fetched
+# (origin/<baseRefName>). Prints the chosen tier as one JSON line, or nothing for the full gate.
+# Every failure falls through to "nothing": a gate the review could not size is the full gate.
+size_gate() {
+  [ "$branch_mode" = worktree ] && [ -n "$base_rev" ] || return 0
+  printf '%s' "$resolved" | jq -e '(.verifyTiers // []) | length > 0' >/dev/null 2>&1 || return 0
+  base=$(git merge-base "$base_rev" "$assessed_head") || return 0
+  total=$(git diff --no-renames --name-only -z "$base" "$assessed_head" | tr -cd '\000' | wc -c)
+  [ "$total" -gt 0 ] || return 0
+  git diff --no-renames --name-only -z "$base" "$assessed_head" -- ':(top,literal).tituskirch-skills.json' |
+    grep -q . && return 0
+  n=$(printf '%s' "$resolved" | jq '.verifyTiers | length') || return 0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    tier=$(printf '%s' "$resolved" | jq -c --argjson i "$i" '.verifyTiers[$i]') || return 0
+    # git matches the patterns itself: each one a :(glob) pathspec, passed as its own argument.
+    covered=$(printf '%s' "$tier" | jq -j '.paths[] | ":(top,glob)" + . + "\u0000"' |
+      xargs -0 git diff --no-renames --name-only -z "$base" "$assessed_head" -- |
+      tr -cd '\000' | wc -c)
+    [ "$covered" -eq "$total" ] && { printf '%s\n' "$tier"; return 0; }
+    i=$((i + 1))
+  done
+}
+tier=$(size_gate)
+```
+
+**A tier changes the command and nothing else.** It runs in the same runner, on the same snapshot of `$assessed_head`, after the same install from the head's own lockfile ([verifying the pushed head](#verifying-the-pushed-head)); green, red and unavailable mean exactly what they mean for the full gate, and red from a tier is a red gate.
+
+**A narrowed accept still needs the full gate somewhere.** The narrowing rests on CI running the full gate once the PR is ready, so where [the wait](#marking-ready-then-waiting-for-ci) reads **none** — nothing triggered for this head — a `done` cannot stand on the tier's run: run the **full gate now**, against the same head in the same runner, and let its result decide as step 5's would have. Every other reading already carries CI's own result.
+
+**Every verdict comment names the gate it rests on** — the full gate or the tier by name, and why: the tier that covered every changed path, or which row of the table above sent the review to the full gate (naming a path no tier covers, where that was the reason). A human reading a `done` has to be able to see what it rests on, and a narrowed gate that the comment does not name reads exactly like a full one.
 
 ## Marking ready, then waiting for CI
 
@@ -904,14 +976,14 @@ printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" '
 
 **Six readings, and the ones that look alike are not.**
 
-| Reading                     | What it means                                                                                                                                                  | Verdict                                                                                                                   |
-| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| **green**                   | the repo's own pipeline agrees with the review                                                                                                                 | `done`                                                                                                                    |
-| **red**                     | a real finding, and the freshest one there is                                                                                                                  | `changes-requested`, the failing job and its log link as the feedback — or `needs human` at `maxRounds`, as any red would |
-| **pending at the deadline** | the pipeline is slower than `work.review.timeout`                                                                                                              | `needs human` — never `done`, and never back into draft                                                                   |
-| **missing at the deadline** | a workflow that should have fired for this head never reported                                                                                                 | `needs human`, naming the workflow — the usual cause is a trigger without `ready_for_review`                              |
-| **unreadable**              | the checks or the timeline could not be read                                                                                                                   | `needs human`, saying which read failed — never `none`, never `green`                                                     |
-| **none**                    | nothing was expected and nothing reported — the head's base runs no workflow that matches this head, the existing [`unknown`](#verifying-the-pushed-head) case | `done` stands on step 5's own `verify` run, which already established the gate                                            |
+| Reading                     | What it means                                                                                                                                                  | Verdict                                                                                                                                                                                            |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **green**                   | the repo's own pipeline agrees with the review                                                                                                                 | `done`                                                                                                                                                                                             |
+| **red**                     | a real finding, and the freshest one there is                                                                                                                  | `changes-requested`, the failing job and its log link as the feedback — or `needs human` at `maxRounds`, as any red would                                                                          |
+| **pending at the deadline** | the pipeline is slower than `work.review.timeout`                                                                                                              | `needs human` — never `done`, and never back into draft                                                                                                                                            |
+| **missing at the deadline** | a workflow that should have fired for this head never reported                                                                                                 | `needs human`, naming the workflow — the usual cause is a trigger without `ready_for_review`                                                                                                       |
+| **unreadable**              | the checks or the timeline could not be read                                                                                                                   | `needs human`, saying which read failed — never `none`, never `green`                                                                                                                              |
+| **none**                    | nothing was expected and nothing reported — the head's base runs no workflow that matches this head, the existing [`unknown`](#verifying-the-pushed-head) case | `done` stands on step 5's own `verify` run, which already established the gate — where that run was a narrowed tier, the full gate runs now and decides ([sizing](#sizing-the-gate-to-the-change)) |
 
 **"None yet" is not "none at all", and only the workflows say which — which is why they are read first.** `$expected` is decided **before** the poll, from the workflow files: which workflows the base runs, and whether their `paths` and `types` match this head. A workflow on that list with no counted row is `missing`, so the poll keeps going to the deadline however green the rest of the list looks. An empty list of expectations and an empty list of rows is `none` — there was never anything to wait for, so skip the wait entirely rather than burning the timeout on it. Treating a still-empty list as green is the one reading that is always wrong: it is `unknown`, and `unknown` is never a pass — the accept rests on the `verify` this review ran itself, not on CI's silence.
 

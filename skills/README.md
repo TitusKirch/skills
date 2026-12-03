@@ -106,7 +106,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-gitignore`](repo/write-gitignore/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`work-implement`](work/work-implement/REFERENCE.md#config) — `language`, `verify`, `work.*`, `pr.base`
 - [`work-implement-queue`](work/work-implement/REFERENCE.md#config) — shares `work-implement`'s `work.*` config
-- [`work-review`](work/work-review/REFERENCE.md#config) — `language`, `verify`, `work.*`, `work.review.*`
+- [`work-review`](work/work-review/REFERENCE.md#config) — `language`, `verify`, `verifyTiers`, `work.*`, `work.review.*`
 - [`work-review-queue`](work/work-review/REFERENCE.md#config) — shares `work-review`'s config
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
 

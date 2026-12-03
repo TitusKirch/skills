@@ -29,7 +29,11 @@
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+    },
+    "verifyTiers": {
+      "$ref": "#/$defs/verifyTiers",
+      "description": "Narrower gates beside the root verify key, which work-review may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by work-review, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and work-implement always runs it before it pushes. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
@@ -234,6 +238,38 @@
           "const": false
         }
       ]
+    },
+    "verifyTiers": {
+      "type": ["array", "null"],
+      "minItems": 1,
+      "description": "An ordered list of narrower gates, narrowest first. The review takes the changed paths of the pull request under review and walks the list in order: the first tier whose patterns cover every changed path is the one it runs. No tier covers them all, a change to the config file itself, no tiers declared, or any doubt → the full gate (the root verify key). A tier that should run the checks of what depends on its files too (generated artifacts, mirrored blocks, a CI-gate guard) says so in its own patterns and command: the review matches paths and nothing else. null or absent → no tiers.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "paths", "verify"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the tier is called — the name the review's comment gives when it says which tier it ran. Keep names unique within the list."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Repo-relative glob patterns, matched the way git matches a :(glob) pathspec — * stays inside one directory, ** crosses them. A changed path is covered when any pattern matches it."
+          },
+          "verify": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The check command this tier runs, in place of the root verify key, inside the same runner and after the same install from the head's lockfile. Write the check command only."
+          }
+        }
+      }
     },
     "trustedBots": {
       "type": "array",
@@ -959,7 +995,11 @@
         "verify": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+        },
+        "verifyTiers": {
+          "$ref": "#/$defs/verifyTiers",
+          "description": "Narrower gates for the review, overlaid for this execution context — null clears them, so the review runs the full gate every time. Same shape and meaning as the root key; the array replaces the base one wholesale."
         },
         "trustedBots": {
           "$ref": "#/$defs/trustedBots",

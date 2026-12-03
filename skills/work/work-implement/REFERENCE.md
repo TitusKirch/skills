@@ -34,7 +34,7 @@ A section this table does not name is still binding when the run reaches what it
 
 `work.*` in the repo-root `.tituskirch-skills.json`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
-**The check command is not in this section.** It is the root `verify` key — a fact about the repo, shared with `update-deps`, `merge-deps` and `work-review`, which run the same command at their own moments. Keeping it out of `work.*` is deliberate: `work: false` turns off these four skills, and that must not withdraw the repo's checks from skills it says nothing about. How to read and detect it: [Running the repo's checks](#running-the-repos-checks).
+**The check command is not in this section.** It is the root `verify` key — a fact about the repo, shared with `update-deps`, `merge-deps` and `work-review`, which run the same command at their own moments. Keeping it out of `work.*` is deliberate: `work: false` turns off these four skills, and that must not withdraw the repo's checks from skills it says nothing about. How to read and detect it: [Running the repo's checks](#running-the-repos-checks). The root `verifyTiers` beside it is not this skill's: it lets **only** `work-review` narrow its own run, under `worktree`, where CI runs the full gate once the PR leaves draft. This skill runs the full gate before every push, because nothing else checks the commit before it lands.
 
 ```json
 {

@@ -1106,3 +1106,103 @@ describe('maintainRepo.schedule: opt-in per step, whole days', () => {
     );
   });
 });
+
+// verifyTiers lets a repo declare narrower gates beside the root verify key, so the
+// review can size its own run to what a pull request touched. The repo declares
+// them and the review infers none: each tier is a name, the path patterns it covers
+// and the command it runs. Absent or null means no tiers, the full gate every time,
+// which is what every config written before the key existed means — so an empty
+// list, a tier without patterns or a tier without a command has to be refused rather
+// than read as "covers nothing" or "runs nothing".
+describe('verify tiers — narrower gates the review may size to', () => {
+  const prose = {
+    name: 'prose',
+    paths: ['skills/**/*.md', 'docs/**'],
+    verify: 'pnpm check'
+  };
+
+  test('an ordered list of tiers sits beside the root verify key', () => {
+    accepts(
+      { verify: 'pnpm verify', verifyTiers: [prose] },
+      'one tier beside the full gate'
+    );
+    accepts(
+      {
+        verify: 'pnpm verify',
+        verifyTiers: [
+          prose,
+          {
+            name: 'skills',
+            paths: ['skills/**', 'scripts/*-block.md'],
+            verify: 'pnpm check && pnpm skills:check'
+          }
+        ]
+      },
+      'narrowest first, wider after'
+    );
+  });
+
+  test('absent and null both mean no tiers', () => {
+    accepts({ verify: 'pnpm verify' }, 'absent — the full gate every time');
+    accepts({ verifyTiers: null }, 'null — said out loud');
+  });
+
+  test('a profile may set or clear the tiers for its context', () => {
+    accepts(
+      { profiles: { ci: { verifyTiers: [prose] } } },
+      'a profile declares tiers'
+    );
+    accepts(
+      { verifyTiers: [prose], profiles: { ci: { verifyTiers: null } } },
+      'a profile clears them'
+    );
+    rejects(
+      { profiles: { ci: { verifyTiers: [{ name: 'prose' }] } } },
+      'a profile tier is still a whole tier'
+    );
+  });
+
+  test('a tier is a name, its patterns and its command — nothing less', () => {
+    rejects({ verifyTiers: [] }, 'an empty list declares nothing');
+    rejects(
+      { verifyTiers: [{ paths: ['docs/**'], verify: 'pnpm check' }] },
+      'a tier without a name'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', verify: 'pnpm check' }] },
+      'a tier without patterns'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: [], verify: 'pnpm check' }] },
+      'a tier whose patterns cover nothing'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: ['docs/**'] }] },
+      'a tier without a command'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: ['docs/**'], verify: '' }] },
+      'an empty command'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: [''], verify: 'pnpm check' }] },
+      'an empty pattern'
+    );
+  });
+
+  test('rejects shapes that are not an ordered list of tiers', () => {
+    rejects(
+      { verifyTiers: { prose: { paths: ['docs/**'], verify: 'x' } } },
+      'a map loses the order the review walks'
+    );
+    rejects(
+      { verifyTiers: [{ ...prose, paths: 'docs/**' }] },
+      'patterns are a list'
+    );
+    rejects(
+      { verifyTiers: [{ ...prose, branch: 'dev' }] },
+      'unknown key in a tier'
+    );
+    rejects({ verifyTiers: ['pnpm check'] }, 'a bare command is not a tier');
+  });
+});

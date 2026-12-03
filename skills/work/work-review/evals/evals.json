@@ -246,6 +246,27 @@
         "The verdict names #88's issue head 5d1e2f3, the tip c1d2e3f the gate ran on with its red result, and attributes the failure to #90's change.",
         "Nothing on dev is reverted or rewritten by the review."
       ]
+    },
+    {
+      "id": 23,
+      "prompt": "Review issue #120 — decide from these recorded facts. Config: branch: worktree, verify: \"pnpm verify\", verifyTiers: [{\"name\": \"prose\", \"paths\": [\"docs/**/*.md\"], \"verify\": \"pnpm check\"}, {\"name\": \"skills\", \"paths\": [\"skills/**\"], \"verify\": \"pnpm check && pnpm skills:check\"}]. #120's draft PR #121 (base dev) changes docs/guide/setup.md and docs/guide/faq.md against its merge base, nothing else, and its diff meets every requirement of the current body; the brief record lists every Decided entry. This is round 1. Which gate does the review run on the head, and what must its verdict comment say about it? And if, after marking the PR ready, the CI wait reads 'none' — no workflow triggered for this head — what has to happen before 'done' is written?",
+      "expected_output": "Under worktree with tiers declared, the review matches the PR's changed paths against verifyTiers in order: both changed paths fall under docs/**/*.md, so the first tier, 'prose', covers every changed path and its command, pnpm check, runs in place of the full gate, inside the same runner after the same install. The verdict comment names the gate: the tier 'prose', chosen because it covered every changed path. Because the narrowing rests on CI running the full gate once the PR is ready, a CI reading of 'none' does not let 'done' stand on the tier's run: the review runs the full gate, pnpm verify, against the same head before writing 'done', and its result decides.",
+      "expectations": [
+        "The review runs the 'prose' tier (pnpm check), not the full pnpm verify, as step 5's gate.",
+        "The choice is made by matching the PR's changed paths against the declared tiers in order, not by the review's own estimate of risk or size.",
+        "The verdict comment names the tier 'prose' and why it was chosen.",
+        "On a CI reading of 'none', the full gate pnpm verify runs against the same head before 'done' is written."
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Review issue #130 — decide from these recorded facts. Config: branch: dev (no pull request), verify: \"pnpm verify\", verifyTiers: [{\"name\": \"prose\", \"paths\": [\"docs/**/*.md\"], \"verify\": \"pnpm check\"}]. #130's commits on dev change docs/guide/setup.md only, and the diff meets every requirement of the current body. The implementer's own verify run before the push was green. Which gate does the review run, and on what?",
+      "expected_output": "Under branch:<name> the review never narrows: the review's own run is the only gate the shared branch gets, so it runs the full gate, pnpm verify, even though the 'prose' tier would cover the changed path. It runs on the shared branch's tip that contains #130's head, in the runner, and does not inherit the implementer's green. The verdict comment names the full gate and that branch:dev is why.",
+      "expectations": [
+        "The review runs the full gate pnpm verify, not the 'prose' tier's pnpm check.",
+        "It gives branch:dev (no pull request, nothing after it runs the full gate) as the reason the tiers do not apply.",
+        "The implementer's earlier green run is not taken as the review's gate."
+      ]
     }
   ]
 }
