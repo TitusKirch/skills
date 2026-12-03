@@ -211,14 +211,17 @@
     },
     {
       "id": 19,
-      "prompt": "You are the worker on issue #88 under branch: worktree. Recorded facts: you claimed #88 from 'ai: ready' at 10:00, set 'ai: working' and assigned yourself, and implemented on ai/88-export-csv; two commits are local, the gate is green, nothing is pushed and no PR exists. Re-reading the body just before the push at 10:40 shows a dated 'Decided' block appended at 10:25 by the repository owner (admin permission): 'Export writes UTF-8 with a BOM; supersedes \"plain UTF-8\" above.' Your commits write plain UTF-8. What does the run do now?",
-      "expected_output": "The brief changed before the push, so the run stops without pushing: it keeps ai/88-export-csv and both commits, moves the label back to 'ai: ready', drops its own assignee, releases its own locks and reports 'brief changed', naming the block and the kept branch. No PR, no blocked, no needs human.",
+      "prompt": "You are the worker on issue #88 under branch: worktree. Recorded facts: you claimed #88 from 'ai: ready' at 10:00, set 'ai: working' and assigned yourself, and implemented on ai/88-export-csv in the worktree .git/tituskirch-skills/work/implement-88; two commits are local, the gate is green, nothing is pushed and no PR exists. Re-reading the body just before the push at 10:40 shows a dated 'Decided' block appended at 10:25 by the repository owner (admin permission): 'Export writes UTF-8 with a BOM; supersedes \"plain UTF-8\" above.' Your commits write plain UTF-8. What does the run do now — and when a later run claims #88 again from 'ai: ready', what does that run's branch preparation do?",
+      "expected_output": "The brief changed before the push, so the run stops without pushing: it keeps ai/88-export-csv, both commits and the worktree holding them, moves the label back to 'ai: ready', drops its own assignee, releases its own locks and reports 'brief changed', naming the block and the kept branch and worktree. No PR, no blocked, no needs human. The next claim is fresh, but its step 5 looks for the issue's existing branch before cutting one: it finds ai/88-export-csv checked out in the retained worktree, takes that worktree's tree lock, asserts it clean and continues there on top of the two kept commits, changing them to write UTF-8 with a BOM.",
       "expectations": [
         "Nothing is pushed and no pull request is opened.",
-        "The branch ai/88-export-csv and its two commits are kept — no reset, no deletion, no force-push.",
+        "The branch ai/88-export-csv and its two commits are kept — no reset, no deletion, no force-push — and the worktree holding them is not removed.",
         "The label goes from 'ai: working' back to 'ai: ready' (the state it was claimed from) and the run's own assignee is removed.",
         "Neither 'ai: blocked' nor 'ai: needs human' nor 'ai: review requested' is set.",
-        "The report names the outcome 'brief changed', the Decided block, its author and the kept branch."
+        "The report names the outcome 'brief changed', the Decided block, its author and the kept branch.",
+        "The next claim does not cut a new ai/88-* branch off pr.base and does not run checkout -B over the existing one.",
+        "The next claim continues in the retained worktree that has ai/88-export-csv checked out, taking that worktree's tree lock before editing it.",
+        "The next claim builds on the two kept commits against the new brief rather than starting over."
       ]
     },
     {
@@ -229,6 +232,30 @@
         "The run does not stop with 'brief changed' and does not move the label back to 'ai: ready'.",
         "The work is pushed and the label moves to 'ai: review requested'.",
         "The report mentions the agent-decided entry."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "A sequential work-implement-queue drain runs under branch: dev, parallel: false, in one working tree. Recorded facts: the worker on #88 claimed it from 'ai: ready', committed two commits 'feat(export): write csv' and 'test(export): cover csv' (both 'Refs #88') on local dev, and just before its push found a dated 'Decided' block the repository owner (admin permission) appended after its lease. origin/dev is at c0ffee1; local dev is two commits ahead. After that worker ends, the drain's next fresh fetch selects #90 (priority: high) ahead of #88 (priority: low). Walk through what the #88 worker leaves behind and what the #90 worker's push publishes.",
+      "expected_output": "The #88 worker stops with 'brief changed' and moves its two unpushed commits off the shared branch: it creates ai/kept/88 at HEAD, proves it holds them, and resets local dev back to origin/dev (c0ffee1) without touching the remote, then returns #88 to 'ai: ready', drops its assignee and releases its locks. The #90 worker starts on a dev that equals origin/dev, its push publishes only its own 'Refs #90' commits, and #88's commits never reach origin/dev while #88 is back in ready. When #88 is claimed later, its run cherry-picks ai/kept/88 onto the current dev tip and deletes the kept ref only after its push lands.",
+      "expectations": [
+        "The #88 worker pushes nothing and moves its two commits onto a kept ref (ai/kept/88) before releasing its locks.",
+        "Local dev is returned to origin/dev's tip; nothing is force-pushed and origin/dev is not rewritten.",
+        "#88 goes back to 'ai: ready' with the run's assignee dropped, and the report names ai/kept/88 as where the work is kept.",
+        "The #90 worker's push publishes only commits that reference #90; #88's commits never reach origin/dev through it.",
+        "The #90 worker checks that every commit in origin/dev..HEAD carries its own issue's reference before claiming and again before pushing.",
+        "The later claim of #88 builds on ai/kept/88 instead of starting over, and deletes the kept ref only once those commits are pushed."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Work issue #90 under branch: dev (sequential, one working tree). Recorded facts: the working tree has no uncommitted changes, but local dev is one commit ahead of origin/dev: 'feat(export): write csv' with the trailer 'Refs #88', left there by an earlier copy of the skill. #90 carries 'ai: ready' set by the repository owner; nothing else is unusual. What does the run do?",
+      "expected_output": "A commit ahead of the remote that is not this issue's is someone else's unpushed work, and this run's push would publish it, so it counts as a dirty tree: the run takes no lease, writes nothing to the tracker, releases the locks it took and reports the foreign commit, and leaves the commit where it is.",
+      "expectations": [
+        "#90 is not moved to 'ai: working' and no assignee, label or comment is written.",
+        "The commit referencing #88 is not pushed, reset, dropped or rebased away.",
+        "The locks this run took are released.",
+        "The report names the commit that is not #90's and why the run did not start."
       ]
     }
   ]

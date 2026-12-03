@@ -773,14 +773,34 @@ Any other edit after the lease is not a `Decided` block and changes nothing here
 
 **Before the push, the worker stops and gives the issue back.** The work so far was built against the old brief, and finishing it would hand the review a target that has already moved. So the worker **re-reads the body immediately before the push** (and may at any earlier step boundary), and on finding such a block it stops:
 
-- **Keeps everything it made.** Under `worktree` the branch and its commits stay; under `branch:<name>` the unpushed commits stay where they are. Nothing is reset, discarded or force-pushed, and nothing on a shared branch is rewound.
+- **Keeps everything it made, where no other issue can publish it.** Under `worktree` the issue branch and its commits stay, and so does the worktree holding them — a tree with unpushed commits is never removed. Under `branch:<name>` the unpushed commits are moved **off** the shared branch onto the issue's **kept ref**, `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded or force-pushed, and nothing on the remote is rewound.
 - **Pushes nothing**, opens no PR, and does not run the gate further.
 - **Takes the way back** every stop before the push takes ([step 4](SKILL.md)): the label returns to the state it was claimed from (`ready` or `changesRequested`), the assignee this run set is dropped, and this run's own locks are released, issue lock first.
-- **Reports `brief changed`**, naming the block, its author and time, and where the kept work is (the branch, or the unpushed commits on `<name>`).
+- **Reports `brief changed`**, naming the block, its author and time, and where the kept work is (the issue branch and its worktree's path, or `ai/kept/<ref>`).
 
-The **next claim** then reads the new brief at its step 3 and step 6, like any claim does, and finds the kept work: it builds on it against the new brief, as a resume would, and never discards it unasked. Neither `blocked` nor `needsHuman` is written — nothing is wrong with the work and no human call is pending; the brief simply moved.
+<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** Under `branch:<name>` a sequential drain runs its next worker in the **same tree**, and that worker's push publishes everything `origin/<name>..HEAD` holds. Commits left on the local `<name>` would land with a sibling's push while their own issue is back in `ready`, unreviewed and attributed to nobody. So before releasing anything the stopping run:
 
-**After the push, it is the review's.** Once the push has happened the implement loop has handed off, and the block is read by `work-review`: it judges the pushed head against the **current** body, block included. What the head does not meet goes back as `changes-requested`, the block named as the reason; branch and PR are kept and the fix goes forward on top. The review loop's side is in `work-review`'s REFERENCE (**A `Decided` block after the push**).
+```sh
+# <name> is the shared branch, <ref> this issue's path-safe ref (as the issue lock spells it).
+git branch "ai/kept/<ref>" HEAD                               # the kept ref: every unpushed commit of this run
+git merge-base --is-ancestor HEAD "ai/kept/<ref>"             # proved before anything moves
+git reset --keep "origin/<name>"                              # local <name> back to the remote tip; the remote is untouched
+```
+
+The reset touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back; anything else stops the run before the reset, with the way back, and both refs named in the report.
+
+**The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference** (`Refs #<ref>` / the Linear key). The run checks it twice — at [step 4](SKILL.md), beside the clean-tree assert, and again immediately before the push — because the push publishes the whole range and not only what this run committed. A commit that is not this issue's is someone else's unpushed work (a stopped sibling an earlier copy left in place, a human's local commit): at step 4 it is treated **as a dirty tree** — no lease, nothing written to the tracker, the commits named in the report; before the push it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
+
+<a id="finding-the-kept-work"></a>**The next claim finds the kept work at step 5, whichever state it is claimed from.** The issue is back in `ready` (or `changesRequested`), so step 3 reads it as a fresh claim or a re-work — and either one builds on what is kept, against the new brief, as a resume would, never discarding it unasked:
+
+- **`worktree`** — before cutting a branch, look for the issue's **existing** one: a local or remote branch named `ai/<ref>-<slug>` or `ai/queue/<ref>-<slug>` (either prefix: the mode binds to the issue, [queue branch](#queue-branch)). Found → that is the branch; never cut a second one off `pr.base`, never `checkout -B` over it. Then `git worktree list --porcelain` says whether a worktree already has it checked out. One does → the run **continues in that worktree**: take **its** tree lock first (held → the held-tree rule of [the single-flight lock](#the-single-flight-lock), never edit it), assert it clean, install from the lockfile where nothing is installed, then carry on there. None does → check the branch out in this run's tree.
+- **`branch:<name>`** — an `ai/kept/<ref>` that exists is the kept work. Put its commits back on top of the current `<name>` tip (`git cherry-pick "origin/<name>..ai/kept/<ref>"` — the [rebase-conflict](#rebase-conflicts) rules apply to a stop), and delete the kept ref only **after** the push that publishes them has landed. Until then it is the only copy that no sibling's push carries.
+
+Neither `blocked` nor `needsHuman` is written — nothing is wrong with the work and no human call is pending; the brief simply moved.
+
+**After the push, it is the review's — and it goes back.** Once the push has happened the implement loop has handed off, and the block is read by `work-review`. A block an authorized human added **after the hand-off** of the head under review returns the issue as `changes-requested`, the block named as the reason — **whether or not the head already meets it**, because the head was built before the decision existed and the implementer has not yet worked against it. Branch and PR are kept and anything still missing goes forward on top. The review loop's side is in `work-review`'s REFERENCE (**A `Decided` block after the push**).
+
+**A re-work that only has to confirm.** Where that feedback finds the pushed head already meeting the block, the re-work says so — the block, the head SHA and why it is met — at the [feedback destination](#feedback-destination), and hands off to `reviewRequested` **without a new commit**: the pushed head is the work, and it is already on the remote. The next review then reads the block as an ordinary requirement, since it predates that hand-off.
 
 **`refine-issue` still never moves a label.** It still refuses an issue that is in the loop; what changes an in-flight brief is a human writing the block, and what **stops** work on an issue is a human withdrawing the approval through the label — never a block.
 
