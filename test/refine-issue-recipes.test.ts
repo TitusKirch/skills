@@ -14,10 +14,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -507,6 +510,64 @@ describe('local: taking the claim back after the append commits the state alone'
     assert.match(readFileSync(s.file, 'utf8'), /A maintainer’s line\.\n$/);
   });
 
+  it('a stopped release leaves a sibling file of the same name alone', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    appendFileSync(s.file, 'A maintainer’s line.\n');
+    writeFileSync(`${s.file}.unclaim`, 'A saved draft.\n');
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(readFileSync(`${s.file}.unclaim`, 'utf8'), 'A saved draft.\n');
+    assert.deepEqual(readdirSync(join(s.dir, '.agents/issues')).sort(), [
+      '0001-a.md',
+      '0001-a.md.unclaim'
+    ]);
+  });
+
+  it('a released claim leaves no file of its own beside the issue', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.stderr, '');
+    assert.deepEqual(readdirSync(join(s.dir, '.agents/issues')), ['0001-a.md']);
+  });
+
+  it('a staged mode change stops the release before anything is written', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    git(
+      s.dir,
+      'update-index',
+      '--cacheinfo',
+      `100755,${git(s.dir, 'rev-parse', 'HEAD:.agents/issues/0001-a.md')},.agents/issues/0001-a.md`
+    );
+    const staged = git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md');
+    const before = readFileSync(s.file, 'utf8');
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    assert.equal(
+      git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md'),
+      staged
+    );
+    assert.equal(readFileSync(s.file, 'utf8'), before);
+  });
+
+  it('the working copy keeps its permissions', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    chmodSync(s.file, 0o600);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.stderr, '');
+    assert.notEqual(result.stdout, '');
+    assert.equal(statSync(s.file).mode & 0o777, 0o600);
+  });
+
   it('a body with no final newline keeps it missing, so the commit changes the state alone', () => {
     const s = claimedStore({ body: '\nThe brief.' });
     appendFileSync(s.file, `\n${decided(s.day)}\n`);
@@ -599,6 +660,39 @@ describe('local: a stale claim is read against the revision the claim committed'
       `---\nnumber: 1\nstate: 'refining'\n---\n\nAnother brief.\n`
     );
     git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim that also added trailing blank lines is not a claim', () => {
+    const s = claimedStore();
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.\n`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n\n\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim that also added the missing final newline is not a claim', () => {
+    const s = claimedStore({ body: '\nThe brief.' });
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a decision entry without its text is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nDecided (autonomous refine-issue pass, ${s.day}, agent-decided):\n\n- \n`
+    );
     assert.equal(judge(s.dir).stdout, 'human');
   });
 
