@@ -14,7 +14,7 @@ Shared mechanics for [`work-implement`](SKILL.md) (the unit) and `work-implement
 | `work.queueBranch` on                           | [Queue branch](#queue-branch)                                                                                                                                                                  |
 | changing code                                   | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
 | reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
-| a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency)                                                         |
+| a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker)              |
 | a parallel drain                                | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
 | a bug fix or regression                         | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
 | a re-work, an open choice or a `blocked` re-run | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
@@ -35,6 +35,8 @@ A section this table does not name is still binding when the run reaches what it
 `work.*` in the repo-root `.tituskirch-skills.json`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
 **The check command is not in this section.** It is the root `verify` key — a fact about the repo, shared with `update-deps`, `merge-deps` and `work-review`, which run the same command at their own moments. Keeping it out of `work.*` is deliberate: `work: false` turns off these four skills, and that must not withdraw the repo's checks from skills it says nothing about. How to read and detect it: [Running the repo's checks](#running-the-repos-checks). The root `verifyTiers` beside it is not this skill's: it lets **only** `work-review` narrow its own run, under `worktree`, where CI runs the full gate once the PR leaves draft. This skill runs the full gate before every push, because nothing else checks the commit before it lands.
+
+**How the queues start a worker is not in this section either.** The root `launcher` and `agents` keys name the launcher and the worker each queue starts — read by the two queues only: [Launching a worker](#launching-a-worker).
 
 ```json
 {
@@ -729,7 +731,7 @@ Two things the shape does **not** license:
 
 ## Worker effort
 
-The two loops want different **reasoning effort**, and **no skill sets it** — it is the caller's, taken from the session each worker runs in. Implementing is agentic coding, where a weak pass is expensive: it costs a full review round, and past `work.review.maxRounds` the issue escalates to a human. Reviewing is judgement over a diff with little output, and holds up at a lower setting. So, as a **starting point rather than a measurement**:
+The two loops want different **reasoning effort**, and **no skill pins it** — it is the caller's: the session each worker runs in, or the worker the operator names under the root `agents` key ([launching a worker](#launching-a-worker)). Implementing is agentic coding, where a weak pass is expensive: it costs a full review round, and past `work.review.maxRounds` the issue escalates to a human. Reviewing is judgement over a diff with little output, and holds up at a lower setting. So, as a **starting point rather than a measurement**:
 
 | Loop                                       | Recommended effort |
 | :----------------------------------------- | :----------------- |
@@ -738,9 +740,89 @@ The two loops want different **reasoning effort**, and **no skill sets it** — 
 
 Which levels exist at all depends on the model, so read these as _implement above review_ rather than as two fixed names.
 
-**Nothing here enforces them, and the drains are already shaped so a caller can.** The implement and review loops take **separate locks** and are meant to run concurrently ([the single-flight lock](#the-single-flight-lock)) — which means separate sessions — so set the client-specific reasoning control before the drain starts, not per worker. Claude Code offers `/effort`, `--effort` and `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode exposes a provider-specific `--variant`. One session running both loops has one effort for both, and the implement figure is the one to keep.
+**Nothing here enforces them, and the drains are already shaped so a caller can.** The implement and review loops take **separate locks** and are meant to run concurrently ([the single-flight lock](#the-single-flight-lock)) — which means separate sessions — so set the client-specific reasoning control before the drain starts, or name each loop's worker under `agents`, which the queue passes on every start. Claude Code offers `/effort`, `--effort` and `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode exposes a provider-specific `--variant`. One session running both loops has one effort for both, and the implement figure is the one to keep.
 
-**Why this is prose and not frontmatter.** Claude Code's `effort` field is a permitted extension ([ADR-0007](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0007-permit-claude-code-frontmatter-extensions.md)) and would pin it — but a pin overrides the session **unconditionally**, so it would take the setting away from a human invoking `work-implement` directly, and the one override that outranks frontmatter (`CLAUDE_CODE_EFFORT_LEVEL`) is **session-global** and so cannot preserve the per-loop split a pin exists to create. Claude Code states both in one place — "the environment variable takes precedence over all other methods", and "frontmatter effort applies when that skill or subagent is active, overriding the session level but not the environment variable" ([Set the effort level](https://code.claude.com/docs/en/model-config#set-the-effort-level)) — so this is checkable against the client rather than asserted here. A pin on a **queue** skill would not reach the workers at all: it governs the drain's own run — resolve, reconcile, order, spawn, report — and whether a spawned agent inherits a skill's pin is documented nowhere. Claude Code's Agent tool does take a per-spawn `effort` beside `model` — checked on Claude Code 2.1.332; an earlier version of this text said it took none — and that client reserves it for an explicit request by the user or by an instruction. The queues pass none: a worker's effort stays the caller's ([ADR-0055](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it.md)). Other clients have their own worker controls; OpenCode's `task` is configured by its agent definition rather than this frontmatter. The **unit** skills are the only route that reaches a worker by documented behaviour, which is where a pin would have to go if this is ever reopened — with a measurement. Full reasoning: [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md), and where a pin would reach: [ADR-0046](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0046-pin-effort-on-the-unit-skills-never-the-queues.md).
+**Why this is prose and not frontmatter.** Claude Code's `effort` field is a permitted extension ([ADR-0007](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0007-permit-claude-code-frontmatter-extensions.md)) and would pin it — but a pin overrides the session **unconditionally**, so it would take the setting away from a human invoking `work-implement` directly, and the one override that outranks frontmatter (`CLAUDE_CODE_EFFORT_LEVEL`) is **session-global** and so cannot preserve the per-loop split a pin exists to create. Claude Code states both in one place — "the environment variable takes precedence over all other methods", and "frontmatter effort applies when that skill or subagent is active, overriding the session level but not the environment variable" ([Set the effort level](https://code.claude.com/docs/en/model-config#set-the-effort-level)) — so this is checkable against the client rather than asserted here. A pin on a **queue** skill would not reach the workers at all: it governs the drain's own run — resolve, reconcile, order, spawn, report — and whether a spawned agent inherits a skill's pin is documented nowhere. Claude Code's Agent tool does take a per-spawn `effort` beside `model` — checked on Claude Code 2.1.332; an earlier version of this text said it took none — and that client reserves it for an explicit request by the user or by an instruction. The queues pass one only where `agents` names it, the operator's choice written in the config ([ADR-0058](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config.md)); without an entry they pass none, and a worker's effort stays the caller's ([ADR-0055](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it.md)). Other clients have their own worker controls; OpenCode's `task` is configured by its agent definition rather than this frontmatter. The **unit** skills are the only route that reaches a worker by documented behaviour, which is where a pin would have to go if this is ever reopened — with a measurement. Full reasoning: [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md), and where a pin would reach: [ADR-0046](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0046-pin-effort-on-the-unit-skills-never-the-queues.md).
+
+## Launching a worker
+
+Two root keys say how a **drain** starts each fresh worker and what that worker runs. Only the queues read them: a direct `work-implement` or `work-review` run already is the worker, and starts nothing.
+
+```json
+{
+  "launcher": "builtin",
+  "agents": {
+    "work-implement": { "run": "claude:opus@high" },
+    "work-review": { "run": "codex:gpt-6.2-astra@high" }
+  },
+  "profiles": { "herdr": { "launcher": "hc" } }
+}
+```
+
+| Key                  | Effect                                                                                                                                                                           |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launcher`           | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
+| `agents.<skill>.run` | the worker the queue starts for `work-implement` (implement queue) or `work-review` (review queue), as `client:model@effort`                                                     |
+
+**A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a client's own short selector (`opus`) is allowed and does not go stale, and an OpenCode model carries its provider (`opencode:anthropic/claude-opus-5-5`). `@effort` is optional; without it the client's own default applies. The schema checks the shape and each client's levels, and a profile overlays an entry like any other object.
+
+**No entry, no change.** Under `builtin` a skill without an entry is spawned exactly as before, and its model and effort are the caller's session ([worker effort](#worker-effort)). With an entry the operator chose them, and the queue passes both. `hc` has nothing to start without an entry, so it needs one for the skill the queue starts.
+
+### The launch table
+
+The queue builds every start from this table and from nothing else: the config carries no command and no executable. Each row names the client version it was checked against; a client that changes its flags makes its row stale, and the row is re-checked rather than trusted.
+
+| `client`   | Start, as argv                                                   | Model                     | Effort                                                                                                           | Checked on          |
+| :--------- | :--------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
+| `claude`   | `claude --model <model> --effort <effort> <prompt>`              | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                              | Claude Code 2.1.337 |
+| `codex`    | `codex -m <model> -c model_reasoning_effort="<effort>" <prompt>` | `-m`, as written          | `-c model_reasoning_effort`: a level that model lists under `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
+| `opencode` | `opencode run -m <provider/model> --variant <effort> <prompt>`   | `-m`, as `provider/model` | `--variant`, provider-specific: the client accepts or rejects it at start, so it cannot be checked before        | OpenCode 1.18.30    |
+
+A flag whose value the worker string leaves out is left out with it. **No permission, sandbox, approval or bypass flag is ever added** — not `--dangerously-skip-permissions`, `--permission-mode`, `--sandbox`, `--ask-for-approval` or anything like them ([permissions](#what-a-worker-needs)). Nothing in the config names a client profile, so none is passed and each client starts under its own default.
+
+**`builtin` can start the host's client only, with what its spawn carries:**
+
+| Host        | Spawn      | Model                                                         | Effort                                            | Checked on          |
+| :---------- | :--------- | :------------------------------------------------------------ | :------------------------------------------------ | :------------------ |
+| Claude Code | Agent tool | `model`: `sonnet`, `opus`, `haiku` or `fable` — no other name | `effort`: `low`, `medium`, `high`, `xhigh`, `max` | Claude Code 2.1.337 |
+| OpenCode    | `task`     | none — the agent definition holds it                          | none                                              | OpenCode 1.18.30    |
+
+So under `builtin` an entry naming another client, a model or effort the host's spawn does not carry, or any entry in a host this table lacks cannot be honoured. A pair across clients needs an external launcher.
+
+**The prompt carries data, not commands.** It asks the client to run the skill by name on one issue, and hands over four fields as data: the **issue reference**, the **skill**, the **checkout** the worker runs in, and the drain's **run id** — plus that a queue started it, so the worker prints no undecided-feature lines of its own. The prompt is one argv element, never part of a shell string, so nothing in it becomes a flag.
+
+### Before any issue is claimed
+
+The queue checks the launch at step 1, after the config resolves and **before the drain lock**, so a launch that cannot work stops a run that has leased, labelled and reconciled nothing:
+
+1. `launcher` is `builtin` or `hc`.
+2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
+3. The entry for the skill this queue starts parses as a worker, and its client has a row above. Under `hc` with no entry, that is the failure.
+4. Under `hc`: the client's binary is on the `PATH`, and the effort is one the row allows — for `codex`, one that model lists.
+5. Under `builtin`: the entry, if any, is one the host's spawn can carry.
+
+Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: not another model, not the client's default effort, and never the `builtin` spawn in place of a launcher that is not available.
+
+### Under `hc`: run, wait, read
+
+`hc` is driven by its own documentation (`hc --help`, `hc run --help`), never by a copy kept here. The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or under `parallel: true` the worktree it made for that worker — named and labelled with the issue and the run id. It waits on the terminal with `hc wait` and reads the output with `hc read`. The launcher never places a worker anywhere else: not in another clone, and not on another machine through `hc`'s own remote machines, which a queue does not use. Work elsewhere runs only under [the coordinating clone's](#the-single-flight-lock) claim, never because a launcher could reach it.
+
+**The outcome is the worker's unit result, confirmed against the tracker.** The queue takes the last `Unit result` block from that terminal's output — the terminal it started for this run id, which is what binds the result to the run. It is **confirmed** only when its `issue` is the issue handed over, its `station` is the queue's, and a re-read of the tracker agrees: the issue stands in the state the `outcome` names, and a `reviewRequested` has its `head` on the remote — the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. The tracker is authoritative; the result only says what to check.
+
+**A missing, malformed or conflicting result is indeterminate**, and so is a worker `hc` reports as waiting for input, such as an approval prompt. Indeterminate is never read as a failure to retry: the queue runs its reconcile on that issue — the same rules as for a crashed worker — and never starts the issue again on a missing reply alone. Its terminal is left for the operator, who can attach to it through `hc`; a confirmed worker's terminal is ended.
+
+**Recovery stays with the reconcile.** A crashed worker is reclaimed by the next drain and worked by a fresh worker once its ownership is clear; `handoff` does not resume it, and re-attaching to a session is the operator's own facility.
+
+### What a worker needs
+
+**Permissions stay in each client's own configuration**, where its user already keeps them: Claude Code's settings — a committed `.claude/settings.json` allowlist where the repo wants one — Codex's profiles in its `config.toml`, OpenCode's agent definitions. The launch table never passes one. Grant each worker what its station needs, and no more:
+
+| Worker      | Needs                                                                                         |
+| :---------- | :-------------------------------------------------------------------------------------------- |
+| `implement` | network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab), the repo's gate |
+| `review`    | read access to the repo, the forge CLI, the repo's gate                                       |
+
+A worker that stops for an approval it was not granted waits for input; `hc` reports it so, and the queue treats it as indeterminate, as above.
 
 ## Catalog cache
 
