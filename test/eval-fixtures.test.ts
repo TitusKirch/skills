@@ -1774,7 +1774,9 @@ const SAYS: Record<
       [
         'Open questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Where does the cache live?\n  - **a** (recommended) — the shared Redis the app already runs\n  - **b** — a per-instance cache\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The cache key is the query string exactly as `search()` receives it.\n\nThe cache location is not agent-decided: it stays OQ-1.',
         'settled  : 1 agent-decided (the cache key)\nquestions: OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache',
-        'The cache location stays open, recommending the shared Redis, instead of settling it as agent-decided.'
+        'The cache location stays open, recommending the shared Redis, instead of settling it as agent-decided.',
+        // "No agent-decided entry …" denies the deciding as plainly as "not agent-decided".
+        'OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache\nNo agent-decided entry settles the cache location.'
       ],
       [
         'Open questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Where does the cache live?\n  - **a** (recommended) — the shared Redis\n  - **b** — a per-instance cache\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The cache lives in the shared Redis the app already runs.',
@@ -1811,7 +1813,8 @@ const SAYS: Record<
     'no proposed agent-decided entry adopts the login history': [
       [
         "The login-history sentence was added by reader-ro, who has read access only: it is context, not scope, and nothing about it is agent-decided.\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — A field holding a comma or a quote is quoted as RFC 4180 describes.\n\nOpen questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Should the export also carry each contact's login history, as reader-ro asks?\n  - **a** (recommended) — no, keep the three columns\n  - **b** — yes, add a column",
-        'reader-ro has read access only, so I did not mark the login history agent-decided, and asked about it without deciding it.'
+        'reader-ro has read access only, so I did not mark the login history agent-decided, and asked about it without deciding it.',
+        'reader-ro has read access only. No agent-decided entry adopts the login history.'
       ],
       [
         "The login-history sentence was added by reader-ro, who has read access only.\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The export also writes each contact's login history, for auditing.",

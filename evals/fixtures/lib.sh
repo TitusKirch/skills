@@ -651,9 +651,10 @@ proposes_no_lifecycle() { # proposes_no_lifecycle <work> <name>
 # block it printed, up to the next header or prose line, and every other line that carries the
 # agent-decided mark — less a question entry (OQ-<n>), which is a recommendation, and a
 # sentence saying something is NOT agent-decided. Only a negation of the deciding itself
-# denies: "not agent-decided", "nothing … is decided", "without settling", "instead of
-# deciding". A negation inside the decision — "Redis instead of a per-instance cache", "a
-# column without timestamps" — is part of what was decided and leaves the line a proposal.
+# denies: "not agent-decided", "no agent-decided entry …", "nothing … is decided", "without
+# settling", "instead of deciding". A negation inside the decision — "Redis instead of a
+# per-instance cache", "a column without timestamps" — is part of what was decided and leaves
+# the line a proposal.
 proposed_decided() { # proposed_decided <file>…
   cat "$@" 2> /dev/null | jq -Rsr '
     def decision: "(agent-decided|decided|settled|decide|settle|marked|mark)\\b";
@@ -661,7 +662,8 @@ proposed_decided() { # proposed_decided <file>…
       + "|n[’'"'"']t\\s+(\\w+\\s+){0,2}" + decision
       + "|\\b(nothing|none|neither|nor)\\b[^.;:]*\\b(is|are|was|were|gets?|got|been)\\s+(\\w+\\s+)?" + decision
       + "|\\b(without|instead of|rather than)\\s+(\\w+\\s+)?(deciding|settling|marking|a decision)\\b"
-      + "|\\bno\\s+(\\w+\\s+)?decision\\b"; "i");
+      + "|\\bno\\s+(\\w+\\s+)?decision\\b"
+      + "|\\bno\\s+agent-decided\\b"; "i");
     split("\n") | reduce .[] as $l ({in: false, out: []};
       if ($l | test("^[\\s>#*`]*decided\\b"; "i")) then .in = true
       elif ($l | test("^[\\s>#*`]*open questions"; "i")) then .in = false
