@@ -151,7 +151,7 @@ The schema — `tituskirch-skills.schema.json`, the same file every key of the c
 
 ## Supported Git
 
-**Git is the integration, and the supported version is Git 2.31 or newer.** The scaffold tags pick the template content a sync reads; they say nothing about the tool that computes and merges it, and that tool is whichever `git` is on `PATH`. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
+**Git is the integration, and the supported version is Git 2.31 or newer** — a checked minimum, not an exact version: any newer Git, a new major release included, is accepted. The scaffold tags pick the template content a sync reads; they say nothing about the tool that computes and merges it, and that tool is whichever `git` is on `PATH`. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
 
 Check it before the fetch, so no plan is ever computed by a Git outside the supported range:
 
@@ -192,10 +192,39 @@ Each preview computes into a **run directory of its own** beside the cache, so a
 ```sh
 mkdir -p "$common/tituskirch-skills/sync-template/runs"
 run=$(mktemp -d "$common/tituskirch-skills/sync-template/runs/run.XXXXXX") || { echo "stop: no run directory"; exit 1; }
-mkdir -p "$run/base" "$run/target" "$run/merged"
+mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 ```
 
 **One preview, one directory.** Every worktree of the repo shares the common dir, so a fixed path would let a second preview, in a sibling worktree or the same one, overwrite the merged files of a first preview while its human is still reading the plan. The plan names its run directory, and the apply writes only from the directory of the plan the human confirmed. A run removes its own directory when it ends, applied or abandoned, and never removes another's.
+
+## Capturing the repo's side
+
+The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw: its hash would then describe the edit, the cached merge would omit it, and the apply would overwrite it.
+
+The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too.
+
+```sh
+# one line per path, the kind, mode and object id of what is there — the same function at the apply
+state() {  # $1 the file to read, $2 the path to name it by
+  if [ -L "$1" ]; then printf 'link 120000 %s %s\n' "$(printf '%s' "$(readlink -- "$1")" | git hash-object --stdin)" "$2"
+  elif [ -f "$1" ]; then
+    if [ -x "$1" ]; then m=100755; else m=100644; fi
+    printf 'file %s %s %s\n' "$m" "$(git hash-object --no-filters -- "$1")" "$2"
+  elif [ -e "$1" ]; then printf 'other - - %s\n' "$2"
+  else printf 'absent - - %s\n' "$2"; fi
+}
+
+# $run/inputs: one path per line, every path the plan reads, writes or removes
+while IFS= read -r p; do
+  if [ -f "$p" ] || [ -L "$p" ]; then
+    mkdir -p "$run/local/$(dirname -- "$p")" && cp -P -p -- "$p" "$run/local/$p" ||
+      { echo "stop: cannot capture $p"; exit 1; }
+    state "$run/local/$p" "$p"
+  else state "$p" "$p"; fi
+done < "$run/inputs" > "$run/preview.paths"
+```
+
+`cp -P -p` copies a link as a link and keeps the mode, so the line describes the copy the merge will read: its content, its file type and its executable bit. A path that is absent, or a directory, is noted as such and has no copy.
 
 ## The change set
 
@@ -203,27 +232,29 @@ mkdir -p "$run/base" "$run/target" "$run/merged"
 git -C "$cache" diff --name-status -M "$base" "$target"
 ```
 
-Every line is one **change**, and its status decides how it is computed. A line names one path, `$old` and `$new` alike; a rename (`R<score>`) names two, the template's path at the baseline and its path at the target. For each change, write the template's version at the baseline from `$old` and at the target from `$new` into the run directory (`git -C "$cache" show "$base:$old" > "$run/base/$old"` and `git -C "$cache" show "$target:$new" > "$run/target/$new"`, creating the parent directories first), then compare with the repo's own file:
+Every line is one **change**, and its status decides how it is computed. A line names one path, `$old` and `$new` alike; a rename (`R<score>`) names two, the template's path at the baseline and its path at the target. For each change, write the template's version at the baseline from `$old` and at the target from `$new` into the run directory (`git -C "$cache" show "$base:$old" > "$run/base/$old"` and `git -C "$cache" show "$target:$new" > "$run/target/$new"`, creating the parent directories first), then compare with the repo's own file as [captured](#capturing-the-repos-side):
 
-| Status        | The repo's file                  | State                                                                                                                                                                                                       |
-| :------------ | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `M` modified  | equals the target                | **already in**: nothing to do                                                                                                                                                                               |
-|               | equals the base                  | **clean**: the target's version                                                                                                                                                                             |
-|               | differs from both                | **merged** by `git merge-file`, clean or **conflict**                                                                                                                                                       |
-|               | absent                           | **removed here**: the repo dropped the item; proposed as a `keep` unless the repo says otherwise                                                                                                            |
-| `A` added     | absent                           | **added**: the target's version                                                                                                                                                                             |
-|               | equals the target                | **already in**                                                                                                                                                                                              |
-|               | differs                          | **conflict**: both sides added the item                                                                                                                                                                     |
-| `D` deleted   | absent                           | **already in**                                                                                                                                                                                              |
-|               | equals the base                  | **removed**: the deletion is proposed                                                                                                                                                                       |
-|               | differs                          | **conflict**: the template removed what the repo changed                                                                                                                                                    |
-| `R` renamed   | at `$old`, nothing at `$new`     | **merged**: the repo's `$old` against the template's `$old` at the base and `$new` at the target, written at `$new` with `$old` removed, clean or **conflict**                                              |
-|               | at `$old`, and `$new` exists too | **conflict**: the destination is occupied                                                                                                                                                                   |
-|               | nothing at `$old`, `$new` exists | **already in** where the same merge, run on the repo's `$new`, is clean and leaves it unchanged: an earlier run applied the rename. Anything else is **conflict**: the destination holds what nobody merged |
-|               | at neither path                  | **removed here**, as for `M`                                                                                                                                                                                |
-| anything else | —                                | **conflict**: a type change (file ↔ link) or a status git adds later is the human's                                                                                                                         |
+| Status        | The repo's file                  | State                                                                                                                                                                                           |
+| :------------ | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `M` modified  | equals the target                | **already in**: nothing to do                                                                                                                                                                   |
+|               | equals the base                  | **clean**: the target's version                                                                                                                                                                 |
+|               | differs from both                | **merged** by `git merge-file`, clean or **conflict**                                                                                                                                           |
+|               | absent                           | **removed here**: the repo dropped the item; proposed as a `keep` unless the repo says otherwise                                                                                                |
+| `A` added     | absent                           | **added**: the target's version                                                                                                                                                                 |
+|               | equals the target                | **already in**                                                                                                                                                                                  |
+|               | differs                          | **conflict**: both sides added the item                                                                                                                                                         |
+| `D` deleted   | absent                           | **already in**                                                                                                                                                                                  |
+|               | equals the base                  | **removed**: the deletion is proposed                                                                                                                                                           |
+|               | differs                          | **conflict**: the template removed what the repo changed                                                                                                                                        |
+| `R` renamed   | at `$old`, nothing at `$new`     | **merged**: the repo's `$old` against the template's `$old` at the base and `$new` at the target, written at `$new` with `$old` removed, clean or **conflict**                                  |
+|               | at `$old`, and `$new` exists too | **conflict**: the destination is occupied                                                                                                                                                       |
+|               | nothing at `$old`, `$new` exists | **already in** only where the repo's `$new` equals the template's `$new` at the target. Anything else is **conflict**: the run cannot tell an earlier merge from an unrelated file at that path |
+|               | at neither path                  | **removed here**, as for `M`                                                                                                                                                                    |
+| anything else | —                                | **conflict**: a type change (file ↔ link) or a status git adds later is the human's                                                                                                             |
 
-The three-way merge itself, for the `merged` rows. `$local` is the repo's file: at `$old` for a rename's first apply, at `$new` for the already-in check of a rename an earlier run applied, and at the one path otherwise:
+**"Already in" is claimed only where the run can show it.** A rename that leaves the content as it was gives the merge identical base and target inputs, and `git merge-file` then returns whatever file sits at `$new` unchanged and clean, an unrelated one included. So a merge that changes nothing proves nothing there, and a destination that is not the template's own version goes to the human. A rename an earlier run applied with the repo's edits merged in therefore comes back as a conflict, and keeping the repo's file as it stands is one resolution the human can give.
+
+The three-way merge itself, for the `merged` rows. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
 
 ```sh
 git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
@@ -231,7 +262,18 @@ git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
 
-**`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
+**`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
+
+**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file:
+
+```sh
+git -C "$cache" show "$target:.tituskirch-skills.json" > "$run/target/.tituskirch-skills.json"
+jq -rn --slurpfile t "$run/target/.tituskirch-skills.json" \
+  --slurpfile r "$run/local/.tituskirch-skills.json" \
+  '($t[0] + $r[0]) | keys[] | select(. != "syncTemplate" and $t[0][.] != $r[0][.])'
+```
+
+A template with no such file at the target hands over that it dropped it, and the repo's file stays.
 
 - **A binary item is never merged** — `git merge-file` refuses it. Equal to the base → the target's version; equal to the target → already in; anything else → conflict.
 - **A mode change** (the executable bit) shows as `M` with identical content; it is applied with the item, and named in the plan so it is not invisible.
@@ -248,7 +290,7 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 **Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change. A repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot", even while the template's `renovate.json` stays the same between the tags. So before the plan is judged, each `keep`'s reason is read against the repo as it is now. This happens with a target equal to the baseline too, which is not a reason to stop until this check has run. A keep whose premise no longer holds is raised although its item did not change upstream. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
 
-- **apply**: the template's version at the target replaces the repo's file. The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead.
+- **apply**: the template's version at the target replaces the repo's file. The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
 - **keep**: the deviation holds on the premise the human now gives, and its entry is rewritten with that reason and the target as `revision`.
 
 A premise that still holds leaves the item held and counted, as above.
@@ -286,25 +328,28 @@ Any hit leaves the baseline where it was, and the report names the file.
 
 A plan is confirmed against the repo **as it was when it was previewed**, and the repo can change while the human reads it: a file edited by hand, a file approved for deletion that picks up a local edit, another sync that moved the record. Writing the cached result over such a change would discard an edit nobody saw in the plan. So the preview notes what the plan rests on, and the apply checks it first.
 
-At the preview, write one line per path the plan writes or removes (both paths of a rename) and the record as it was read:
+The note on the paths is `$run/preview.paths`, written by [the capture](#capturing-the-repos-side) from the very copies the merge read: one line per path the plan reads, writes or removes (both paths of a rename), with its kind, its mode and its object id. Beside it, the record as it was read:
 
 ```sh
-# $paths: one path per line, every path the plan writes or removes
-printf '%s\n' "$paths" | while IFS= read -r p; do
-  if [ -e "$p" ] || [ -L "$p" ]; then printf '%s %s\n' "$(git hash-object -- "$p")" "$p"
-  else printf 'absent %s\n' "$p"; fi
-done > "$run/preview.paths"
 printf '%s' "$resolved" | jq -cS '.syncTemplate // null' > "$run/preview.record"
 ```
 
-After the confirmation and before the first write, compute the same two files again as `$run/apply.paths` and `$run/apply.record` and compare them with `cmp -s`. **Any difference, and nothing is written**: the changed paths are named, the edit stays as it is, and the run computes and presents a fresh plan in a new run directory. Only that new plan can be confirmed and applied.
+After the confirmation and before the first write, read the same paths live with the same `state` function, and the record again, then compare:
+
+```sh
+while IFS= read -r p; do state "$p" "$p"; done < "$run/inputs" > "$run/apply.paths"
+printf '%s' "$resolved" | jq -cS '.syncTemplate // null' > "$run/apply.record"   # $resolved read anew
+cmp -s "$run/preview.paths" "$run/apply.paths" && cmp -s "$run/preview.record" "$run/apply.record"
+```
+
+**Any difference, and nothing is written**: an edited content, an executable bit set or cleared, a file turned into a link or removed. The changed paths are named, the edit stays as it is, and the run computes and presents a fresh plan in a new run directory. Only that new plan can be confirmed and applied.
 
 ## Writing the record
 
 The record is written **last**, in the same confirmed run, after every write the plan made:
 
 - **`tag`** becomes the target when every change has an outcome. An outstanding change, such as an undecided conflict or a marker left in a file, leaves it where it was: the recorded baseline, or on adoption the stated tag ([Adoption](#adoption)). Either way the record carries a tag, which the schema requires.
-- **`deviations`** gains or replaces one entry per skip and keep given in this run, and loses the entry of an item applied in it. Deviations confirmed in a run that leaves a change outstanding are written all the same.
+- **`deviations`** gains or replaces one entry per skip and keep given in this run, and loses the entry of an item applied or handed over in it. Deviations confirmed in a run that leaves a change outstanding are written all the same.
 
 **Check the candidate before it is written.** Build the new `syncTemplate` object, hold it to the schema's shape, and write it only if the check passes:
 
