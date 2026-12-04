@@ -21,6 +21,7 @@
     "./skills/repo/review-external-pr",
     "./skills/repo/sync-template",
     "./skills/repo/update-deps",
+    "./skills/repo/write-devcontainer",
     "./skills/repo/write-gitignore",
     "./skills/work/decide",
     "./skills/work/handoff",

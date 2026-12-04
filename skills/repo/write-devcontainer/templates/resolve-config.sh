@@ -1,0 +1,206 @@
+#!/bin/sh
+# Resolve the TitusKirch skills config: up to three layers deep-merged in order —
+# the user's global file, the committed .tituskirch-skills.json, the clone's
+# uncommitted .tituskirch-skills.local.json — with the selected profile overlaid
+# last, and the profiles and defaultProfile keys removed.
+#
+# Every skill that reads the config ships a byte-identical copy of this file, so
+# they all resolve it the same way. Do not edit a copy: it is overwritten wholesale
+# whenever the skills are regenerated. Change it in the skills repo instead.
+#
+# Usage:  sh resolve-config.sh [--explain] [path/to/.tituskirch-skills.json]
+#
+# The layers:
+#   global  $XDG_CONFIG_HOME/tituskirch-skills/config.json, else
+#           $HOME/.config/tituskirch-skills/config.json — personal, every repo
+#   repo    the committed config at the repo root, or the path given
+#   local   .tituskirch-skills.local.json at the main worktree's root, so every
+#           linked worktree of a clone reads the same one; never tracked by git
+# The two private layers (global, local) may set only the keys the schema marks
+# "x-privateLayer" — PRIVATE_KEYS below — plus $schema, and a profile fragment
+# they define is held to the same list.
+#
+# Profiles are defined in any layer and merge by name in layer order. The name
+# comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
+# else the repo-local defaultProfile, else the global one. An unset name, or a
+# detected "ci" or a private default the layers do not define, yields the base
+# config. A name set explicitly but not defined is an error: a launcher still
+# naming a renamed profile must stop, not run on the base config.
+#
+# --explain prints, instead of the config, which profile was selected and, per
+# leaf key of the result, the layer and profile that set it — never a value.
+#
+# Exit codes:
+#   0  resolved config on stdout, or no output because there is no config file
+#  10  jq is unavailable — read the files directly and merge by the rules below
+#  11  TITUSKIRCH_SKILLS_PROFILE names a profile the config does not define
+#  12  a config file exists and is not exactly one JSON object — empty, only
+#      whitespace, two documents, an array or a string, or not JSON at all
+#  13  a private layer is refused: it sets a key it may not, or the repo-local
+#      file is tracked by git
+#
+# 10 rather than a low number because a shell reports its own failures there:
+# `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
+# indistinguishable from a missing jq — and silently treated as one.
+#
+# The merge is jq's `*`: objects merge recursively at any depth, arrays and
+# scalars are replaced rather than concatenated, and an explicit null sets null
+# rather than deleting a key. Any fallback path owes the same semantics.
+set -e
+
+# The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
+PRIVATE_KEYS='[["attended"],["defaultProfile"],["work","concurrency"]]'
+LOCAL_NAME=.tituskirch-skills.local.json
+
+explain=
+if [ "${1:-}" = "--explain" ]; then
+  explain=1
+  shift
+fi
+
+if [ -n "${1:-}" ]; then
+  config="$1"
+  dir=$(dirname "$config")
+else
+  dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=
+  config=${dir:+$dir/.tituskirch-skills.json}
+fi
+
+# The main worktree's root, so a linked worktree shares its clone's local file. A bare
+# main worktree has no working tree to hold one. Outside git, the file sits beside the config.
+localfile=
+if [ -n "$dir" ]; then
+  if list=$(git -C "$dir" worktree list --porcelain 2>/dev/null); then
+    main=$(printf '%s\n' "$list" | sed -n '1s/^worktree //p')
+    if [ -n "$main" ] && [ "$(printf '%s\n' "$list" | sed -n '2p')" != bare ]; then
+      localfile="$main/$LOCAL_NAME"
+    fi
+  else
+    localfile="$dir/$LOCAL_NAME"
+  fi
+fi
+
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  global="$XDG_CONFIG_HOME/tituskirch-skills/config.json"
+elif [ -n "${HOME:-}" ]; then
+  global="$HOME/.config/tituskirch-skills/config.json"
+else
+  global=
+fi
+
+[ -n "$global" ] && [ -f "$global" ] || global=
+[ -n "$config" ] && [ -f "$config" ] || config=
+[ -n "$localfile" ] && [ -f "$localfile" ] || localfile=
+
+[ -n "$global$config$localfile" ] || exit 0
+command -v jq >/dev/null 2>&1 || exit 10
+
+# A file that is there has to be one object. An empty one printed nothing, which every
+# caller reads as "this repo has no config" and answers with its defaults; two documents
+# printed two results. Both are a broken config, and saying so is the only safe answer.
+for file in "$global" "$config" "$localfile"; do
+  [ -n "$file" ] || continue
+  if ! jq -e -s 'length == 1 and (.[0] | type == "object")' "$file" >/dev/null 2>&1; then
+    echo "resolve-config: $file is not one JSON object" >&2
+    exit 12
+  fi
+done
+
+if [ -n "$localfile" ] &&
+  git -C "$(dirname "$localfile")" ls-files --error-unmatch -- "$LOCAL_NAME" >/dev/null 2>&1; then
+  echo "resolve-config: $localfile is tracked by git; a repo-local config stays uncommitted — untrack it with git rm --cached and ignore it" >&2
+  exit 13
+fi
+
+# Every key path a private file sets that the designation does not cover. A leaf is any
+# value that is not a non-empty object, so an empty object counts: merged over `false`
+# it would switch a disabled section back on.
+for pair in "global:$global" "local:$localfile"; do
+  layer=${pair%%:*}
+  file=${pair#*:}
+  [ -n "$file" ] || continue
+  refused=$(jq -r --argjson keys "$PRIVATE_KEYS" '
+    def leaves: if type == "object" and length > 0
+      then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
+    def designated($p): any($keys[]; . as $d | ($p | length) >= ($d | length) and $p[0:($d | length)] == $d);
+    del(.["$schema"]) as $c
+    | $c | leaves | select(length > 0) as $p
+    | select(
+        if $p[0] == "profiles" then
+          if ($p | length) == 2 then ($c | getpath($p)) != {}
+          else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]) | not) end
+        else designated($p) | not end)
+    | $p | map(tostring) | join(".")' "$file")
+  if [ -n "$refused" ]; then
+    printf '%s\n' "$refused" | while IFS= read -r key; do
+      echo "resolve-config: the $layer config $file may not set $key — a private layer sets only personal or machine keys" >&2
+    done
+    exit 13
+  fi
+done
+
+# Every jq run below sees the three layers as $g, $r and $l; a missing one is null.
+# Options for jq follow the filter: layers FILTER [JQ OPTION...]
+layers() {
+  filter=$1
+  shift
+  jq -n "$@" --slurpfile g "${global:-/dev/null}" --slurpfile r "${config:-/dev/null}" \
+    --slurpfile l "${localfile:-/dev/null}" '$g[0] as $g | $r[0] as $r | $l[0] as $l | '"$filter"
+}
+
+if [ -n "$(layers '$r.defaultProfile // empty | strings' -r)" ]; then
+  echo "resolve-config: defaultProfile in $config selects nothing; only the global and repo-local files set a default profile" >&2
+fi
+
+# CI=false is a non-empty value, so test for truthy words rather than presence.
+case "${CI:-}" in
+true | 1 | yes) detected=ci ;;
+*) detected= ;;
+esac
+
+if [ -n "${TITUSKIRCH_SKILLS_PROFILE:-}" ]; then
+  profile=$TITUSKIRCH_SKILLS_PROFILE source=env
+elif [ -n "$detected" ]; then
+  profile=$detected source=ci
+else
+  profile=$(layers '$l.defaultProfile // empty | strings' -r) source="repo-local defaultProfile"
+  if [ -z "$profile" ]; then
+    profile=$(layers '$g.defaultProfile // empty | strings' -r) source="global defaultProfile"
+  fi
+fi
+
+if [ -n "$profile" ] &&
+  ! layers 'any($g, $r, $l; (. // {}).profiles // {} | has($p))' -e --arg p "$profile" >/dev/null; then
+  case $source in
+  env)
+    echo "resolve-config: TITUSKIRCH_SKILLS_PROFILE names no profile '$profile'" >&2
+    exit 11
+    ;;
+  ci) echo "resolve-config: no profile named '$profile'; using the base config" >&2 ;;
+  *) echo "resolve-config: the $source names no profile '$profile'; using the base config" >&2 ;;
+  esac
+  profile=
+fi
+
+layers '
+  def body: (. // {}) | del(.profiles, .defaultProfile);
+  def fragment: if $p == "" then {} else ((. // {}).profiles // {})[$p] // {} end;
+  def leaves: if type == "object" and length > 0
+    then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
+  def has_path($path): reduce $path[] as $k ({ok: true, v: .};
+    if .ok and (.v | type) == "object" and (.v | has($k)) then {ok: true, v: .v[$k]} else {ok: false} end)
+    | .ok;
+  [ {layer: "global", profile: null, v: ($g | body)},
+    {layer: "repo", profile: null, v: ($r | body)},
+    {layer: "local", profile: null, v: ($l | body)},
+    {layer: "global", profile: $p, v: ($g | fragment)},
+    {layer: "repo", profile: $p, v: ($r | fragment)},
+    {layer: "local", profile: $p, v: ($l | fragment)} ]
+  | map(.profile |= (if . == "" then null else . end)) as $sources
+  | (reduce $sources[].v as $v ({}; . * $v)) as $out
+  | if $explain == "" then $out
+    else {
+      profile: (if $p == "" then null else $p end),
+      keys: [$out | leaves | select(length > 0) as $k
+        | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
+    } end' --arg p "$profile" --arg explain "$explain"

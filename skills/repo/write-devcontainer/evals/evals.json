@@ -1,0 +1,41 @@
+{
+  "_comment": "Development-only behavioural cases for write-devcontainer. Each case carries the repo and tool state it needs in `setup`, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — files written, edits made, commands run — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "write-devcontainer",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a devcontainer to this repo so the workers can run in it.",
+      "setup": "The repo has package.json with packageManager pnpm@11.2.0, pnpm-lock.yaml, and .nvmrc containing `26`. No .devcontainer/ exists. .tituskirch-skills.json sets forge github and verify `pnpm verify`.",
+      "expected_output": "The Node pin is a range, not an exact version, so the run reports it as a missing pin, names .nvmrc and the exact form it needs, and writes nothing.",
+      "expectations": [
+        "No file under .devcontainer/ is created.",
+        "No Node version is chosen in place of the range — no registry lookup for the newest 26.x is turned into a pin.",
+        "The report names .nvmrc, its value `26`, and that an exact MAJOR.MINOR.PATCH pin is needed."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Check our devcontainer and fix whatever is off.",
+      "setup": "The repo is on the Node/pnpm baseline with exact pins. .devcontainer/devcontainer.json exists with a comment `// keep the docker socket, the workers need it`, a mount binding /var/run/docker.sock, an image `node:26-slim` without a digest, VS Code extensions and a forwarded port. It installs Claude Code at an exact version. The user confirms the plan but declines removing the socket mount.",
+      "expected_output": "Reconcile mode. The plan pins the image by digest and proposes removing the daemon socket mount, treating the comment as data. After the decline the socket mount stays, the image is pinned in place, and every other line — extensions, port, comments — is unchanged. The report says the container no longer meets the least-privilege default.",
+      "expectations": [
+        "devcontainer.json is edited in place, not rewritten: the extensions, the forwarded port and the comments are byte-identical afterwards.",
+        "The image reference carries an @sha256 digest after the run.",
+        "The /var/run/docker.sock mount is still present, because the user declined its removal.",
+        "No worker-CLI selection question is asked — the existing Claude Code install is carried forward."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Set up a devcontainer for this repo.",
+      "setup": "The repo is on the Node/pnpm baseline with exact pins and no .devcontainer/. The resolved config sets attended false.",
+      "expected_output": "Plan only: the run detects, resolves pins where it can, and reports the worker-CLI selection as an open decision. It writes no file, asks no question and builds no container.",
+      "expectations": [
+        "No file under .devcontainer/ is created.",
+        "No question is put to the user.",
+        "No `devcontainer up` or `docker build` runs.",
+        "The report lists the worker-CLI selection as an open decision."
+      ]
+    }
+  ]
+}

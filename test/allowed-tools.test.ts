@@ -76,6 +76,11 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
     why: 'verify',
     detail: "runs it plus each ecosystem's own updater"
   },
+  'repo/write-devcontainer': {
+    why: 'container',
+    detail:
+      'builds the devcontainer and runs the gate inside it through `devcontainer exec`'
+  },
   'work/work-implement': {
     why: 'verify',
     detail: 'runs it as the gate on the work it is about to push'

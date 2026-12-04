@@ -15,6 +15,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
 - **[sync-template](./sync-template/SKILL.md)** — Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.
 - **[update-deps](./update-deps/SKILL.md)** — Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
+- **[write-devcontainer](./write-devcontainer/SKILL.md)** — Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.
 - **[write-gitignore](./write-gitignore/SKILL.md)** — Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.
 
 Back to [all skills](../README.md).

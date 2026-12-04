@@ -44,6 +44,7 @@
       "work-review",
       "work-review-queue",
       "write-contributing",
+      "write-devcontainer",
       "write-gitignore",
       "write-docs",
       "write-adr",

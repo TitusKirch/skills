@@ -124,7 +124,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/address-review',
     'repo/maintain-repo',
     'repo/prune-comments',
-    'repo/update-deps'
+    'repo/update-deps',
+    'repo/write-devcontainer'
   ],
   isolated: [
     'repo/merge-deps',
@@ -173,6 +174,7 @@ const PLAN_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-template',
   'repo/update-deps',
+  'repo/write-devcontainer',
   'repo/write-gitignore',
   'work/decide',
   'work/issue',
@@ -214,6 +216,7 @@ const TLDR_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-template',
   'repo/update-deps',
+  'repo/write-devcontainer',
   'repo/write-gitignore',
   'work/report-loop',
   'work/triage-inbox',
@@ -331,7 +334,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      29,
+      30,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -563,6 +566,11 @@ const authorityClass: Record<
   'repo/sync-template': {
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/write-devcontainer': {
+    tier: 'reduced',
+    reads:
+      "an existing devcontainer's comments and hand-written Dockerfile steps"
   },
   'repo/write-gitignore': {
     tier: 'reduced',
