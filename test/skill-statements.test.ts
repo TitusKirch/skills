@@ -29,8 +29,12 @@ function configs(path: string): unknown[] {
     try {
       const value = JSON.parse(body as string) as Record<string, unknown>;
       // A whole config: a root key of the schema at its top level. A fragment that shows
-      // one section's inside is not one.
-      if (Object.keys(value).some((key) => key in schema.properties))
+      // one section's inside is not one. A unit result shares `issue` and `pr` with the
+      // root keys; its `station` says it is a report, not a config.
+      if (
+        !('station' in value) &&
+        Object.keys(value).some((key) => key in schema.properties)
+      )
         found.push(value);
     } catch {
       // Not JSON as it stands — a fragment with comments or an ellipsis.

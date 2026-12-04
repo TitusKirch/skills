@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Single source of truth for the skill registry.
 // Discovers skills from the filesystem (skills/<category>/<name>/SKILL.md
-// frontmatter) and projects them into twelve artifacts: README.md's table, each
+// frontmatter) and projects them into thirteen artifacts: README.md's table, each
 // skills/<category>/README.md, .claude-plugin/plugin.json, skills.sh.json, the
 // config contract mirrored into every skill that hosts it (and the resolver into
 // every skill that names it), the author-authority block mirrored into every skill
@@ -9,8 +9,9 @@
 // that runs the gate, the single-flight-lock spec mirrored into the two work-loop
 // unit skills, the plan-presentation rule mirrored into every skill that presents a
 // plan, the report-lead rule mirrored into every skill that ends in a report, the
-// forge/host resolution rule mirrored into every skill that drives a forge, and the
-// decision-record contract mirrored into every skill that emits or applies one.
+// forge/host resolution rule mirrored into every skill that drives a forge, the
+// decision-record contract mirrored into every skill that emits or applies one, and the
+// unit-result contract mirrored into every work-loop unit that ends in one.
 //
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
@@ -78,6 +79,7 @@ export interface Paths {
   tldrBlock: string;
   forgeBlock: string;
   decisionBlock: string;
+  resultBlock: string;
   resolver: string;
   worklock: string;
   verifyRun: string;
@@ -100,6 +102,7 @@ export function paths(root: string): Paths {
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     decisionBlock: join(root, 'scripts', 'decision-block.md'),
+    resultBlock: join(root, 'scripts', 'result-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
@@ -656,7 +659,8 @@ function contracts(p: Paths): Contract[] {
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
-        ['decision', p.decisionBlock]
+        ['decision', p.decisionBlock],
+        ['result', p.resultBlock]
       ] as const
     ).map(([label, file]) => ({
       label,
