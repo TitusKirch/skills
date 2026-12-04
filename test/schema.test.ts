@@ -53,6 +53,31 @@ describe('configs that actually exist', () => {
   });
 });
 
+describe('the private layers validate against the same schema', () => {
+  test('a repo-local or global file of designated keys validates', () => {
+    accepts(
+      {
+        $schema:
+          'https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json',
+        defaultProfile: 'fast',
+        attended: false,
+        work: { concurrency: 2 },
+        profiles: { fast: { work: { concurrency: 8 } } }
+      },
+      'private layer'
+    );
+  });
+
+  test('defaultProfile is a non-empty name and never part of a profile', () => {
+    rejects({ defaultProfile: '' }, 'empty defaultProfile');
+    rejects({ defaultProfile: 3 }, 'numeric defaultProfile');
+    rejects(
+      { profiles: { ci: { defaultProfile: 'x' } } },
+      'defaultProfile inside a profile'
+    );
+  });
+});
+
 describe('profiles accept fragments the root must still reject', () => {
   test('a bare {tracker:linear} is rejected at the root', () => {
     rejects({ issue: { tracker: 'linear' } }, 'root issue without linear.team');

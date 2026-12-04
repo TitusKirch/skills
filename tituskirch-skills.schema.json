@@ -51,7 +51,8 @@
     "attended": {
       "type": "boolean",
       "default": true,
-      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the ready label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too."
+      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the ready label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
+      "x-privateLayer": true
     },
     "commit": {
       "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",
@@ -251,7 +252,13 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Named execution-context overlays. Selected by the TITUSKIRCH_SKILLS_PROFILE environment variable, falling back to \"ci\" when CI is set to a truthy value, and to no profile otherwise. The selected profile is deep-merged onto the base config and the profiles key is dropped from the result: objects merge recursively, arrays and scalars are replaced rather than concatenated, and an explicit null sets null rather than deleting a key. An unset name, or a CI-detected \"ci\" the config does not define, resolves to the base config unchanged; an explicit TITUSKIRCH_SKILLS_PROFILE naming no defined profile is an error (resolver exit 11). Profiles do not nest."
+      "description": "Named execution-context overlays. Any layer may define them — the global file, the committed config, the repo-local file — and definitions merge by name in that order; a fragment in a private layer may set only the keys marked x-privateLayer, like the layer itself. Selected by the TITUSKIRCH_SKILLS_PROFILE environment variable, falling back to \"ci\" when CI is set to a truthy value, then to the repo-local defaultProfile, then to the global one, and to no profile otherwise. The selected profile is deep-merged onto the merged layers, once and last, and the profiles key is dropped from the result: objects merge recursively, arrays and scalars are replaced rather than concatenated, and an explicit null sets null rather than deleting a key. An unset name, or a CI-detected \"ci\" or a private default no layer defines, resolves to the base config unchanged; an explicit TITUSKIRCH_SKILLS_PROFILE naming no defined profile is an error (resolver exit 11). Profiles do not nest."
+    },
+    "defaultProfile": {
+      "type": "string",
+      "minLength": 1,
+      "x-privateLayer": true,
+      "description": "The profile this machine or user runs when neither TITUSKIRCH_SKILLS_PROFILE nor CI detection names one. Read from the private layers only — the repo-local .tituskirch-skills.local.json first, then the global file ($XDG_CONFIG_HOME/tituskirch-skills/config.json, else ~/.config/tituskirch-skills/config.json); in the committed config it selects nothing, and the resolver says so. A name no layer defines falls back to the base config with a notice. Dropped from the resolved config, like profiles."
     },
     "trust": {
       "type": "object",
@@ -861,7 +868,8 @@
         "concurrency": {
           "type": "integer",
           "minimum": 1,
-          "description": "Max workers a drain runs at the same time under parallel: true — the ceiling the machine can stand (each worker costs a worktree, a full dependency install, CPU and tracker rate limit), which is a different question from how many issues the run may work in total. Never raises cap: the effective concurrency is the lower of the two. Inert when parallel is false, where one worker at a time is the construction. No static default — it defaults to work.cap, so a config that does not set it behaves exactly as before this key existed."
+          "description": "Max workers a drain runs at the same time under parallel: true — the ceiling the machine can stand (each worker costs a worktree, a full dependency install, CPU and tracker rate limit), which is a different question from how many issues the run may work in total. Never raises cap: the effective concurrency is the lower of the two. Inert when parallel is false, where one worker at a time is the construction. No static default — it defaults to work.cap, so a config that does not set it behaves exactly as before this key existed. A machine setting: the global and repo-local files may set it as well as the committed one.",
+          "x-privateLayer": true
         },
         "branch": {
           "oneOf": [

@@ -146,6 +146,8 @@ Two consequences worth knowing before editing a skill:
 
 The resolver exists because a repo may define **profiles** — named overlays merged onto the base config for an execution context, so a remote runner can open pull requests where a local session commits directly. Every skill running the same script is what makes them agree on the result.
 
+It also layers the two **private** files around the committed one — the user's global `~/.config/tituskirch-skills/config.json` (under `$XDG_CONFIG_HOME` where set) and the clone's uncommitted `.tituskirch-skills.local.json` — so a setting true for one person or one machine stays out of the file everyone shares. A private file may set only the keys the schema marks `x-privateLayer`; the resolver carries that list as `PRIVATE_KEYS`, and `test/resolve-config.test.ts` holds the two equal.
+
 **Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `tituskirch-skills-config` offers to scaffold it:
 
 ```json
