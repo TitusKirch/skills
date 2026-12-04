@@ -437,11 +437,13 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the lock script ships to exactly the four work-loop skills, byte for byte', () => {
+  test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
-    // and the skills that take a lock are a closed set: the two units and their two queues.
+    // and the skills that take a lock are a closed set: the two units, their two queues and
+    // refine-issue, which locks the issue it refines.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
+      'work/refine-issue',
       'work/work-implement',
       'work/work-implement-queue',
       'work/work-review',

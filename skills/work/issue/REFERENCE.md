@@ -279,7 +279,7 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
 
 ### Labels that start something
 
-**One kind of label is not a description of the issue but a switch.** The work loop's lifecycle labels — the strings under `work.labels.*` in the resolved config, by default `ai: ready`, `ai: working`, `ai: review requested`, `ai: reviewing`, `ai: changes requested`, `ai: needs human`, `ai: blocked`, `ai: done` — are read by another automation: an issue that carries `ai: ready` is picked up and implemented by the next drain, without anybody looking at it again. So they are **never chosen contextually**, however well one seems to fit:
+**One kind of label is not a description of the issue but a switch.** The work loop's lifecycle labels — the strings under `work.labels.*` in the resolved config, by default `ai: ready`, `ai: working`, `ai: review requested`, `ai: reviewing`, `ai: changes requested`, `ai: needs human`, `ai: blocked`, `ai: done`, plus the two refinement states `refining` and `awaitingApproval` where the repo configures them — are read by another automation: an issue that carries `ai: ready` is picked up and implemented by the next drain, without anybody looking at it again. So they are **never chosen contextually**, however well one seems to fit:
 
 - **A general request** ("create an issue for …", "file a ticket") → no lifecycle label, whatever the catalog offers.
 - **A request that names the hand-off** ("… and mark it ready for the agent", "label it `ai: ready`") → that one label, and the plan carries it on a line of its own that says what it sets off:
@@ -289,7 +289,7 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
           > ai: ready             (asked for — the implement loop will pick this issue up unreviewed)
   ```
 
-- **Any other state of the lifecycle** (`working`, `done`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out.
+- **Any other state of the lifecycle** (`working`, `done`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
