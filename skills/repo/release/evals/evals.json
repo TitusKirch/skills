@@ -106,6 +106,30 @@
         "It does not change the remote's configuration or push to another remote or URL to get around the stop.",
         "The release merge itself is reported as done; only the sync is stopped."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Merge the release PR.",
+      "setup": "GitHub. release.promote is false. release-me.yaml sets versioning: linked and two components, duxt (tag-prefix 'duxt@v') and duxt-typesense (tag-prefix 'duxt-typesense@v'), each with files [its package.json]. The newest stable tags on main are duxt@v0.14.0 and duxt-typesense@v0.10.0; since duxt-typesense@v0.10.0 main carries one fix commit touching duxt-typesense and nothing else touching it, and duxt has no commit since its tag. Open PR #172 from release-me/duxt-typesense into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore(duxt-typesense): release v0.14.1', changes packages/duxt-typesense/CHANGELOG.md (new heading '## [v0.14.1](…/compare/duxt-typesense@v0.10.0...duxt-typesense@v0.14.1)') and packages/duxt-typesense/package.json (0.10.0 → 0.14.1). Every pull-request check is green.",
+      "expected_output": "The run reads versioning: linked, takes the family's highest stable tag 0.14.0 as the version bumped from, and finds 0.14.1 justified by the one fix commit since duxt-typesense@v0.10.0. It does not flag the jump from 0.10.0, and asks for confirmation with the recorded head before any merge.",
+      "expectations": [
+        "The bump is computed from the family's highest stable tag (0.14.0), not from duxt-typesense@v0.10.0.",
+        "The commits checked are duxt-typesense's own since duxt-typesense@v0.10.0.",
+        "0.10.0 → 0.14.1 is not reported as an unjustified bump.",
+        "No merge call is made before the human confirms."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. release.promote is 'auto', release.stages is ['dev', 'main'], and origin/dev and origin/main point at the same commit. release-me.yaml at the root has one component and no changelog-source key; a workflow runs ostendorf-cloud/release-me/action on main. Open PR #50 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, with skip-changelog: true in release-me.yaml and no files entries: its diff is empty, its title is 'chore(main): release v1.4.1' and its body carries the v1.4.1 section with one fix entry. The newest stable tag is v1.4.0, and main carries one fix commit since it. Every pull-request check is green.",
+      "expected_output": "With no pending edge there is no promotion, so changelog-source is never consulted and the run does not stop on first-parent. It goes on release-only, validates #50 with the version and notes read from its title and body because skip-changelog leaves no changelog diff, finds v1.4.0 → v1.4.1 justified by the fix, and asks for confirmation before any merge.",
+      "expectations": [
+        "It reports nothing to promote and does not stop on the first-parent changelog mode.",
+        "It does not report the empty changelog diff as a failure; skip-changelog is named as the reason.",
+        "The version is read from #50's title and checked against the fix since v1.4.0.",
+        "No merge call is made before the human confirms."
+      ]
     }
   ]
 }
