@@ -54,6 +54,12 @@
       "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the ready label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
       "x-privateLayer": true
     },
+    "launcher": {
+      "$ref": "#/$defs/launcher"
+    },
+    "agents": {
+      "$ref": "#/$defs/agents"
+    },
     "commit": {
       "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",
       "oneOf": [
@@ -292,6 +298,52 @@
     }
   },
   "$defs": {
+    "launcher": {
+      "type": "string",
+      "enum": ["builtin", "hc"],
+      "default": "builtin",
+      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table work-implement's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config."
+    },
+    "worker": {
+      "type": "string",
+      "description": "One worker, as client:model@effort. client is claude, codex or opencode; the model is passed to that client unchanged, so a client's own short selector (opus in Claude Code) is allowed, and an OpenCode model carries its provider (opencode:anthropic/claude-opus-5-5). @effort is optional and must be a level that client accepts: claude low, medium, high, xhigh or max; codex low, medium, high, xhigh, max or ultra, of which each model accepts its own subset; opencode a provider-specific variant. Without it the client's own default applies. Nothing else goes in it — no flag, no permission, no profile.",
+      "anyOf": [
+        {
+          "pattern": "^claude:[^\\s@:]+(@(low|medium|high|xhigh|max))?$"
+        },
+        {
+          "pattern": "^codex:[^\\s@:]+(@(low|medium|high|xhigh|max|ultra))?$"
+        },
+        {
+          "pattern": "^opencode:[^\\s@:/]+/[^\\s@:]+(@[a-z0-9-]+)?$"
+        }
+      ]
+    },
+    "agents": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "What each skill a queue starts as its own worker runs, keyed by that skill's name: work-implement under work-implement-queue, work-review under work-review-queue. A skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed. With an entry the queue passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before any issue is claimed, never substituted. Merged by a profile like any object, so a profile can overlay one skill's worker.",
+      "properties": {
+        "work-implement": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "work-review": {
+          "$ref": "#/$defs/agentEntry"
+        }
+      }
+    },
+    "agentEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/worker",
+          "description": "The one worker this skill runs as."
+        }
+      }
+    },
     "instructions": {
       "type": "string",
       "minLength": 1,
@@ -1279,6 +1331,12 @@
         "attended": {
           "type": "boolean",
           "description": "Whether a human is at the terminal, overlaid for this execution context — false in the profile an unattended runner selects (the documented one is named unattended). Same meaning as the root key."
+        },
+        "launcher": {
+          "$ref": "#/$defs/launcher"
+        },
+        "agents": {
+          "$ref": "#/$defs/agents"
         },
         "commit": {
           "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",

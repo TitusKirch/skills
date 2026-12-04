@@ -1714,3 +1714,86 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
     );
   });
 });
+
+describe('launcher and agents name how workers start and what they run', () => {
+  test('a worker is client:model with an optional effort', () => {
+    accepts(
+      {
+        launcher: 'hc',
+        agents: {
+          'work-implement': { run: 'claude:opus@high' },
+          'work-review': { run: 'codex:gpt-6.2-astra@xhigh' }
+        }
+      },
+      'claude and codex workers under hc'
+    );
+    accepts(
+      { agents: { 'work-review': { run: 'claude:claude-opus-5-5' } } },
+      'a worker without an effort'
+    );
+    accepts(
+      {
+        agents: {
+          'work-implement': { run: 'opencode:anthropic/claude-opus-5-5@max' }
+        }
+      },
+      'an opencode model carries its provider'
+    );
+    accepts({ launcher: 'builtin' }, 'the default launcher, spelled out');
+  });
+
+  test('a launcher outside the known set is rejected', () => {
+    rejects({ launcher: 'tmux' }, 'an unknown launcher');
+    rejects({ launcher: 'hc --bg' }, 'a command in place of a name');
+  });
+
+  test('a malformed worker string is rejected', () => {
+    for (const run of [
+      'claude',
+      'gemini:pro@high',
+      'claude:@high',
+      'claude:opus@',
+      'claude:opus@turbo',
+      'codex:gpt-6.2-astra@huge',
+      'opencode:claude-opus-5-5',
+      'claude:opus --dangerously-skip-permissions'
+    ]) {
+      rejects({ agents: { 'work-implement': { run } } }, run);
+    }
+  });
+
+  test('only a skill a queue starts as its own worker takes an entry', () => {
+    rejects(
+      { agents: { 'atomic-commit': { run: 'claude:opus' } } },
+      'a skill that never runs as a worker'
+    );
+    rejects({ agents: { 'work-review': {} } }, 'an entry with nothing to run');
+    rejects(
+      { agents: { 'work-review': { run: 'claude:opus', model: 'x' } } },
+      'an unknown field in an entry'
+    );
+  });
+
+  test('a profile switches the launcher and overlays a worker', () => {
+    accepts(
+      {
+        launcher: 'builtin',
+        profiles: {
+          herdr: {
+            launcher: 'hc',
+            agents: { 'work-review': { run: 'codex:gpt-6.2-astra@high' } }
+          }
+        }
+      },
+      'profile launcher and agents fragment'
+    );
+    rejects(
+      { profiles: { herdr: { launcher: 'nope' } } },
+      'the enum still applies inside a profile'
+    );
+    rejects(
+      { profiles: { herdr: { agents: { 'work-review': { run: 'x' } } } } },
+      'the worker pattern still applies inside a profile'
+    );
+  });
+});
