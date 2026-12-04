@@ -637,6 +637,39 @@ describe('the review blocking policy', () => {
   });
 });
 
+// work.review.hardCap is the emergency brake beside maxRounds: maxRounds counts only the
+// verdicts that carried a blocking finding, hardCap every entry into review. Its default
+// follows maxRounds, so the schema carries none; a value below maxRounds is a relation the
+// schema cannot express across a profile overlay, so the review rejects it at run time.
+describe('the review hard cap', () => {
+  test('accepts it alone, beside maxRounds, and inside a profile', () => {
+    accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
+    accepts(
+      { work: { review: { maxRounds: 3, hardCap: 8 } } },
+      'beside maxRounds'
+    );
+    accepts(
+      { work: { review: { maxRounds: 3 } } },
+      'omitting it stays valid — it follows maxRounds'
+    );
+    accepts(
+      { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
+      'a profile may raise it for itself'
+    );
+  });
+
+  test('rejects a non-positive, fractional or non-numeric value', () => {
+    rejects({ work: { review: { hardCap: 0 } } }, 'a cap of zero');
+    rejects({ work: { review: { hardCap: -1 } } }, 'a negative cap');
+    rejects({ work: { review: { hardCap: 2.5 } } }, 'a fractional cap');
+    rejects({ work: { review: { hardCap: '5' } } }, 'a numeric string');
+    rejects(
+      { work: { review: { hardCap: false } } },
+      'the brake cannot be off'
+    );
+  });
+});
+
 // work.review.hints routes what no longer blocks. Its defaults write nothing to the
 // tracker, so every value that does — a follow-up issue per hint, a collection issue —
 // is something a repo spells out, per hint kind. The kinds are blockOn's two optional

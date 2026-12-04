@@ -996,7 +996,13 @@
               "type": "integer",
               "minimum": 1,
               "default": 3,
-              "description": "Max AI-review rounds before the reviewer escalates to needsHuman instead of changesRequested. The round count is derived from the issue's `reviewRequested` label-transition events, not a stored counter. Default: 3."
+              "description": "Max blocking review rounds before the reviewer escalates to needsHuman instead of changesRequested. Counts the review verdicts that carried at least one blocking finding, read from the verdicts themselves at the feedback destination, earlier destinations included — not a stored counter; a duplicate report of one verdict counts once, and a round with hints only counts zero. A blocking round that makes no progress — a blocker of the previous blocking round persists or returns, or the number of blockers does not drop — escalates before this limit. Default: 3."
+            },
+            "hardCap": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The emergency brake beside maxRounds: max entries into review, blocking or not, before unresolved work escalates to needsHuman. Counts every entry with the existing round count, derived from the issue's `reviewRequested` label-transition events, its over-count after an orphan reclaim included. A head that passes is still accepted at the cap. Default: the larger of 5 and maxRounds. A value below maxRounds is rejected by the review with a diagnostic, and the cap then cannot be established, so unresolved work escalates.",
+              "$comment": "No static default: it follows maxRounds. The relation to maxRounds is checked at run time, since a profile overlay can set either key alone."
             },
             "timeout": {
               "type": "integer",
