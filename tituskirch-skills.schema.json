@@ -256,13 +256,19 @@
     "trust": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The repo's trust policy: what an author may set in motion, per action, under the author-authority rule (a repo permission of write/maintain/admin or a trustedBots entry on GitHub; Developer and above on GitLab; a workspace member on Linear; the push that brought a file in on local). Tracker-neutral, and it can only tighten: no value lets an author below the authority rule through. Every author's issue is read and assessed whatever it says — reading is safe for everyone because the text is data — so the policy governs what follows a read, never whether one is made. A root key and nowhere else: it is a fact about the repo, not about an execution context, so a profile cannot carry it and cannot loosen it for one runner.",
+      "description": "The repo's trust policy: what an author may set in motion, per action, under the author-authority rule (a repo permission of write/maintain/admin or a trustedBots entry on GitHub; Developer and above on GitLab; a workspace member on Linear; the push that brought a file in on local). Tracker-neutral, and it can only tighten: no value lets an author below the authority rule through. Every author's issue is read and assessed, and every author's pull request reviewed read-only, whatever it says — reading is safe for everyone because the text is data — so the policy governs what follows a read, never whether one is made. A root key and nowhere else: it is a fact about the repo, not about an execution context, so a profile cannot carry it and cannot loosen it for one runner.",
       "properties": {
         "refine": {
           "type": "string",
           "enum": ["authority", "manual"],
           "default": "authority",
           "description": "Whether an issue can go to refinement as it stands. authority (default) → the author-authority rule as written: an issue whose author and every editor have authority can; anyone else's waits until an authorized person adopts its specific current revision, and a later edit needs a new adoption. manual → always manual: every issue, the maintainers' own included, waits for that adoption. triage-inbox states the route in its assessment; the refinement intake decides."
+        },
+        "test": {
+          "type": "string",
+          "enum": ["authority", "manual"],
+          "default": "authority",
+          "description": "Whether review-external-pr runs the repo's checks on a pull request's head once its read-only review passed. authority (default) → the author-authority rule as written: an authorized author's head is tested automatically; anyone else's waits until an authorized person approves that exact head SHA — by confirming a prompt that shows it, or by a comment that expressly permits tests on it, never a label or a general approval. manual → always manual: every head, the maintainers' own included, waits for that approval. A new push is a new head and needs a new review and, where approval was required, a new approval."
         }
       }
     },

@@ -67,6 +67,11 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
     why: 'verify',
     detail: 'runs it in a throwaway worktree, per dependency update'
   },
+  'repo/review-external-pr': {
+    why: 'verify',
+    detail:
+      "runs it in the isolated runner against a contributor's cleared head"
+  },
   'repo/update-deps': {
     why: 'verify',
     detail: "runs it plus each ecosystem's own updater"

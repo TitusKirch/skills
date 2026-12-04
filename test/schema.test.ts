@@ -1428,6 +1428,41 @@ describe('trust — the root trust policy, which can only tighten', () => {
       { profiles: { unattended: { trust: { refine: 'authority' } } } },
       'trust inside a profile'
     );
+    rejects(
+      { profiles: { unattended: { trust: { test: 'authority' } } } },
+      'the test action inside a profile'
+    );
+  });
+
+  test('test takes the authority rule or always-manual, authority by default', () => {
+    accepts(
+      { trust: { test: 'authority' } },
+      "an authorized author's head is tested once stage 1 passed"
+    );
+    accepts(
+      { trust: { test: 'manual' } },
+      'every head waits for an approval naming it'
+    );
+    accepts(
+      { trust: { refine: 'manual', test: 'authority' } },
+      'the two actions are set apart'
+    );
+    const property = (
+      schema as {
+        properties: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).properties.trust;
+    assert.equal(property?.properties?.test?.default, 'authority');
+  });
+
+  test('no test value lets an author below the authority rule through', () => {
+    rejects({ trust: { test: 'everyone' } }, 'a value looser than the rule');
+    rejects({ trust: { test: 'write' } }, 'a permission name, not a policy');
+    rejects({ trust: { autoTest: 'write' } }, "the issue's first sketch");
+    rejects({ trust: { test: true } }, 'a switch is not a policy');
   });
 });
 

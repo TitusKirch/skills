@@ -17,6 +17,7 @@
     "./skills/repo/prune-comments",
     "./skills/repo/pull-request",
     "./skills/repo/release",
+    "./skills/repo/review-external-pr",
     "./skills/repo/sync-template",
     "./skills/repo/update-deps",
     "./skills/repo/write-gitignore",

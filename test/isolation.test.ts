@@ -121,7 +121,12 @@ const withResultBlock = skillsWithTag('<skills-result>');
  */
 const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   base: ['repo/maintain-repo', 'repo/prune-comments', 'repo/update-deps'],
-  isolated: ['repo/merge-deps', 'work/work-implement', 'work/work-review']
+  isolated: [
+    'repo/merge-deps',
+    'repo/review-external-pr',
+    'work/work-implement',
+    'work/work-review'
+  ]
 };
 
 /**
@@ -159,6 +164,7 @@ const PLAN_CARRIERS = [
   'repo/prune-comments',
   'repo/pull-request',
   'repo/release',
+  'repo/review-external-pr',
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-gitignore',
@@ -198,6 +204,7 @@ const TLDR_CARRIERS = [
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
+  'repo/review-external-pr',
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-gitignore',
@@ -271,6 +278,7 @@ const FORGE_CARRIERS = [
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/pull-request',
+  'repo/review-external-pr',
   'work/issue',
   'work/work-implement',
   'work/work-review'
@@ -315,7 +323,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      27,
+      28,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -500,6 +508,11 @@ const authorityClass: Record<
 > = {
   // FULL — acts on text from an identifiable author.
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/review-external-pr': {
+    tier: 'full',
+    reads:
+      "a contributor's pull request — its diff, description and comments, and an approval comment's author"
+  },
   'work/decide': {
     tier: 'full',
     reads:

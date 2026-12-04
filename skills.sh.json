@@ -11,6 +11,7 @@
         "prune-comments",
         "pull-request",
         "release",
+        "review-external-pr",
         "sync-template",
         "update-deps",
         "write-gitignore"
