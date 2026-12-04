@@ -120,7 +120,12 @@ const withResultBlock = skillsWithTag('<skills-result>');
  * detection, and a listed one that lost its block keeps the prose that promises it.
  */
 const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
-  base: ['repo/maintain-repo', 'repo/prune-comments', 'repo/update-deps'],
+  base: [
+    'repo/address-review',
+    'repo/maintain-repo',
+    'repo/prune-comments',
+    'repo/update-deps'
+  ],
   isolated: [
     'repo/merge-deps',
     'repo/review-external-pr',
@@ -157,6 +162,7 @@ const PLAN_CARRIERS = [
   'docs/write-readme',
   'meta/tituskirch-skills-config',
   'meta/validate-skills',
+  'repo/address-review',
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
@@ -199,6 +205,7 @@ const PLAN_CARRIERS = [
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
   'meta/validate-skills',
+  'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
@@ -275,6 +282,7 @@ const RESULT_CARRIERS = [
 ];
 
 const FORGE_CARRIERS = [
+  'repo/address-review',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/pull-request',
@@ -323,7 +331,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      28,
+      29,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -507,6 +515,11 @@ const authorityClass: Record<
   { tier: 'full' | 'reduced'; reads: string } | { tier: 'none'; reason: string }
 > = {
   // FULL — acts on text from an identifiable author.
+  'repo/address-review': {
+    tier: 'full',
+    reads:
+      "a pull request's review threads and review bodies, by humans and by bots"
+  },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
   'repo/review-external-pr': {
     tier: 'full',

@@ -4,6 +4,7 @@
       "title": "Repository & release",
       "description": "Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.",
       "skills": [
+        "address-review",
         "atomic-commit",
         "maintain-repo",
         "merge-deps",

@@ -10,6 +10,7 @@
   "homepage": "https://github.com/TitusKirch/skills",
   "license": "MIT",
   "skills": [
+    "./skills/repo/address-review",
     "./skills/repo/atomic-commit",
     "./skills/repo/maintain-repo",
     "./skills/repo/merge-deps",
