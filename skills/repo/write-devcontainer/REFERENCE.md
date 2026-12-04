@@ -397,7 +397,8 @@ The container sees the workspace, not this skill, so the runner goes in on stdin
 
 ```sh
 # $skill is this skill's own directory; $config the configuration step 3 selected;
-# $verify the gate from the config (or detected).
+# $verify the gate from the config (or detected); $want the options a confirmed amendment
+# added (`seccomp=unconfined apparmor=unconfined`), empty on the first probe.
 # A label and a Compose project no container carries yet, so `up` finds nothing to reuse and
 # builds and creates from the configuration as it stands now.
 fresh="$(date +%s)$$"
@@ -410,29 +411,67 @@ cleanup() {   # only what carries this probe's label or project
   docker network ls -q --filter "label=com.docker.compose.project=$project" |
     xargs -r docker network rm > /dev/null
 }
+stop() { echo "$1: nothing was probed" >&2; exit 3; }
+cfg=$(devcontainer read-configuration --workspace-folder . --config "$config" |
+  jq -ec .configuration) || stop 'the configuration cannot be read'
+# A Compose configuration: storage the started services would write that is not the probe's
+# own is the developer's, so it is found before anything starts.
+if printf '%s' "$cfg" | jq -e 'has("dockerComposeFile")' > /dev/null; then
+  files=$(printf '%s' "$cfg" | jq -r '.dockerComposeFile | if type == "string" then [.] else . end | .[]')
+  [ -n "$files" ] || stop 'the Compose files are named only by COMPOSE_FILE'
+  set --
+  while IFS= read -r f; do
+    case $f in /*) ;; *) f="$(dirname "$config")/$f" ;; esac
+    set -- "$@" -f "$f"
+  done << EOF
+$files
+EOF
+  model=$(COMPOSE_PROJECT_NAME=$project docker compose "$@" config --format json) ||
+    stop 'the Compose model cannot be rendered'
+  shared=$(printf '%s' "$model" | jq -r --argjson cfg "$cfg" --arg project "$project" --arg ws "$(pwd -P)" '
+    . as $m
+    | def started: (. + [.[] | $m.services[.].depends_on // {} | keys[]] | unique) as $n
+        | if $n == . then . else $n | started end;
+    ($cfg.runServices // []) as $r
+    | [$cfg.service] + (if $r == [] then $m.services | keys else $r end) | unique | started
+    | .[] as $s | $m.services[$s].volumes // [] | .[] | select(.read_only != true)
+    | if .type == "volume" and .source != null then
+        $m.volumes[.source].name as $name | select($name | startswith($project + "_") | not)
+        | "\($s): volume \($name) at \(.target)"
+      elif .type == "bind" and .source != $ws then "\($s): bind \(.source) at \(.target)"
+      else empty end') || stop 'the Compose model cannot be read'
+  [ -z "$shared" ] || { printf '%s\n' "$shared" >&2; stop 'shared writable storage'; }
+fi
 out=$(COMPOSE_PROJECT_NAME=$project \
   devcontainer up --workspace-folder . --config "$config" --id-label "$label") || out=
 id=$(printf '%s\n' "$out" | tail -n 1 | jq -er 'select(.outcome == "success") | .containerId') || id=
 if [ -z "$id" ] ||
   [ "$(docker inspect -f '{{index .Config.Labels "write-devcontainer.probe"}}' "$id")" != "$fresh" ]; then
-  cleanup; echo 'no fresh container of this configuration: nothing was probed' >&2; exit 3
+  cleanup; stop 'no fresh container of this configuration'
 fi
+# The runtime options the container really got (runArgs, properties and Features alike), one
+# per line: what a confirmed amendment is checked against, and a namespace failure diagnosed with.
+base=$(docker inspect -f '{{if .HostConfig.Privileged}}--privileged{{println}}{{end}}{{range .HostConfig.SecurityOpt}}--security-opt={{println .}}{{end}}{{range .HostConfig.CapAdd}}--cap-add={{println .}}{{end}}{{range .HostConfig.CapDrop}}--cap-drop={{println .}}{{end}}{{with .HostConfig.Runtime}}--runtime={{println .}}{{end}}{{with .HostConfig.UsernsMode}}--userns={{println .}}{{end}}' "$id")
+for o in $want; do
+  printf '%s\n' "$base" | grep -qxF -- "--security-opt=$o" ||
+    { cleanup; stop "the fresh container did not receive $o"; }
+done
 devcontainer exec --workspace-folder . --config "$config" --container-id "$id" \
   sh -s -- --commit HEAD \
     --tool /usr/local --expect "node=v<node>" \
     --deps node_modules --lock pnpm-lock.yaml \
     -- sh -c "$verify" < "$skill/templates/verify-run.sh"
 status=$?
-# What a namespace failure is diagnosed against: the image, the runtime options the container
-# really got (runArgs, properties and Features alike), one per line, and the user the gate ran as.
+# What a namespace failure is diagnosed against, beside $base: the image and the gate's user.
 image=$(docker inspect -f '{{.Image}}' "$id")
-base=$(docker inspect -f '{{if .HostConfig.Privileged}}--privileged{{println}}{{end}}{{range .HostConfig.SecurityOpt}}--security-opt={{println .}}{{end}}{{range .HostConfig.CapAdd}}--cap-add={{println .}}{{end}}{{range .HostConfig.CapDrop}}--cap-drop={{println .}}{{end}}{{with .HostConfig.Runtime}}--runtime={{println .}}{{end}}{{with .HostConfig.UsernsMode}}--userns={{println .}}{{end}}' "$id")
 user=$(devcontainer exec --workspace-folder . --config "$config" --container-id "$id" \
   sh -c 'echo "$(id -u):$(id -g)"')
 cleanup
 ```
 
 **Fresh, and bound to that instance.** A plain `devcontainer up` starts a container it already has for the workspace and skips the build, so after a reconcile or a confirmed runtime change it would probe the previous image or the previous options. For an image or Dockerfile configuration the new label gives `up` nothing to reuse. A **Compose** configuration is looked up by its Compose project and service instead, and a running service is returned as it is — so the probe runs `up` under a project of its own, `COMPOSE_PROJECT_NAME`, which the CLI takes before a `.env` file or the Compose file's `name`. The developer's service keeps its container, its id and its state; the probe never runs in it and never removes it. A `container_name` or a published port the probe's project would share with it makes creation fail, which is the stop below, not a reason to touch the service.
+
+**Shared storage is found before anything starts.** A project of its own isolates containers, not data: a volume with a fixed `name` or marked `external`, and a host bind, resolve to the same storage under any project, so a service the probe starts — a database running its migrations — would write the developer's live data. Before `up`, the probe renders the Compose model under its own project and reads the effective mounts of every service `up` starts: `service`, the `runServices` (all services where that list is absent or empty, as the CLI does) and everything they depend on. A writable mount of a volume whose name is not the probe project's, or a writable bind of anything but the workspace folder, **stops the probe there** — nothing is started, the gate is unavailable, and the report names each service and mount. A read-only mount, an anonymous volume and a `tmpfs` pass. A configuration the probe cannot render this way — one whose Compose files come only from `COMPOSE_FILE` — stops the same way. The configuration's own `mounts` are outside this check: in the scaffold they are the clients' login volumes, which every instance of the configuration shares on purpose.
 
 **Ownership before execution and before cleanup.** The gate runs only in a container that carries this probe's label, and `cleanup` removes only containers and networks that carry its label or its project, so a container `up` returned for any other reason is neither run in nor removed. Volumes are left: one with a fixed `name` may be the developer's, and the report names the probe's project so its volumes can be removed by hand. **Creation fails** — `up` exits non-zero, its result is not `success`, or the container is not the probe's — **and the run stops there**: nothing is probed, the gate is unavailable, and the report quotes the CLI's error as a finding about the configuration.
 
@@ -452,8 +491,8 @@ cleanup
 ns() {   # pass · fail · error (the throwaway container itself could not run)
   ( IFS='
 '; set -f
-    docker run --rm --network none --user "$user" $base "$@" "$image" \
-      bwrap --unshare-all --ro-bind / / true ) > /dev/null 2>&1
+    docker run --rm --network none --user "$user" $base "$@" --entrypoint bwrap "$image" \
+      --unshare-all --ro-bind / / true ) > /dev/null 2>&1
   case $? in 0) echo pass ;; 125 | 126 | 127) echo error ;; *) echo fail ;; esac
 }
 # A value over several lines (an inline seccomp profile) cannot be passed back as one option.
@@ -464,6 +503,8 @@ echo "namespace: default=$(ns) seccomp=$(ns --security-opt=seccomp=unconfined)" 
   "apparmor=$(ns --security-opt=apparmor=unconfined)" \
   "both=$(ns --security-opt=seccomp=unconfined --security-opt=apparmor=unconfined)"
 ```
+
+**bubblewrap is the container's entrypoint, not an argument to the image's own.** Words after the image go to its `ENTRYPOINT`, so an image with a service entrypoint would start that service — returning its status, or never returning — and the table would read another program's outcome as the namespace check. `--entrypoint bwrap` runs the check and nothing else; where it cannot start (no `bwrap` in the image, an engine error), the status is `125`–`127` and the result is `error`.
 
 Each option is judged against the same baseline, so the one a denial needs is told apart from one that only rides along: an AppArmor-only denial passes with AppArmor alone and fails with seccomp alone.
 
@@ -477,11 +518,14 @@ Each option is judged against the same baseline, so the one a denial needs is to
 
 An `error` anywhere settles nothing, whatever the other columns say. Where nothing passes, the host itself is the likely cause — the sysctl `user.max_user_namespaces` at `0`, or `kernel.unprivileged_userns_clone` or `kernel.apparmor_restrict_unprivileged_userns` restricting them. Read those and name what they hold in the report as context; it cannot be fixed from `devcontainer.json`, and the probe stays unavailable.
 
-Offer exactly what the table names as a plan amendment, showing what it adds — the seccomp line, the AppArmor line, or both, each its own line:
+Offer exactly what the table names as a plan amendment, showing what it adds — the seccomp line, the AppArmor line, or both, each its own line — in the property the selected configuration supports. An image or Dockerfile configuration takes `runArgs`; a **Compose** configuration takes `securityOpt`, because `runArgs` belongs to the non-Compose schema and the CLI builds the service's override from `securityOpt`:
 
 ```jsonc
-"runArgs": ["--security-opt", "seccomp=unconfined"]
+"runArgs": ["--security-opt", "seccomp=unconfined"]   // image or Dockerfile
+"securityOpt": ["seccomp=unconfined"]                  // Compose
 ```
+
+**The re-probe checks the option arrived.** It runs with `$want` set to the confirmed options, and a fresh container whose runtime options lack one is a stop before the gate: the amendment did not take, the gate is unavailable, and the report names the option and the property it was written to.
 
 Say what each loosens. The seccomp line turns off the container's system-call filter, for every process in the container, so a process inside reaches system calls the default profile would refuse. The AppArmor line, `"--security-opt", "apparmor=unconfined"`, turns off the container's AppArmor profile in the same way. Nothing beyond that: **never `--privileged`, never `--cap-add=SYS_ADMIN`**, never a daemon socket — each grants far more than a namespace, and a privileged container does not meet the runner's boundary anyway.
 
