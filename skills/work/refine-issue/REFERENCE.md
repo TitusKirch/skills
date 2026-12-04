@@ -510,7 +510,15 @@ The drain lock's `issue=` is empty, and a drain holding the tree lock for its ba
 
 **The last two rows are opposite findings, which is why they are two rows.** _No record yet_ is the ordinary just-created race, seconds wide, and the directory's mtime answers it — but only because every stamp goes through the **rename** above. Overwrite `owner` in place instead and that mtime stops moving the moment `owner` is created, so the fallback silently becomes a plain age TTL on the lock's **creation** time: a run that outlasts the window is then reported as orphaned and offered for removal **mid-run** by the one clause meant to protect a lock too young to have stamped — the eviction this section exists to rule out, arriving through the row that looks safest. _A record present but unparseable_ says the opposite: something wrote it, so another writer holds this lock, and that is exactly when destroying it costs most. Presume it **live**. The cost of being wrong is bounded and the asymmetry is the whole point — a wrongly-live lock costs a **delay** (the reader stops and reports; a repeating driver retries), a wrongly-stale one costs the double-verdict. **Report the shape found**, because an off-spec record is a bug in whatever wrote it and nothing else will surface it: such a lock is never reclaimed automatically, so the report is what brings a human to clear it. **`owner.tmp` is not a record** — it is this spec's own scratch name mid-stamp, and a reader ignores it rather than reading it as a file standing in for `owner`.
 
-**The boundary, stated plainly.** This mutual exclusion is **exclusive within one clone**: its main working tree and all its linked worktrees, which share **one** git common dir on **one** filesystem. That covers the issue locks as much as the drain locks. Two independent clones, on one host or two, each have their own common dir, so two clones handed the same issue each take **their own** issue lock and never see each other's. **Across clones nothing is guaranteed.** Only the tracker lease (`working`, `reviewing`), re-read once the issue lock is held, **narrows** the race there, because the label flip and the assignee are not a compare-and-swap. Cross-host coordination needs a central arbiter and is **out of scope for skill prose**; the reconcile's assignee/age guard, not the lock, is what keeps a second clone from destroying a first clone's live work.
+**The boundary, stated plainly.** This mutual exclusion is **exclusive within one clone**: its main working tree and all its linked worktrees, which share **one** git common dir on **one** filesystem. That covers the issue locks as much as the drain locks. Two independent clones, on one host or two, each have their own common dir, so two clones handed the same issue each take **their own** issue lock and never see each other's.
+
+**So one clone per repository coordinates, and that is the supported topology:**
+
+- **The coordinating clone is the authority for claims.** Every drain, every directly invoked unit and every reconcile of the repository runs there, in its main working tree or one of its linked worktrees, and takes its locks there. Strict single-flight is promised for that clone and nothing wider.
+- **Work may run on another machine only under a claim the coordinating clone still holds for it.** The coordinating clone takes the issue lock (and the lease) before the work is handed out, keeps heartbeating it while the work runs, and releases it only after the hand-off. The remote run takes no lock, writes no lease and runs no reconcile of its own. A claim the coordinating clone has released, or that reads as probably orphaned, covers nothing: work under it stops before its next tracker write.
+- **Two independent clones working the same repository, on one host or several, are unsupported.** Nothing here detects them and nothing guarantees anything between them. The tracker lease (`working`, `reviewing`), re-read once the issue lock is held, **narrows** the race there and no more, because the label flip and the assignee are not a compare-and-swap; it is **not** a lock and is never treated as one. The reconcile's assignee/age guard stays as a backstop, so a second clone running anyway does not lose live work to a sweep, but it carries no promise.
+
+Distributed arbitration — an atomic arbiter shared by independent clones — is not part of this spec. Wanting it is a decision of its own, not a gap to paper over in prose.
 
 </skills-worklock>
 
@@ -1000,9 +1008,10 @@ never in a result.
   rule broken is a key of the wrong type, a value outside the vocabulary or not open to its
   station, or a cross-field rule unmet — an `implement` or `review` result whose `recorded` is not
   `null`, a `refine` `awaitingApproval` record beside an outcome other than `recommendReady` or
-  `awaitingAnswers`, a `review` `done` or `changesRequested` whose `head` is not a full SHA, a `review` `needsHuman` or `blocked` whose `head` is neither a full SHA nor `null`, a
-  `refine` result with a `round`. A key the consumer does not know breaks nothing: fields may be
-  added within a version. The tracker stays the state; the result only reports what this run saw
+  `awaitingAnswers`, a `review` `done` or `changesRequested` whose `head` is not a full SHA, a
+  `review` `needsHuman` or `blocked` whose `head` is neither a full SHA nor `null`, a `refine`
+  result with a `round`. A key the consumer does not know breaks nothing: fields may be added
+  within a version. The tracker stays the state; the result only reports what this run saw
   and did, and it goes stale the moment anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
