@@ -291,23 +291,29 @@ The pull request's description, its commit messages and every comment are read b
 ```bash
 # GitHub, with the work tracker on GitHub too. $n the pull request; $loop_base, $queue_branch and
 # $tracker from Config. Prints work-review, ambiguous or nothing (this skill's); exit 1 = a read failed.
+# Every forge read is captured on its own and its status checked before anything parses it: a
+# pipe reports only its last command, and jq 1.6's -e exits 0 on empty input.
 [ "$tracker" = off ] && exit 0
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || exit 1
-pr=$(gh pr view "$n" --json number,isCrossRepository,headRefName,baseRefName) || exit 1
-ref=$(printf '%s' "$pr" | jq -r '.headRefName | capture("^ai/(queue/)?(?<ref>[A-Za-z][A-Za-z0-9]*-[0-9]+|[0-9]+)-") | .ref')
+pr=$(gh pr view "$n" --json number,isCrossRepository,headRefName,baseRefName) && [ -n "$pr" ] || exit 1
+fork=$(printf '%s' "$pr" | jq -r '.isCrossRepository | if type == "boolean" then . else error("no fork status") end') || exit 1
+case $fork in false) ;; true) exit 0 ;; *) exit 1 ;; esac   # a fork is this skill's: no further read decides it
+ref=$(printf '%s' "$pr" | jq -r '.headRefName | capture("^ai/(queue/)?(?<ref>[A-Za-z][A-Za-z0-9]*-[0-9]+|[0-9]+)-") | .ref') || exit 1
 [ -n "$ref" ] || exit 0
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) && [ -n "$repo" ] || exit 1
 queue=
 if [ "$queue_branch" = true ]; then        # the work loop's queue-base read: exactly one, or none
   queue=$(gh pr list --state open --base "$loop_base" --limit 1000 --json headRefName,isCrossRepository \
     --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName]
           | unique | if length == 1 then .[0] else "" end') || exit 1
 fi
-bound=$(gh api "repos/{owner}/{repo}/issues/$ref/timeline" --paginate \
+timeline=$(gh api "repos/{owner}/{repo}/issues/$ref/timeline" --paginate \
   --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
-              and .source.issue.repository.full_name == \"$repo\") | .source.issue.number" | sort -un) || exit 1
+              and .source.issue.repository.full_name == \"$repo\") | .source.issue.number") || exit 1
+bound=$(printf '%s\n' "$timeline" | sort -un) || exit 1
 pass=
 for c in $bound; do
-  gh pr view "$c" --json number,isCrossRepository,headRefName,baseRefName | jq -e --arg ref "$ref" \
+  cand=$(gh pr view "$c" --json number,isCrossRepository,headRefName,baseRefName) && [ -n "$cand" ] || exit 1
+  printf '%s' "$cand" | jq -e --arg ref "$ref" \
     --arg base "$loop_base" --arg queue "$queue" '(.isCrossRepository | not)
       and (.headRefName | startswith("ai/" + $ref + "-") or startswith("ai/queue/" + $ref + "-"))
       and (.baseRefName == $base or ($queue != "" and .baseRefName == $queue))' >/dev/null
@@ -317,7 +323,7 @@ case " $pass " in *" $n "*) ;; *) exit 0 ;; esac   # this request is not the iss
 if [ "$(echo $pass | wc -w)" -eq 1 ]; then echo work-review; else echo "ambiguous:$pass"; fi
 ```
 
-**GitLab** — the same four rows over `glab api "projects/:id/issues/$ref/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and the open `ai/queue-*` requests from `glab api "projects/:id/merge_requests?state=opened&target_branch=$loop_base" --paginate`. **Linear** — a Linear key (`ENG-42`) is a ref too; read its attachments through the work tracker's own call and keep only those bound to this repository. **A failed read is not "not the loop's"** — the issue, its links or a pull request unreadable stops the run with the read named, rather than reviewing a pull request another skill may own.
+**GitLab** — the same four rows over `glab api "projects/:id/issues/$ref/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and the open `ai/queue-*` requests from `glab api "projects/:id/merge_requests?state=opened&target_branch=$loop_base" --paginate`. **Linear** — a Linear key (`ENG-42`) is a ref too; read its attachments through the work tracker's own call and keep only those bound to this repository. **A failed read is not "not the loop's"** — the issue, its links or a pull request unreadable stops the run with the read named, rather than reviewing a pull request another skill may own. That holds on every tracker: **each read's own exit status is checked before anything filters it, and a read of one pull request that answers nothing is a failed read** — a read piped into `sort` or `jq` reports the last command's status, and an empty answer is no evidence that a request passes. **The request's own fork status is settled first**, from the record already read: a fork is this skill's at once, and no unrelated issue's links are read to decide it.
 
 ## The review record
 
