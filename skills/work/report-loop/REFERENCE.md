@@ -15,8 +15,7 @@ The tracker settings under `work.*` / `issue.*` and the root `language` in the r
 | `work`                  | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
 | `work.tracker`          | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
 | `work.labels.*`         | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
-| `work.feedback`         | `pr` or `issue` — where the review wrote its verdicts; defaults from `work.branch` (`pr` under `worktree`, `issue` under `branch:<name>`)                                                |
-| `work.branch`           | `worktree` or `branch:<name>` — which artifact a verdict and a ship are read from                                                                                                        |
+| `pr.base` (root)        | the base a bound pull or merge request targets, beside an `ai/queue-…` branch ([Where verdicts are read](#where-verdicts-are-read))                                                      |
 | `work.review.maxRounds` | read only to state it beside the round distribution; never used to reclassify an escalation                                                                                              |
 | `work.linear.*`         | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
 | `work.local.dir`        | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
@@ -192,11 +191,15 @@ This skill acts on nothing, so the authority rule decides one thing here: **whic
 
 Three counts, never merged — a person reading "12 issues" must not have to guess which of them is meant.
 
-| Count        | An issue counts when, inside the period …                                                                                                                                                                                                                                                                    |
-| :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **touched**  | any lifecycle event happened on it: a lifecycle label added or removed, a verdict written, a close                                                                                                                                                                                                           |
-| **accepted** | the `done` label was added — the review's accept verdict, or a human's accept of a `needs human` issue. Not a ship ([accepted is not shipped](#accepted-is-not-shipped))                                                                                                                                     |
-| **shipped**  | the tracker recorded the work reaching the **default branch**: the issue closed as completed (GitHub), closed (GitLab, which records no reason, so a close by hand counts too and the report says so), or moved into `work.linear.states.done` (Linear). Where nothing records it, shipped is **unrecorded** |
+| Count        | An issue counts when, inside the period …                                                                                                                                                                                                                                                                                                                       |
+| :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **touched**  | any lifecycle event happened on it: a lifecycle label added or removed, a verdict written, or a close of a [loop issue](#a-close-counts-only-on-a-loop-issue)                                                                                                                                                                                                   |
+| **accepted** | the `done` label was added — the review's accept verdict, or a human's accept of a `needs human` issue. Not a ship ([accepted is not shipped](#accepted-is-not-shipped))                                                                                                                                                                                        |
+| **shipped**  | the tracker recorded a [loop issue](#a-close-counts-only-on-a-loop-issue)'s work reaching the **default branch**: the issue closed as completed (GitHub), closed (GitLab, which records no reason, so a close by hand counts too and the report says so), or moved into `work.linear.states.done` (Linear). Where nothing records it, shipped is **unrecorded** |
+
+### A close counts only on a loop issue
+
+The forge's issue list brings in every issue updated in the period, and a maintainer closing an ordinary ticket the loop never saw updates it too. So a close is counted — as touched, and as shipped — only on a **loop issue**: one whose recorded history **before the close** shows the loop claimed it, a `working` addition. That history is read in full, earlier periods included, so a loop issue accepted before the period and closed inside it is touched and shipped in this period. An issue with no recorded claim is not the loop's, and its close is counted nowhere. A history that cannot be read cannot show the claim: that issue is unreadable for touched and shipped, never counted as an ordinary ticket and never as the loop's.
 
 ### Accepted is not shipped
 
@@ -224,14 +227,21 @@ Three counts, never merged — a person reading "12 issues" must not have to gue
 
 Normalized to four categories, from the **label** the verdict moved the issue to, each counted when its label was added inside the period:
 
-| Category            | The label added                                                          |
-| :------------------ | :----------------------------------------------------------------------- |
-| `accepted`          | `done`                                                                   |
-| `changes-requested` | `changesRequested`                                                       |
-| `needs-human`       | `needsHuman`                                                             |
-| `blocked`           | `blocked`, when the label before it was `reviewRequested` or `reviewing` |
+| Category            | The label added                                                             |
+| :------------------ | :-------------------------------------------------------------------------- |
+| `accepted`          | `done`                                                                      |
+| `changes-requested` | `changesRequested`                                                          |
+| `needs-human`       | `needsHuman`, when the label before it was `reviewRequested` or `reviewing` |
+| `blocked`           | `blocked`, when the label before it was `reviewRequested` or `reviewing`    |
 
-A `blocked` that followed `working` is the **implement** loop's exit, not a verdict, and counts under [Escalations](#escalations) instead. On `local` the frontmatter `state` carries the category and the commit that changed it carries the time. On Linear, which shows no label history, the category is read from the verdict comment's fixed opening (`AI review — accepted`, `— changes requested`, `— needs human`, `— blocked`) and never from the prose after it.
+A `needsHuman` that followed `ready` or `changesRequested` is the implement loop's authority stop, and a `blocked` that followed `working` is its exit: neither is a verdict, and both count under [Escalations](#escalations) instead. A single `ready → needsHuman` move is therefore one escalation and no verdict. On `local` the frontmatter `state` carries the category and the commit that changed it carries the time. On Linear, which shows no label history, the category is read from the verdict comment's fixed opening (`AI review — accepted`, `— changes requested`, `— needs human`, `— blocked`) and never from the prose after it.
+
+### Where verdicts are read
+
+**Both places, whatever `work.feedback` says today.** The review writes a verdict to the issue or to the issue's pull or merge request, and the key that chooses can change between rounds — a first round on the issue, the next on the request. So, as the work loop itself looks in both places for a re-work's feedback, every issue's verdicts are read from its own comments **and** from its bound request, across the whole period.
+
+- **A bound request** is one the work loop's own binding accepts (**Binding the pushed artifact** in `work-implement`'s REFERENCE): in this repository, on the issue's branch `ai/<ref>-…` or `ai/queue/<ref>-…` with the ref delimited, and **against an allowed base** — `pr.base`, or an `ai/queue-…` branch of this repository where the repo's workflow grouped it. The base is checked before uniqueness, so a request on the right branch into any other base is not the issue's and makes nothing ambiguous. Two or more that pass every check are **ambiguous**: that issue's verdicts are unreadable, never picked from one of them. None → the issue's comments alone.
+- **One verdict is counted once.** On GitHub the review may post a verdict as a comment and the same body again as a formal review. A formal review whose author and body equal a verdict comment's on the same request is that comment's copy, counted once at the comment's time; a formal review with no such comment is a verdict of its own, dated by its submission time (`submitted_at`).
 
 ### Escalations
 
@@ -256,13 +266,17 @@ The review writes each finding as one line whose first three fields are fixed: *
 ```
 
 ```sh
-# Finding lines of one verdict body ($body), one JSON object each. Anything not in the fixed
-# form is not a finding line, so prose never reaches the counts.
-printf '%s\n' "$body" | jq -Rc 'capture("^\\s*[-*] \\*\\*(?<kind>gate|requirement|severe|hardening|style) · (?<severity>high|medium|low) · (?<blocking>blocking|hint)\\*\\*(?: `(?<id>[a-z0-9-]+/[a-z0-9-]+)`)?")'
+# The findings of one verdict body ($body), one JSON object per top-level list item. An item in
+# the fixed form carries its kind; any other is {"kind":"unclassified"}, so its prose is never read.
+printf '%s\n' "$body" | jq -Rc 'select(test("^[-*] "))
+  | capture("^[-*] \\*\\*(?<kind>gate|requirement|severe|hardening|style) · (?<severity>high|medium|low) · (?<blocking>blocking|hint)\\*\\*(?: `(?<id>[a-z0-9-]+/[a-z0-9-]+)`)?")
+    // {kind: "unclassified"}'
 ```
 
 - Counted per kind, per severity and blocking against hint — **only from lines in that form**, in verdicts written inside the period by an authorized author.
-- **A verdict with no line in that form** — older verdicts, prose-only feedback — counts toward **unclassified verdicts**, and the report gives the coverage: verdicts with recorded kinds out of all verdicts in the period.
+- **Each top-level list item of a verdict is one finding.** One in the fixed form counts under its kind; any other is an **unclassified finding**, so a verdict that carries one tagged finding and one in prose counts one of each and is **partly classified**, never fully covered.
+- **A verdict with no list item** carries no countable finding. An `accepted` one is a **clean acceptance** — no findings; any other carries **unclassified feedback** whose findings cannot be counted.
+- The report gives the coverage by verdict — fully classified, partly classified, unclassified feedback, clean acceptance — and the number of unclassified findings, so a verdict with prose beside its tagged lines never reads as fully covered.
 - **A finding repeated round after round is counted once per verdict it appears in**, which is what the review wrote; the report says that a blocking finding left unaddressed is counted again.
 
 ### Recurring hints
@@ -286,15 +300,23 @@ Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1�
 
 ### Runtime and cost per model
 
-**Only from run records** — a record the loop wrote that attributes a runtime, a model, tokens or a cost to one run, such as a field of a unit's machine-readable result where the loop writes one. Counted per model as recorded, with the number of runs in the period that **lack a record**. Where no run carries one the section is a single line saying so. **Nothing is estimated**: not from elapsed time, not from a model's price list, not from the length of a diff.
+**Only from run records** — a record the loop wrote that attributes a runtime, a model, tokens or a cost to one run, such as a field of a unit's machine-readable result where the loop writes one. Counted per model as recorded. Where no run carries one the section is a single line saying so. **Nothing is estimated**: not from elapsed time, not from a model's price list, not from the length of a diff.
+
+**The runs lacking a record are counted against the runs observed, never against rounds.** One implement run and one review run make one hand-off but two runs, and an implement run that blocks before its hand-off makes none. So the run population is the **distinct runs observed** in the period:
+
+- an **implement run** — each `working` addition;
+- a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
+- a run record that matches none of these adds its own run.
+
+Runtime, model and cost are each counted separately: the runs whose record carries that field, out of the runs observed. A run that left no event — one that stopped before its claim — is not observed, and the report says the population counts observed runs only. **Where the population cannot be established** — the tracker records no claim (Linear), or a history is unreadable for it — the report says so beside the count and gives the runs lacking a record as a lower bound, never as the total.
 
 ## Coverage
 
 **Every metric carries its own coverage** — the part of the period it could be read from:
 
 - **per issue** — the issues whose history for that metric was read, out of the issues touched;
-- **per verdict** — the verdicts with recorded finding lines, out of all verdicts;
-- **per run** — the runs with a record, out of the rounds.
+- **per verdict** — the verdicts fully classified, partly classified, with unclassified feedback and clean acceptances, out of all verdicts ([Findings by kind](#findings-by-kind));
+- **per run** — the runs whose record carries that field, out of the [runs observed](#runtime-and-cost-per-model), with the population marked where it could not be established.
 
 An issue whose history could not be read — a failed request, a page that was not a page, a tracker that keeps no such history — is **unreadable for that metric**, counted as such and named in the lead. It is never filled from the issue's current label, which says where it is now and nothing about what happened in the period. A failed read is never a zero: capture a response before filtering it, and refuse anything that is not the shape the recipe expects.
 
@@ -305,7 +327,7 @@ Terminal text in the root `language`, in this order, every section that has cont
 ```markdown
 ## TL;DR
 
-Period [2026-11-23T00:00Z, 2026-11-30T00:00Z) on github. 14 issues touched, 9 accepted, shipped unrecorded (pr.base is not the default branch). 23 rounds; 2 escalations. Finding kinds recorded for 18 of 23 verdicts. No run records — runtime and cost not reported. No decision needed.
+Period [2026-11-23T00:00Z, 2026-11-30T00:00Z) on github. 14 issues touched, 9 accepted, shipped unrecorded (pr.base is not the default branch). 23 rounds; 2 escalations. Finding kinds recorded in full for 16 of 23 verdicts, in part for 2. 31 runs observed, none with a record — runtime and cost not reported. No decision needed.
 
 ## Issues
 
@@ -324,7 +346,7 @@ Rounds to acceptance (9 accepted, history before the period included): 1 round 4
 
 ## Findings by kind
 
-…coverage: 18 of 23 verdicts carried recorded kinds; 5 unclassified.
+…coverage: of 23 verdicts, 16 fully classified, 2 partly (3 unclassified findings), 2 with unclassified feedback, 3 clean acceptances.
 
 ## Recurring hints
 

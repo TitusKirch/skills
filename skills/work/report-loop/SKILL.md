@@ -24,7 +24,7 @@ Answer **"how did the work loop run over this period?"** from what the tracker a
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Read the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated; the lifecycle strings under `work.labels.*`; `work.feedback` and `work.branch`, which say where the review's verdicts were written; and the root `language` for the report. Which keys, and their defaults: [Config](REFERENCE.md#config).
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Read the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated; the lifecycle strings under `work.labels.*`; the root `pr.base`, which a bound pull or merge request targets; and the root `language` for the report. Which keys, and their defaults: [Config](REFERENCE.md#config).
 
 The tracker recipes are one file each, and this step settles which one the run opens: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
 
@@ -34,10 +34,10 @@ A period is a **half-open interval `[start, end)`**, stated in UTC in the report
 
 ### 3. Collect what was recorded inside it
 
-Every issue with a **lifecycle event inside the period** is in scope — a lifecycle label added or removed, a verdict written, a close — whatever its state today. For each, read from the tracker recipe:
+Every issue with a **lifecycle event inside the period** is in scope — a lifecycle label added or removed, a verdict written, or a close of a **loop issue**, one whose recorded history shows the loop claimed it before the close ([A close counts only on a loop issue](REFERENCE.md#a-close-counts-only-on-a-loop-issue)) — whatever its state today. For each, read from the tracker recipe:
 
 - **the lifecycle events** — each lifecycle label added or removed, with its time and who made it;
-- **the verdicts** — the review's verdict comments and the finding lines inside them, from the destination `work.feedback` sent them to;
+- **the verdicts** — the review's verdict comments and the finding lines inside them, from the issue **and** its bound pull or merge request alike, since `work.feedback` can change between rounds ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read));
 - **the close**, where the tracker records the shipped moment ([Touched, accepted, shipped](REFERENCE.md#touched-accepted-shipped));
 - **run records**, where the loop left one that attributes a runtime, a model or a cost to a run.
 
@@ -51,12 +51,12 @@ Count **only what happened inside the period**, by the rules in [Counting](REFER
 
 - **Issues touched, accepted and shipped**, as three separate counts — accepted is the review's `done`, shipped is the work reaching the default branch, and neither implies the other.
 - **Rounds** — under the round definition this tracker allows, stated in the report — and their distribution as counts: how many issues took one round, two, and so on.
-- **Verdicts** — normalized to `accepted`, `changes-requested`, `needs-human` and `blocked`.
+- **Verdicts** — normalized to `accepted`, `changes-requested`, `needs-human` and `blocked`, each from a move out of review; the implement loop's own stops are escalations, never verdicts.
 - **Escalations** — every move to `needs human`, by where it came from; a reason is counted by category only where a record names one, and the rest are **unclassified**.
-- **Findings by kind** — only from the finding lines the review writes (`kind · severity · blocking|hint`); a verdict without them adds to **unclassified**, never to a guessed kind.
+- **Findings by kind** — only from the finding lines the review writes (`kind · severity · blocking|hint`); every other finding of a verdict is **unclassified**, never a guessed kind, and a clean acceptance with no findings is kept apart from a verdict whose feedback is prose.
 - **Recurring hints** — hint ids reported on **two or more issues** inside the period, as candidates for a lint rule or an `AGENTS.md` line.
 - **Elapsed time** between tracker events — labelled **elapsed**, never as work time.
-- **Runtime and cost per model** — only from run records that attribute them, with a count of the runs that lack one. **Nothing is estimated.**
+- **Runtime and cost per model** — only from run records that attribute them, with a count of the **observed runs** that lack one, and a word where that population could not be established. **Nothing is estimated.**
 
 ### 5. Report
 
