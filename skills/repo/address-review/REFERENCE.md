@@ -555,10 +555,11 @@ On a yes, check the destination branch still sits at the request's head commit, 
 url=$(git remote get-url --push "$remote" 2>/dev/null) || { echo "stop: no push URL for $remote" >&2; exit 1; }
 tip=$(git ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1)
 [ "$tip" = "$head_oid" ] || { echo "stop: $remote $branch is at ${tip:-an unreadable tip}, not the confirmed $head_oid" >&2; exit 1; }
-git push "$remote" "$local_oid:refs/heads/$branch"
+git push --no-follow-tags "$remote" "${local_oid}:refs/heads/$branch"
 ```
 
 - The confirmation names the **remote, the endpoint it matched and the head repository** — never the remote's own URL ([the push destination](#the-push-destination)) — the **head branch, every commit from `$head_oid` to `$local_oid`** with `$local_oid` in full, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+- **The push writes the confirmed branch and nothing else.** `--no-follow-tags` overrides a `push.followTags` setting, which would otherwise publish every annotated tag reachable from the pushed commit — a tag no preview showed, and on a repo that releases on tag creation, a release. The braces in `${local_oid}` keep zsh from reading `:r` in `:refs` as a modifier, which would mangle the refspec.
 - **`HEAD` moved since the preview** — a commit was made while the confirmation was pending → the push still publishes `$local_oid` and nothing after it. Publishing the newer commits takes a fresh preview from `$head_oid` to the new SHA and a fresh yes.
 - **The destination moved since the confirmation** — its tip is not `$head_oid`, or cannot be read → nothing is pushed. Report the tip found, re-read the request and show a fresh confirmation if the operator still wants the push. Between that check and the push only a fast-forward can slip through, and a tip that is not an ancestor of `HEAD` makes the push itself fail.
 - **Rejected** → the remote moved. Stop: report it, leave the commits local, post no reply that says a fix landed. Never `--force`, never `--force-with-lease`, never a rebase of the published branch to get past it.
