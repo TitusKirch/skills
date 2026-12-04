@@ -270,28 +270,37 @@ The review writes each finding as one line whose first three fields are fixed: *
 ```
 
 ```sh
-# One verdict body ($body): its finding lines in the fixed form, and whether any other text sits
-# beside them. The other text is only detected, never read: a finding is a line in this form.
+# One verdict body ($body): its finding lines in the fixed form, and the rest of its text. A line
+# inside a fenced block is an example, never a finding, and is in neither.
 printf '%s' "$body" | jq -Rsc '
-  [splits("\n") | sub("\\s+$"; "")] as $lines
-  | [$lines[] | capture("^[-*] \\*\\*(?<kind>gate|requirement|severe|hardening|style) · (?<severity>high|medium|low) · (?<blocking>blocking|hint)\\*\\*(?: `(?<id>[a-z0-9-]+/[a-z0-9-]+)`)?")] as $findings
-  | {findings: $findings,
-     beside: any($lines[]; . != "" and (test("^(## )?AI review — ")
-       or test("^[-*] \\*\\*(gate|requirement|severe|hardening|style) · (high|medium|low) · (blocking|hint)\\*\\*") | not))}'
+  [foreach (splits("\n") | sub("\\s+$"; "")) as $l ({fence: null, line: null};
+     (first($l | capture("^\\s*(?<f>`{3,}|~{3,})") | .f) // null) as $f
+     | if .fence == null then {fence: $f, line: (if $f then null else $l end)}
+       elif $f and ($l | test("^\\s*(`+|~+)$")) and $f[0:1] == .fence[0:1] and ($f | length) >= (.fence | length)
+       then {fence: null, line: null}
+       else .line = null end;
+     .line // empty)] as $lines
+  | "^[-*] \\*\\*(?<kind>gate|requirement|severe|hardening|style) · (?<severity>high|medium|low) · (?<blocking>blocking|hint)\\*\\*(?: `(?<id>[a-z0-9-]+/[a-z0-9-]+)`)?" as $form
+  | {findings: [$lines[] | capture($form)],
+     rest: [$lines[] | select(. != "" and (test("^(## )?AI review — ") or test($form) | not))]}'
 ```
 
-- **A finding is a line in that form, and only such a line is counted** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author. No other line of a verdict is a finding, whatever it looks like: a list item is not one by being a list item, so a clean acceptance whose bullets list the gate and CI it rests on counts no finding.
-- **Other text is never read for findings.** A verdict also carries its gate, CI and routing statements, and the review may write a finding as prose beside its finding lines. Telling those apart would mean reading the prose for its meaning, which a count never does. So the report counts neither, and says where that leaves the count uncertain (below).
-- **Coverage by verdict**, each verdict in exactly one class, read from its category and its finding lines alone:
+- **A finding line is counted by the kind it records** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author. A line in that form inside a fenced block is an example the review quoted, never a finding: it is dropped before anything is counted, so it adds no kind and no hint id, and the same example shown on two issues is no recurring hint.
+- **The rest is read for one thing only: whether it states a finding the lines do not.** The review may write a defect or a hint as prose — sending the work back for it, or naming it as non-blocking. Each such **prose-only finding** is counted once, as **unclassified**; its kind is never inferred from the words. Not findings: the gate and CI statements, routing ("Round hints are optional …"), what the round says the re-work addressed, the request to confirm a human's `Decided` block the head already meets (**A `Decided` block after the push** in `work-review`'s REFERENCE), and an escalation's reason, which counts under [Escalations](#escalations).
+- **The category alone establishes no finding.** A `changes-requested` verdict with no blocking line may be a confirmation request with nothing wrong, and an `accepted` one may name a hint in prose, so every verdict is read the same way, whatever its category.
+- **A count the record cannot establish is unknown, never guessed.** Where the rest may or may not state a finding, or how many it states cannot be told — a `changes-requested` verdict with no blocking line whose text names neither a defect nor a `Decided` block is one — the verdict's coverage is **unknown**.
+- **Coverage by verdict**, each verdict in exactly one class:
 
-  | Class                   | The verdict                                                                                                                                                                                    |
-  | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | **recorded**            | carries at least one finding line — and, if `changes-requested`, at least one blocking one                                                                                                     |
-  | **clean acceptance**    | is `accepted` and carries no finding line                                                                                                                                                      |
-  | **unrecorded feedback** | is `changes-requested` and carries no blocking finding line. The review sends work back only on a blocking finding, so at least one exists in prose only: **unclassified**, its number unknown |
-  | **no finding recorded** | is `needs-human` or `blocked` and carries no finding line; its reason is prose ([Escalations](#escalations))                                                                                   |
+  | Class               | The verdict                                                                                                                        |
+  | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
+  | **recorded**        | carries at least one finding line, and its rest states no other finding                                                            |
+  | **partly recorded** | carries finding lines and at least one prose-only finding                                                                          |
+  | **unclassified**    | carries prose-only findings and no finding line                                                                                    |
+  | **no finding**      | carries no finding line and its rest states none — a clean acceptance, a confirmation request, an escalation whose reason is prose |
+  | **unknown**         | its rest cannot be settled                                                                                                         |
 
-- **A verdict with text beside its finding lines has an uncertain count.** Where `beside` is true — any line other than the opening and the finding lines — the verdict's findings by kind are a **lower bound**: a finding written there in prose is not in them. The report gives how many verdicts that is, and calls the counts by kind a lower bound wherever it is not zero, never a total. Unclassified findings are given as **at least** one per verdict with unrecorded feedback, never as a number read out of prose.
+  The counts by kind are exact where no verdict is unknown; otherwise the report gives how many are and calls the counts a **lower bound**, never a total.
+
 - **A finding repeated round after round is counted once per verdict it appears in**, which is what the review wrote; the report says that a blocking finding left unaddressed is counted again.
 
 ### Recurring hints
@@ -330,7 +339,7 @@ Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1�
 **Every metric carries its own coverage** — the part of the period it could be read from:
 
 - **per issue** — the issues whose history for that metric was read, out of the issues touched;
-- **per verdict** — the verdicts recorded, clean acceptances, with unrecorded feedback and with no finding recorded, out of all verdicts, and how many of them carry text beside their finding lines, which makes their count a lower bound ([Findings by kind](#findings-by-kind));
+- **per verdict** — the verdicts recorded, partly recorded, unclassified, with no finding and unknown, out of all verdicts; any unknown makes the counts by kind a lower bound ([Findings by kind](#findings-by-kind));
 - **per run** — the runs whose record carries that field, out of the [runs observed](#runtime-and-cost-per-model), with the population marked where it could not be established.
 
 An issue whose history could not be read — a failed request, a page that was not a page, a tracker that keeps no such history — is **unreadable for that metric**, counted as such and named in the lead. It is never filled from the issue's current label, which says where it is now and nothing about what happened in the period. A failed read is never a zero: capture a response before filtering it, and refuse anything that is not the shape the recipe expects.
@@ -342,7 +351,7 @@ Terminal text in the root `language`, in this order, every section that has cont
 ```markdown
 ## TL;DR
 
-Period [2026-11-23T00:00Z, 2026-11-30T00:00Z) on github. 14 issues touched, 9 accepted, shipped unrecorded (pr.base is not the default branch). 23 rounds; 2 escalations. Finding kinds recorded for 18 of 23 verdicts, a lower bound where prose sits beside them; 2 verdicts carry unrecorded feedback. 31 runs observed, none with a record — runtime and cost not reported. No decision needed.
+Period [2026-11-23T00:00Z, 2026-11-30T00:00Z) on github. 14 issues touched, 9 accepted, shipped unrecorded (pr.base is not the default branch). 23 rounds; 2 escalations. Finding kinds recorded for 15 of 23 verdicts, 4 findings unclassified, 2 verdicts unknown — the counts by kind are a lower bound. 31 runs observed, none with a record — runtime and cost not reported. No decision needed.
 
 ## Issues
 
@@ -361,7 +370,7 @@ Rounds to acceptance (9 accepted, history before the period included): 1 round 4
 
 ## Findings by kind
 
-…coverage: of 23 verdicts, 18 recorded, 3 clean acceptances, 2 with unrecorded feedback (at least 2 unclassified findings). 21 carry text beside their finding lines, so the counts by kind are a lower bound.
+…coverage: of 23 verdicts, 12 recorded, 3 partly recorded, 1 unclassified (4 unclassified findings in all), 5 with no finding, 2 unknown — so the counts by kind are a lower bound.
 
 ## Recurring hints
 
