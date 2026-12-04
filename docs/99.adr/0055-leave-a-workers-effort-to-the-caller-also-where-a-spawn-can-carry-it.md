@@ -7,6 +7,8 @@ date: '2026-11-26'
 
 # ADR-0055 — Leave a worker's effort to the caller, also where a spawn can carry it
 
+> **Partly superseded by** [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config): without an `agents` entry the queues still set no effort; with one they pass the effort it names.
+
 Partly supersedes [ADR-0046](/adr/0046-pin-effort-on-the-unit-skills-never-the-queues): where a frontmatter pin would go, and that the queues carry none, stands; the premise that the spawn call takes no effort does not.
 
 ## Context

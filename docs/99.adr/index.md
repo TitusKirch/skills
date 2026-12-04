@@ -57,6 +57,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0055](/adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it) | Leave a worker's effort to the caller, also where a spawn can carry it | accepted   | 2026-11-26 |
 | [ADR-0056](/adr/0056-record-a-declined-feature-as-an-explicit-false)                       | Record a declined feature as an explicit false                         | accepted   | 2026-12-03 |
 | [ADR-0057](/adr/0057-coordinate-the-work-loops-from-one-clone)                             | Coordinate the work loops from one clone                               | accepted   | 2026-12-04 |
+| [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config)     | Let the operator choose a worker's model and effort in the config      | accepted   | 2026-12-04 |
 
 ## Numbers without a record
 
