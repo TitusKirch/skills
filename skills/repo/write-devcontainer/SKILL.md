@@ -47,13 +47,15 @@ Any stop here writes nothing and names what would let the run go on — the pin 
 
 ### 3. Pick the mode
 
-| Found                                                                      | Mode          |
-| :------------------------------------------------------------------------- | :------------ |
-| no `.devcontainer/devcontainer.json` and no `.devcontainer.json`           | **scaffold**  |
-| exactly one of them                                                        | **reconcile** |
-| several configurations (`.devcontainer/<name>/devcontainer.json`, or both) | **ask which** |
+**List every configuration first, then decide.** A configuration is any of `.devcontainer/devcontainer.json`, `.devcontainer.json` and each `.devcontainer/<name>/devcontainer.json` — the places the devcontainer CLI and editors look.
 
-Several configurations are several decisions somebody made; never pick one. Unattended, report them and stop.
+| Configurations found | Mode                          |
+| :------------------- | :---------------------------- |
+| none                 | **scaffold**                  |
+| exactly one          | **reconcile** — that one      |
+| several              | **ask which**, then reconcile |
+
+Several configurations are several decisions somebody made; never pick one. Unattended, report them and stop. **The selected path is the configuration from here on**: every edit lands in it, and step 7 hands it to the CLI as `--config`. A scaffold's path is `.devcontainer/devcontainer.json`.
 
 ### 4. Settle the selections
 
@@ -66,7 +68,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 
 - the **base image** — `node:<node pin>-<distro>-slim` by **digest**, as `vhs-demo` pins its renderer;
 - every **OS package** the Dockerfile installs, at the exact version that base offers;
-- **pnpm** at the `packageManager` version, and each selected **worker CLI** at an exact npm version;
+- **pnpm** at the `packageManager` version, and each selected **worker CLI** at an exact npm version — **the version the repo already declares for it** where it declares one, and the registry's current release only where it declares none;
 - the **forge CLI** — `gh` through the **official** `github-cli` Feature, the Feature reference and its `version` option both exact; `glab`, which has no official Feature, as a release download checked against its published checksum.
 
 Never `latest`, never a floating major tag. A pin that cannot be resolved here is a stop, not a guess.
@@ -76,15 +78,15 @@ Then present the plan — **scaffold**: the files and their full content ([the s
 ### 6. Apply — after confirmation
 
 - **Scaffold**: write `.devcontainer/devcontainer.json` and `.devcontainer/Dockerfile` as presented.
-- **Reconcile**: edit only the lines the plan named, with `Edit`, in place. **Never reformat, reorder or strip comments**; every key the plan did not name stays byte for byte. A mount or a run argument that breaks the least-privilege default (the host home, `~/.ssh`, `SSH_AUTH_SOCK`, `/var/run/docker.sock`, `--privileged`, host networking) is **proposed for removal, one line each** — and kept where the operator declines, with the report saying the container no longer meets the default.
+- **Reconcile**: edit only the lines the plan named, with `Edit`, in place. **Never reformat, reorder or strip comments**; every key the plan did not name stays byte for byte. A mount, a run argument or a property that breaks the least-privilege default (the host home, `~/.ssh`, `SSH_AUTH_SOCK`, `/var/run/docker.sock`, `--privileged` or `"privileged": true`, an added capability in `runArgs` or `capAdd`, host networking) is **proposed for removal, one line each** — and kept where the operator declines, with the report naming each widening kept and saying the container no longer meets the default.
 
 ### 7. Build it and probe the gate inside it
 
-**The gate is probed in the built container, once.** Build with the devcontainer CLI, then run the repo's own gate inside it through [`templates/verify-run.sh`](templates/verify-run.sh) — the runner [Running the repo's checks](REFERENCE.md#running-the-repos-checks) describes — handing the script in on stdin, since the container sees the repo and not this skill ([the probe](REFERENCE.md#the-probe)):
+**The gate is probed in the built container, once.** Create a **fresh** container of the selected configuration with the devcontainer CLI — never one it already has, which would skip the build and keep the old runtime options — and stop if creation fails. Then run the repo's own gate in **that** container through [`templates/verify-run.sh`](templates/verify-run.sh) — the runner [Running the repo's checks](REFERENCE.md#running-the-repos-checks) describes — handing the script in on stdin, since the container sees the repo and not this skill, and the gate as one string to a shell inside the runner ([the probe](REFERENCE.md#the-probe)):
 
 - **green** → the container can run the gate. Done.
 - **red** → the container runs the gate and the gate fails. Report the record; it is a finding about the repo or the container, not something to loosen away.
-- **unavailable because the runner cannot make its namespace** inside the container → **offer the loosened runtime option** the probe needs ([the loosened option](REFERENCE.md#the-loosened-option)) as a **plan amendment**: what it adds to `runArgs`, what it loosens, and that it is there only for the runner. Confirmed → write it, rebuild, probe once more. Declined, or still unavailable → **gate unavailable**. Never `--privileged`, never a daemon socket.
+- **unavailable because the runner cannot make its namespace** inside the container → **establish which restriction refused it** first ([the loosened option](REFERENCE.md#the-loosened-option)). Only where that shows a container option is the cause, **offer the loosened runtime option** it names as a **plan amendment**: what it adds to `runArgs`, what it loosens, and that it is there only for the runner. Confirmed → write it, probe once more in a fresh container. Cause not established, declined, or still unavailable → **gate unavailable**. Never `--privileged`, never a daemon socket.
 - **no devcontainer CLI or no container engine** on this machine → **gate unavailable**, naming the missing capability. The files already written stand; the report says the probe never ran.
 
 Never run the checks on the host instead: a gate that ran somewhere else says nothing about this container.
@@ -142,7 +144,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **A workspace, not a sandbox.** Never describe the container as a boundary for untrusted code; untrusted code goes through the runner.
-- **Nothing of the host by default.** No host home, no `~/.ssh`, no SSH agent socket, no container daemon socket, no `--privileged`, no host networking — not in a scaffold, and never added in a reconcile.
+- **Nothing of the host by default.** No host home, no `~/.ssh`, no SSH agent socket, no container daemon socket, no `--privileged` or `privileged`, no added capability, no host networking — not in a scaffold, and never added in a reconcile.
 - **Exact pins only.** The base image by digest, every Feature reference, package and CLI at an exact version. A pin the run cannot resolve, or the repo does not state, is reported — never approximated.
 - **The baseline or nothing.** A stack outside Node/pnpm is named and the run stops before writing.
 - **Reconcile, don't rewrite.** Only the lines the plan named change; comments, order and every unnamed key stay.

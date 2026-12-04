@@ -263,7 +263,7 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | base image  | `docker buildx imagetools inspect node:<node>-<distro>-slim` — the index `Digest:` line                        | `FROM node:<node>-<distro>-slim@sha256:<digest>`                  |
 | OS packages | `docker run --rm <image>@<digest> sh -c 'apt-get update -qq && apt-cache policy <pkg>…'` — each `Candidate:`   | `<pkg>=<version>` in one `apt-get install`                        |
 | pnpm        | the `packageManager` version                                                                                   | `pnpm@<version>` in the `npm install -g` line                     |
-| worker CLIs | `npm view <package> version`                                                                                   | `<package>@<version>` in the same line                            |
+| worker CLIs | the repo's declared pin, confirmed with `npm view <package>@<pin> version`; else `npm view <package> version`  | `<package>@<version>` in the same line                            |
 | `gh`        | `devcontainer features info tags ghcr.io/devcontainers/features/github-cli` · `gh release view --repo cli/cli` | `ghcr.io/devcontainers/features/github-cli:<x.y.z>` + `"version"` |
 | `glab`      | the release's `checksums.txt` on `gitlab.com/gitlab-org/cli`                                                   | `GLAB_VERSION` and one `GLAB_SHA256_<arch>` per architecture      |
 
@@ -274,6 +274,8 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | Claude Code | `@anthropic-ai/claude-code` |
 | Codex       | `@openai/codex`             |
 | OpenCode    | `opencode-ai`               |
+
+**A worker CLI the repo already pins keeps that pin.** The repo declares one where `package.json` lists the package in `dependencies` or `devDependencies` at an exact version, or, in reconcile mode, where the existing configuration installs it at an exact version. That version is the one written; the registry is asked for that release, and a release it does not hold is a stop. A declared range is a **missing pin**, reported as for Node. Only a CLI the repo declares nowhere takes the registry's current release.
 
 **Official Features are the default.** `gh` comes from `ghcr.io/devcontainers/features/github-cli`, its reference and its `version` option both exact. `glab` has no official Feature, so it is installed from its release archive in the Dockerfile and checked against the published checksum before it is unpacked — the same shape `vhs-demo` uses for its sources. Where the devcontainer CLI writes a `devcontainer-lock.json` beside the config, it records the digest each Feature resolved to; it belongs in the commit with the config.
 
@@ -364,48 +366,83 @@ A volume belongs to the container engine, not to the operator's home: it survive
 
 Read the existing configuration as **JSONC** — comments and trailing commas are legal there — and compare it against the desired state. Each row becomes one plan line:
 
-| Found                                                                                         | Plan line                                                                       |
-| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| an image or `FROM` without a digest, or a Feature on a major tag or `latest`                  | **pin** — the exact value resolved, as a replacement of that one reference      |
-| a selected worker CLI or the forge CLI missing                                                | **add** — the install line or Feature, pinned                                   |
-| a bind of the host home or a directory under it, `~/.ssh`, `SSH_AUTH_SOCK`, the daemon socket | **remove?** — one line each, with what it exposes; kept if the operator says so |
-| `--privileged`, `--cap-add`, `--network=host` in `runArgs`                                    | **remove?** — same, except an option [the probe](#the-probe) asked for          |
-| a forwarded variable the operator did not name, or `${localEnv:…}` of a whole environment     | **remove?** — same                                                              |
-| anything else — extensions, settings, ports, commands, hand-written Dockerfile steps          | **keep** — not listed line by line; counted in the report                       |
+| Found                                                                                                                                                                              | Plan line                                                                                                           |
+| :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| an image or `FROM` without a digest, or a Feature on a major tag or `latest`                                                                                                       | **pin** — the exact value resolved, as a replacement of that one reference                                          |
+| pnpm or a worker CLI installed without an exact `@<version>`, or a forge-CLI Feature whose `version` option is absent or `latest`                                                  | **pin** — the version [resolved](#resolving-the-pins) for it, in that one install                                   |
+| a selected worker CLI or the forge CLI missing                                                                                                                                     | **add** — the install line or Feature, pinned                                                                       |
+| a bind of the host home or a directory under it, `~/.ssh`, `SSH_AUTH_SOCK`, the daemon socket                                                                                      | **remove?** — one line each, with what it exposes; kept if the operator says so                                     |
+| `--privileged`, `--cap-add`, `--network=host` or a `--security-opt <profile>=unconfined` in `runArgs`, or the same through the `privileged`, `capAdd` and `securityOpt` properties | **remove?** — same, except an option [the loosened option](#the-loosened-option) offered and the operator confirmed |
+| a forwarded variable the operator did not name, or `${localEnv:…}` of a whole environment                                                                                          | **remove?** — same                                                                                                  |
+| anything else — extensions, settings, ports, commands, hand-written Dockerfile steps                                                                                               | **keep** — not listed line by line; counted in the report                                                           |
+
+**A widening the operator keeps is reported, every one.** The report's **Kept** section names each `remove?` line that was declined, with what it exposes, and says the container no longer meets the least-privilege default.
 
 **Edit in place.** Change the value the plan names and nothing around it: no reformatting, no key reordering, no comment removed or added. A `devcontainer.json` that references a Compose file (`dockerComposeFile`) is reconciled only where the line in question lives in the files this skill reads; the Compose file itself is reported, never rewritten.
 
 ## The probe
 
-The container sees the workspace, not this skill, so the runner goes in on stdin. Build, start, then run the gate inside it once:
+The container sees the workspace, not this skill, so the runner goes in on stdin. Create a fresh container of the selected configuration, run the gate in that container once, then remove it:
 
 ```sh
-# $skill is this skill's own directory; $verify the gate from the config (or detected).
-devcontainer up --workspace-folder .
-devcontainer exec --workspace-folder . \
+# $skill is this skill's own directory; $config the configuration step 3 selected;
+# $verify the gate from the config (or detected).
+# A label no container carries yet, so `up` finds nothing to reuse and builds and creates
+# one from the configuration as it stands now.
+label="write-devcontainer.probe=$(date +%s)-$$"
+out=$(devcontainer up --workspace-folder . --config "$config" --id-label "$label") || out=
+id=$(printf '%s\n' "$out" | tail -n 1 | jq -er 'select(.outcome == "success") | .containerId') || id=
+[ -n "$id" ] || { echo 'the container could not be created: nothing was probed' >&2; exit 3; }
+devcontainer exec --workspace-folder . --config "$config" --container-id "$id" \
   sh -s -- --commit HEAD \
     --tool /usr/local --expect "node=v<node>" \
     --deps node_modules --lock pnpm-lock.yaml \
-    -- $verify < "$skill/templates/verify-run.sh"
+    -- sh -c "$verify" < "$skill/templates/verify-run.sh"
+status=$?
+image=$(docker inspect -f '{{.Image}}' "$id")   # what a namespace failure is diagnosed against
+docker rm -f "$id" > /dev/null
 ```
 
-`--expect` names the repo's pin, not whatever the image happens to hold — a base image that drifted fails here rather than passing on another runtime. The exit status is the verdict ([Running the repo's checks](#running-the-repos-checks)), and the last line of output is the record the report quotes.
+**Fresh, and bound to that instance.** A plain `devcontainer up` starts a container it already has for the workspace and skips the build, so after a reconcile or a confirmed runtime change it would probe the previous image or the previous options. The new label gives `up` nothing to reuse, and `--container-id` runs the gate in exactly the container `up` just created. **Creation fails** — `up` exits non-zero, or its result is not `success` — **and the run stops there**: nothing is probed, the gate is unavailable, and the report quotes the CLI's error as a finding about the configuration.
+
+**The gate is one string, run by a shell inside the runner.** The runner takes an argument vector, so `-- $verify` would split `pnpm check && pnpm test` into words and run `pnpm` with `&&` as an argument — a result that says nothing about the gate. `sh -c "$verify"` runs the command exactly as configured; a `verify` of `true && false` comes back red.
+
+`--expect` names the repo's pin, not whatever the image happens to hold — a base image that drifted fails here rather than passing on another runtime. `$status` is the verdict ([Running the repo's checks](#running-the-repos-checks)), and the last line of output is the record the report quotes.
 
 **No `devcontainer` CLI or no container engine** → the probe cannot run: gate unavailable, naming which. Installing the CLI (`npm install -g @devcontainers/cli`) is offered, never done unasked.
 
 ## The loosened option
 
-`verify-run.sh` builds its boundary from unprivileged user namespaces. A container engine's default seccomp profile refuses the calls that create them, so inside a default container the runner exits `3` with a namespace error — that, and only that, is what the option is for.
+`verify-run.sh` builds its boundary from unprivileged user namespaces. A container engine's default seccomp profile refuses the calls that create them, so inside a default container the runner exits `3` with a namespace error. That is what the option is for — but the record cannot say it is what happened.
 
-Offer it as a plan amendment, showing exactly what it adds:
+**Establish the cause before offering anything.** The runner reports every namespace failure with the same reason, `no OS-enforced runner: bubblewrap cannot create a namespace here`, and discards bubblewrap's own message, so the same record comes from the container's seccomp profile, its AppArmor profile, and a host that forbids unprivileged user namespaces outright. Only that reason starts this step; any other `unavailable` is reported as it stands. Then repeat the runner's own namespace check in throwaway containers of the image the probe built (`$image`), differing from each other only in the option under test — no workspace mounted, no network, nothing of the repo run. Where the configuration carries `runArgs` of its own, every line carries them too:
+
+```sh
+for opts in '' '--security-opt seccomp=unconfined' \
+  '--security-opt seccomp=unconfined --security-opt apparmor=unconfined'; do
+  # $opts unquoted on purpose: zero, one or two options.
+  if docker run --rm --network none $opts "$image" bwrap --unshare-all --ro-bind / / true; then
+    echo "namespace: ok with '${opts:-the default options}'"; break
+  fi
+done
+```
+
+| First options that pass                          | Cause                                             | Offer                                              |
+| :----------------------------------------------- | :------------------------------------------------ | :------------------------------------------------- |
+| the default options                              | not a container option — the failure is elsewhere | nothing: **gate unavailable**, record as it stands |
+| `seccomp=unconfined`                             | the seccomp profile                               | the seccomp line                                   |
+| `seccomp=unconfined` + `apparmor=unconfined`     | the seccomp and the AppArmor profiles             | both lines, the AppArmor one on its own            |
+| none, or a throwaway container cannot be started | not established                                   | nothing: **gate unavailable**                      |
+
+Where nothing passes, the host itself is the likely cause — the sysctl `user.max_user_namespaces` at `0`, or `kernel.unprivileged_userns_clone` or `kernel.apparmor_restrict_unprivileged_userns` restricting them. Read those and name what they hold in the report as context; it cannot be fixed from `devcontainer.json`, and the probe stays unavailable.
+
+Offer what the table names as a plan amendment, showing exactly what it adds:
 
 ```jsonc
 "runArgs": ["--security-opt", "seccomp=unconfined"]
 ```
 
-Say what it loosens: the container's system-call filter is off, for every process in the container, so a process inside reaches system calls the default profile would refuse. Where the record shows an AppArmor denial as well, `"--security-opt", "apparmor=unconfined"` is the second line of the same amendment, offered on its own. Nothing beyond that: **never `--privileged`, never `--cap-add=SYS_ADMIN`**, never a daemon socket — each grants far more than a namespace, and a privileged container does not meet the runner's boundary anyway.
-
-A host that forbids unprivileged user namespaces outright (a kernel or AppArmor setting of the host itself) cannot be fixed from `devcontainer.json`. The probe stays unavailable and the report names the host setting.
+Say what it loosens: the container's system-call filter is off, for every process in the container, so a process inside reaches system calls the default profile would refuse. `"--security-opt", "apparmor=unconfined"` is the second line of the same amendment where the table names it, offered on its own. Nothing beyond that: **never `--privileged`, never `--cap-add=SYS_ADMIN`**, never a daemon socket — each grants far more than a namespace, and a privileged container does not meet the runner's boundary anyway.
 
 ## Unattended: plan only
 
