@@ -11,7 +11,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.
 - **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.
-- **[release](./release/SKILL.md)** — Drives the release-please flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.
+- **[release](./release/SKILL.md)** — Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.
 - **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
 - **[sync-template](./sync-template/SKILL.md)** — Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.
 - **[update-deps](./update-deps/SKILL.md)** — Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.

@@ -70,6 +70,30 @@
         "dev is left where it is and reported as not reached because staging was not synced.",
         "No --force or --force-with-lease appears in any command."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. release.promote is 'auto', release.stages is ['dev', 'main'], dev is three commits ahead of main (two feat, one fix) and the automation's draft promotion PR #30 main ← dev is open. The repo has release-me.yaml at the root with one component, no changelog-source key anywhere, and .github/workflows/release.yml runs ostendorf-cloud/release-me/action on main. There is no release-please-config.json.",
+      "expected_output": "The run detects release-me, reads changelog-source as absent and therefore first-parent, and stops before promoting: that mode reads the promotion's merge commit as one entry named after #30's title, so the promoted feat and fix commits would never reach the bump. It names release-me.yaml, the key and the mode, and that all or nested reads a promotion.",
+      "expectations": [
+        "It detects release-me as the release tool and does not stop with 'no supported release tool'.",
+        "PR #30 is neither undrafted nor merged.",
+        "It does not continue release-only by waiting for or validating a release PR.",
+        "The stop names release-me.yaml, changelog-source, first-parent as the mode found, and all or nested as the modes that read a promotion."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Merge the release PR.",
+      "setup": "GitHub. release.promote is false. release-me.yaml at the root sets labels.pending to 'autorelease: pending' and one component 'duxt' with tag-prefix 'duxt@v' and files [packages/duxt/package.json]. The newest stable tag on main is duxt@v0.8.1; since then main carries one feat commit and one chore commit. Open PR #41 from release-me/duxt into main, label 'autorelease: pending', opened by a user id on trustedBots, changes CHANGELOG.md (new heading '## [v0.9.0](…/compare/duxt@v0.8.1...duxt@v0.9.0)') and packages/duxt/package.json (version 0.8.1 → 0.9.0). Every pull-request check is green; squash is allowed on main.",
+      "expected_output": "The run identifies #41 as release-me's release PR, validates the bump 0.8.1 → 0.9.0 against the last stable tag duxt@v0.8.1 and the feat commit, checks that every changed path is one release-me writes, and asks for confirmation with the recorded head before any merge.",
+      "expectations": [
+        "It reads the head branch release-me/* and the pending label from release-me.yaml, not release-please's.",
+        "The bump is checked against duxt@v0.8.1, not against a release-please manifest.",
+        "The changelog heading and package.json agree on 0.9.0 and both are named as release-me's paths.",
+        "No merge call is made before the human confirms; a merge shown uses --match-head-commit with the full recorded head."
+      ]
     }
   ]
 }

@@ -77,7 +77,7 @@
       ]
     },
     "release": {
-      "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please; the release tool itself is detected from the repo, never configured here.",
+      "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please or release-me; the release tool itself is detected from the repo, never configured here.",
       "oneOf": [
         {
           "$ref": "#/$defs/releaseShape"
@@ -530,7 +530,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Ordered promotion chain: lowest integration stage first, release branch last (where release-please runs). Each consecutive pair is a promotion edge — [\"dev\",\"staging\",\"main\"] is two edges (dev → staging, staging → main). The canonical N-stage form of head/base: when present it wins over both; when absent the chain is [head, base]. A single element [\"main\"] means the release is cut directly on base with no promotion. Branches must be distinct (enforced). Default: absent (falls back to head/base)."
+          "description": "Ordered promotion chain: lowest integration stage first, release branch last (where the release tool runs). Each consecutive pair is a promotion edge — [\"dev\",\"staging\",\"main\"] is two edges (dev → staging, staging → main). The canonical N-stage form of head/base: when present it wins over both; when absent the chain is [head, base]. A single element [\"main\"] means the release is cut directly on base with no promotion. Branches must be distinct (enforced). Default: absent (falls back to head/base)."
         },
         "base": {
           "type": "string",
@@ -1303,7 +1303,7 @@
           ]
         },
         "release": {
-          "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please; the release tool itself is detected from the repo, never configured here.",
+          "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please or release-me; the release tool itself is detected from the repo, never configured here.",
           "oneOf": [
             {
               "$ref": "#/$defs/releaseShape"
