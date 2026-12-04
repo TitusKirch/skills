@@ -488,7 +488,10 @@ describe('private layers', () => {
       'global',
       { profiles: [{ work: { concurrency: 2 } }] },
       'profiles.0.work.concurrency'
-    ]
+    ],
+    ['local', { $schema: { extra: 1 } }, '$schema.extra'],
+    ['global', { $schema: [{ extra: 1 }] }, '$schema.0.extra'],
+    ['local', { profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
   ];
   for (const [layer, config, path] of undesignated)
     test(`a ${layer} file setting ${path} is rejected with its path and layer`, () => {
@@ -560,6 +563,23 @@ describe('private layers', () => {
     });
     assert.equal(resolve(box).status, 0);
   });
+
+  for (const [layer, config, shown] of [
+    ['local', { '': 1 }, '""'],
+    ['global', { work: { '': 1 } }, 'work.""']
+  ] as const)
+    test(`a ${layer} key with an empty name is rejected and shown as ${shown}`, () => {
+      const box = open('minimal.json');
+      if (layer === 'global') writeGlobal(box, config);
+      else writeLocal(box, config);
+      const run = resolve(box);
+      assert.equal(run.status, 13, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.ok(
+        run.stderr.includes(`may not set ${shown} —`),
+        `names the path: ${run.stderr}`
+      );
+    });
 
   test('a private file that is not one object is exit 12, naming it', () => {
     const box = open('minimal.json');

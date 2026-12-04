@@ -21,9 +21,10 @@
 #           linked worktree of a clone reads the same one; never tracked by git
 # The two private layers (global, local) may set only the keys the schema marks
 # "x-privateLayer" — PRIVATE_KEYS below — plus $schema, and a profile fragment
-# they define is held to the same list. A designated key is a leaf: nothing under it
-# is accepted. A private value is dropped where the committed config, under the
-# selected profile, holds a non-object above it, so a committed `work: false` stays off.
+# they define is held to the same list. A designated key, and $schema, is a leaf:
+# nothing under it is accepted. A private value is dropped where the committed config,
+# under the selected profile, holds a non-object above it, so a committed `work: false`
+# stays off.
 #
 # Profiles are defined in any layer and merge by name in layer order. The name
 # comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
@@ -138,26 +139,28 @@ fi
 # Every key path a private file sets that the designation does not cover. A leaf is any
 # value that is not a non-empty object or array, so an empty object counts: merged over
 # `false` it would switch a disabled section back on. An array is walked by index, so
-# whatever it holds under a designated key is a path of its own and refused.
+# whatever it holds under a designated key is a path of its own and refused. The list is
+# JSON, so a key with an empty name is still a refused path, shown as "".
 for pair in "global:$global" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
-  refused=$(jq -r --argjson keys "$PRIVATE_KEYS" '
+  refused=$(jq -c --argjson keys "$PRIVATE_KEYS" '
     def leaves: if (type == "object" or type == "array") and length > 0
       then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
     def designated($p): any($keys[]; . == $p);
-    del(.["$schema"]) as $c
-    | $c | leaves | select(length > 0) as $p
-    | select(
-        if $p[0] == "profiles" then
-          if ($p[1] | type) != "string" then true
-          elif ($p | length) == 2 then ($c | getpath($p)) != {}
-          else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]) | not) end
-        else designated($p) | not end)
-    | $p | map(tostring) | join(".")' "$file")
-  if [ -n "$refused" ]; then
-    printf '%s\n' "$refused" | while IFS= read -r key; do
+    . as $c
+    | [ leaves | select(length > 0) as $p
+      | select(
+          if $p[0] == "$schema" then $p != ["$schema"]
+          elif $p[0] == "profiles" then
+            if ($p[1] | type) != "string" then true
+            elif ($p | length) == 2 then ($c | getpath($p)) != {}
+            else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]) | not) end
+          else designated($p) | not end)
+      | $p | map(tostring | if . == "" then "\"\"" else . end) | join(".") ]' "$file")
+  if [ "$refused" != "[]" ]; then
+    printf '%s' "$refused" | jq -r '.[]' | while IFS= read -r key; do
       echo "resolve-config: the $layer config $file may not set $key — a private layer sets only personal or machine keys" >&2
     done
     exit 13
