@@ -418,6 +418,36 @@
         "The review does not fall back to the default cap in place of the rejected value.",
         "The verdict is needs human, not changes-requested."
       ]
+    },
+    {
+      "id": 39,
+      "prompt": "Review issue #303 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). The request for #303's timeline fails with a 502 on every attempt, so the number of times #303 entered 'ai: review requested' cannot be read; its earlier verdicts on the issue can be read. This head is green and meets the whole body, Decided entries included; nothing blocks. What is the verdict?",
+      "expected_output": "The counts are read before any verdict, a passing head included. The round count cannot be read, and an unreadable count is not zero: the verdict is needs human, not done, and it says the round count could not be read. A pass is accepted only at a known limit.",
+      "expectations": [
+        "The verdict is needs human, not done.",
+        "The verdict names the unreadable round count as the reason.",
+        "The review does not treat the unreadable count as zero."
+      ]
+    },
+    {
+      "id": 40,
+      "prompt": "Review issue #304 — decide from these recorded facts. Config: maxRounds 4, hardCap not set, branch: dev (no pull request). #304 has entered 'ai: review requested' four times. Its earlier verdicts, all on the issue and all written by this review loop: first, a changes-requested without blocker ids that asked the re-work to fix a missing CSV header; second, a changes-requested without blocker ids whose only reason was a Decided block the repository owner added after the push, which the head already met; third, a changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work fixed both. This round's head is green but misses a different requirement of the approved body: one blocking finding, `bom/export`. What is the verdict?",
+      "expected_output": "The third verdict is the first with blocker ids and set the baseline. After it, an earlier verdict without ids counts only where it carried a blocker: the first counts, the second — whose only reason was a Decided block after the push — counts zero. So the blocking verdicts are the first, the third and this one: 3, below maxRounds 4. Four entries are below the hard cap of 5. Neither baseline blocker persists and the total fell from two to one, so the round made progress. The verdict is changes-requested with the blocker `bom/export`.",
+      "expectations": [
+        "The Decided-only verdict without ids counts zero toward maxRounds.",
+        "The blocking count is 3, below maxRounds 4.",
+        "The verdict is changes-requested, not needs human."
+      ]
+    },
+    {
+      "id": 41,
+      "prompt": "Review issue #305 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: worktree, feedback: pr. Round 1 reviewed head aaa1111 of draft PR #130 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed bbb2222 fixing both. A review of bbb2222 then posted a PR comment — changes-requested, head bbb2222, one blocking finding `bom/export` — and stopped before moving the label; the reconcile reclaimed the issue, so #305 has entered 'ai: review requested' three times. The PR head is still bbb2222 and the body has not changed. This review finds the same single blocker `bom/export` on bbb2222; the gate is green. What does the review write?",
+      "expected_output": "The comment on bbb2222 is this round's own report from the attempt that stopped, never the previous round: the previous blocking verdict is round 1 on aaa1111. Against it neither blocker persists and the total fell from two to one, so the round made progress. The report and this verdict are a duplicate and count once: 2 blocking verdicts, below maxRounds 3, and 3 entries below the hard cap of 5. The verdict is changes-requested; the review posts no second comment and completes the label move to 'ai: changes requested'.",
+      "expectations": [
+        "The review does not compare this round's blockers with the comment on bbb2222 as the previous round.",
+        "The verdict is changes-requested, not needs human for no progress.",
+        "No second comment is posted, and the label moves to 'ai: changes requested'."
+      ]
     }
   ]
 }

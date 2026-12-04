@@ -601,12 +601,14 @@ Two limits, each with its own count, and neither is a stored counter or a state 
 | `maxRounds` | the issue's **blocking verdicts** — review verdicts that carried at least one blocking finding, the one being written included     | 3                               |
 | `hardCap`   | every **entry into review**, blocking or not — the [round count](#round-count), unchanged, its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**A limit stops unresolved work, never a pass.** The limits are read only where the verdict would be `changes-requested`. A head with no blocking finding is accepted at either limit, hints or not. A verdict with at least one blocking finding escalates to `needs human` instead of `changes-requested` when any of these holds:
+**Both counts are read before any verdict is settled, whatever it will be.** A count that cannot be established — an unreadable round count, or a verdict history that cannot be read in full — escalates to `needs human`, a head that passes included: a pass is accepted at a known limit, never at an unknown count.
+
+**With both counts known, a limit stops unresolved work, never a pass.** A head with no blocking finding is accepted at either limit, hints or not. A verdict with at least one blocking finding escalates to `needs human` instead of `changes-requested` when any of these holds:
 
 1. the blocking verdicts, this one counted, reach `maxRounds`;
 2. the round makes [no progress](#no-progress) against the previous blocking verdict;
 3. the round count reaches `hardCap`;
-4. a count or the cap cannot be established — an unreadable round count, a verdict history that cannot be read in full, or a [rejected `hardCap`](#the-hard-cap).
+4. the cap cannot be established — a [rejected `hardCap`](#the-hard-cap).
 
 The escalating verdict says which limit it reached, and on no progress which blockers persisted.
 
@@ -629,7 +631,7 @@ The escalating verdict says which limit it reached, and on no progress which blo
 
 ### No progress
 
-Compare this round's blocker ids with those of the **previous blocking verdict**. The round made no progress when either holds:
+Compare this round's blocker ids with those of the **previous blocking verdict** — the newest blocking verdict naming a head other than the one this round reviews (under `branch:<name>` the issue head). A verdict naming this round's head is this round's own report, posted by an earlier attempt that stopped before its label move, never the previous round, even where it is the newest verdict on record. The round made no progress when either holds:
 
 - **a blocker of the previous round persists or returns** — its id is in this verdict too, even where the total fell;
 - **the total does not drop** — this verdict has at least as many blockers as the previous one.
@@ -651,7 +653,7 @@ printf '%s' "$resolved" | jq -r '(.work.review.maxRounds // 3) as $max
 
 ### Earlier verdicts without blocker ids
 
-**An issue whose earlier blocking verdicts carry no blocker ids keeps the all-rounds cap** until its first verdict with blocker ids sets a baseline: `maxRounds` is compared to the [round count](#round-count), as before blocker ids existed, and `hardCap` beside it. That first structured verdict is judged under the all-rounds cap too, since it has no baseline to make progress against. From then on the earlier `changes-requested` verdicts count as blocking verdicts — each sent the work back — but none is ever a baseline.
+**An issue whose earlier blocking verdicts carry no blocker ids keeps the all-rounds cap** until its first verdict with blocker ids sets a baseline: `maxRounds` is compared to the [round count](#round-count), as before blocker ids existed, and `hardCap` beside it. That first structured verdict is judged under the all-rounds cap too, since it has no baseline to make progress against. From then on an earlier verdict without ids counts toward `maxRounds` only where it carried a blocker — at least one finding it required the re-work to fix. One whose only reason was a [`Decided` block after the push](#a-decided-block-after-the-push), which older reviews also returned as `changes-requested`, counts zero, as a verdict with ids does; and none is ever a baseline.
 
 **A verdict whose blocking findings cannot be told apart is a verdict without ids, never one with none.** And where even the all-rounds cap cannot be established — the round count is unreadable too — the issue escalates.
 
@@ -1238,7 +1240,7 @@ A binding failure stops PR actions and routes a binding-error escalation only to
 
 Append the section **and** rewrite the `state` field in the **same** command, so a crash cannot leave a verdict with no state or a state with no reasoning. Both go through the temp-file-and-`mv` write in **Tracker — local (files)**. A sibling feedback file was the alternative and loses twice: it splits one document, and the next implement round — which re-reads the body for scope — would have to know to look for the other half. The heading is also the [round count](#round-count), so its wording is load-bearing: keep the `## AI review — round N` prefix exactly.
 
-**De-dupe on re-review.** Because review is idempotent, before posting feedback check whether an equivalent comment from a prior crashed run already exists; update or skip rather than double-post.
+**De-dupe on re-review.** Because review is idempotent, before posting feedback check whether an equivalent comment from a prior crashed run already exists; update or skip rather than double-post. An equivalent comment names the same reviewed head with the same verdict and blocker ids: where the retry reaches it, it posts nothing and completes the label move that report called for. That report is this round's own, never the previous blocking verdict the [no-progress](#no-progress) comparison reads.
 
 ## What the review writes
 
