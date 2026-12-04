@@ -7,7 +7,8 @@
 // tracker's destination keys at once, so a changed forge host refused a `local` grant whose
 // store had not moved. And the `local` append hashed the file through git's filters at the
 // read and its raw bytes at the read-back: in a CRLF checkout a clean append reported that
-// the body had moved.
+// the body had moved. And on `local` it read the fetched tip only through the branch's
+// upstream, so a base branch with none granted on ancestry while `origin/<pr.base>` had revoked.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -97,6 +98,8 @@ function repo(config: Record<string, unknown>) {
   write(main, config);
   commit(main, 'chore: config');
   git(main, 'push', '-q', '-u', 'origin', 'main');
+  // A clone of an empty repository records no remote default; a usual clone does.
+  git(main, 'remote', 'set-head', 'origin', 'main');
   const granted = (cwd: string) => {
     const result = run(
       cwd,
@@ -143,6 +146,49 @@ describe('the grant is read from the config that governs the destination', () =>
     r.commit(other, 'chore: revoke the append');
     git(other, 'push', '-q');
     git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  /** Revoke the grant from a second clone and push it, so origin says false. */
+  const revokeElsewhere = (r: ReturnType<typeof repo>, config: object) => {
+    const other = join(r.base, 'other');
+    git(r.base, 'clone', '-q', r.origin, other);
+    git(other, 'config', 'user.name', 't');
+    git(other, 'config', 'user.email', 't@example.invalid');
+    r.write(other, { ...config, work: { refine: { append: false } } });
+    r.commit(other, 'chore: revoke the append');
+    git(other, 'push', '-q');
+  };
+
+  const based = { ...local, pr: { base: 'main' } };
+
+  it('local: a base branch with no upstream still reads the fetched origin tip of pr.base', () => {
+    const r = repo(based);
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=true');
+    revokeElsewhere(r, based);
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a base branch with no upstream reads it through the remote default when pr.base is unset', () => {
+    const r = repo(local);
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=true');
+    revokeElsewhere(r, local);
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a pr.base whose origin tip cannot be read leaves the append pending', () => {
+    const r = repo({ ...local, pr: { base: 'dev' } });
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: no pr.base and no remote default leaves the append pending', () => {
+    const r = repo(local);
+    git(r.main, 'remote', 'set-head', 'origin', '--delete');
     assert.equal(r.granted(r.main), 'granted=false');
   });
 

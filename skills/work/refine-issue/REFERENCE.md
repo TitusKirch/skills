@@ -418,7 +418,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 - **The governing tree is the destination's, not the caller's.** On `local` the append lands in the **main working tree's** store (`trackers/local.md`), so the grant is read from that tree's `HEAD` — never from a linked worktree the run happens to stand in, whose checkout can predate a revocation committed on the tracker's branch. On Linear the destination lives in no tree, and the tree the run is in governs.
 - **The commit is this repository's.** The governing `HEAD` is on a branch of **`origin`** — the remote the forge-host ladder already reads as the repo's own — not merely of some remote: a fork, a colleague's remote or a scratch remote can carry a commit nobody with authority here reviewed. An unpushed commit is nobody's grant yet.
-- **It is not older than what `origin` already said.** Where the governing tree's branch tracks a branch of `origin`, the key has to stand at that branch's tip **as last fetched** too: a revocation pushed from another clone and fetched here wins over a checkout that has not pulled it. The recipe fetches nothing; a revocation nobody fetched cannot be seen, which is why the grant never outlives the next fetch that brings one in.
+- **It is not older than what `origin` already said.** The key has to stand at the tip of the governing branch **as last fetched** too: a revocation pushed from another clone and fetched here wins over a checkout that has not pulled it. On `local` that branch is **`pr.base`** — the one branch the store is written on (`work-implement`'s `trackers/local.md`), resolved as its assert resolves it, falling back to `origin`'s default branch — and its fetched tip `origin/<pr.base>` is read **whether or not the main tree's branch tracks anything**: a base branch checked out with no upstream must not grant on ancestry alone. A base that cannot be resolved, or whose `origin` tip is not there to read, grants nothing. Where the governing tree's branch also tracks a branch of `origin` — the only fetched tip there is on Linear — the key has to stand at that tip as well. The recipe fetches nothing; a revocation nobody fetched cannot be seen, which is why the grant never outlives the next fetch that brings one in.
 - **The key is `true` at every one of those commits.**
 - **It names the destination this write goes to — through the active tracker's keys only.** The keys that select where **this** tracker's append lands resolve to the same values in the committed config as in the working config the tracker recipe selected it from: the tracker (`work.tracker`, else `issue.tracker`) always; on `local` the store (`work.local.dir`, else `issue.local.dir`, else `.agents/issues`); on Linear the workspace and team (`work.linear.*`, else `issue.linear.*`) and the repo label (`work.labels.repo`). A grant for one store or workspace covers no other. A key another tracker reads — the forge host beside a `local` store, a store directory beside a Linear team — selects nothing this write touches and is not compared: a pull-request host that moved does not move the file the append lands in. On Linear the committed config has to **name** the workspace: a grant naming none binds to no destination, since which server answers then depends on the machine.
 - **The tracker takes an append** ([Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)) — `local`, or `linear` through its append `patch`. On GitHub and GitLab there is no write for the grant to authorize.
@@ -441,13 +441,23 @@ if working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ] &&
     local) gov=$(git worktree list --porcelain | sed -n '1s/^worktree //p') ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
   esac
-  # Every commit the grant has to stand at: the governing HEAD, which origin must hold, and
-  # the tip of the origin branch that HEAD's branch tracks, as last fetched.
+  # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
+  # local the fetched origin tip of pr.base, the branch the store is written on, whether or
+  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
+  # last fetched. A local base whose origin tip cannot be read grants nothing.
   revs=
   if [ -n "$gov" ] && [ -n "$(git -C "$gov" for-each-ref --contains HEAD refs/remotes/origin)" ]; then
     revs=$(git -C "$gov" rev-parse HEAD)
+    if [ "$(printf '%s' "$want" | jq -r .tracker)" = local ]; then
+      # pr.base falls back to origin's default branch, as the store's own assert reads it.
+      base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+      [ -n "$base" ] || base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
+      tip=
+      [ -n "$base" ] && tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}")
+      if [ -n "$tip" ]; then revs="$revs $tip"; else revs=; fi
+    fi
     up=$(git -C "$gov" rev-parse --symbolic-full-name '@{upstream}' 2> /dev/null) || up=
-    case $up in refs/remotes/origin/*) revs="$revs $(git -C "$gov" rev-parse "$up")" ;; esac
+    case $up in refs/remotes/origin/*) [ -n "$revs" ] && revs="$revs $(git -C "$gov" rev-parse "$up")" ;; esac
   fi
   all=${revs:+true}
   tmp=$(mktemp)
@@ -465,7 +475,7 @@ fi
 # refine-grant:end
 ```
 
-A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a linked worktree whose checkout still carries a grant the governing tree has since revoked; a revocation fetched from `origin` that the governing tree has not pulled; a committed value under another profile; a committed config selecting another destination for the active tracker; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git -C "$gov" show <commit>:.tituskirch-skills.json` at each of those commits, by the merge rule of [Reading the config](#reading-the-config).
+A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a linked worktree whose checkout still carries a grant the governing tree has since revoked; a revocation fetched from `origin` that the governing tree has not pulled — on `local` at `origin/<pr.base>`, tracked or not; a `local` base that cannot be resolved or has no fetched `origin` tip; a committed value under another profile; a committed config selecting another destination for the active tracker; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git -C "$gov" show <commit>:.tituskirch-skills.json` at each of those commits, by the merge rule of [Reading the config](#reading-the-config).
 
 `attended: false` is neither. With an approval the run appends the blocks with the tracker's **append** (the table in [Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): the body as it stands, then the blocks — **bound to the revision step 3 read**: a body that moved since is never written to, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation. On a tracker that only replaces the body, the approval changes nothing: the run writes nothing and reports the pending write.
 
