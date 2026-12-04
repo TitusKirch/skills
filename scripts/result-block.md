@@ -40,37 +40,41 @@ outcome; fields may be added within a version, and a key changing meaning or dis
 version. **A scalar that does not apply is `null`**, never left out, and no open question is an
 empty array.
 
-| Key         | Holds                                                                                                                                                                                                                                    |
-| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`   | `1`.                                                                                                                                                                                                                                     |
-| `station`   | The unit that ran: `implement` (`work-implement`), `review` (`work-review`) or `refine` (`refine-issue`).                                                                                                                                |
-| `issue`     | The issue, tracker-qualified — `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>` — because a Linear key is not a number. `null` only where no issue was resolved, such as a self-selection that found none. |
-| `outcome`   | What the run ended in, from the vocabulary below.                                                                                                                                                                                        |
-| `branch`    | The branch the work is on: the issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                              |
-| `pr`        | The pull or merge request's web URL. `null` where there is none — under `branch:<name>`, or before one was opened.                                                                                                                       |
-| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>` it is this issue's own newest commit, never the branch tip. `null` where the run has no such head.                    |
-| `round`     | How many times the issue has entered review — one round per addition of the `reviewRequested` label, counted from the tracker's own label events — read after the run's own transition. `null` for `refine`, or where it cannot be read. |
-| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records). Empty when there are none.                                                                                                                        |
+| Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| :---------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`   | `1`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `station`   | The unit that ran: `implement` (`work-implement`), `review` (`work-review`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                                                                                     |
+| `issue`     | The issue, tracker-qualified — `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>` — because a Linear key is not a number. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                                                                      |
+| `outcome`   | What the run ended in, from the vocabulary below.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `branch`    | The branch the work is on: the issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                                                                                   |
+| `pr`        | The pull or merge request's web URL. `null` where there is none — under `branch:<name>`, or before one was opened.                                                                                                                                                                                                                                                                                                                                                            |
+| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>` it is this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                                                                                                         |
+| `round`     | The round count `work-review` compares to `maxRounds`, derived by that skill's own rule for this tracker and config, and read after the run's own transition: the `reviewRequested` label additions in the tracker's events on GitHub, GitLab and Linear; the `## AI review — round N` headings in a `local` issue file; the review's `changes-requested` verdicts on the artifact where the `reviewRequested` label is off. `null` for `refine`, or where it cannot be read. |
+| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records). Empty when there are none.                                                                                                                                                                                                                                                                                                                                                             |
 
 ### Outcomes
 
-**A lifecycle transition is reported by its config key, and only once the unit confirmed it on the
-tracker** — wrote the label and read it back. The key is the state the issue now stands in:
-`reviewRequested`, `changesRequested`, `ready`, `blocked`, `needsHuman` or `done`. A lease —
-`working`, `reviewing` — is never an outcome: a run that ends holding one did not end under its own
-rules. Every other end has a value of its own, none of them a config key, so a recommendation or a
-refusal is never read as a transition that happened:
+**The outcome is what the run did with the issue — the hand-off, the verdict or why it stopped —
+never the lease it took.** A hand-off or a verdict is reported by its config key, and only once the
+unit confirmed it on the tracker — wrote the label and read it back. The key is the state the issue
+now stands in: `reviewRequested`, `changesRequested`, `ready`, `blocked`, `needsHuman` or `done`.
+A lease — `working`, `reviewing` — is never an outcome: a run that ends holding one did not end under
+its own rules. **Giving a lease back is not an outcome either.** A run that restores the label it
+claimed the issue from, because it stopped before any hand-off or verdict, reports why it stopped —
+`skipped`, `gateUnavailable` or `error` — never the label it restored, so a config key always means
+this run handed the issue on or judged it. Every other end has a value of its own, none of them a
+config key, so a recommendation or a refusal is never read as a transition that happened:
 
-| `outcome`         | Station               | Means                                                                                                                                                         |
-| :---------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                              |
-| `skipped`         | any                   | The run refused the issue and wrote nothing to the tracker — a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. |
-| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and the issue went back to the label it was claimed from.                          |
-| `error`           | any                   | The run stopped on a failure its rules do not route — a tracker write that failed or did not read back. The tracker's state is unknown until read.            |
-| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the ready label for a named revision. Nothing applied it.                                                     |
-| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                       |
-| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                               |
-| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                               |
+| `outcome`         | Station               | Means                                                                                                                                                                                    |
+| :---------------- | :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                         |
+| `skipped`         | any                   | The run refused the issue: no hand-off, no verdict — a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back. |
+| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                        |
+| `error`           | any                   | No hand-off or verdict, because a write did not land or did not read back — a tracker write, or a review's hint-routing write before `done`. The tracker's state is unknown until read.  |
+| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the ready label for a named revision. Nothing applied it.                                                                                |
+| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                  |
+| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                          |
+| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                          |
 
 **A review verdict names the head it judged**: a `review` result whose outcome is a verdict carries
 that full SHA in `head`, the same one the verdict comment names.
@@ -78,17 +82,23 @@ that full SHA in `head`, the same one the verdict comment names.
 ### Open questions
 
 **Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
-defines it — never a shape of its own. Its `target` is the issue the run worked, at the body revision
-it read, since an answer there becomes a `Decided` entry in the body; a record that also appears under
-a `Decision records` heading is the same record, byte for byte. **`answer` is always `null` here.** An
-approved answer lives in the brief — the issue body — and never in a result.
+defines it — never a shape of its own, and never a target of its own: it is the record the run
+exports, with the target that section gives it — the revision that holds the question, which after a
+write is the one the write produced, and the `proposal` of a question that exists only in a pending
+append. A record that also appears under a `Decision records` heading is the same record, byte for
+byte. **`answer` is always `null` here.** An approved answer lives in the brief — the issue body — and
+never in a result.
 
 ### A report, never state
 
 - **Written to the final output only.** A launcher may carry that output wherever it goes; the unit
   itself writes no copy to the tracker, a comment, a file or a label.
-- **A consumer that finds the block missing, unparseable, of an unknown `version` or short of a key
-  treats the outcome as unknown and reads the tracker.** The tracker stays the state; the result
-  only reports what this run saw and did, and it goes stale the moment anyone else acts on the issue.
+- **A consumer that finds the block missing, unparseable, of an unknown `version` or short of a key,
+  or breaking any rule its version states, treats the outcome as unknown and reads the tracker.** A
+  rule broken is a key of the wrong type, a value outside the vocabulary or not open to its
+  station, or a cross-field rule unmet — a `review` verdict whose `head` is not a full SHA, a
+  `refine` result with a `round`. A key the consumer does not know breaks nothing: fields may be
+  added within a version. The tracker stays the state; the result only reports what this run saw
+  and did, and it goes stale the moment anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
