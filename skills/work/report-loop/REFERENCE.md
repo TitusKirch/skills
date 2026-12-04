@@ -273,10 +273,13 @@ The review writes each finding as one line whose first three fields are fixed: *
 
 ```sh
 # One verdict body ($body): its finding lines in the fixed form, and the rest of its text. A line
-# inside a fenced block is an example, never a finding, and is in neither.
+# inside a fenced block is an example, never a finding, and is in neither. A fence may open after
+# a list marker; a backtick run with another backtick later on its line is inline code, no fence.
+# The opening's category and parenthesis are dropped; an explanation after them is rest.
 printf '%s' "$body" | jq -Rsc '
   [foreach (splits("\n") | sub("\\s+$"; "")) as $l ({fence: null, line: null};
-     (first($l | capture("^\\s*(?<f>`{3,}|~{3,})") | .f) // null) as $f
+     (first($l | capture("^\\s*(?:(?:[-*+]|[0-9]+[.)])\\s+)*(?<f>`{3,}|~{3,})(?<info>.*)$")
+        | select(.f[0:1] == "~" or (.info | contains("`") | not)) | .f) // null) as $f
      | if .fence == null then {fence: $f, line: (if $f then null else $l end)}
        elif $f and ($l | test("^\\s*(`+|~+)$")) and $f[0:1] == .fence[0:1] and ($f | length) >= (.fence | length)
        then {fence: null, line: null}
@@ -284,10 +287,13 @@ printf '%s' "$body" | jq -Rsc '
      .line // empty)] as $lines
   | "^[-*] \\*\\*(?<kind>gate|requirement|severe|hardening|style) · (?<severity>high|medium|low) · (?<blocking>blocking|hint)\\*\\*(?: `(?<id>[a-z0-9-]+/[a-z0-9-]+)`)?" as $form
   | {findings: [$lines[] | capture($form)],
-     rest: [$lines[] | select(. != "" and (test("^(## )?AI review — ") or test($form) | not))]}'
+     rest: [$lines[] | select(test($form) | not)
+       | sub("^(## )?AI review — (round [0-9]+ · )?(accepted|changes requested|needs human|blocked)( \\([^)]*\\))?\\s*[:.—–-]?\\s*"; "")
+       | sub("^(## )?AI review — "; "") | select(. != "")]}'
 ```
 
-- **A finding line is counted by the kind it records** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author. A line in that form inside a fenced block is an example the review quoted, never a finding: it is dropped before anything is counted, so it adds no kind and no hint id, and the same example shown on two issues is no recurring hint.
+- **A finding line is counted by the kind it records** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author. A line in that form inside a fenced block is an example the review quoted, never a finding: it is dropped before anything is counted, so it adds no kind and no hint id, and the same example shown on two issues is no recurring hint. A fence opened right after a list marker — a list item whose text is the fence's opening line — is a fence like any other, and its indented closing line closes it; a line that starts with a run of three or more backticks and holds another backtick later is inline code and opens nothing — so a finding written after either still counts.
+- **The opening line is not discarded whole.** Its fixed part — `AI review —`, the category, a `round N ·` prefix, the parenthesis naming the head or round — is dropped; an explanation after it on the same line (`AI review — changes requested (commit <sha>): the export drops its header.`) is rest, read like any other line of it.
 - **The rest is read for one thing only: whether it states a finding the lines do not.** The review may write a defect or a hint as prose — sending the work back for it, or naming it as non-blocking. Each such **prose-only finding** is counted once, as **unclassified**; its kind is never inferred from the words. Not findings: the gate and CI statements, routing ("Round hints are optional …"), what the round says the re-work addressed, the request to confirm a human's `Decided` block the head already meets (**A `Decided` block after the push** in `work-review`'s REFERENCE), and an escalation's reason, which counts under [Escalations](#escalations).
 - **The category alone establishes no finding.** A `changes-requested` verdict with no blocking line may be a confirmation request with nothing wrong, and an `accepted` one may name a hint in prose, so every verdict is read the same way, whatever its category.
 - **A count the record cannot establish is unknown, never guessed.** Where the rest may or may not state a finding, or how many it states cannot be told — a `changes-requested` verdict with no blocking line whose text names neither a defect nor a `Decided` block is one — the verdict's coverage is **unknown**.
