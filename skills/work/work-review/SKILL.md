@@ -111,6 +111,8 @@ Count the review rounds first — the number of times this issue has entered `re
 
 Report the verdict and the reasoning, and for every hint routed on an accept its id, where it went, and whether that id already had an entry from another issue — a hint recurring across issues wants a lint rule or an `AGENTS.md` line, and the report is where that shows. Inside a `work-review-queue` drain, return the verdict and the routed hint ids, and let the drain move on.
 
+**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, on a verdict and on every stop alike: `station` `review`, the verdict by the label this run wrote and read back (`done`, `changesRequested`, `needsHuman`, `blocked`), or `skipped` — a moved head included — `gateUnavailable`, `preview` or `error` where it moved none; the branch, the PR, the full SHA of the head it judged and the round. An escalation that names a concrete choice carries it as a decision record in `questions`. It goes to the output only — never to the tracker: [REFERENCE.md](REFERENCE.md#unit-result).
+
 ## Guardrails
 
 - **Review only — never implement.** No `Edit`/`Write`/commit/merge/push. If the fix is obvious, describe it in the feedback; do not apply it. The implement loop applies it.

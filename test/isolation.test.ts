@@ -103,6 +103,7 @@ const withPlanBlock = skillsWithTag('<skills-plan>');
 const withTldrBlock = skillsWithTag('<skills-tldr>');
 const withForgeBlock = skillsWithTag('<skills-forge>');
 const withDecisionBlock = skillsWithTag('<skills-decision>');
+const withResultBlock = skillsWithTag('<skills-result>');
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -229,8 +230,8 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `tituskirch-skills-config` emits them for the features an unattended run may not decide.
- * The units' machine-readable result joins the roster once it emits the same records.
+ * `tituskirch-skills-config` emits them for the features an unattended run may not decide;
+ * `work-implement` and `work-review` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
  * without the block invents the fields, and a listed one that lost its block keeps prose
@@ -239,7 +240,27 @@ const TLDR_CARRIERS = [
 const DECISION_CARRIERS = [
   'meta/tituskirch-skills-config',
   'work/decide',
-  'work/refine-issue'
+  'work/refine-issue',
+  'work/work-implement',
+  'work/work-review'
+];
+
+/**
+ * Which work-loop units end their report with a unit result — the outcome as one JSON
+ * object a queue, launcher or coordinating agent reads instead of the prose.
+ *
+ * One shape for every unit is the point: a consumer of three units parses one format. The
+ * queue skills are absent — they report a drain, not one issue, and delegate each issue to
+ * the unit that emits its result.
+ *
+ * Declared, because both failure directions are silent: a unit that starts reporting a
+ * result without the block invents its keys, and a listed one that lost its block keeps
+ * prose promising a result nothing defines.
+ */
+const RESULT_CARRIERS = [
+  'work/refine-issue',
+  'work/work-implement',
+  'work/work-review'
 ];
 
 const FORGE_CARRIERS = [
@@ -1060,6 +1081,19 @@ describe('the report a run ends with has to lead with its result', () => {
         }
       }
     }
+  });
+});
+
+describe('a unit result is one shape, not one per unit', () => {
+  test('the tags on disk are exactly the roster', () => {
+    assert.deepEqual(withResultBlock.sort(), [...RESULT_CARRIERS].sort());
+  });
+
+  test('every unit that reports a result also carries the decision records its questions use', () => {
+    const missing = withResultBlock.filter(
+      (p) => !withDecisionBlock.includes(p)
+    );
+    assert.deepEqual(missing, []);
   });
 });
 

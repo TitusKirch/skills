@@ -116,6 +116,8 @@ The **push** is the moment the work becomes reviewable — it is the boundary be
 
 Inside a `work-implement-queue` drain nobody waits on this worker — return `reviewRequested` and let the drain move on. The review loop picks the issue up next.
 
+**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, on a hand-off and on every stop alike: `station` `implement`, the outcome by the label this run wrote and read back (`reviewRequested`; `blocked`; `needsHuman` for the authority stop; `ready` or `changesRequested` for `brief changed`), or `skipped`, `gateUnavailable`, `preview` or `error` where it moved none; the branch, the PR, the full head SHA pushed or confirmed and the round. A `blocked` exit that asks a concrete question carries it as a decision record in `questions`. It goes to the output only — never to the tracker: [REFERENCE.md](REFERENCE.md#unit-result).
+
 ## Guardrails
 
 - **Lease before work, and nothing before the lease that the lease cannot survive.** Never implement an issue you have not first flipped to `working` — and never flip it before the tree is known to be clean. A run that stops after the flip puts the label back, drops its assignee and releases its locks.

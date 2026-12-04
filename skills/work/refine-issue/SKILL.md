@@ -134,6 +134,8 @@ Step 3's and step 4's stops hold unchanged — an issue in the loop, already sol
 
 The skill's terminal output is a **report**. It applies no lifecycle label, closes nothing, opens nothing, and touches no issue but this one.
 
+**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, after the report and after any `Decision records` section, attended or autonomous: `station` `refine` and the verdict as a recommendation, never as a transition — `recommendReady` (ready for the label, or ready for approval), `awaitingAnswers` (still open), `awaitingWrite` or `notWorthWorking`, or `skipped` (an issue in the loop, an authority stop), `preview` (plan-only) or `error`. `branch`, `pr`, `head` and `round` are `null`; `questions` holds the same decision records the report prints. It goes to the output only — never to the tracker: [REFERENCE.md](REFERENCE.md#unit-result).
+
 <skills-plan>
 
 ## Presenting the plan
