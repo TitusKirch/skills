@@ -379,16 +379,19 @@ Report the advisory, the fix, its age, and that knob. **Do not write it.** Excep
 
 ## Agent-skill approvals
 
-**pnpm holds back what a dependency may do until it is approved** — run build scripts, and provide agent skills. A held skill is not installed for the agent, and every install repeats the notice. It does so since [12.11](https://pnpm.io/blog/releases/12.11.0), so the run detects it by the command, not by a version: a pnpm that answers `pnpm permissions list` with `Command "permissions" not found` holds nothing back, and the step is **not applicable**.
+**pnpm holds back what a dependency may do until it is approved** — run build scripts, and provide agent skills. A held skill is not installed for the agent, and every install repeats the notice. It does so since [12.11.0](https://pnpm.io/blog/releases/12.11.0), so the run establishes support by the **effective version** before it runs any `permissions` command: older, the step is **not applicable**.
+
+**Never probe with the command itself.** An older pnpm has no built-in `permissions`, and it [runs a project script](https://pnpm.io/10.x/cli/run) of that name with `list` as its argument — project code, before the plan is confirmed. Measured with a fixture whose `package.json` defines a `permissions` script: on pnpm 10.33.4 and 12.10.1 `pnpm permissions list` ran the script, and on 12.11.2 the built-in answered. `pnpm --version` runs no script, and under a `packageManager` pin it answers with the pinned version, which is the one that installs.
 
 ```text
 Agent skills awaiting approval: taze.
 Run "pnpm approve" to review them.
 ```
 
-Read the state read-only, at plan time and again after each install:
+Read the state read-only, at plan time and again after each install — the version first each time, since an update can move `packageManager`:
 
 ```bash
+pnpm --version           # effective version; below 12.11.0 stop here, not applicable
 pnpm permissions list    # decisions in pnpm-workspace.yaml, and what awaits approval
 ```
 
