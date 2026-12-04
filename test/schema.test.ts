@@ -218,6 +218,40 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
   });
 });
 
+// The two states before `ready` are refine-issue's own: one while a pass runs, one while
+// its brief waits for a human. Both stay opt-in, so a repo that never names them keeps
+// today's lifecycle, which starts at `ready`.
+describe('the refinement states before ready (opt-in)', () => {
+  for (const key of ['refining', 'awaitingApproval']) {
+    test(`${key} accepts a label string or false, and is off by default`, () => {
+      accepts(
+        { work: { labels: { [key]: 'ai: some state' } } },
+        `${key} as a label string`
+      );
+      accepts({ work: { labels: { [key]: false } } }, `${key} switched off`);
+      const labels = (
+        schema as {
+          $defs: {
+            workShape: {
+              properties: {
+                labels: {
+                  properties: Record<string, { default?: unknown }>;
+                };
+              };
+            };
+          };
+        }
+      ).$defs.workShape.properties.labels.properties;
+      assert.equal(labels[key]?.default, false);
+    });
+
+    test(`${key} rejects a value that is neither a non-empty string nor false`, () => {
+      rejects({ work: { labels: { [key]: '' } } }, `empty ${key} label`);
+      rejects({ work: { labels: { [key]: true } } }, `${key} set true`);
+    });
+  }
+});
+
 // `cap` bounds the run, `concurrency` the moment. The pair only earns its keep if
 // omitting `concurrency` stays valid — that absence is what makes it default to `cap`,
 // and a schema that required it would break every config written before it existed.

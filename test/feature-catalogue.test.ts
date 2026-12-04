@@ -219,6 +219,8 @@ describe("the real schema's marks", () => {
       'work.queueBranch',
       'work.labels.reviewing',
       'work.labels.needsTriage',
+      'work.labels.refining',
+      'work.labels.awaitingApproval',
       'work.refine.append',
       'triageInbox.comment'
     ])

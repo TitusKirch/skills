@@ -122,17 +122,19 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 
 **Applicable** means the skill that reads the key can run here and the key does something in this repo's setup, as its schema description states. No section may be disabled, and per feature:
 
-| Feature                      | Applicable only where                                                                                                                                                                                                                                                                                                                      |
-| :--------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release.promote`            | `release` detects release-please and **its own resolved chain has an edge** — `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has one, no `stages` needed |
-| `mergeDeps.merge`            | a dependency bot opens requests                                                                                                                                                                                                                                                                                                            |
-| `mergeDeps.zeroMinorIsMajor` | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges                                                                                                                                                                                 |
-| `maintainRepo.schedule`      | `maintainRepo` is not `false`                                                                                                                                                                                                                                                                                                              |
-| `work.*`                     | the repo runs the work loop                                                                                                                                                                                                                                                                                                                |
-| `work.queueBranch`           | `work.branch: worktree`                                                                                                                                                                                                                                                                                                                    |
-| `work.labels.needsTriage`    | the repo has a triage label                                                                                                                                                                                                                                                                                                                |
-| `work.refine.append`         | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run                                                                                                                                                                                     |
-| `triageInbox.comment`        | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                                                                                                                                                                                                          |
+| Feature                        | Applicable only where                                                                                                                                                                                                                                                                                                                      |
+| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release.promote`              | `release` detects release-please and **its own resolved chain has an edge** — `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has one, no `stages` needed |
+| `mergeDeps.merge`              | a dependency bot opens requests                                                                                                                                                                                                                                                                                                            |
+| `mergeDeps.zeroMinorIsMajor`   | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges                                                                                                                                                                                 |
+| `maintainRepo.schedule`        | `maintainRepo` is not `false`                                                                                                                                                                                                                                                                                                              |
+| `work.*`                       | the repo runs the work loop                                                                                                                                                                                                                                                                                                                |
+| `work.queueBranch`             | `work.branch: worktree`                                                                                                                                                                                                                                                                                                                    |
+| `work.labels.needsTriage`      | the repo has a triage label                                                                                                                                                                                                                                                                                                                |
+| `work.labels.refining`         | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run                                                                                                                                                                                     |
+| `work.labels.awaitingApproval` | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run                                                                                                                                                                                     |
+| `work.refine.append`           | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run                                                                                                                                                                                     |
+| `triageInbox.comment`          | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                                                                                                                                                                                                          |
 
 Resolve a rule the way the skill that reads the key resolves it, never by a shortcut of this skill's own — a stricter test here drops a setup that skill supports. An inapplicable feature is not offered and nothing is written for it.
 
@@ -200,18 +202,20 @@ The config file is untouched by the export. **A returned answer is applied by an
 
 **Other skills point, they do not ask.** A skill that reads a feature key and finds it unset prints **one line** on its first use in a run, naming the feature and `tituskirch-skills-config`, and goes on with the default. It writes nothing, asks nothing, and a decided feature — `false` included — keeps it quiet, as does one this skill would not offer here because it is inapplicable. **Once per run, whoever reads the key:** a queue's line covers the keys its workers read, so a worker a queue started prints none of its own, and a worker run directly prints its own.
 
-| Key                          | Pointed at by                                            |
-| :--------------------------- | :------------------------------------------------------- |
-| `release.promote`            | `release`                                                |
-| `mergeDeps.merge`            | `merge-deps`                                             |
-| `mergeDeps.zeroMinorIsMajor` | `merge-deps`                                             |
-| `maintainRepo.schedule`      | `maintain-repo`                                          |
-| `work.parallel`              | `work-implement-queue`, `work-review-queue`              |
-| `work.queueBranch`           | `work-implement-queue`, `work-implement`                 |
-| `work.labels.reviewing`      | `work-review-queue`, `work-review`                       |
-| `work.labels.needsTriage`    | `work-implement-queue`, `work-implement`, `refine-issue` |
-| `work.refine.append`         | `refine-issue`, in its autonomous mode                   |
-| `triageInbox.comment`        | `triage-inbox`                                           |
+| Key                            | Pointed at by                                            |
+| :----------------------------- | :------------------------------------------------------- |
+| `release.promote`              | `release`                                                |
+| `mergeDeps.merge`              | `merge-deps`                                             |
+| `mergeDeps.zeroMinorIsMajor`   | `merge-deps`                                             |
+| `maintainRepo.schedule`        | `maintain-repo`                                          |
+| `work.parallel`                | `work-implement-queue`, `work-review-queue`              |
+| `work.queueBranch`             | `work-implement-queue`, `work-implement`                 |
+| `work.labels.reviewing`        | `work-review-queue`, `work-review`                       |
+| `work.labels.needsTriage`      | `work-implement-queue`, `work-implement`, `refine-issue` |
+| `work.labels.refining`         | `refine-issue`                                           |
+| `work.labels.awaitingApproval` | `refine-issue`                                           |
+| `work.refine.append`           | `refine-issue`, in its autonomous mode                   |
+| `triageInbox.comment`          | `triage-inbox`                                           |
 
 <skills-decision>
 

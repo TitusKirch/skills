@@ -906,7 +906,7 @@
         "labels": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Label names the work skills reason about. Each is a label string, or false to disable that mechanic. Most are lifecycle states the loops write; repo and needsTriage are markers the loops only read.",
+          "description": "Label names the work skills reason about. Each is a label string, or false to disable that mechanic. Most are lifecycle states the loops write; refining and awaitingApproval are the two states before ready, which refine-issue writes; repo and needsTriage are markers the loops only read.",
           "properties": {
             "ready": {
               "$ref": "#/$defs/labelOrOff"
@@ -950,6 +950,28 @@
                 "summary": "The work loops skip an issue that carries your triage label next to a ready label, instead of working it.",
                 "recommend": "yes",
                 "since": "0.17.0"
+              }
+            },
+            "refining": {
+              "$ref": "#/$defs/labelOrOff",
+              "default": false,
+              "description": "refine-issue's claim on an issue while a refinement pass runs on it (e.g. \"ai: refining\"), written by the pass in direct and queued runs alike, before it reads the issue against the repo. On a tracker that is a server a second clone that re-reads the label skips the issue; the flip is no compare-and-swap, so it narrows the race and guarantees nothing. Opt-in: off by default, and with it off a pass is guarded by its checkout-local refine lock only. Never an input of the implement loop, also where labels.ready is false. A claim left behind by a crashed pass is reconciled against the stored brief and the live locks, never reclaimed blindly.",
+              "x-feature": {
+                "id": "refine-claim",
+                "summary": "refine-issue labels an issue while a refinement pass runs on it, so a second pass, or a person, can see the issue is being refined.",
+                "recommend": "yes",
+                "since": "0.31.0"
+              }
+            },
+            "awaitingApproval": {
+              "$ref": "#/$defs/labelOrOff",
+              "default": false,
+              "description": "The state of an issue whose refined brief waits for a human's approval (e.g. \"ai: awaiting approval\") — the approval inbox, queryable as one label. refine-issue records it with its finished brief; only an authorized human moves the issue on, in one edit that sets ready and removes this label and the untriaged marker, or removes this label alone to send the issue back for another pass. Opt-in: off by default, and with it off a pass reports its hand-off and records no state. Never an input of the implement loop, also where labels.ready is false.",
+              "x-feature": {
+                "id": "approval-inbox",
+                "summary": "refine-issue labels an issue whose refined brief waits for your approval, so every issue waiting on you can be listed with one label query.",
+                "recommend": "yes",
+                "since": "0.31.0"
               }
             },
             "repo": {

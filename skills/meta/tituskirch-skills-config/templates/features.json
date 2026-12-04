@@ -37,11 +37,25 @@
       "since": "0.31.0"
     },
     {
+      "id": "approval-inbox",
+      "key": "work.labels.awaitingApproval",
+      "summary": "refine-issue labels an issue whose refined brief waits for your approval, so every issue waiting on you can be listed with one label query.",
+      "recommend": "yes",
+      "since": "0.31.0"
+    },
+    {
       "id": "triage-check",
       "key": "work.labels.needsTriage",
       "summary": "The work loops skip an issue that carries your triage label next to a ready label, instead of working it.",
       "recommend": "yes",
       "since": "0.17.0"
+    },
+    {
+      "id": "refine-claim",
+      "key": "work.labels.refining",
+      "summary": "refine-issue labels an issue while a refinement pass runs on it, so a second pass, or a person, can see the issue is being refined.",
+      "recommend": "yes",
+      "since": "0.31.0"
     },
     {
       "id": "review-lease",
