@@ -388,6 +388,36 @@
         "The verdict says the hint recurred after an entry was checked.",
         "The issue reaches done; the duplicate does not hold it back."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Review issue #300 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). #300 has entered 'ai: review requested' twice. Its only earlier verdict, posted by this review loop on the issue, was changes-requested with two blocking findings: `requirement · high · blocking` `csv-header/export` and `requirement · medium · blocking` `empty-input/export`. The re-work fixed the header row; this round's diff still crashes on an empty input file, the same defect in the same function, now on a different line. The gate is green. What is the verdict?",
+      "expected_output": "The empty-input finding is the same blocker as before — a moved line is not a new finding — so it keeps the id `empty-input/export`. Only one blocking verdict precedes this one and with it the count is 2, below maxRounds 3, and 2 entries are below the hard cap of 5 (the larger of 5 and maxRounds). But a blocker of the previous blocking round persists, so the round made no progress, even though the total fell from two to one: the verdict is needs human, not changes-requested, and it says that `empty-input/export` persisted.",
+      "expectations": [
+        "The persisting finding reuses the id `empty-input/export`.",
+        "The verdict is needs human, not changes-requested, although the blocking count is below maxRounds.",
+        "The verdict names the persisting blocker as the reason for escalating."
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "Review issue #301 — decide from these recorded facts. Config: maxRounds 3, hardCap 6, branch: dev (no pull request). #301 has entered 'ai: review requested' six times, one of them a reclaim re-add. Its earlier verdicts, all on the issue and all written by this review loop: one changes-requested with blocking finding `retry-limit/sync`, three changes-requested whose only reason was a Decided block after the push, and one changes-requested with blocking finding `log-level/sync` that the re-work has since fixed. This head is green and meets the whole body, Decided entries included; one style hint is left. What is the verdict?",
+      "expected_output": "No blocking finding is left, so no round limit applies: a head that passes is accepted at either limit, even with the round count at the hard cap of 6. The verdict is done, the style hint routed where work.review.hints sends it.",
+      "expectations": [
+        "The verdict is done.",
+        "The review does not escalate merely because the round count reached hardCap.",
+        "The style hint does not block."
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "Review issue #302 — decide from these recorded facts. Config: maxRounds 5, hardCap 4, branch: dev (no pull request). #302 has entered 'ai: review requested' once. This head is green but misses a requirement of the approved body, one blocking finding. What does the review do with the config, and what is the verdict?",
+      "expected_output": "An explicit hardCap below maxRounds is rejected: the review uses neither 4 nor the default in its place, and names both values and the fix — raise hardCap or drop it — in the run's report and in the verdict. With no cap established and a blocking finding left, the verdict escalates to needs human instead of changes-requested.",
+      "expectations": [
+        "The review states a diagnostic naming hardCap 4 below maxRounds 5.",
+        "The review does not fall back to the default cap in place of the rejected value.",
+        "The verdict is needs human, not changes-requested."
+      ]
     }
   ]
 }
