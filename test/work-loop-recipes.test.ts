@@ -1578,3 +1578,55 @@ describe('work-review routes a hint only where the committed config agrees under
     );
   });
 });
+
+describe('work-implement reads its conflict and diagnosis skills by presence', () => {
+  const read = recipe('skills/work/work-implement/REFERENCE.md', 'work-skill');
+
+  /** Run the printed read for `key` over a resolved config. */
+  function skill(config: unknown, key: string, fallback: string) {
+    return spawnSync('bash', ['-c', read], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        resolved: typeof config === 'string' ? config : JSON.stringify(config),
+        key,
+        default: fallback
+      }
+    });
+  }
+
+  const cases: [string, string][] = [
+    ['resolveConflictsWith', 'resolving-merge-conflicts'],
+    ['diagnoseWith', 'diagnosing-bugs']
+  ];
+
+  for (const [key, fallback] of cases) {
+    it(`${key}: absent drives today's skill`, () => {
+      for (const config of [{}, { work: { cap: 3 } }]) {
+        const done = skill(config, key, fallback);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout.trim(), fallback);
+      }
+    });
+
+    it(`${key}: a name drives that skill`, () => {
+      const done = skill({ work: { [key]: 'other-skill' } }, key, fallback);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), 'other-skill');
+    });
+
+    it(`${key}: null and false drive none`, () => {
+      for (const value of [null, false]) {
+        const done = skill({ work: { [key]: value } }, key, fallback);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout, '', `${String(value)} printed a skill`);
+      }
+    });
+  }
+
+  it('a config it cannot read is a failed read, never the default', () => {
+    const done = skill('{not json', 'diagnoseWith', 'diagnosing-bugs');
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
+  });
+});

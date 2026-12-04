@@ -89,6 +89,8 @@ A section this table does not name is still binding when the run reaches what it
 | `work.parallel`                             | `false` sequential / `true` concurrent — independent of `branch` (see [Branch strategy](#branch-strategy))                                                                                        |
 | `work.queueBranch`                          | cut a `worktree` drain's branches under `ai/queue/` and aim their PRs at an open `ai/queue-<hash>`; **opt-in, default `false`** — see [Queue branch](#queue-branch)                               |
 | `work.feedback`                             | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                          |
+| `work.resolveConflictsWith`                 | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
+| `work.diagnoseWith`                         | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                 |
 | `work.labels.*`                             | lifecycle label names; each is a **string** or **`false`** (mechanic off — see below)                                                                                                             |
 | `work.labels.reviewRequested`               | the "pushed, awaiting AI review" hand-off label; default `ai: review requested`                                                                                                                   |
 | `work.labels.reviewing`                     | the review loop's **lease** label (labelOrOff); **opt-in — defaults to off**, so an unset repo keeps lock-only review                                                                             |
@@ -126,6 +128,37 @@ Leaving the state untouched is a defined outcome, not a degraded one — the lab
 **`states` and `statuses` have to be read together.** They point in opposite directions — `states` is what the loop _writes_, `statuses` is what it will _select_ — and the [selection query](#selection-query) ANDs them, so a state this mapping can produce that `statuses` omits takes the issue out of the queue for good. The trap is `changesRequested`, because it is the loop's second input: map it to a state outside `statuses` and a review that requests changes hands the issue back to a queue that can no longer see it — the label is right, the board is right, and nothing ever picks it up. The same applies to whichever state an escalated issue is left in, since a human resolving `needsHuman` by hand moves the label but not the state.
 
 So: **every state an eligible issue can legitimately sit in belongs in `statuses`** — the ones `states.ready` and `states.changesRequested` name, plus wherever `reviewRequested` leaves an issue that a human may hand back and `states.accepted`, which is where a human hands an **already-accepted** issue back from. Being generous costs nothing; the label filter is what actually gates eligibility, and it already excludes `working`, `reviewing` and `blocked`. Being too narrow costs a silent stall.
+
+### Reading the skill keys — three states, not two
+
+`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two of the [optional calls](#optional-skill-calls) drive, and each is read like the root `grillWith`: **absent** keeps today's skill, **a name** drives that skill, **`null` / `false`** drives none. Only the work loop drives either one, so both sit in `work`, not at the root. A `select(. != null)` read collapses an explicit `null` into an absent key and would drive the default where the repo turned the call off, so ask for **presence** first:
+
+```sh
+# work-skill:begin
+# $resolved comes from the resolver; $key is resolveConflictsWith or diagnoseWith, $default the
+# skill an absent key drives (resolving-merge-conflicts, diagnosing-bugs). Prints the skill to
+# drive; nothing printed is the call switched off. A failed read exits non-zero, never the default.
+work_skill() {
+  present=$(printf '%s' "$resolved" | jq -r --arg k "$key" \
+    'if (.work | type) == "object" then (.work | has($k)) else false end') || return 1
+  if [ "$present" = true ]; then
+    printf '%s' "$resolved" | jq -r --arg k "$key" '.work[$k] | select(. != null and . != false)'
+  else
+    printf '%s\n' "$default"
+  fi
+}
+work_skill
+# work-skill:end
+```
+
+| What the read gives                                                 | The call                                                                                                                                                                             |
+| :------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a skill that is installed and model-invocable                       | drive it                                                                                                                                                                             |
+| nothing — `null` / `false`                                          | drive none and take that call's **off** outcome ([conflicts](#rebase-conflicts), [diagnosis](#diagnosis-discipline))                                                                 |
+| a skill that is not installed                                       | take that call's stated fallback, exactly as an absent default skill does                                                                                                            |
+| a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill, which would run a call the repo did not configure |
+
+**Absent is not an undecided feature.** It keeps the behaviour from before the keys existed, so nothing points at `tituskirch-skills-config` for it, and a repo that never writes either key sees no change.
 
 ### Cap and concurrency
 
@@ -556,6 +589,8 @@ Two moments in this skill turn on a judgement about a bug, and neither had a pro
 
 **Optional call.** It is a separate skill this repo does not ship, so it may simply not be installed. Invoke it when it is available; when it is not, **step 6 implements as today and step 7 blocks as today** — the run degrades to the status quo, it never fails for want of the skill. (Name the skill, never a path — an agent that has it can open it, one that does not gains nothing from a pointer.)
 
+**Which skill is `work.diagnoseWith`** — absent `diagnosing-bugs`, a name that skill, read by presence ([three states](#reading-the-skill-keys--three-states-not-two)); everything below about `diagnosing-bugs` holds for the skill it names. A named skill that is not installed, or one that declares `disable-model-invocation: true`, takes the fallback above, the second reported as a config error. **`null` / `false` turns diagnosis off**: step 6 implements a bug issue without the loop, and a red gate at step 7 ends `blocked` with a comment saying **diagnosis is turned off** in `work.diagnoseWith` instead of listing loop constructions — no ladder was tried, and the comment must not read as if one had been.
+
 **The other two limbs keep blocking immediately.** _Spec ambiguous_ and _a genuine human decision needed_ are not bug cases: routing them through a diagnosis loop spends a run on a question no reproduction can answer. Only **red** takes this path.
 
 **The last rung is unreachable unattended, and that is worth saying out loud.** Technique 10 drives a **human at a terminal** through the skill's own HITL script. In a drain there is nobody at that terminal, so that rung is **gone**, not merely expensive. An exhausted ladder whose final rung was never reachable is itself a legitimate reason to set `blocked` — and **stating** it is what stops a run from improvising around the gap, or from reading the gap as a licence to hypothesise anyway.
@@ -684,6 +719,8 @@ Three of this loop's steps hand work to a **separate skill**, and every skill in
 | Commit (step 8)                                                    | `atomic-commit`             | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
 | Open / update the PR (step 8, `worktree` only)                     | `pull-request`              | open the PR with the forge CLI, same base and head                                                     |
 | Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `resolving-merge-conflicts` | `blocked` — the run stops and the work stays unpushed, deliberately                                    |
+
+Two calls name their skill through config rather than here: the rebase conflict drives whatever `work.resolveConflictsWith` names, and the [diagnosis discipline](#diagnosis-discipline) — the fourth call, at steps 6 and 7 — whatever `work.diagnoseWith` names. The table gives each one's default. A named skill that is not installed takes the same fallback, `null` / `false` turns the call off, and a named skill no other skill may drive is a config error that takes the fallback too ([three states](#reading-the-skill-keys--three-states-not-two)).
 
 Two things the shape does **not** license:
 
@@ -1478,6 +1515,8 @@ esac
 `push → rebase → retry` answers the **race** — someone landed first, so rebase onto the new tip, **re-run the gate on the tree that produced** (step 4 below), and try again. It does not answer the **conflict**, and a retry cannot: repeating a rebase that collided just collides again. This is the rule for the moment the rebase stops with conflicted files.
 
 **Scope: any rebase onto a shared branch — `branch:<name>`, at either `parallel` setting.** The other side is not always a sibling worker; a second clone, a human, or a merged dependency PR lands on `<name>` between this run's last fetch and its push, so a **sequential** drain hits exactly the same stop. **`worktree` is out of scope** — there each issue branches off a clean `pr.base` and its conflicts surface at PR merge, beyond this run's reach.
+
+**Which skill is `work.resolveConflictsWith`** — absent `resolving-merge-conflicts`, a name that skill, read by presence ([three states](#reading-the-skill-keys--three-states-not-two)); the steps below hold for whichever it names. **`null` / `false` means a conflict is never resolved by an agent**: the run stops at the first conflicted file, `blocked`, commenting the conflicted files and that conflict resolution is turned off in `work.resolveConflictsWith`, with the work unpushed. A named skill that is not installed takes the same `blocked`; one that declares `disable-model-invocation: true` does too, reported as a config error.
 
 1. **Recover both intents from the issues, not from the diff.** Drive `resolving-merge-conflicts` ([optional call](#optional-skill-calls)); its substance is finding each side's **primary sources** instead of inferring intent from the hunks. **Hand those sources in** rather than letting the skill go looking: this side is the issue being worked, and under [serialized integration](#branch-strategy) the other side is a **sibling issue from the same drain**, whose number and body the run already holds — knowledge the skill cannot reach on its own and better than the commit-message archaeology it would otherwise do. Where the other side is **not** a sibling (a human's commit, a merged dependency PR), hand in what the run can name — the commit and its PR — and say that is all there was.
 2. **Resolve preserving both intents.** Where they are genuinely incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither side.

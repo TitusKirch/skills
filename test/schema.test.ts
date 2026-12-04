@@ -1057,6 +1057,53 @@ describe('the interview engine', () => {
   });
 });
 
+// work.resolveConflictsWith and work.diagnoseWith name the two skills work-implement
+// drives as optional calls. They sit in `work`, not at the root beside grillWith,
+// because only the work loop drives either one; their three states match grillWith's.
+describe('the work loop’s conflict and diagnosis skills', () => {
+  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
+
+  for (const key of KEYS) {
+    test(`${key} takes a skill name`, () => {
+      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
+    });
+
+    test(`${key} is switched off either way, and absent is not off`, () => {
+      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
+      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
+      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
+    });
+
+    test(`${key} is writable inside a profile`, () => {
+      accepts(
+        { profiles: { ci: { work: { [key]: false } } } },
+        `a profile turns ${key} off`
+      );
+    });
+
+    test(`${key} rejects what cannot name a skill`, () => {
+      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
+      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+      rejects(
+        { work: { [key]: ['some-skill'] } },
+        `${key}: one skill, not a list`
+      );
+      rejects(
+        { work: { [key]: { skill: 'x' } } },
+        `${key}: a name, not an object`
+      );
+    });
+  }
+
+  test('neither key is a root key', () => {
+    rejects(
+      { resolveConflictsWith: 'some-skill' },
+      'root resolveConflictsWith'
+    );
+    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
+  });
+});
+
 // docs.render names the rendering target a repo's docs/ tree is published through,
 // and it is *declared* rather than detected: duxt is multi-repo, so a tree pulled into
 // someone else's site carries no dependency to detect and would be read as portable —
