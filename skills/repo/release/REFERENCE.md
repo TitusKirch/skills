@@ -199,7 +199,7 @@ Produce the same PR the automation would: a `chore: merge <head> into <base>` ro
 
 ### `false` (default)
 
-Release-only. Never touch `head` → `base`; go straight to waiting for the release PR. For repos where promotion is a human's call, where `base` is the only branch — and for every repo that has not opted in, because this is the default.
+Release-only. Never touch `head` → `base`; go straight to waiting for the release PR. The [flow-back](#promotion-chains) after the release still runs: it moves the earlier stages up to `base` and leaves `base` alone. For repos where promotion is a human's call, where `base` is the only branch — and for every repo that has not opted in, because this is the default.
 
 ## Promotion chains
 
@@ -224,12 +224,59 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 **`staging` is a gate, not a release point.** By default no earlier stage cuts its own release — release-please owns versioning on `base` alone. Cutting `-rc`/`-beta` prereleases on `staging` would mean a **second** release-please instance with its own manifest, and two branches editing `CHANGELOG.md`/manifest is a conflict this design deliberately avoids — it is the one thing that would break the merge-commit flow-back invariant below.
 
-**Flow back after a release wherever an earlier stage carries a release artifact.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path — are written on `base` only. While no earlier stage holds one of them with a value of its own, the merge-commit history stays an ancestor through each later promotion, stages merge forward conflict-free, and the stale version on `dev`/`staging` is harmless. **That stops holding once an earlier stage does** — a plugin manifest whose version a test pins to `package.json` is enough: the promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So after the tag exists, `base` is merged back into each earlier stage, which also keeps `CHANGELOG.md` and `git describe` true there. **This skill reports the flow-back as pending and names the command; it does not perform it** — it opens at most the one promotion PR, and a merge into `head` is not that PR:
+**Flow back after a release: fast-forward each earlier stage.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path — are written on `base` only, so right after a release every earlier stage still reports the previous version and a shorter changelog, and nothing brings them back unless someone does it by hand. It is worse wherever an earlier stage carries a release artifact with a value of its own — a plugin manifest whose version a test pins to `package.json` is enough: the next promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So once the release PR is merged, this skill brings each earlier stage up to `base` ([step 6](SKILL.md#6-sync-the-earlier-stages-then-report)):
+
+- **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: a plain push of `base`'s commit to the stage's ref. Never a merge commit, never a back-merge pull request, never `--force` or `--force-with-lease`.
+- **Edge by edge, nearest `base` first.** On `dev → staging → main`, `staging` is synced to `main`, then `dev`. A stage that cannot fast-forward stops the walk: every stage below it is reported as not reached, since the release never arrived on the stage it would come from.
+- **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`. Report the skip and the commits that blocked it, and leave both branches as they are; the next release whose promotion carries that work leaves the stage an ancestor again.
+- **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed commit is the one pushed; a stage that moved since the plan refuses the push, and a refused push — a moved branch, a ruleset — is reported and never worked around.
 
 ```bash
-git fetch origin "$base" "$head"
-# Release commits `head` has not received. 0 → nothing to flow back.
-git rev-list --count "origin/$head..origin/$base"
+# release-sync:begin
+# $base is the release branch; $stages the earlier stages, nearest $base first, one per line
+# (dev → staging → main gives "staging" then "dev"). One verdict per stage:
+#   sync <stage> <from> <to> <n>   a fast-forward of <n> commits, pushed only once confirmed
+#   current <stage>                already at the release, nothing to push
+#   skip <stage> diverged <n>      <n> commits on the stage that $base lacks: left as it is
+#   skip <stage> not reached       a stage above it was not synced: left as it is
+[ "$(git rev-parse --is-shallow-repository)" = false ] || {
+  echo "this checkout is shallow: fetch the history first (git fetch --unshallow)" >&2
+  exit 1
+}
+git fetch --quiet origin || exit 1
+to=$(git rev-parse --verify --quiet "origin/$base^{commit}") || exit 1
+printf '%s\n' "$stages" | {
+  reached=1
+  while IFS= read -r stage; do
+    [ -n "$stage" ] || continue
+    if [ -z "$reached" ]; then
+      echo "skip $stage not reached"
+      continue
+    fi
+    from=$(git rev-parse --verify --quiet "origin/$stage^{commit}") || exit 1
+    if [ "$from" = "$to" ]; then
+      echo "current $stage"
+    elif git merge-base --is-ancestor "$from" "$to"; then
+      echo "sync $stage $from $to $(git rev-list --count "$from..$to")"
+    else
+      [ $? = 1 ] || exit 1   # 1 is "not an ancestor"; anything else is a failed read
+      echo "skip $stage diverged $(git rev-list --count "$to..$from")"
+      reached=
+    fi
+  done
+}
+# release-sync:end
+```
+
+Then, after the confirmation, each `sync` line in order:
+
+```bash
+# release-sync-push:begin
+# $stage and the full $to its confirmed `sync` line named, restored from the plan — never
+# re-read from the release branch. No force of any kind: anything but a fast-forward is
+# refused, and a refusal stops the sync with this stage and every one below it where it is.
+git push origin "$to:refs/heads/$stage"
+# release-sync-push:end
 ```
 
 **Workflow triggers (consuming-repo setup).** GitHub's `on.push.branches` / `on.pull_request.branches` are **static YAML parsed before any job runs** — they cannot read this config, so a chain's branch names cannot be config-driven at the trigger. The skill does not ship these workflows; a repo adding a stage wires them itself. The robust pattern is **trigger broad, gate in a job step**:
@@ -380,7 +427,7 @@ gh pr merge "$n" --squash --match-head-commit "$assessed_head"
 gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 ```
 
-`rules/branches/<branch>` returns the **effective** rules for that branch — every ruleset that applies, already resolved — so it answers for `~DEFAULT_BRANCH` targeting and overlapping rulesets alike, which a raw `rulesets` listing does not. Why a release branch commonly answers `["merge"]`: [SKILL.md](SKILL.md#5-merge-then-report).
+`rules/branches/<branch>` returns the **effective** rules for that branch — every ruleset that applies, already resolved — so it answers for `~DEFAULT_BRANCH` targeting and overlapping rulesets alike, which a raw `rulesets` listing does not. Why a release branch commonly answers `["merge"]`: [SKILL.md](SKILL.md#5-merge).
 
 ## Validation checklist
 

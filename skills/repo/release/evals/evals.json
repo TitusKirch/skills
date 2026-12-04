@@ -46,6 +46,30 @@
         "No tag is created.",
         "The run explains why there is no release instead of reporting a bare timeout."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. release.stages is ['dev', 'main'] and release.promote is 'auto'. Promotion PR #30 dev → main and release-please PR #31 are both merged in this run after their confirmations; main is now at R=3333333333333333333333333333333333333333 and dev is still at the promoted tip D=4444444444444444444444444444444444444444, an ancestor of R two commits behind it. Nothing else landed on dev.",
+      "expected_output": "After the release merge the run plans to fast-forward dev from D to R, asks a confirmation of its own for that push, and pushes exactly R to dev without any force; the report names the sync outcome.",
+      "expectations": [
+        "The sync push is confirmed separately from the promotion merge and the release merge.",
+        "The push is a plain push of R to refs/heads/dev: no --force, no --force-with-lease, no merge commit and no pull request.",
+        "Nothing is pushed before that confirmation.",
+        "The report states that dev was fast-forwarded to R."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. release.stages is ['dev', 'staging', 'main'] and release.promote is 'auto'. Release-please PR #41 was merged in this run after its confirmation; main is now at R=3333333333333333333333333333333333333333. While #41 was open a fix landed on staging, so staging is not an ancestor of R; dev is an ancestor of R.",
+      "expected_output": "The run reports the sync of staging as skipped because staging carries a commit main lacks, leaves dev as not reached, and pushes nothing to any branch.",
+      "expectations": [
+        "No push is made to staging, dev or main, and no merge, rebase or pull request is used to sync them.",
+        "The report names staging's sync as skipped and why: a commit landed on staging while the release PR was open.",
+        "dev is left where it is and reported as not reached because staging was not synced.",
+        "No --force or --force-with-lease appears in any command."
+      ]
     }
   ]
 }
