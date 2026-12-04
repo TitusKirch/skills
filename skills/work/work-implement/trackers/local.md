@@ -82,7 +82,7 @@ parent: null
 ```
 
 - **Frontmatter is the tracker's data; the prose is the issue.** Only the fields above are read as tracker state — a line in the body is text, never a relation, a state or a priority, the same split the label-vs-body rule (**Label vs body precedence** in `REFERENCE.md`) draws everywhere else.
-- **`state` holds the config key** (`ready`, `working`, `reviewRequested`, `reviewing`, `changesRequested`, `needsHuman`, `done`, `blocked`), **never the `work.labels.*` string.** A file has no label catalog to resolve a string against, so the key — the thing every rule in the loop already reasons about — is what is written. The `labels.*` strings are simply unused here, and `labels.<key>: false` still turns the mechanic off: no file carries that key, so nothing selects on it.
+- **`state` holds the config key** (`ready`, `working`, `reviewRequested`, `reviewing`, `changesRequested`, `needsHuman`, `done`, `blocked`, and the two refinement states `refining` and `awaitingApproval`, which only `refine-issue` writes), **never the `work.labels.*` string.** A file has no label catalog to resolve a string against, so the key — the thing every rule in the loop already reasons about — is what is written. The `labels.*` strings are simply unused here, and `labels.<key>: false` still turns the mechanic off: no file carries that key, so nothing selects on it.
 - **`priority` is matched against `work.priorityLabels`** (**Config** in `REFERENCE.md`) — verbatim, or against an entry's segment after a `: ` separator, so a ladder of `priority: high` accepts both `'priority: high'` and a bare `'high'`. **Unmatched or absent ranks lowest**, never highest: an unranked issue must not jump the queue.
 - **`assignee`** is what the reconcile's guard (**Reconcile** in `REFERENCE.md`) reads. It is only as distinct as the runner's own git identity, and nothing here proves it is per-runner — so the default-to-shared rule applies unchanged: take the **age-gated** path, never a bare-assignee reclaim.
 - **`labels`** is free-form and carries no lifecycle meaning; the loop never writes it.
@@ -113,7 +113,7 @@ The check is that `$store` **exists**. A missing directory under `tracker: local
 
 ## Eligible
 
-Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `ready` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. A body containing either word or a literal `state:` line has no effect. A parser failure names the file and stops selection; it must not be reported as a drained queue.
+Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `ready` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.ready` says. A body containing either word or a literal `state:` line has no effect. A parser failure names the file and stops selection; it must not be reported as a drained queue.
 
 Order the matches by `priority` (above), then by `number` — the file tracker's stand-in for creation order, and stable in a way a filesystem listing is not.
 

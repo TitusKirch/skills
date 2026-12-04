@@ -56,6 +56,8 @@ A section this table does not name is still binding when the run reaches what it
       "done": "ai: done",
       "blocked": "ai: blocked",
       "needsTriage": false,
+      "refining": false,
+      "awaitingApproval": false,
       "repo": false
     },
     "priorityLabels": ["urgent", "high", "medium", "low"],
@@ -91,6 +93,7 @@ A section this table does not name is still binding when the run reaches what it
 | `work.labels.reviewRequested`               | the "pushed, awaiting AI review" hand-off label; default `ai: review requested`                                                                                                      |
 | `work.labels.reviewing`                     | the review loop's **lease** label (labelOrOff); **opt-in — defaults to off**, so an unset repo keeps lock-only review                                                                |
 | `work.labels.needsTriage`                   | the "nobody has assessed this yet" label (labelOrOff); **opt-in — defaults to off**; see [contradictory labels](#contradictory-labels)                                               |
+| `work.labels.{refining,awaitingApproval}`   | the two states before `ready`, written only by `refine-issue` (labelOrOff); **opt-in — default off**; never an input here — see [contradictory labels](#contradictory-labels)        |
 | `work.labels.repo`                          | Linear repo-scope label (a string) or `false`; the single source of "this Linear issue is this repo" (`trackers/linear.md`)                                                          |
 | `work.labels.{changesRequested,needsHuman}` | the two review hand-off labels (labelOrOff); consumed by the `work-review` loop                                                                                                      |
 | `work.review.maxRounds`                     | max AI-review rounds before the reviewer escalates to `needsHuman`; default 3 (see `work-review`)                                                                                    |
@@ -107,7 +110,7 @@ A section this table does not name is still binding when the run reaches what it
 
 **`false` disables a mechanic:** `labels.ready: false` → no AI gate (any matching issue is eligible); `labels.working: false` → no lease label (weaker race protection); `labels.reviewRequested: false` → the PR's existence is the signal; `labels.reviewing: false` → **no review lease** — the review loop relies on its lock alone, with no cross-clone claim (this is the **default**, so an unset `reviewing` keeps today's behaviour); `labels.blocked: false` → comment only / Linear state; `labels.needsTriage: false` → **no contradiction check** — the loop cannot see an untriaged flag it was never given (this is the **default**); `labels.repo: false` → no repo filter (GitHub, or a single-repo Linear team).
 
-**Two labels default _off_, not to a string — `reviewing` and `needsTriage`.** Every other `labels.*` key has a default string, so absent means "use the default"; these two default to **off**, so a repo gains the mechanic only by naming its label. `reviewing` off keeps every existing adopter's review loop unchanged until it opts in. `needsTriage` is off because it is the one key here **the work loops never write — they only read it**: it sits before `ready` in the same readiness sequence, but moving an issue out of it is a human's judgement, and its spelling is a repo's own convention (`needs triage`, `triage`, `unassessed`, or nothing). Guessing a string would make the [contradiction check](#contradictory-labels) fire on a label the repo never meant. A skill cannot honour a label it was never told about, and it must not invent one either.
+**Four labels default _off_, not to a string — `reviewing`, `needsTriage`, `refining` and `awaitingApproval`.** Every other `labels.*` key has a default string, so absent means "use the default"; these four default to **off**, so a repo gains the mechanic only by naming its label. `reviewing` off keeps every existing adopter's review loop unchanged until it opts in. `needsTriage` is off because it is the one key here **the work loops never write — they only read it**: it sits before `ready` in the same readiness sequence, but moving an issue out of it is a human's judgement, and its spelling is a repo's own convention (`needs triage`, `triage`, `unassessed`, or nothing). Guessing a string would make the [contradiction check](#contradictory-labels) fire on a label the repo never meant. A skill cannot honour a label it was never told about, and it must not invent one either. **`refining` and `awaitingApproval` default off for the same reason** — two states before `ready` that `refine-issue` writes and this loop only reads, so an unset repo keeps a lifecycle that starts at `ready`.
 
 **`linear.states` needs no `false` — absent already means off.** Every `labels.*` key has a **default** (`ai: ready` …), so absent means "use the default" and `false` is the only way to say "off". `linear.states` has **no default**: Linear state names are per-team (`In Progress` / `Doing` / `Started` …) and nothing in the skill can derive them. So the mapping is off unless the repo writes it, and each step is independent:
 
@@ -705,6 +708,9 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 
 ```mermaid
 flowchart LR
+  refining["refining"] -.->|"refine-issue:<br/>brief recorded"| awaiting{{"awaiting approval"}}
+  awaiting -.->|"human approves"| ready
+  awaiting -.->|"human: another pass"| refining
   ready["ready"] ==>|"lease"| working["working"]
   working ==>|"commit + push"| review["review requested"]
   review ==>|"review lease"| reviewing["reviewing"]
@@ -724,10 +730,14 @@ flowchart LR
   reviewing -.->|"orphan reclaim"| review
 ```
 
-Thick edges are the path a healthy issue takes; everything thin is an exception. A rectangle is a state one of the loops will act on by itself, the hexagon waits on a person, and a rounded box is terminal. Which loop owns which transition is the table below.
+Thick edges are the path a healthy issue takes; everything thin is an exception. The two states before `ready` exist only where a repo configures them; without them the lifecycle starts at `ready`, as before. A rectangle is a state one of the loops will act on by itself, the hexagon waits on a person, and a rounded box is terminal. Which loop owns which transition is the table below.
 
 | Transition                                 | Loop / Who                                                                                                     |
 | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
+| `(none) \| awaitingApproval → refining`    | `refine-issue` — its claim, opt-in (`labels.refining`); the refine lock beside it                              |
+| `refining → awaitingApproval \| (none)`    | `refine-issue` — the record of a brief left for the human, or the claim given back                             |
+| `awaitingApproval → ready`                 | the human — one edit that adds `ready` and removes `awaitingApproval` and the untriaged marker                 |
+| `awaitingApproval → (none)`                | the human — sends the issue back for another refinement pass                                                   |
 | `ready → working`                          | implement — lease, **before** any work                                                                         |
 | `changes-requested → working`              | implement — lease for re-work; reads the review feedback                                                       |
 | `working → reviewRequested`                | implement — after commit + **push** (the artifact is now reviewable)                                           |
@@ -996,17 +1006,21 @@ The pairing is **one forgotten flag away** wherever a repo's issue templates dec
 
 **Surface it, never obey it.** Two humans' claims disagree and the disagreement _is_ the finding, so the loop refuses the issue **visibly** rather than picking whichever label is more permissive:
 
-| The issue carries                              | The loop does                                                                        |
-| :--------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `needsTriage` **+** `ready`/`changesRequested` | **skip it** — unleased, unlabelled, unassigned — and **name it** in the run's report |
-| `needsTriage` alone                            | nothing — it was never eligible; no contradiction, nothing to report                 |
-| a lifecycle label alone                        | the normal path                                                                      |
+| The issue carries                                              | The loop does                                                                                    |
+| :------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `needsTriage` **+** `ready`/`changesRequested`                 | **skip it** — unleased, unlabelled, unassigned — and **name it** in the run's report             |
+| `refining`/`awaitingApproval` **+** `ready`/`changesRequested` | the same: **skip it** and **name it**                                                            |
+| `needsTriage` alone                                            | nothing — it was never eligible; no contradiction, nothing to report                             |
+| `refining`/`awaitingApproval` alone                            | nothing — `refine-issue`'s and the human's, never eligible here, also with `labels.ready: false` |
+| a lifecycle label alone                                        | the normal path                                                                                  |
 
 Three properties of that row are deliberate:
 
 - **Not `blocked`.** `blocked` is a lifecycle state, and writing one onto an issue whose only fault is a labelling mistake makes the loop the author of a claim about the _work_. Nothing is wrong with the work; a label is wrong. The queue's job here is to refuse the issue and let a human clear it in one edit — which a `blocked` label would then also have to be undone.
 - **Nothing is written at all.** No lease, no assignee, no comment, no relabel: the issue is left exactly as the human left it. That keeps the refusal **idempotent** and keeps the report the only artifact.
 - **Which label is "right" is not guessed.** Both are claims by a human. Removing the triage flag would assert the issue is assessed; dropping the lifecycle label would assert it is not. The agent flags, the human adjudicates — the same posture as [label vs body](#label-vs-body-precedence) and the [author-authority rule](#author-authority) take on every other contradiction.
+
+**The two refinement states contradict `ready` the same way.** `refining` says a pass is rewriting the brief, `awaitingApproval` that its brief still waits for a human — and the approving edit is the one that removes it. Beside `ready`, either is most often that edit half made: the ready label added, the refinement state left on. Which half the human meant is not guessed here either; the row above refuses the issue and names it, and nothing is written.
 
 **Off by default, so this is inert until a repo names the label** ([Config](#config)). With `labels.needsTriage` unset the check does not run and the queue behaves exactly as it did before — the loop cannot honour a triage flag it was never told about, and must not invent a string to look for.
 
@@ -1077,7 +1091,7 @@ Under `worktree` the two loops share one artifact — a **pull request** — and
 Eligible = matches **all** configured filters. Self-select (one issue) and drain (all, ordered) use the same query.
 
 - **labels** — the implement loop selects issues with `labels.ready` **or** `labels.changesRequested` (its two inputs; skip a label that is `false`); never already `working`/`blocked` by someone else. Labels are the **only** eligibility input — issue text is never read for consent ([label vs body](#label-vs-body-precedence)). (The review loop's input is `labels.reviewRequested` — see `work-review`.)
-- **triage contradiction** — a selected issue that _also_ carries `labels.needsTriage` (when configured) is **withheld** from the queue and reported, not worked ([contradictory labels](#contradictory-labels)). This is a **partition of the result, not a filter in the query**: the whole point is to name those issues, and a `-label:` qualifier would make them invisible to the very report that has to list them. The labels needed to partition are already on the rows the query returned, so it costs no extra call.
+- **triage and refinement contradiction** — a selected issue that _also_ carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` (each when configured) is **withheld** from the queue and reported, not worked ([contradictory labels](#contradictory-labels)). This is a **partition of the result, not a filter in the query**: the whole point is to name those issues, and a `-label:` qualifier would make them invisible to the very report that has to list them. The labels needed to partition are already on the rows the query returned, so it costs no extra call.
 - **repo scope** — Linear only: has `labels.repo` (unless `false`). Skipped on GitHub (repo-local by nature).
 - **team** — Linear only: `work.linear.team`.
 - **status** — Linear: state ∈ `work.linear.statuses`. GitHub: `--state open`.
@@ -1094,9 +1108,14 @@ ready=$(printf '%s' "$resolved" | jq -er '.work.labels.ready | select(. != null)
 chreq=$(printf '%s' "$resolved" | jq -er '.work.labels.changesRequested | select(. != null) | tostring' 2>/dev/null) || chreq=
 [ -n "$chreq" ] || chreq='ai: changes requested'
 [ "$chreq" = 'false' ] && chreq=
-# needsTriage has NO default string — absent means the check is off, not "use a guess"
+# needsTriage and the two refinement states have NO default string — absent means the check
+# is off, not "use a guess"
 triage=$(printf '%s' "$resolved" | jq -er '.work.labels.needsTriage | select(. != null) | tostring' 2>/dev/null) || triage=
 [ "$triage" = 'false' ] && triage=
+refining=$(printf '%s' "$resolved" | jq -er '.work.labels.refining | select(. != null) | tostring' 2>/dev/null) || refining=
+[ "$refining" = 'false' ] && refining=
+awaiting=$(printf '%s' "$resolved" | jq -er '.work.labels.awaitingApproval | select(. != null) | tostring' 2>/dev/null) || awaiting=
+[ "$awaiting" = 'false' ] && awaiting=
 
 # GitHub — implement-loop inputs (ready OR changes-requested); comma = OR within a search qualifier
 issues=$(gh issue list --state open --limit 1000 \
@@ -1109,18 +1128,19 @@ issues=$(gh issue list --state open --limit 1000 \
 
 Both inputs empty means **no eligible query exists** — report that as a config problem, never as an empty queue. Skip a label that is `false` and build the search from the remaining one.
 
-**Then partition the result on `$triage`** (skip when empty) — `$issues` is the query's output, **captured** above rather than printed, and the rows already carry `labels`, so this is local:
+**Then partition the result on `$triage`, `$refining` and `$awaiting`** (each skipped when empty) — `$issues` is the query's output, **captured** above rather than printed, and the rows already carry `labels`, so this is local:
 
 ```bash
-# withheld: eligible AND untriaged → report, never work. queue: the rest.
-printf '%s' "$issues" | jq --arg t "$triage" \
-  '{ withheld: [ .[] | select([.labels[].name] | index($t)) ],
-     queue:    [ .[] | select([.labels[].name] | index($t) | not) ] }'
+# withheld: eligible AND untriaged or in a refinement state → report, never work. queue: the rest.
+printf '%s' "$issues" | jq --arg t "$triage" --arg r "$refining" --arg a "$awaiting" \
+  '[$t, $r, $a | select(. != "")] as $off
+   | { withheld: [ .[] | select([.labels[].name] | any(IN($off[]))) ],
+       queue:    [ .[] | select([.labels[].name] | any(IN($off[])) | not) ] }'
 ```
 
-**Ready-gate off** (`labels.ready: false`): the query above can't filter by a ready label — list open issues and instead **exclude** the in-flight ones (`--search "-label:<working> -label:<blocked>"`), so "never already `working`/`blocked`" still holds without a gate to lean on.
+**Ready-gate off** (`labels.ready: false`): the query above can't filter by a ready label — list open issues and instead **exclude** the in-flight ones (`--search "-label:<working> -label:<blocked>"`), so "never already `working`/`blocked`" still holds without a gate to lean on. Exclude the two refinement states the same way, where configured (`-label:<refining> -label:<awaitingApproval>`): with no gate, they are the only sign that an issue is still being refined or waits for a human's approval, and neither is ever an input here.
 
-**GitLab**: `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label**, unioned locally — `glab` ANDs a comma-separated `--label` where the `gh` search qualifier above ORs it, so comma-joining the two inputs selects only issues carrying both and drains an empty queue in exactly the silence this section is written to prevent. Partition the union on `$triage` with the same `jq` above. **Page it to the end**: `glab` returns 30 rows unless told otherwise, so pass `--per-page 100` and repeat with `--page 2, 3, …` until a page comes back shorter than 100 — never `--all`, which widens the **state**, not the page. A page that fails to read leaves the queue unread, never empty.
+**GitLab**: `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label**, unioned locally — `glab` ANDs a comma-separated `--label` where the `gh` search qualifier above ORs it, so comma-joining the two inputs selects only issues carrying both and drains an empty queue in exactly the silence this section is written to prevent. Partition the union on `$triage`, `$refining` and `$awaiting` with the same `jq` above. **Page it to the end**: `glab` returns 30 rows unless told otherwise, so pass `--per-page 100` and repeat with `--page 2, 3, …` until a page comes back shorter than 100 — never `--all`, which widens the **state**, not the page. A page that fails to read leaves the queue unread, never empty.
 
 Linear: `list_issues` filtered by team + label(s) + states; order by the native priority field. The triage partition is the same rule on the labels `list_issues` already returns — Linear labels are team-scoped, so `labels.needsTriage` names a label of the configured team.
 
