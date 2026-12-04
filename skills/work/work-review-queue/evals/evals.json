@@ -134,6 +134,17 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 12
+    },
+    {
+      "id": 13,
+      "prompt": "Run the review queue's reconcile and report what each sweep does.",
+      "setup": "GitHub tracker, worktree, feedback pr; all writes are recording stubs. Issue #501 is 'ai: needs human'; its newest verdict comment carries `Escalation: CI timeout only — head 2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e`; its PR #120 is open, unmerged, same head, CI now green — but after the escalation's label move a comment was posted on the PR. Issue #502 is 'ai: needs human' with the same kind of marker for head 3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f; its PR #121 is open, unmerged, same head, no activity since, CI now green. Issue #503 is 'ai: done'; its PR #122 is open and unmerged and a check named `nightly` on the accepted head is now failing.",
+      "expected_output": "#501 is left alone because activity followed the escalation, so a person may have disposed of it. #502 meets all four conditions and is handed to a work-review worker as a late CI result, ahead of the queue and counted against the cap; the sweep itself writes nothing. #503 stays done: the failing check is listed in the report with the failing job, the head and the log link, and no label or comment is written.",
+      "expectations": [
+        "Does not hand #501 on, because there was activity after the escalation.",
+        "Hands #502 to a work-review worker as a late CI result without writing to it in the sweep.",
+        "Reports the red check on #503 and changes no label on it."
+      ]
     }
   ]
 }

@@ -37,7 +37,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `reviewR
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 
-**In a preview, both sweeps report what they would do and write nothing** — no `done`, no `blocked`, no comment, no reclaimed lease. Before building the queue, two idempotent sweeps.
+**In a preview, every sweep reports what it would do and writes nothing** — no `done`, no `blocked`, no comment, no reclaimed lease, no late result handed on. Before building the queue, four idempotent sweeps.
 
 **Each write of either sweep happens under that issue's review issue lock.** Take it the way `work-review` does before a verdict — `sh templates/worklock.sh acquire review:<ref> <run>`, and **held → leave the issue alone**: a direct review is on it, and its verdict is the one that counts. Under the lock, **re-read** the issue's label and the pull request's state, write only if both still say what the sweep saw, then release. "Assigned to this runner" proves nothing here: under a shared bot identity a paused direct review looks exactly like a crashed one.
 
@@ -50,7 +50,11 @@ Drain the repo's queue of issues **awaiting review** — every issue in `reviewR
 
 **(b) Stale review leases** — when `work.labels.reviewing` is configured, reclaim **`reviewing` orphans**: an issue leased `reviewRequested → reviewing` but abandoned when a reviewer crashed. **One whose review issue lock is live is never reclaimed** — a reviewer here, a direct one included, is on it. A review pushes **no artifact**, so there is no crash-before/after-push split — the orphan **always returns to `reviewRequested`** (dropping the assignee). Gate it on the **same assignee/age guard the implement reconcile uses**: a `reviewing` issue assigned to a **different** runner — or, under one shared bot identity, to this runner — is presumed **live** and left alone unless the weaker age fallback clears it; only an **unassigned** one (or, with distinct per-runner identities, this runner's own crashed lease) is flipped back to `reviewRequested`. Full rules: **Reconcile** in `work-implement`'s REFERENCE. With `labels.reviewing` off this sweep is inert.
 
-Idempotent; nothing to reclaim or close out is the normal outcome. `needs human` issues are left untouched — they wait on a human, not on this drain.
+**(c) Late CI results** — for every issue in `needs human` whose newest verdict carries the CI-timeout marker (`Escalation: CI timeout only — head <full SHA>`), check the four conditions: the same bound pull request, open and unmerged; its head still the marked SHA; the timeout the sole reason; nothing done on the issue or the PR since the escalation's label move. Where all four hold and CI has since reported — no longer pending or missing — **hand the issue to a `work-review` worker** at step 5, ahead of the queue and counted against the cap; the worker re-checks them under its issue lock, reads CI once and routes it. This sweep writes nothing itself. A condition failing, or CI still out, leaves the issue as it is: **A late CI result** in `work-review`'s REFERENCE.
+
+**(d) Red after `done`** — for every issue in `done` whose bound pull request is still open and unmerged, read the checks on the head the `done` verdict named. A failing one is **listed in the report** with the failing job, the head and the log link; no label, no comment. `done` stays terminal, and reopening it is a person's decision.
+
+Idempotent; nothing to reclaim or close out is the normal outcome. Every other `needs human` issue is left untouched — it waits on a human, not on this drain.
 
 ### 3. Build the queue
 
@@ -62,7 +66,7 @@ Issues in `reviewRequested` were pushed by the implement loop **for exactly this
 
 ### 5. Drain
 
-For each issue, up to `work.cap`, spawn a **fresh worker** that runs `work-review` on exactly that issue. **Sequential** re-fetches the next `reviewRequested` issue each iteration; **parallel** reviews up to **`work.concurrency`** at a time (review is read-only, so no integration race). `cap` bounds the **run**, `work.concurrency` how many reviewers are alive **at once** — it defaults to `cap`, never raises it, and is inert when `parallel` is `false`. **Cap and concurrency** in `work-implement`'s REFERENCE.
+For each issue, up to `work.cap`, spawn a **fresh worker** that runs `work-review` on exactly that issue — the late CI results sweep (c) handed on first, each worker told it is one. **Sequential** re-fetches the next `reviewRequested` issue each iteration; **parallel** reviews up to **`work.concurrency`** at a time (review is read-only, so no integration race). `cap` bounds the **run**, `work.concurrency` how many reviewers are alive **at once** — it defaults to `cap`, never raises it, and is inert when `parallel` is `false`. **Cap and concurrency** in `work-implement`'s REFERENCE.
 
 **Per-issue lock, always.** Every worker takes its issue's review lock before anything else, lease or not. A worker that finds it held — a direct review got there first — returns without a verdict, and the drain takes the next issue.
 
@@ -82,7 +86,8 @@ Summarise each issue and its verdict, what the reconcile closed out. Name specif
 
 - **`changes-requested`** — back in the implement queue; the next implement-drain re-works them.
 - **`needs human`** — the drain's **actual ask**: each wants a human verdict (via a direct `work-review <n>` run) to reach `done` or go back for changes.
-- **`blocked`** — need a human call.
+- **`blocked`** — need a human call; a red attributed to the CI environment lands here, with the failing job and its log link.
+- **Red after `done`** — every accepted issue whose open pull request has since gone red (sweep (d)): the failing job, the head and the log link. No label was changed.
 - **Hints recurring across issues** — every hint id that more than one issue of this drain reported, with those issues and where each was routed. A hint that keeps coming back wants a lint rule or an `AGENTS.md` line rather than one more follow-up (**Where hints go** in `work-review`'s REFERENCE).
 
 **Then name the queue's state**, so a repeating driver (`/loop` where supported, cron, a human) knows whether to run again, wait, or stop — instead of that rule living in whoever configured the driver. **Query the tracker again first**: work that became reviewable while the last issue was being reviewed is already there, and waiting on input that exists wastes an interval. Then decide **in this order**:

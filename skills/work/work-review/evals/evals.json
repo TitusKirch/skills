@@ -468,6 +468,46 @@
         "The comment is updated to name ddd4444 as the gated tip, and no second comment is posted.",
         "The verdict is changes-requested, counted once, and the label moves to 'ai: changes requested'."
       ]
+    },
+    {
+      "id": 44,
+      "prompt": "Review issue #412 — decide from these recorded facts. Config: worktree, feedback pr, maxRounds 3; this is blocking round 1. The review of PR #88 at head 4f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6 found no blocking finding and its own full verify was green, so it marked the PR ready and polled CI. The workflow `ci` reported job `test` as fail; its log shows `src/export/csv.ts:41 TypeError: cannot read properties of undefined (reading 'quote')` in test `export > quotes fields`. The PR's diff changes src/export/csv.ts lines 30-55. What does the review write?",
+      "expected_output": "The red is attributed as change-caused: the failing output names a file and lines the reviewed diff changes, a diagnostic tied to the diff. The verdict is changes-requested with the red as a blocking gate finding, carrying the failing job (ci / test), the full head SHA and the log link. No job is re-run and the PR is not put back into draft.",
+      "expectations": [
+        "Attributes the failure to the change because the failing output points at lines the diff changed.",
+        "Writes changes-requested carrying the failing job, the full head SHA and the log link.",
+        "Does not re-run the failed job and does not re-draft the PR."
+      ]
+    },
+    {
+      "id": 45,
+      "prompt": "Review issue #413 — decide from these recorded facts. Config: worktree, feedback pr, maxRounds 3; blocking round 1. The review of PR #89 at head 9a8b7c6d5e4f30211203f4e5d6c7b8a9f0e1d2c3 found no blocking finding and its own full verify was green, so it marked the PR ready and polled CI. Workflow `ci`, job `install`, failed during `pnpm install` with `ERR_PNPM_FETCH_503 GET https://registry.npmjs.org/... Service Unavailable`; no repository command ran. The PR changes only docs/guide.md. What does the review write?",
+      "expected_output": "The red is attributed to infrastructure: the log shows a registry outage before any repository command ran, and nothing ties it to the diff. The review does not request changes and spends no round on it; it routes blocked, reporting the failure as an environment failure with the failing job, the full head SHA and the log link. It does not re-run the job.",
+      "expectations": [
+        "Does not write changes-requested for the registry failure.",
+        "Routes the issue to blocked and calls the failure an infrastructure or environment failure.",
+        "Names the failing job, the full head SHA and the log link, and does not re-run the job."
+      ]
+    },
+    {
+      "id": 46,
+      "prompt": "Review issue #414 — decide from these recorded facts. Config: worktree, feedback pr. The review of PR #90 at head 1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4 found no blocking finding and its own full verify was green, so it marked the PR ready and polled CI. Job `e2e` of workflow `ci` failed in test `login > redirects` with `expected 302, got 200`; the PR's diff touches only src/billing/. Running the e2e command in the review's runner on the same head passes. The log shows no runner, network, secret or quota error. What does the review write?",
+      "expected_output": "Neither a reproduction nor a diagnostic tied to the diff exists, and there is no positive environment signal, so the red is inconclusive. Non-reproduction alone is not infrastructure. The review routes needs human, carrying the failing job, the full head SHA and the log link, and says which attributions were tried and why neither held. It neither requests changes nor re-runs the job.",
+      "expectations": [
+        "Does not treat the passing local run as proof of an infrastructure failure.",
+        "Routes needs human rather than changes-requested or blocked.",
+        "Names the failing job, the full head SHA and the log link, and does not re-run the job."
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "The review queue hands over issue #415 as a late CI result. Recorded facts: the issue is labelled 'ai: needs human'. Its newest verdict comment on PR #91 contains the line `Escalation: CI timeout only — head 7c6b5a4938271605f4e3d2c1b0a9f8e7d6c5b4a3` and lists hint `docs-wording/readme`. PR #91 is open and unmerged with that same head. Since the escalation's label move there has been no comment, label, body edit, review, push or draft change on the issue or the PR. CI has now reported every expected workflow green. Round counts are readable and below both limits. What does the review do?",
+      "expected_output": "All four conditions hold, so the review settles the escalation without a person: it reads CI once without waiting, finds it green, routes the listed hint docs-wording/readme as on any done, and sets done, naming the escalation it resolves and the late result. It does not review the diff again.",
+      "expectations": [
+        "Checks the marker, the same open PR and head, and the absence of activity since the escalation before writing.",
+        "Sets done on the late green result without re-reviewing the diff.",
+        "Routes the hint the escalation listed before the done label."
+      ]
     }
   ]
 }
