@@ -164,6 +164,7 @@ const PLAN_CARRIERS = [
   'work/decide',
   'work/issue',
   'work/refine-issue',
+  'work/report-loop',
   'work/tldr',
   'work/triage-inbox',
   'work/work-implement-queue',
@@ -198,6 +199,7 @@ const TLDR_CARRIERS = [
   'repo/release',
   'repo/update-deps',
   'repo/write-gitignore',
+  'work/report-loop',
   'work/triage-inbox',
   'work/work-implement-queue',
   'work/work-review-queue'
@@ -311,7 +313,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      25,
+      26,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -507,6 +509,11 @@ const authorityClass: Record<
     tier: 'full',
     reads:
       'an issue body and its comments, including a rescope someone else wrote'
+  },
+  'work/report-loop': {
+    tier: 'full',
+    reads:
+      "verdict comments and run records on the loop's issues and pull requests, counted only from authorized authors"
   },
   'work/triage-inbox': {
     tier: 'full',
@@ -822,6 +829,7 @@ const BRANCH_DIRS: Record<string, string> = {
   'repo/update-deps': 'ecosystems',
   'work/issue': 'trackers',
   'work/refine-issue': 'trackers',
+  'work/report-loop': 'trackers',
   'work/triage-inbox': 'trackers',
   'work/work-implement': 'trackers',
   'work/work-review': 'trackers'

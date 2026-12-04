@@ -545,6 +545,7 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',
+  'work/report-loop',
   'work/tldr',
   'work/triage-inbox'
 ];

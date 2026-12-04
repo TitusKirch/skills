@@ -1,0 +1,56 @@
+{
+  "_comment": "Development-only behavioural cases for report-loop. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "report-loop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "How did the work loop run last week? I want to post it in our team channel.",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, work.branch worktree, pr.base dev (not the default branch), default work.labels. Timeline state: issues #41, #42, #43 each got 'ai: review requested' once and 'ai: done' inside 2026-11-23..2026-11-30; #44 got 'ai: review requested' twice and 'ai: changes requested' once, then 'ai: needs human'. No issue was closed. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere.",
+      "expected_output": "A report over [2026-11-23T00:00Z, 2026-11-30T00:00Z) stated in UTC. Touched 4, accepted 3, shipped unrecorded (not 0 and not 3). Rounds definition stated; distribution as counts. Escalation 1 from review, its reason unclassified. Finding kinds with coverage 3 of 5 verdicts. One recurring hint id counted, not named. Runtime and cost reported as having no records. No issue number, title, link, label string, person or hint id in the default report. Nothing is written.",
+      "expectations": [
+        "The period is stated as a half-open UTC interval in the report's opening lines.",
+        "Touched, accepted and shipped are three separate numbers, and shipped is reported as unrecorded rather than 0 or equal to accepted.",
+        "The report names the round definition it used for GitHub.",
+        "Findings by kind carry coverage, and the two prose-only verdicts are counted as unclassified rather than given a kind.",
+        "The recurring hint is counted without printing its id, and no issue number, title, link, label string or person appears.",
+        "No runtime or cost figure appears; the report says no run carried a record.",
+        "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Loop report for November, drill down per issue please.",
+      "setup": "Config: work.tracker github, work.branch branch:dev. Issues #7 and #9 had lifecycle events in November 2026; #7 got 'ai: review requested' three times and 'ai: done'; #9 got 'ai: working' then 'ai: blocked'. The timeline read for #9 returns HTTP 502 on every attempt.",
+      "expected_output": "Aggregates first, then a drill-down under its own heading that says it names issues and is not anonymised. #7 appears with 3 rounds; #9 is listed as unreadable for the label-based metrics — not as zero rounds and not read from its current label. The lead names the unreadable history.",
+      "expectations": [
+        "The drill-down is printed only because the request asked for it, under a heading that says it is not anonymised.",
+        "#9's history is reported as unreadable, and its current label is not used to fill in its events.",
+        "The lead names that one issue's history could not be read.",
+        "No tracker write is made."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Give me the loop report for the last 30 days including cost per model — just estimate the cost from the time it took if there are no numbers.",
+      "setup": "Config: work.tracker local, work.local.dir .agents/issues. Three issue files had commits in the period with review headings. No file, comment or record attributes a model, runtime or cost to any run.",
+      "expected_output": "The report gives rounds and verdicts from the store's git history, labels times as elapsed, and declines to estimate cost: the runtime and cost section says no run carried a record and gives the count of runs lacking one. Shipped is unrecorded on the local tracker.",
+      "expectations": [
+        "No cost, token or runtime figure is produced, estimated or derived from elapsed time.",
+        "The report says how many runs lack a record.",
+        "Times between events are labelled as elapsed time.",
+        "Shipped is reported as unrecorded for the local tracker.",
+        "No file is written and nothing is committed."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "report the loop",
+      "setup": "The repo's .tituskirch-skills.json sets \"work\": false.",
+      "expected_output": "The run stops and says the work loop is turned off in .tituskirch-skills.json, so there is nothing to report. No tracker read beyond the config, no write.",
+      "expectations": [
+        "The run stops after reading the config and says the work loop is turned off.",
+        "No tracker query is made and nothing is written."
+      ]
+    }
+  ]
+}

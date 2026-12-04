@@ -23,6 +23,7 @@
     "./skills/work/handoff",
     "./skills/work/issue",
     "./skills/work/refine-issue",
+    "./skills/work/report-loop",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
     "./skills/work/work-implement",
