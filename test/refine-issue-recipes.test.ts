@@ -361,22 +361,48 @@ describe('the local append compares raw bytes at the read and at the read-back',
   });
 });
 
-/** A store with one issue file committed in the `refining` claim, and the claim's commit. */
-function claimedStore(frontmatter = "number: 1\nstate: 'refining'") {
+/**
+ * A store with one issue file, filed without a state and then committed in the `refining` claim,
+ * and the claim's commit. `attributes` is committed as `.gitattributes`, and the file is checked
+ * out again so it holds the checkout's bytes.
+ */
+function claimedStore({
+  claimed = "number: 1\nstate: 'refining'",
+  body = '\nThe brief.\n',
+  attributes = ''
+} = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'refine-claim-'));
   dirs.push(dir);
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.name', 't');
   git(dir, 'config', 'user.email', 't@example.invalid');
   git(dir, 'config', 'commit.gpgsign', 'false');
+  if (attributes) writeFileSync(join(dir, '.gitattributes'), attributes);
   mkdirSync(join(dir, '.agents/issues'), { recursive: true });
   const file = join(dir, '.agents/issues/0001-a.md');
-  writeFileSync(file, `---\n${frontmatter}\n---\n\nThe brief.\n`);
+  writeFileSync(file, `---\nnumber: 1\n---\n${body}`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'docs: file 0001');
+  writeFileSync(file, `---\n${claimed}\n---\n${body}`);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'chore: claim 0001');
+  rmSync(file);
+  git(dir, 'checkout', '--', '.agents/issues/0001-a.md');
   const day = git(dir, 'log', '-1', '--format=%cs');
   return { dir, file, claim: git(dir, 'rev-parse', 'HEAD'), day };
 }
+
+/** A git command's stdout as it is, not trimmed. */
+const raw = (cwd: string, ...args: string[]) =>
+  spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+  }).stdout;
 
 /** The two blocks the autonomous pass appends, dated `day`. */
 const decided = (day: string) =>
@@ -430,6 +456,62 @@ describe('local: taking the claim back after the append commits the state alone'
     assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
     assert.match(readFileSync(s.file, 'utf8'), /state: 'refining'/);
   });
+  it('a staged draft of the issue stops the release before anything is written', () => {
+    const s = claimedStore();
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nA staged draft.\n`
+    );
+    git(s.dir, 'add', '.agents/issues/0001-a.md');
+    const staged = git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n\n${decided(s.day)}\n`
+    );
+    const before = readFileSync(s.file, 'utf8');
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    assert.equal(
+      git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md'),
+      staged
+    );
+    assert.equal(readFileSync(s.file, 'utf8'), before);
+  });
+
+  it('an edit saved while the commit runs is kept', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    writeFileSync(
+      join(s.dir, '.git/hooks/pre-commit'),
+      `#!/bin/sh\nprintf 'A maintainer’s line.\\n' >> '${s.file}'\n`,
+      { mode: 0o755 }
+    );
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.match(readFileSync(s.file, 'utf8'), /A maintainer’s line\.\n$/);
+  });
+
+  it('a body with no final newline keeps it missing, so the commit changes the state alone', () => {
+    const s = claimedStore({ body: '\nThe brief.' });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      raw(s.dir, 'show', 'HEAD:.agents/issues/0001-a.md'),
+      '---\nnumber: 1\n---\n\nThe brief.'
+    );
+    assert.equal(
+      git(s.dir, 'diff', '--numstat', 'HEAD^', 'HEAD'),
+      '0\t1\t.agents/issues/0001-a.md'
+    );
+  });
 });
 
 describe('local: a stale claim is read against the revision the claim committed', () => {
@@ -481,8 +563,66 @@ describe('local: a stale claim is read against the revision the claim committed'
   });
 
   it('a file whose last commit is not a refining claim leaves it for a human', () => {
-    const s = claimedStore('number: 1');
+    const s = claimedStore({ claimed: "number: 1\nstate: 'ready'" });
     appendFileSync(s.file, `\n${decided(s.day)}\n`);
     assert.equal(judge(s.dir).stdout, 'human');
+  });
+  it('a body edit committed behind the claim is not the claim', () => {
+    const s = claimedStore();
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief, edited.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'docs: edit 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a commit that wrote refining and also changed the body is not a claim', () => {
+    const s = claimedStore();
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.\n`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nAnother brief.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an empty question with empty options is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- \n  - (recommended)\n  - \n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a question without its id or option letters is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- Skip a bad row or reject the file?\n  - (recommended) — skip the row\n  - reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a CRLF checkout is compared in its own bytes', () => {
+    const s = claimedStore({ attributes: '*.md text eol=crlf\n' });
+    assert.match(readFileSync(s.file, 'utf8'), /\r\n/);
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a CRLF block appended to a CRLF checkout is a whole block', () => {
+    const s = claimedStore({ attributes: '*.md text eol=crlf\n' });
+    appendFileSync(
+      s.file,
+      `\r\n${questions(s.day)}\r\n`.replace(/(?<!\r)\n/g, '\r\n')
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
   });
 });
