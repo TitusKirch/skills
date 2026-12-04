@@ -71,7 +71,7 @@ approved_revision
 
 `$label` is the label that opened the issue for the implement loop (`ready`, or `changes-requested` on a re-work). The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `needs human`, never a review against the newer text; `none` → nothing was approved. A failed read of either call is not a verdict.
 
-**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `done` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, links the one match it finds or writes where it finds none, then looks again for a [concurrent review](REFERENCE.md#concurrent-reviews) that landed the same id. **Neither block ever closes an issue or deletes a comment**: GitHub makes neither conditional on the revision a read saw, and nothing proves who wrote a match, so a duplicate is kept and reported, never taken back. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line — `created`, `linked` or `added` and the destination, and a collection's `linked` also whether the entry is `checked` or `unchecked`, so the verdict can say a ticked hint came back — and **exits non-zero wherever routing is not settled**: a read that failed, a write that did not land, a second look that does not show the run's own write, or more than one match for the id, every one of which it names on stderr. Non-zero keeps the issue out of `done`, and the next review runs the same block under the same id.
+**Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `done` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, links the one match it finds or writes where it finds none, then looks again for a [concurrent review](REFERENCE.md#concurrent-reviews) that landed the same id. **Neither block ever closes an issue or deletes a comment**: GitHub makes neither conditional on the revision a read saw, and nothing proves who wrote a match, so a duplicate is kept and reported, never taken back. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line on stdout — `created`, `linked`, `added` or `duplicate` and the destination; a collection's line also carries each entry's place and whether it is `checked` or `unchecked`, so the verdict can say a ticked hint came back — and exits **0 once the hint is at its destination**, a duplicate included: more than one match for the id is reported for a human to merge, with every match named, and never holds the source issue out of `done`. It **exits non-zero only where routing is not settled**: a read that failed, a write that did not land, or a second look that does not show the run's own write. Non-zero keeps the issue out of `done`, and the next review runs the same block under the same id.
 
 **A read's own status is checked before its output is used.** Each read captures the paginated `gh api` call first and only then hands its output to `jq`; piping the call straight into `jq` reports `jq`'s status, so a failed request reads as "no match" and the block writes a duplicate it then reports as success.
 
@@ -91,27 +91,29 @@ carrying() {
     | sort_by(.number) | .[] | {number}'
 }
 # More than one open issue carrying the id is left exactly as it is: no close, whoever wrote them.
-conflict() {
-  echo "conflict $id: $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")') carry the id; nothing is closed, a human merges them" >&2
-  exit 1
+# The hint is at its destination all the same, so the line names every match for a human to
+# merge and the block exits 0: a duplicate never holds the source issue out of done.
+duplicate() {
+  echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
+  exit 0
 }
 found=$(carrying) || exit 1
 case $(printf '%s\n' "$found" | jq -s length) in
 0) ;;
 1) echo "linked #$(printf '%s\n' "$found" | jq -r .number)"; exit 0 ;;
-*) conflict ;;
+*) duplicate ;;
 esac
 url=$(gh issue create --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$line" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
 # A concurrent review may have created the same id meanwhile. A second look that failed, or that
-# does not show this run's own issue, settles nothing; one that shows a second match is reported.
+# does not show this run's own issue, settles nothing; one that shows a second match is a duplicate.
 found=$(carrying) || exit 1
 # jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
-[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || conflict
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
 echo "created #$mine"
 # hint-followup-issue:end
 ```
@@ -126,44 +128,56 @@ state=$(gh issue view "$c" --json state --jq .state 2>/dev/null) || state=
 [ "$state" = OPEN ] || { echo "collection #$c unusable: ${state:-not an issue}" >&2; exit 1; }
 # The entry exactly as Where hints go shows it.
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$hint" "$n" "$sha")
-# Every place on the collection holding this id's entry, one JSON object per line with whether
-# that entry is ticked: the description first, as "description", then each comment, oldest
-# first, over every page. Each read's status is checked before its output is used.
+# Every ENTRY on the collection carrying this id, one JSON object per line: where it is and
+# whether it is ticked. An entry is a checkbox line, not the place holding it, so a description or
+# a comment with two such lines yields two entries. The description comes first, its entries as
+# "description line <k>", then each comment, oldest first, over every page. Each read's status is
+# checked before its output is used.
 holding() {
   desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
   raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
     --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
   printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
-    def line: split("\n") | map(rtrimstr("\r"))
-      | map(select(. as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
-                             | any(. as $h | $l | startswith($h)))) | .[0];
-    def ticked: startswith("- [ ]") | not;
-    (($desc | line) as $e | if $e != null then [{id: "description", checked: ($e | ticked)}] else [] end)
-    + (map((.body | line) as $e | select($e != null) | {id, created_at, checked: ($e | ticked)})
-       | sort_by(.created_at, .id) | map({id, checked}))
+    def entries: split("\n") | map(rtrimstr("\r")) | to_entries
+      | map(select(.value as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
+                                  | any(. as $h | $l | startswith($h)))
+            | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
+    ($desc | entries | map({where: "description", line, checked}))
+    + (sort_by(.created_at, .id)
+       | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
     | .[]'
 }
-# More than one place carrying the id is left exactly as it is: no comment is deleted and the
-# description is never rewritten, whoever wrote them.
-conflict() {
-  echo "conflict $id on #$c: $(printf '%s\n' "$found" | jq -s -r 'map(if .id == "description" then "the description" else "comment \(.id)" end) | join(", ")') carry the id; nothing is deleted, a human merges them" >&2
-  exit 1
+# Each entry's place and state: "description line <k>" or "comment <id>" (with "line <k>" where
+# that comment holds more than one), then checked or unchecked.
+places() {
+  printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
+    | (if .where == "description" then "description line \(.line)"
+       else "comment \(.id)" + (if ([$all[] | select(.where == "comment" and .id == $e.id)] | length) > 1
+                                 then " line \(.line)" else "" end) end)
+      + (if .checked then " checked" else " unchecked" end)) | join(", ")'
+}
+# More than one entry carrying the id is left exactly as it is: no comment is deleted and the
+# description is never rewritten, whoever wrote them. The hint is in the collection all the same,
+# so the line names every entry, with its state, for a human to merge, and the block exits 0.
+duplicate() {
+  echo "duplicate #$c: $(places)"
+  exit 0
 }
 found=$(holding) || exit 1
 case $(printf '%s\n' "$found" | jq -s length) in
 0) ;;
 # "checked" is a hint that came back after a human marked it done, which the verdict reports.
 1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
-*) conflict ;;
+*) duplicate ;;
 esac
 url=$(gh issue comment "$c" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
 # A concurrent review may have added the same id meanwhile. A second look that failed, or that
-# does not show this run's own comment, settles nothing; one that shows a second entry is reported.
+# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
 found=$(holding) || exit 1
-seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.id | tostring) == $mine)')
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
-[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || conflict
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
 echo "added #$c"
 # hint-followup-collect:end
 ```

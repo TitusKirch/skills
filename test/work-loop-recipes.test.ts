@@ -1241,3 +1241,203 @@ describe('work-review finds an issue’s own range by its tracker’s reference'
     }
   });
 });
+
+// --- where a hint goes when its destination already holds it -----------------------------------
+//
+// A review routes each hint it accepts with to a follow-up issue or a collection entry, and
+// looks before and after its write. Two reviews racing, or a human's own entry, can leave the
+// id at its destination more than once. Nothing settles that but a human, so a duplicate must
+// never hold the source issue out of done; and a collection counts checkbox entries, not the
+// description or comment that holds them. The two GitHub blocks run against a stored forge
+// whose second look can differ from its first.
+
+/** Run a hint follow-up block against a stored forge; `after*` is what the second look sees. */
+function routeHint(
+  name: 'hint-followup-issue' | 'hint-followup-collect',
+  forge: {
+    issues?: unknown[];
+    afterIssues?: unknown[];
+    description?: string;
+    comments?: unknown[];
+    afterComments?: unknown[];
+    created?: number;
+    commented?: number;
+  }
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'hint-forge-'));
+  try {
+    const put = (file: string, body: unknown) =>
+      writeFileSync(join(dir, file), JSON.stringify(body));
+    put('issues.json', forge.issues ?? []);
+    put('desc.json', { body: forge.description ?? '' });
+    put('comments.json', forge.comments ?? []);
+    if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
+    if (forge.afterComments) put('after-comments.json', forge.afterComments);
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+d=${dir}
+echo "$*" >> "$d/calls"
+case "$1 $2" in
+  "issue view") echo OPEN; exit 0 ;;
+  "issue create")
+    echo "https://github.com/o/r/issues/${forge.created ?? 300}"
+    [ -f "$d/after-issues.json" ] && cp "$d/after-issues.json" "$d/issues.json"; exit 0 ;;
+  "issue comment")
+    echo "https://github.com/o/r/issues/95#issuecomment-${forge.commented ?? 999}"
+    [ -f "$d/after-comments.json" ] && cp "$d/after-comments.json" "$d/comments.json"; exit 0 ;;
+  "issue close"|"issue edit") exit 0 ;;
+esac
+[ "$1" = api ] || { echo "unexpected call: $*" >&2; exit 1; }
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -X ] && exit 0; done
+case "$2" in
+  *"/issues?state=open"*) f=issues ;;
+  */comments*) f=comments ;;
+  *) f=desc ;;
+esac
+jq -r "$q" "$d/$f.json"
+`,
+      { mode: 0o755 }
+    );
+    const vars = [
+      `id='docs/terse-errors'`,
+      `n=42`,
+      `sha=3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21`,
+      `title='Terse errors'`,
+      `line='docs/terse-errors — style · low — terse'`,
+      `triage='needs triage'`,
+      `c=95`,
+      `hint='style · low — terse'`
+    ].join('\n');
+    const out = spawnSync(
+      'bash',
+      [
+        '-c',
+        `${vars}\n${between('skills/work/work-review/trackers/github.md', name)}`
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+      }
+    );
+    let calls = '';
+    try {
+      calls = readFileSync(join(dir, 'calls'), 'utf8');
+    } catch {}
+    return {
+      status: out.status,
+      said: out.stdout.trim(),
+      // Anything that would take an issue or a comment back.
+      tookBack: /issue close|issue edit|-X (DELETE|PATCH)/.test(calls)
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const carrying = (number: number) => ({
+  number,
+  body: `docs/terse-errors — style · low — terse\n\nFrom #42 at abc\n\nHint id: docs/terse-errors`
+});
+const entry = (ticked: boolean, note = 'terse') =>
+  `- [${ticked ? 'x' : ' '}] \`docs/terse-errors\` — style · low — ${note} · from #42 at abc`;
+const comment = (id: number, at: string, body: string) => ({
+  id,
+  created_at: at,
+  body
+});
+
+describe('a hint whose destination holds it more than once is routed, never held back', () => {
+  it('two open follow-up issues on the first look: both named, nothing created or closed, exit 0', () => {
+    const r = routeHint('hint-followup-issue', {
+      issues: [carrying(214), carrying(210)]
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'duplicate #210 #214');
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a concurrent follow-up seen on the second look: both kept and named, exit 0', () => {
+    const r = routeHint('hint-followup-issue', {
+      afterIssues: [carrying(300), carrying(250)],
+      created: 300
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'duplicate #250 #300');
+    assert.equal(r.tookBack, false);
+  });
+
+  it('an entry in the description and another in a comment: both named with their state, exit 0', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: `intro\r\n${entry(false)}\r\n`,
+      comments: [
+        comment(77, '2026-12-01T00:00:00Z', entry(true, 'sign-off pending'))
+      ]
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: description line 2 unchecked, comment 77 checked'
+    );
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a concurrent entry seen on the second look: both comments kept and named, exit 0', () => {
+    const r = routeHint('hint-followup-collect', {
+      afterComments: [
+        comment(999, '2026-12-04T00:00:01Z', entry(false)),
+        comment(500, '2026-12-04T00:00:00Z', entry(false))
+      ],
+      commented: 999
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: comment 500 unchecked, comment 999 unchecked'
+    );
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a second look that does not show the run’s own write still settles nothing', () => {
+    const r = routeHint('hint-followup-collect', {
+      afterComments: [comment(500, '2026-12-04T00:00:00Z', entry(false))],
+      commented: 999
+    });
+    assert.notEqual(r.status, 0);
+  });
+});
+
+describe('a collection counts checkbox entries, not the texts that hold them', () => {
+  it('an unchecked and a checked entry in one description are two entries, each with its state', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: `${entry(false)}\n${entry(true)}`
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: description line 1 unchecked, description line 2 checked'
+    );
+  });
+
+  it('two entries in one comment are two entries, told apart by line', () => {
+    const r = routeHint('hint-followup-collect', {
+      comments: [
+        comment(77, '2026-12-01T00:00:00Z', `${entry(false)}\n${entry(true)}`)
+      ]
+    });
+    assert.equal(
+      r.said,
+      'duplicate #95: comment 77 line 1 unchecked, comment 77 line 2 checked'
+    );
+  });
+
+  it('one ticked entry is linked with its state and gets no second one', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: entry(true)
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'linked #95 checked');
+  });
+});
