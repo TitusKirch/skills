@@ -11,7 +11,7 @@ date: '2026-12-04'
 
 The work loops' locks live in a clone's git common dir, so they exclude runs within that clone and its worktrees, and nothing beyond it. [ADR-0040](/adr/0040-lock-the-issue-and-the-tree-not-the-loop) and [ADR-0047](/adr/0047-never-reclaim-a-lock-and-lock-the-local-store) kept that boundary and said that across clones only the tracker lease narrows the race. That was written as an edge case. Spreading workers over several machines turns it into the ordinary case, and the loops had to say which arrangement they promise to keep single-flight.
 
-The tracker lease was the obvious candidate for a cross-host lock. It is visible from every host, and it is already written before any work starts. But the label flip and the assignee are two writes that a second reader can interleave with: both clones can read `ready`, and both can lease. Making them exclusive needs an atomic shared arbiter, which no tracker these loops use provides.
+The tracker lease was the obvious candidate for a cross-host lock. On a tracker that is a server it is visible across clones, and it is already written before any work starts; on the `local` tracker it lives in the checkout and reaches no further than the lock ([ADR-0045](/adr/0045-keep-the-local-tracker-in-one-tree-without-a-review-lease)). But the label flip and the assignee are two writes that a second reader can interleave with: both clones can read `ready`, and both can lease. Making them exclusive needs an atomic shared arbiter, which no tracker these loops use provides.
 
 ## Decision
 
