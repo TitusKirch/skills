@@ -316,6 +316,27 @@ describe('a lock is named, and the name decides where it lives', () => {
     });
   });
 
+  it('a refinement lock is an issue lock of its own, beside the two loops', () => {
+    repo((dir) => {
+      assert.equal(
+        lock(dir, ['acquire', 'refine:42', 'run-a']).verdict,
+        'acquired'
+      );
+      assert.ok(existsSync(lockDir(dir, 'refine', '42.lock')));
+      assert.equal(lock(dir, ['acquire', 'refine:42', 'run-b']).status, 10);
+      assert.equal(
+        lock(dir, ['acquire', 'implement:42', 'run-b']).verdict,
+        'acquired'
+      );
+      assert.equal(lock(dir, ['acquire', 'refine:', 'run-c']).status, 2);
+      assert.equal(
+        lock(dir, ['release', 'refine:42', 'run-a']).verdict,
+        'released'
+      );
+      assert.equal(lock(dir, ['judge', 'refine:42']).verdict, 'free');
+    });
+  });
+
   it('a ref is made path-safe, so it can never climb out of its directory', () => {
     repo((dir) => {
       assert.equal(
