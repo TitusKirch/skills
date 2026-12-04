@@ -61,7 +61,7 @@ git -C "$cache" diff --name-status -M "$base" "$target"
 git merge-file -p --diff3 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
-Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config`. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
+Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config`. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
 
 ### 5. Judge — one verdict per change
 
@@ -143,7 +143,7 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Guardrails
 
-- **Git merges, the skill judges.** Every item is merged by `git merge-file` against the template at both tags; a file is never reconstructed by reading the versions and writing a guess.
+- **Git merges, the skill judges.** Every regular-file item is merged by `git merge-file` against the template at both tags, and a link is never merged; a file is never reconstructed by reading the versions and writing a guess.
 - **The baseline is stated, never inferred.** A recorded tag or one the maintainer states — never one derived from dates or similarity. Neither → stop.
 - **Never walk the template backwards.** A target older than the baseline is refused.
 - **Presents first; writes nothing without confirmation.** Unattended, the run is plan-only. A confirmed plan is applied only from its own run directory, and only while the repo still matches its preview.

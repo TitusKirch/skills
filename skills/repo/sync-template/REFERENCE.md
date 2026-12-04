@@ -224,7 +224,7 @@ while IFS= read -r p; do
 done < "$run/inputs" > "$run/preview.paths"
 ```
 
-`cp -P -p` copies a link as a link and keeps the mode, so the line describes the copy the merge will read: its content, its file type and its executable bit. A path that is absent, or a directory, is noted as such and has no copy.
+`cp -P -p` copies a link as a link and keeps the mode, so the line describes the entry itself: a file's content and executable bit, a link's own link text. A path that is absent, or a directory, is noted as such and has no copy. **Nothing reads through a captured link**: a relative link copied out of its tree points nowhere, so a link is compared by its line and never merged ([The change set](#the-change-set)).
 
 ## The change set
 
@@ -250,11 +250,28 @@ Every line is one **change**, and its status decides how it is computed. A line 
 |               | at `$old`, and `$new` exists too | **conflict**: the destination is occupied                                                                                                                                                       |
 |               | nothing at `$old`, `$new` exists | **already in** only where the repo's `$new` equals the template's `$new` at the target. Anything else is **conflict**: the run cannot tell an earlier merge from an unrelated file at that path |
 |               | at neither path                  | **removed here**, as for `M`                                                                                                                                                                    |
-| anything else | —                                | **conflict**: a type change (file ↔ link) or a status git adds later is the human's                                                                                                             |
+| anything else | —                                | **conflict**: a type change (`T`, file ↔ link) or a status git adds later is the human's                                                                                                        |
+
+**"Equals" is the whole entry: its kind, its mode and its content.** The repo's side is the line [the capture](#capturing-the-repos-side) noted for the path, the template's side its tree entry at the tag. Both read as mode and object id, so one string comparison settles it:
+
+```sh
+# mode and object id of the template's entry at a tag; "- -" where the tag has no such path
+tree() { git -C "$cache" ls-tree "$1" -- "$2" | awk '{ print $1, $3 } END { if (!NR) print "- -" }'; }
+# mode and object id of the repo's entry, from the capture's line for that path
+here() { P=$1 awk '{ k = $1 " " $2 " " $3 " "; if (substr($0, length(k) + 1) == ENVIRON["P"]) print $2, $3 }' "$run/preview.paths"; }
+
+[ "$(here "$new")" = "$(tree "$target" "$new")" ]   # e.g. the repo's $new equals the template's at the target
+```
+
+A file's mode is its executable bit, `100644` or `100755`, so the same bytes in another mode are another entry. A repo whose `taze.config.ts` is executable where the template's is not does not have the template's version, and a renamed destination like that is a conflict, not already in. A deletion is proposed only for an entry equal to the base's in all three. A link is `120000` with the id of its link text, so two links are equal when they hold the same target path, wherever it resolves.
+
+**Links are compared, never merged.** `git merge-file` reads through a link, and the capture's copy of a relative link points nowhere from the run directory. So the merge runs only where all three entries are regular files: the repo's captured kind `file`, and the template's mode `100644` or `100755` at both tags. A row that would merge anything else is a **conflict**. Where one side is a link and another a regular file it is a **type conflict**, named as such in the plan. One example is a repo that links its `.editorconfig` to a shared settings file while the template ships a regular one. The equality rows hold for links unchanged, by their link text.
+
+**The bit follows the template where the repo kept the base's.** A clean or merged result takes the target's mode where the repo's mode equals the base's, and keeps the repo's otherwise. A mode-only change (`M` with identical content) falls into the same rows: a repo at the base's entry is **clean** and gets the target's bit, and one at the target's is **already in**. The plan names every bit it sets or clears, so the change is not invisible.
 
 **"Already in" is claimed only where the run can show it.** A rename that leaves the content as it was gives the merge identical base and target inputs, and `git merge-file` then returns whatever file sits at `$new` unchanged and clean, an unrelated one included. So a merge that changes nothing proves nothing there, and a destination that is not the template's own version goes to the human. A rename an earlier run applied with the repo's edits merged in therefore comes back as a conflict, and keeping the repo's file as it stands is one resolution the human can give.
 
-The three-way merge itself, for the `merged` rows. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
+The three-way merge itself, for the `merged` rows where all three entries are regular files. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
 
 ```sh
 git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
@@ -262,22 +279,34 @@ git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
 
+Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link:
+
+```sh
+# the template's entry $new at $target, written to the repo's $dest
+mode=$(git -C "$cache" ls-tree "$target" -- "$new" | cut -d' ' -f1)
+case $mode in 100644 | 100755 | 120000) ;; *) echo "stop: $new is no file or link at $target"; exit 1 ;; esac
+rm -f -- "$dest" && mkdir -p -- "$(dirname -- "$dest")" || exit 1
+if [ "$mode" = 120000 ]; then ln -s -- "$(git -C "$cache" cat-file blob "$target:$new")" "$dest"
+else git -C "$cache" cat-file blob "$target:$new" > "$dest" && { [ "$mode" = 100644 ] || chmod +x -- "$dest"; }; fi
+```
+
+A merged result is copied from `$run/merged/$new`, and its bit is set by the rule above.
+
 **`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
 
-**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file:
+**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file, in presence or in value. A key one file sets to `null` and the other omits is a difference, because `jq` reads a missing key as `null`:
 
 ```sh
 git -C "$cache" show "$target:.tituskirch-skills.json" > "$run/target/.tituskirch-skills.json"
 jq -rn --slurpfile t "$run/target/.tituskirch-skills.json" \
   --slurpfile r "$run/local/.tituskirch-skills.json" \
-  '($t[0] + $r[0]) | keys[] | select(. != "syncTemplate" and $t[0][.] != $r[0][.])'
+  '$t[0] as $t | $r[0] as $r | ($t + $r) | keys[] as $k
+   | select($k != "syncTemplate" and (($t | has($k)) != ($r | has($k)) or $t[$k] != $r[$k])) | $k'
 ```
 
 A template with no such file at the target hands over that it dropped it, and the repo's file stays.
 
 - **A binary item is never merged** — `git merge-file` refuses it. Equal to the base → the target's version; equal to the target → already in; anything else → conflict.
-- **A mode change** (the executable bit) shows as `M` with identical content; it is applied with the item, and named in the plan so it is not invisible.
-- **Equality is git's**, not a text comparison: `git hash-object "$local"` against `git -C "$cache" rev-parse "$base:$old"` or `"$target:$new"`.
 
 ## Holding a deviation
 
@@ -290,7 +319,7 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 **Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change. A repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot", even while the template's `renovate.json` stays the same between the tags. So before the plan is judged, each `keep`'s reason is read against the repo as it is now. This happens with a target equal to the baseline too, which is not a reason to stop until this check has run. A keep whose premise no longer holds is raised although its item did not change upstream. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
 
-- **apply**: the template's version at the target replaces the repo's file. The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
+- **apply**: the template's entry at the target replaces the repo's file, with its kind and mode ([The change set](#the-change-set)). The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
 - **keep**: the deviation holds on the premise the human now gives, and its entry is rewritten with that reason and the target as `revision`.
 
 A premise that still holds leaves the item held and counted, as above.
