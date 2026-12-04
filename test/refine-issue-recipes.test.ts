@@ -376,14 +376,18 @@ describe('the local append compares raw bytes at the read and at the read-back',
 });
 
 /**
- * A store with one issue file, filed without a state and then committed in the `refining` claim,
- * and the claim's commit. `attributes` is committed as `.gitattributes`, and the file is checked
- * out again so it holds the checkout's bytes.
+ * A store with one issue file, filed with the `filed` frontmatter and then committed in the
+ * `refining` claim, and the claim's commit. `store` is the issue directory, `alongside` a file
+ * the claim's commit also writes. `attributes` is committed as `.gitattributes`, and the file is
+ * checked out again so it holds the checkout's bytes.
  */
 function claimedStore({
+  filed = 'number: 1',
   claimed = "number: 1\nstate: 'refining'",
   body = '\nThe brief.\n',
-  attributes = ''
+  attributes = '',
+  store = '.agents/issues',
+  alongside = ''
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'refine-claim-'));
   dirs.push(dir);
@@ -392,18 +396,20 @@ function claimedStore({
   git(dir, 'config', 'user.email', 't@example.invalid');
   git(dir, 'config', 'commit.gpgsign', 'false');
   if (attributes) writeFileSync(join(dir, '.gitattributes'), attributes);
-  mkdirSync(join(dir, '.agents/issues'), { recursive: true });
-  const file = join(dir, '.agents/issues/0001-a.md');
-  writeFileSync(file, `---\nnumber: 1\n---\n${body}`);
+  mkdirSync(join(dir, store), { recursive: true });
+  const rel = `${store}/0001-a.md`;
+  const file = join(dir, rel);
+  writeFileSync(file, `---\n${filed}\n---\n${body}`);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'docs: file 0001');
   writeFileSync(file, `---\n${claimed}\n---\n${body}`);
+  if (alongside) writeFileSync(join(dir, alongside), 'unrelated\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'chore: claim 0001');
   rmSync(file);
-  git(dir, 'checkout', '--', '.agents/issues/0001-a.md');
+  git(dir, 'checkout', '--', rel);
   const day = git(dir, 'log', '-1', '--format=%cs');
-  return { dir, file, claim: git(dir, 'rev-parse', 'HEAD'), day };
+  return { dir, file, rel, claim: git(dir, 'rev-parse', 'HEAD'), day };
 }
 
 /** A git command's stdout as it is, not trimmed. */
@@ -425,10 +431,14 @@ const questions = (day: string) =>
   `Open questions (autonomous refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — reject the file`;
 
 describe('local: taking the claim back after the append commits the state alone', () => {
-  const unclaim = (dir: string, after: string) =>
+  const unclaim = (
+    dir: string,
+    after: string,
+    file = join(dir, '.agents/issues/0001-a.md')
+  ) =>
     run(
       dir,
-      `main='${dir}'\nf='${join(dir, '.agents/issues/0001-a.md')}'\nafter='${after}'\nmsg='chore: refine 0001 done'\n${recipe('trackers/local.md', 'local-unclaim')}\nprintf '%s' "$unclaimed"`
+      `main='${dir}'\nf='${file}'\nafter='${after}'\nmsg='chore: refine 0001 done'\n${recipe('trackers/local.md', 'local-unclaim')}\nprintf '%s' "$unclaimed"`
     );
 
   it('the commit drops the state line, the append stays uncommitted, other staged work stays staged', () => {
@@ -584,13 +594,44 @@ describe('local: taking the claim back after the append commits the state alone'
       '0\t1\t.agents/issues/0001-a.md'
     );
   });
+  it('a mode changed while the commit runs is kept', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    chmodSync(s.file, 0o644);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    writeFileSync(
+      join(s.dir, '.git/hooks/pre-commit'),
+      `#!/bin/sh\nchmod 755 '${s.file}'\n`,
+      { mode: 0o755 }
+    );
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(statSync(s.file).mode & 0o777, 0o755);
+  });
+
+  it('a store whose path git would quote is released like any other', () => {
+    const s = claimedStore({ store: 'Vorgänge' });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after, s.file);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      raw(s.dir, 'show', `HEAD:${s.rel}`),
+      '---\nnumber: 1\n---\n\nThe brief.\n'
+    );
+    assert.equal(
+      result.stdout,
+      git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
 });
 
 describe('local: a stale claim is read against the revision the claim committed', () => {
-  const judge = (dir: string) =>
+  const judge = (dir: string, file = join(dir, '.agents/issues/0001-a.md')) =>
     run(
       dir,
-      `main='${dir}'\nf='${join(dir, '.agents/issues/0001-a.md')}'\n${recipe('trackers/local.md', 'local-stale-brief')}\nprintf '%s' "$found"`
+      `main='${dir}'\nf='${file}'\n${recipe('trackers/local.md', 'local-stale-brief')}\nprintf '%s' "$found"`
     );
 
   it('the file as the claim left it: no brief was stored', () => {
@@ -729,5 +770,56 @@ describe('local: a stale claim is read against the revision the claim committed'
       `\r\n${questions(s.day)}\r\n`.replace(/(?<!\r)\n/g, '\r\n')
     );
     assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a claim that moved an approved issue out of ready is not a claim', () => {
+    const s = claimedStore({ filed: "number: 1\nstate: 'ready'" });
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim commit that also changed another file is not a claim', () => {
+    const s = claimedStore({ alongside: 'unrelated.txt' });
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a second pass claimed out of awaitingApproval is a claim', () => {
+    const s = claimedStore({ filed: 'number: 1\nstate: awaitingApproval' });
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a claim that replaced an empty state in place is a claim', () => {
+    const s = claimedStore({ filed: 'number: 1\nstate: null' });
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
+  it('a store whose path git would quote is judged like any other', () => {
+    const s = claimedStore({ store: 'Vorgänge' });
+    assert.equal(judge(s.dir, s.file).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir, s.file).stdout, 'stored');
+  });
+
+  it('an option whose text is only whitespace is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — \t\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a question whose text is only whitespace is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — \t\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
   });
 });
