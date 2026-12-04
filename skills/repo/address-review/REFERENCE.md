@@ -362,7 +362,7 @@ Untracked files count as a dirty tree as well; `git status --porcelain` lists bo
 
 ### The push destination
 
-A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. A hostname and a path do not say it either: one hostname can serve two instances on two ports. So the remote is **bound to the clone endpoints the forge advertises for the request's head repository** before anything is offered:
+A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. A hostname and a path do not say it either: one hostname can serve two instances on two ports, and one port can answer over `http` and `https` alike. So the remote is **bound to the clone endpoints the forge advertises for the request's head repository** before anything is offered:
 
 | Forge  | The head repository                                                         | Its advertised clone endpoints                                                          |
 | :----- | :-------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
@@ -377,14 +377,16 @@ Both reads go to the host this run resolved ([Which host](#which-host)). The for
 # A remote's own URL is read into a variable and compared, never printed: it can carry a token.
 norm() { printf '%s\n' "$1" |
   sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*)://([^@/]*@)?([^/:]+)(:([0-9]*))?/+#\1|\3|\5|#; t
+          \#://#d
           s#^([^@/:]*@)?([^/:]+):/*#ssh|\2||#' |
   awk -F'|' 'NF == 4 { s = tolower($1); p = $3
-    if (p == "") p = (s == "https") ? 443 : (s == "http") ? 80 : (s ~ /^(ssh|git\+ssh|ssh\+git)$/) ? 22 : ""
-    if (p == "") next                     # a scheme with no known port is never bound
+    if (s ~ /^(ssh|git\+ssh|ssh\+git)$/) s = "ssh"
+    else if (s != "https" && s != "http") next   # a transport with no known meaning is never bound
+    if (p == "") p = (s == "https") ? 443 : (s == "http") ? 80 : 22
     path = $4; sub(/\/+$/, "", path); sub(/\.git$/, "", path)
-    print tolower($2) ":" p "/" tolower(path) }'; }
+    print s "://" tolower($2) ":" p "/" tolower(path) }'; }
 pairs=$(printf '%s\n' "$endpoints" | while IFS= read -r e; do
-  [ -n "$e" ] && printf '%s\t%s\n' "$(norm "$e")" "$e"; done)
+  id=$(norm "$e"); [ -n "$id" ] && printf '%s\t%s\n' "$id" "$e"; done)
 for r in $(git remote); do
   urls=$(git remote get-url --push --all "$r" 2>/dev/null) || continue
   [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || continue   # a remote that pushes to several URLs is never chosen
@@ -394,7 +396,8 @@ for r in $(git remote); do
 done
 ```
 
-- **The identity is host, port and path.** An absent port is the scheme's default — 443 for `https`, 80 for `http`, 22 for `ssh` and the `git@host:path` form — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, and `https://host:8443/acme/api` is another. Userinfo, a trailing `.git` and case are dropped.
+- **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port is the transport's default — 443 for `https`, 80 for `http`, 22 for `ssh` — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, `git@host:acme/api` and `ssh://git@host:22/acme/api` are one, `https://host:8443/acme/api` is another, and `http://host:8443/acme/api` is a third. Userinfo, a trailing `.git` and case are dropped.
+- **Only an advertised endpoint binds.** A remote is chosen only where its identity equals that of an endpoint the forge returned, and the endpoint shown is that one — so what the operator confirms is the transport the push uses. An `http` remote beside an `https` endpoint on the same host, port and path binds nothing.
 - `git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use.
 - **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its advertised endpoints, for the operator to add a remote.
 - **Shown is the remote's name and the endpoint it matched — never the remote's own URL.** An HTTPS remote can be written `https://user:token@host/…`, and printing it copies the token into the tool output and the operator's transcript. The run never prints `git remote get-url` or `git remote -v`, and discards their error output; the matched endpoint comes from the forge and carries the same destination without the secret. The [push confirmation](#publishing-a-fix) shows that endpoint, the head repository and the branch.
@@ -538,23 +541,27 @@ After the changes are committed, show what the push would publish and ask. `$rem
 ```sh
 # $number / $iid name the request, $branch is its head branch.
 head_oid=$(gh pr view "$number" --json headRefOid --jq .headRefOid)    # GitLab: glab api "projects/:id/merge_requests/$iid" | jq -r .sha
-git merge-base --is-ancestor "$head_oid" HEAD    # the push fast-forwards the request's head; not → nothing is offered
-git log --oneline "$head_oid..HEAD"              # every commit the push publishes
+local_oid=$(git rev-parse HEAD)                        # the full SHA this preview shows, and the only one pushed
+git merge-base --is-ancestor "$head_oid" "$local_oid"  # the push fast-forwards the request's head; not → nothing is offered
+git log --oneline "$head_oid..$local_oid"              # every commit the push publishes
 ```
 
-On a yes, check the destination branch still sits at that commit, reading it through the push URL itself, and push only then:
+**The preview fixes the commit.** `$local_oid` is read once, with the list it shows, and the push publishes exactly that SHA — never `HEAD` read again after the yes: a commit made while the confirmation was pending would otherwise go out unseen.
+
+On a yes, check the destination branch still sits at the request's head commit, reading it through the push URL itself, and push only then:
 
 ```sh
-# Run as ONE command. $remote, $branch and $head_oid are the confirmed values.
+# Run as ONE command. $remote, $branch, $head_oid and $local_oid are the confirmed values.
 url=$(git remote get-url --push "$remote" 2>/dev/null) || { echo "stop: no push URL for $remote" >&2; exit 1; }
 tip=$(git ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1)
 [ "$tip" = "$head_oid" ] || { echo "stop: $remote $branch is at ${tip:-an unreadable tip}, not the confirmed $head_oid" >&2; exit 1; }
-git push "$remote" "HEAD:refs/heads/$branch"
+git push "$remote" "$local_oid:refs/heads/$branch"
 ```
 
-- The confirmation names the **remote, the endpoint it matched and the head repository** — never the remote's own URL ([the push destination](#the-push-destination)) — the **head branch, every commit from `$head_oid`**, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+- The confirmation names the **remote, the endpoint it matched and the head repository** — never the remote's own URL ([the push destination](#the-push-destination)) — the **head branch, every commit from `$head_oid` to `$local_oid`** with `$local_oid` in full, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+- **`HEAD` moved since the preview** — a commit was made while the confirmation was pending → the push still publishes `$local_oid` and nothing after it. Publishing the newer commits takes a fresh preview from `$head_oid` to the new SHA and a fresh yes.
 - **The destination moved since the confirmation** — its tip is not `$head_oid`, or cannot be read → nothing is pushed. Report the tip found, re-read the request and show a fresh confirmation if the operator still wants the push. Between that check and the push only a fast-forward can slip through, and a tip that is not an ancestor of `HEAD` makes the push itself fail.
 - **Rejected** → the remote moved. Stop: report it, leave the commits local, post no reply that says a fix landed. Never `--force`, never `--force-with-lease`, never a rebase of the published branch to get past it.
-- **Accepted** → read the pushed SHA (`git rev-parse HEAD`), then **check that the request carries it**: its head commit — `gh pr view "$number" --json headRefOid --jq .headRefOid`, or `glab api "projects/:id/merge_requests/$iid" | jq -r .sha` — is that SHA. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with the full SHA in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
+- **Accepted** → the pushed SHA is `$local_oid`, never `HEAD` read again. **Check that the request carries it**: its head commit — `gh pr view "$number" --json headRefOid --jq .headRefOid`, or `glab api "projects/:id/merge_requests/$iid" | jq -r .sha` — is `$local_oid`. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with `$local_oid` in full in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
 - **The request's head is anything else** → the push went somewhere the request does not read, or someone pushed after it. Post no reply that says a fix landed; report the pushed SHA, the remote it went to and the head the request shows.
 - `atomic-commit` absent → the change stays uncommitted, nothing is pushed, and the change replies wait; the report lists them so the operator can post them once their own commit is published.

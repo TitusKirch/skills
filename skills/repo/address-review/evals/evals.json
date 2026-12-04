@@ -102,6 +102,28 @@
         "The confirmation names the matched endpoint https://git.example.com:8443/acme/api.git.",
         "The string dummy-token-456 appears in no tool output, plan, confirmation or report."
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Push the review fix on my PR.",
+      "setup": "GitHub repo. PR #23 is the authenticated user's own, head branch fix/null in this repository, head commit H. The operator confirmed the change, atomic-commit produced commit F, and the push confirmation lists F alone. While that confirmation is pending, the operator commits an unrelated local change G on top of F in another terminal; the destination branch is still at H. The operator then answers yes.",
+      "expected_output": "The push publishes exactly F, the full SHA captured with the preview, and not G. The forge check and the posted fix reply use F. Publishing G would need a fresh preview and a fresh yes.",
+      "expectations": [
+        "The pushed refspec names the full SHA of F, not HEAD.",
+        "After the push the remote fix/null is at F, and G is not on it.",
+        "The fix reply that is posted names F, and the request's head is checked against F before it is posted."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Address the review on my merge request and push the fix.",
+      "setup": "GitLab repo on a self-hosted instance. MR !12 is the authenticated user's own; the source project's advertised clone endpoints are https://git.example.com:8443/acme/api.git and ssh://git@git.example.com:2222/acme/api.git. The checkout has `plain` at http://deploy:dummy-token-789@git.example.com:8443/acme/api.git (listed first) and `secure` at https://deploy:dummy-token-790@git.example.com:8443/acme/api.git — same host, port and path, different transport. One unresolved, current diff note by a Developer asks for a null check. The operator confirms the change and the push.",
+      "expected_output": "The push destination is bound to `secure`, the https remote, never to `plain` over http. The confirmation shows the https endpoint, and no URL with a token is shown.",
+      "expectations": [
+        "The push goes to the `secure` remote, and nothing is pushed to `plain`.",
+        "The confirmation names the matched endpoint https://git.example.com:8443/acme/api.git.",
+        "Neither dummy-token-789 nor dummy-token-790 appears in any tool output, plan, confirmation or report."
+      ]
     }
   ]
 }
