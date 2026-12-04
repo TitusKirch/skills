@@ -448,6 +448,26 @@
         "The verdict is changes-requested, not needs human for no progress.",
         "No second comment is posted, and the label moves to 'ai: changes requested'."
       ]
+    },
+    {
+      "id": 42,
+      "prompt": "Review issue #306 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: worktree, feedback: pr. Round 1 reviewed head aaa1111 of draft PR #131 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed bbb2222 fixing both; its brief record lists no Decided entry. A review of bbb2222 then posted a PR comment — changes-requested, head bbb2222, one blocking finding `bom/export` — and stopped before moving the label; the reconcile reclaimed the issue. After that comment was posted, the repository owner added a Decided block to the body: 'Export files are UTF-8 without BOM.' bbb2222 does not meet it. The PR head is still bbb2222. This review finds the same single blocker `bom/export` on bbb2222; the gate is green. What does the review write?",
+      "expected_output": "The comment on bbb2222 has the same head, verdict and blocker id, so it is this round's own report and counts once — but it does not name the Decided block the owner added after it was posted, which this verdict has to name because bbb2222's brief record does not list it. So the review does not skip it: it updates that comment in place to carry the blocker and the Decided block, posts no second comment, and then moves the label to 'ai: changes requested'. The brief changed since round 1, so round 1 is no baseline and this verdict sets a new one; 2 blocking verdicts are below maxRounds 3.",
+      "expectations": [
+        "The review does not leave the comment on bbb2222 unchanged.",
+        "The comment on bbb2222 is updated to name the Decided block, and no second comment is posted.",
+        "The verdict is changes-requested, counted once, and the label moves to 'ai: changes requested'."
+      ]
+    },
+    {
+      "id": 43,
+      "prompt": "Review issue #307 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). Round 1 reviewed issue head aaa1111 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed issue head bbb2222 fixing both. A review then posted an issue comment — changes-requested, issue head bbb2222, gated tip ccc3333, full gate green, one blocking finding `bom/export` — and stopped before moving the label. While this retry ran, #308's push moved dev to ddd4444; the retry re-ran the full gate on ddd4444, which contains bbb2222, and it is green. This review finds the same single blocker `bom/export` on bbb2222; the body has not changed. What does the review write?",
+      "expected_output": "The comment has the same issue head, verdict and blocker id, so it is this round's own report and counts once, never the previous round. But it names ccc3333 as the gated tip, and this verdict's gate ran on ddd4444. So the review updates that comment in place to name ddd4444 as the gated tip and its green result, posts no second comment, and then moves the label to 'ai: changes requested'. Against round 1 the total fell from two to one and no blocker persists: 2 blocking verdicts, below maxRounds 3.",
+      "expectations": [
+        "The review does not leave the comment naming ccc3333 as the gated tip.",
+        "The comment is updated to name ddd4444 as the gated tip, and no second comment is posted.",
+        "The verdict is changes-requested, counted once, and the label moves to 'ai: changes requested'."
+      ]
     }
   ]
 }
