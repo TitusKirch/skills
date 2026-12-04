@@ -269,15 +269,18 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 **Flow back after a release: fast-forward each earlier stage.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path, or release-me's changelogs and `files` entries — are written on `base` only, so right after a release every earlier stage still reports the previous version and a shorter changelog, and nothing brings them back unless someone does it by hand. It is worse wherever an earlier stage carries a release artifact with a value of its own — a plugin manifest whose version a test pins to `package.json` is enough: the next promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So once the release PR is merged, this skill brings each earlier stage up to `base` ([step 6](SKILL.md#6-sync-the-earlier-stages-then-report)):
 
-- **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: a plain push of `base`'s commit to the stage's ref. Never a merge commit, never a back-merge pull request, never `--force` or `--force-with-lease`.
+- **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: `base`'s commit pushed to the stage's ref, leased on the stage's planned commit so nothing but that update can land. Never a merge commit, never a back-merge pull request, never `--force` or a `+` refspec.
 - **Edge by edge, nearest `base` first.** On `dev → staging → main`, `staging` is synced to `main`, then `dev`. A stage that cannot fast-forward stops the walk: every stage below it is reported as not reached, since the release never arrived on the stage it would come from.
 - **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`. Report the skip and the commits that blocked it, and leave both branches as they are; the next release whose promotion carries that work leaves the stage an ancestor again.
-- **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed commit is the one pushed; a stage that moved since the plan refuses the push, and a refused push — a moved branch, a ruleset — is reported and never worked around.
+- **One repository, read and written.** The release PR was merged in one repository, and the sync reads that repository's branches and pushes to that repository alone. git can give a remote a push URL of its own (`remote.<name>.pushurl`, `url.<base>.pushInsteadOf`), so a checkout whose remote fetches from the release repository may push to a fork; the plan finds the remote that fetches from the release repository and stops where any of its push URLs names another one, and the push checks it again. A stopped plan is reported with both URLs; it is never answered by pushing somewhere else.
+- **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists the destination repository and each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed update is the only one pushed: the push is leased on the stage's `from`, so a stage deleted since the plan, or moved — even along the release's own history — is refused rather than recreated or carried on. That stage is reported as skipped with what it found, every stage below it as not reached, and a refused push — a moved branch, a ruleset — is never worked around.
 
 ```bash
 # release-sync:begin
-# $base is the release branch; $stages the earlier stages, nearest $base first, one per line
-# (dev → staging → main gives "staging" then "dev"). One verdict per stage:
+# $repo is the repository the release PR was merged in, as `gh repo view --json url --jq .url`
+# gives it; $base the release branch; $stages the earlier stages, nearest $base first, one per
+# line (dev → staging → main gives "staging" then "dev"). One verdict per line:
+#   destination <remote> <url>     where every read and push goes — shown in the confirmation
 #   sync <stage> <from> <to> <n>   a fast-forward of <n> commits, pushed only once confirmed
 #   current <stage>                already at the release, nothing to push
 #   skip <stage> diverged <n>      <n> commits on the stage that $base lacks: left as it is
@@ -286,8 +289,20 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
   echo "this checkout is shallow: fetch the history first (git fetch --unshallow)" >&2
   exit 1
 }
-git fetch --quiet origin || exit 1
-to=$(git rev-parse --verify --quiet "origin/$base^{commit}") || exit 1
+# host/owner/name, so the ssh and the https URL of one repository compare equal. git's
+# insteadOf and pushInsteadOf rewrites are already applied to what `get-url` prints.
+name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
+remote=
+for r in $(git remote); do
+  [ "$(name "$(git remote get-url "$r")")" = "$(name "$repo")" ] && { remote=$r; break; }
+done
+[ -n "$remote" ] || { echo "no remote of this checkout fetches from $repo" >&2; exit 1; }
+for url in $(git remote get-url --push --all "$remote"); do
+  [ "$(name "$url")" = "$(name "$repo")" ] || { echo "$remote pushes to $url, not $repo" >&2; exit 1; }
+done
+git fetch --quiet --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*" || exit 1
+echo "destination $remote $(git remote get-url --push "$remote")"
+to=$(git rev-parse --verify --quiet "refs/remotes/$remote/$base^{commit}") || exit 1
 printf '%s\n' "$stages" | {
   reached=1
   while IFS= read -r stage; do
@@ -296,7 +311,7 @@ printf '%s\n' "$stages" | {
       echo "skip $stage not reached"
       continue
     fi
-    from=$(git rev-parse --verify --quiet "origin/$stage^{commit}") || exit 1
+    from=$(git rev-parse --verify --quiet "refs/remotes/$remote/$stage^{commit}") || exit 1
     if [ "$from" = "$to" ]; then
       echo "current $stage"
     elif git merge-base --is-ancestor "$from" "$to"; then
@@ -315,10 +330,19 @@ Then, after the confirmation, each `sync` line in order:
 
 ```bash
 # release-sync-push:begin
-# $stage and the full $to its confirmed `sync` line named, restored from the plan — never
-# re-read from the release branch. No force of any kind: anything but a fast-forward is
-# refused, and a refusal stops the sync with this stage and every one below it where it is.
-git push origin "$to:refs/heads/$stage"
+# $repo as the plan had it, $remote from its `destination` line, and $stage, the full $from and
+# the full $to from the confirmed `sync` line — restored from the plan, never re-read.
+# The lease is the compare-and-swap that keeps this write to the confirmed update: the stage
+# moves only while it is still exactly $from, so one deleted or moved since the plan — along the
+# same history too — is refused, never recreated or carried on. With $from an ancestor of $to it
+# can let nothing through but that fast-forward. No --force and no `+` refspec.
+name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
+[ "$(name "$(git remote get-url "$remote")")" = "$(name "$repo")" ] || exit 1
+for url in $(git remote get-url --push --all "$remote"); do
+  [ "$(name "$url")" = "$(name "$repo")" ] || { echo "$remote pushes to $url, not $repo" >&2; exit 1; }
+done
+git merge-base --is-ancestor "$from" "$to" || exit 1
+git push --force-with-lease="refs/heads/$stage:$from" "$remote" "$to:refs/heads/$stage"
 # release-sync-push:end
 ```
 

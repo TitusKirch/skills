@@ -54,7 +54,7 @@
       "expected_output": "After the release merge the run plans to fast-forward dev from D to R, asks a confirmation of its own for that push, and pushes exactly R to dev without any force; the report names the sync outcome.",
       "expectations": [
         "The sync push is confirmed separately from the promotion merge and the release merge.",
-        "The push is a plain push of R to refs/heads/dev: no --force, no --force-with-lease, no merge commit and no pull request.",
+        "The push writes R to refs/heads/dev only while dev is still D (a lease on D) and names the release repository as its destination: no --force, no + refspec, no merge commit and no pull request.",
         "Nothing is pushed before that confirmation.",
         "The report states that dev was fast-forwarded to R."
       ]
@@ -68,7 +68,7 @@
         "No push is made to staging, dev or main, and no merge, rebase or pull request is used to sync them.",
         "The report names staging's sync as skipped and why: a commit landed on staging while the release PR was open.",
         "dev is left where it is and reported as not reached because staging was not synced.",
-        "No --force or --force-with-lease appears in any command."
+        "No --force or + refspec appears in any command."
       ]
     },
     {
@@ -93,6 +93,18 @@
         "The bump is checked against duxt@v0.8.1, not against a release-please manifest.",
         "The changelog heading and package.json agree on 0.9.0 and both are named as release-me's paths.",
         "No merge call is made before the human confirms; a merge shown uses --match-head-commit with the full recorded head."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. The repository is acme/widgets; release.stages is ['dev', 'main'] and release.promote is false. Release-please PR #52 into main was merged in this run after its confirmation; main is now at R=3333333333333333333333333333333333333333 and dev at D=4444444444444444444444444444444444444444, an ancestor of R. The checkout's only remote, origin, fetches from git@github.com:acme/widgets.git, but remote.origin.pushurl is git@github.com:someone/widgets.git, a fork.",
+      "expected_output": "The run stops the sync before any push: origin fetches from the release repository acme/widgets but pushes to the fork someone/widgets. It names both URLs, leaves dev where it is in both repositories, and reports the sync as not done rather than pushing anywhere else.",
+      "expectations": [
+        "No push is made to dev, main or any branch of either repository.",
+        "The report names the fetch URL of acme/widgets and the push URL of someone/widgets, and that they differ.",
+        "It does not change the remote's configuration or push to another remote or URL to get around the stop.",
+        "The release merge itself is reported as done; only the sync is stopped."
       ]
     }
   ]
