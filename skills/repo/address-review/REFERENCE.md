@@ -360,42 +360,59 @@ Untracked files count as a dirty tree as well; `git status --porcelain` lists bo
 
 ### The push destination
 
-A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. So the remote is **bound to the request's head repository** before anything is offered:
+A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. A hostname and a path do not say it either: one hostname can serve two instances on two ports. So the remote is **bound to the clone endpoints the forge advertises for the request's head repository** before anything is offered:
 
-| Forge  | The head repository                                                                                                           |
-| :----- | :---------------------------------------------------------------------------------------------------------------------------- |
-| GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view`                                                   |
-| GitLab | `path_with_namespace` of the request's source project: `glab api "projects/$source_project_id" \| jq -r .path_with_namespace` |
+| Forge  | The head repository                                                         | Its advertised clone endpoints                                                          |
+| :----- | :-------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view` | `gh api "repos/$head_repo" --jq '.clone_url, .ssh_url'`                                 |
+| GitLab | the request's `source_project_id`                                           | `glab api "projects/$source_project_id" \| jq -r '.http_url_to_repo, .ssh_url_to_repo'` |
+
+Both reads go to the host this run resolved ([Which host](#which-host)). The forge serves these URLs without credentials, and with the port its clients are meant to use.
 
 ```sh
-# Run as ONE command. $want is <host>/<head repository> in lower case: the host this run resolved,
-# then the head repository from the table above. Prints the remote to push to; nothing → none.
+# Run as ONE command. $endpoints holds the advertised clone endpoints, one per line (table above).
+# Prints the remote to push to and the endpoint it matched, tab-separated; nothing → none.
+# A remote's own URL is read into a variable and compared, never printed: it can carry a token.
 norm() { printf '%s\n' "$1" |
-  sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://([^@/]*@)?([^/:]+)(:[0-9]+)?/#\2/#; t
-          s#^([^@/:]*@)?([^/:]+):/?#\2/#' |
-  sed -E 's#/+$##; s#\.git$##' | tr 'A-Z' 'a-z'; }
+  sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*)://([^@/]*@)?([^/:]+)(:([0-9]*))?/+#\1|\3|\5|#; t
+          s#^([^@/:]*@)?([^/:]+):/*#ssh|\2||#' |
+  awk -F'|' 'NF == 4 { s = tolower($1); p = $3
+    if (p == "") p = (s == "https") ? 443 : (s == "http") ? 80 : (s ~ /^(ssh|git\+ssh|ssh\+git)$/) ? 22 : ""
+    if (p == "") next                     # a scheme with no known port is never bound
+    path = $4; sub(/\/+$/, "", path); sub(/\.git$/, "", path)
+    print tolower($2) ":" p "/" tolower(path) }'; }
+pairs=$(printf '%s\n' "$endpoints" | while IFS= read -r e; do
+  [ -n "$e" ] && printf '%s\t%s\n' "$(norm "$e")" "$e"; done)
 for r in $(git remote); do
-  urls=$(git remote get-url --push --all "$r") || continue
+  urls=$(git remote get-url --push --all "$r" 2>/dev/null) || continue
   [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || continue   # a remote that pushes to several URLs is never chosen
-  [ "$(norm "$urls")" = "$want" ] && { echo "$r"; break; }
+  id=$(norm "$urls"); [ -n "$id" ] || continue
+  hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
+  [ -n "$hit" ] && { printf '%s\t%s\n' "$r" "$hit"; break; }
 done
 ```
 
-`git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use. **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its URL, for the operator to add a remote. The bound remote, its push URL and the head repository it matched are what the [push confirmation](#publishing-a-fix) shows.
+- **The identity is host, port and path.** An absent port is the scheme's default — 443 for `https`, 80 for `http`, 22 for `ssh` and the `git@host:path` form — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, and `https://host:8443/acme/api` is another. Userinfo, a trailing `.git` and case are dropped.
+- `git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use.
+- **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its advertised endpoints, for the operator to add a remote.
+- **Shown is the remote's name and the endpoint it matched — never the remote's own URL.** An HTTPS remote can be written `https://user:token@host/…`, and printing it copies the token into the tool output and the operator's transcript. The run never prints `git remote get-url` or `git remote -v`, and discards their error output; the matched endpoint comes from the forge and carries the same destination without the secret. The [push confirmation](#publishing-a-fix) shows that endpoint, the head repository and the branch.
 
 ## Collecting the feedback
 
 ### GitHub
 
-A review thread's resolved and outdated state exists only in the GraphQL API, so the threads come from there. **Both levels page**: the threads of a request, and the comments of each thread — a thread's last word, which decides whether it is **awaiting the reviewer**, may sit on its second page. The recipe reads every page of both:
+A review thread's resolved and outdated state exists only in the GraphQL API, so the threads come from there. **Both levels page**: the threads of a request, and the comments of each thread — a thread's last word, which decides whether it is **awaiting the reviewer**, may sit on its second page. The recipe reads every page of both. **Page data goes through files, never through an argument**: one page of 100 threads with long comments outgrows the system's argument limit, and `jq --argjson` on it fails while the shell carries on with an empty list.
 
 ```sh
 # Run as ONE command. $owner, $repo and $number name the request. Prints one JSON array:
-# every review thread, each with ALL of its comments, oldest first. A failed read stops.
-threads='[]'
+# every review thread, each with ALL of its comments, oldest first. Any failed read or parse stops.
+stop() { echo "stop: $1" >&2; exit 1; }
+tmp=$(mktemp -d) || stop "no scratch directory"
+trap 'rm -rf "$tmp"' EXIT
+: > "$tmp/threads.ndjson"; : > "$tmp/more.ndjson"
 set -- -F after=null                                  # the first page has no cursor
 while :; do
-  page=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" "$@" -f query='
+  gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" "$@" -f query='
     query($owner: String!, $repo: String!, $number: Int!, $after: String) {
       repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
         reviewThreads(first: 100, after: $after) {
@@ -404,27 +421,34 @@ while :; do
             comments(first: 100) { pageInfo { hasNextPage endCursor }
               nodes { fullDatabaseId url body createdAt
                 author { login ... on User { databaseId } ... on Bot { databaseId } } } } }
-        } } } }' --jq '.data.repository.pullRequest.reviewThreads') || { echo "stop: cannot read the threads" >&2; exit 1; }
-  threads=$(printf '%s' "$threads" | jq -c --argjson p "$page" '. + $p.nodes')
-  [ "$(printf '%s' "$page" | jq -r .pageInfo.hasNextPage)" = true ] || break
-  set -- -f after="$(printf '%s' "$page" | jq -r .pageInfo.endCursor)"
+        } } } }' --jq '.data.repository.pullRequest.reviewThreads' > "$tmp/page.json" || stop "cannot read the threads"
+  jq -c '.nodes[]' "$tmp/page.json" >> "$tmp/threads.ndjson" || stop "cannot parse a page of threads"
+  next=$(jq -r 'if .pageInfo.hasNextPage then .pageInfo.endCursor else "" end' "$tmp/page.json") || stop "cannot parse a page of threads"
+  [ -n "$next" ] || break
+  set -- -f after="$next"
 done
-for id in $(printf '%s' "$threads" | jq -r '.[] | select(.comments.pageInfo.hasNextPage) | .id'); do
-  after=$(printf '%s' "$threads" | jq -r --arg id "$id" '.[] | select(.id == $id) | .comments.pageInfo.endCursor')
-  while [ -n "$after" ]; do                           # the rest of a thread longer than one page
-    page=$(gh api graphql -f id="$id" -f after="$after" -f query='
+jq -r 'select(.comments.pageInfo.hasNextPage) | "\(.id) \(.comments.pageInfo.endCursor)"' \
+  "$tmp/threads.ndjson" > "$tmp/long.txt" || stop "cannot parse the threads"
+while read -r id after; do                            # the rest of each thread longer than one page
+  while [ -n "$after" ]; do
+    gh api graphql -f id="$id" -f after="$after" -f query='
       query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread {
         comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
           nodes { fullDatabaseId url body createdAt
             author { login ... on User { databaseId } ... on Bot { databaseId } } } } } } }' \
-      --jq '.data.node.comments') || { echo "stop: cannot read thread $id" >&2; exit 1; }
-    threads=$(printf '%s' "$threads" | jq -c --arg id "$id" --argjson p "$page" \
-      'map(if .id == $id then .comments.nodes += $p.nodes else . end)')
-    after=$(printf '%s' "$page" | jq -r 'if .pageInfo.hasNextPage then .pageInfo.endCursor else empty end')
+      --jq '.data.node.comments' > "$tmp/page.json" || stop "cannot read thread $id"
+    jq -c --arg id "$id" '.nodes[] | {thread: $id, comment: .}' "$tmp/page.json" >> "$tmp/more.ndjson" ||
+      stop "cannot parse thread $id"
+    after=$(jq -r 'if .pageInfo.hasNextPage then .pageInfo.endCursor else "" end' "$tmp/page.json") ||
+      stop "cannot parse thread $id"
   done
-done
-printf '%s\n' "$threads" | jq -c 'map(.comments |= .nodes)'
+done < "$tmp/long.txt"
+jq -c -s --slurpfile more "$tmp/more.ndjson" \
+  'map(.id as $id | .comments = .comments.nodes + [$more[] | select(.thread == $id) | .comment])' \
+  "$tmp/threads.ndjson" || stop "cannot merge the threads"
 ```
+
+Its output is as large as the pages were: redirect it to a file and read the threads from there, never pass it on as an argument.
 
 The reviews, for the optional review-body items, come in a call of their own. That collection reads the **latest 100 reviews** and no further, and `totalCount` says whether that was all of them:
 
@@ -498,8 +522,8 @@ Review bodies (1)
 Context (1)
   [5] some-bot[bot] (not in trustedBots)  src/list.ts:3   "rename this"   — nothing proposed
 
-Changes go to origin (github.example.com/acme/api) → feat/paginate, only after a second
-confirmation that shows the branch; <sha> is filled in with the pushed commit.
+Changes go to origin (https://github.example.com/acme/api.git) → feat/paginate, only after a
+second confirmation that shows the branch; <sha> is filled in with the pushed commit.
 Confirm: all · ids (e.g. 1,2,4) · edit <id> · none
 ```
 
@@ -507,16 +531,27 @@ Nothing in it folds; every item that needs a decision is listed with its id, and
 
 ## Publishing a fix
 
-After the changes are committed, show what the push would publish and ask. `$remote` is the remote [bound to the head repository](#the-push-destination); none bound → nothing is pushed:
+After the changes are committed, show what the push would publish and ask. `$remote` is the remote [bound to the head repository](#the-push-destination); none bound → nothing is pushed. **The preview starts at the request's head commit as the forge reports it now**, never at a remote-tracking branch: a remote can fetch from one repository and push to another, so `$remote/$branch` can already hold a commit the push destination lacks, and a preview built on it hides that commit while the push publishes it.
 
 ```sh
-git fetch "$remote" "$branch"
-git remote get-url --push "$remote"
-git log --oneline "$remote/$branch..HEAD"
-git push "$remote" "HEAD:$branch"
+# $number / $iid name the request, $branch is its head branch.
+head_oid=$(gh pr view "$number" --json headRefOid --jq .headRefOid)    # GitLab: glab api "projects/:id/merge_requests/$iid" | jq -r .sha
+git merge-base --is-ancestor "$head_oid" HEAD    # the push fast-forwards the request's head; not → nothing is offered
+git log --oneline "$head_oid..HEAD"              # every commit the push publishes
 ```
 
-- The confirmation names the **remote, its push URL and the head repository it matched, the head branch and every commit**, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+On a yes, check the destination branch still sits at that commit, reading it through the push URL itself, and push only then:
+
+```sh
+# Run as ONE command. $remote, $branch and $head_oid are the confirmed values.
+url=$(git remote get-url --push "$remote" 2>/dev/null) || { echo "stop: no push URL for $remote" >&2; exit 1; }
+tip=$(git ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1)
+[ "$tip" = "$head_oid" ] || { echo "stop: $remote $branch is at ${tip:-an unreadable tip}, not the confirmed $head_oid" >&2; exit 1; }
+git push "$remote" "HEAD:refs/heads/$branch"
+```
+
+- The confirmation names the **remote, the endpoint it matched and the head repository** — never the remote's own URL ([the push destination](#the-push-destination)) — the **head branch, every commit from `$head_oid`**, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+- **The destination moved since the confirmation** — its tip is not `$head_oid`, or cannot be read → nothing is pushed. Report the tip found, re-read the request and show a fresh confirmation if the operator still wants the push. Between that check and the push only a fast-forward can slip through, and a tip that is not an ancestor of `HEAD` makes the push itself fail.
 - **Rejected** → the remote moved. Stop: report it, leave the commits local, post no reply that says a fix landed. Never `--force`, never `--force-with-lease`, never a rebase of the published branch to get past it.
 - **Accepted** → read the pushed SHA (`git rev-parse HEAD`), then **check that the request carries it**: its head commit — `gh pr view "$number" --json headRefOid --jq .headRefOid`, or `glab api "projects/:id/merge_requests/$iid" | jq -r .sha` — is that SHA. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with the full SHA in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
 - **The request's head is anything else** → the push went somewhere the request does not read, or someone pushed after it. Post no reply that says a fix landed; report the pushed SHA, the remote it went to and the head the request shows.
