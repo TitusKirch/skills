@@ -354,44 +354,91 @@ git merge-base --is-ancestor "$head_oid" HEAD      # the local branch contains t
 
 Untracked files count as a dirty tree as well; `git status --porcelain` lists both and asks before it runs. A local branch **ahead** of the request's head is fine — the push confirmation lists every commit it would publish, the operator's own unpushed ones included, so nothing goes out unseen.
 
+### The push destination
+
+A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. So the remote is **bound to the request's head repository** before anything is offered:
+
+| Forge  | The head repository                                                                                                           |
+| :----- | :---------------------------------------------------------------------------------------------------------------------------- |
+| GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view`                                                   |
+| GitLab | `path_with_namespace` of the request's source project: `glab api "projects/$source_project_id" \| jq -r .path_with_namespace` |
+
+```sh
+# Run as ONE command. $want is <host>/<head repository> in lower case: the host this run resolved,
+# then the head repository from the table above. Prints the remote to push to; nothing → none.
+norm() { printf '%s\n' "$1" |
+  sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://([^@/]*@)?([^/:]+)(:[0-9]+)?/#\2/#; t
+          s#^([^@/:]*@)?([^/:]+):/?#\2/#' |
+  sed -E 's#/+$##; s#\.git$##' | tr 'A-Z' 'a-z'; }
+for r in $(git remote); do
+  urls=$(git remote get-url --push --all "$r") || continue
+  [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || continue   # a remote that pushes to several URLs is never chosen
+  [ "$(norm "$urls")" = "$want" ] && { echo "$r"; break; }
+done
+```
+
+`git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use. **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its URL, for the operator to add a remote. The bound remote, its push URL and the head repository it matched are what the [push confirmation](#publishing-a-fix) shows.
+
 ## Collecting the feedback
 
 ### GitHub
 
-A review thread's resolved and outdated state exists only in the GraphQL API, so the threads come from there; the reviews, with their bodies and states, in the same call:
+A review thread's resolved and outdated state exists only in the GraphQL API, so the threads come from there. **Both levels page**: the threads of a request, and the comments of each thread — a thread's last word, which decides whether it is **awaiting the reviewer**, may sit on its second page. The recipe reads every page of both:
+
+```sh
+# Run as ONE command. $owner, $repo and $number name the request. Prints one JSON array:
+# every review thread, each with ALL of its comments, oldest first. A failed read stops.
+threads='[]'
+set -- -F after=null                                  # the first page has no cursor
+while :; do
+  page=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" "$@" -f query='
+    query($owner: String!, $repo: String!, $number: Int!, $after: String) {
+      repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+        reviewThreads(first: 100, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes { id isResolved isOutdated path line
+            comments(first: 100) { pageInfo { hasNextPage endCursor }
+              nodes { fullDatabaseId url body createdAt
+                author { login ... on User { databaseId } ... on Bot { databaseId } } } } }
+        } } } }' --jq '.data.repository.pullRequest.reviewThreads') || { echo "stop: cannot read the threads" >&2; exit 1; }
+  threads=$(printf '%s' "$threads" | jq -c --argjson p "$page" '. + $p.nodes')
+  [ "$(printf '%s' "$page" | jq -r .pageInfo.hasNextPage)" = true ] || break
+  set -- -f after="$(printf '%s' "$page" | jq -r .pageInfo.endCursor)"
+done
+for id in $(printf '%s' "$threads" | jq -r '.[] | select(.comments.pageInfo.hasNextPage) | .id'); do
+  after=$(printf '%s' "$threads" | jq -r --arg id "$id" '.[] | select(.id == $id) | .comments.pageInfo.endCursor')
+  while [ -n "$after" ]; do                           # the rest of a thread longer than one page
+    page=$(gh api graphql -f id="$id" -f after="$after" -f query='
+      query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread {
+        comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+          nodes { fullDatabaseId url body createdAt
+            author { login ... on User { databaseId } ... on Bot { databaseId } } } } } } }' \
+      --jq '.data.node.comments') || { echo "stop: cannot read thread $id" >&2; exit 1; }
+    threads=$(printf '%s' "$threads" | jq -c --arg id "$id" --argjson p "$page" \
+      'map(if .id == $id then .comments.nodes += $p.nodes else . end)')
+    after=$(printf '%s' "$page" | jq -r 'if .pageInfo.hasNextPage then .pageInfo.endCursor else empty end')
+  done
+done
+printf '%s\n' "$threads" | jq -c 'map(.comments |= .nodes)'
+```
+
+The reviews, for the optional review-body items, come in a call of their own. That collection reads the **latest 100 reviews** and no further, and `totalCount` says whether that was all of them:
 
 ```sh
 gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
-query($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id isResolved isOutdated path line
-          comments(first: 100) {
-            nodes {
-              databaseId url body createdAt
-              author { login ... on User { databaseId } ... on Bot { databaseId } }
-            }
-          }
-        }
-      }
-      reviews(last: 100) {
-        nodes {
-          databaseId url state body submittedAt
-          author { login ... on User { databaseId } ... on Bot { databaseId } }
-        }
-      }
-    }
-  }
-}'
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+      reviews(last: 100) { totalCount
+        nodes { fullDatabaseId url state body submittedAt
+          author { login ... on User { databaseId } ... on Bot { databaseId } } } } } } }' \
+  --jq '.data.repository.pullRequest.reviews'
 ```
 
-- **Collected:** a thread with `isResolved: false` and `isOutdated: false`. Page on `endCursor` while `hasNextPage` holds; a list read in part is reported as such, never as complete.
-- **A review body:** a review whose `body` asks for a change that no collected thread carries — typically a `CHANGES_REQUESTED` review, or a bot's summary that lists findings. Its id is the review's `databaseId`, its link the review's `url`.
+- **Collected:** a thread with `isResolved: false` and `isOutdated: false`.
+- **A thread's ids:** its **root comment** — the first in `comments` — is what a reply attaches to, by its `fullDatabaseId`. The 32-bit `databaseId` on a comment or a review is deprecated and does not hold every id.
+- **A review body:** a review whose `body` asks for a change that no collected thread carries — typically a `CHANGES_REQUESTED` review, or a bot's summary that lists findings. Its id is the review's `fullDatabaseId`, its link the review's `url`. Where `totalCount` is above 100, the plan says **"review bodies: the latest 100 of `<totalCount>` reviews read"**, so an older review's request is known to be unread rather than absent.
 - **Conversation comments** (`gh pr view <n> --json comments`) are context.
-- **Authority** is judged on the author's immutable id, `databaseId` above, against the collaborator permission and `trustedBots` ([Author authority](#author-authority)).
+- **Authority** is judged on the author's immutable id, the author's `databaseId` above, against the collaborator permission and `trustedBots` ([Author authority](#author-authority)).
 
 ### GitLab
 
@@ -401,20 +448,22 @@ Every comment on a merge request lives in a **discussion**; a resolvable, unreso
 glab api --paginate "projects/:id/merge_requests/$iid/discussions"
 ```
 
-- **Collected:** a discussion whose notes are `resolvable: true` and not all `resolved: true`, with every note `system: false`.
-- **Current:** GitLab carries no outdated flag. A `DiffNote` whose `position` names a file and line that are still in the merge request's diff (`glab mr diff <iid>`) is current; one whose file or line is gone from it is outdated and not collected. A resolvable discussion on no line at all is current.
-- **Non-resolvable notes** — ordinary comments, a review's summary note — are context.
+- **Collected:** a discussion whose first note is a `DiffNote`, whose notes are `resolvable: true` and not all `resolved: true`, with every note `system: false` — and which is current.
+- **Current:** GitLab carries no outdated flag in the API; it marks a diff note outdated when the note's `position` no longer belongs to the merge request's latest diff version, and moves the position forward on each push where the line can still be traced. So a note is current only where its `position.base_sha`, `start_sha` and `head_sha` equal the merge request's `diff_refs` (`glab api "projects/:id/merge_requests/$iid" | jq .diff_refs`). A file and line number that still appear in the diff prove nothing: after a push, the same coordinate can point at different code. A note on an older version is outdated and not collected.
+- **A discussion on no line** — a thread started on the overview — is an ordinary conversation, resolvable or not, and is **context**. So are non-resolvable notes: ordinary comments, a review's summary note.
 - **Authority** is judged on `author.id` against the member access level and `trustedBots`.
 
 ## Replying
 
 Write each reply to a file and pass it by name, so multi-line Markdown survives the shell. Every reply is checked for secrets and stripped of attribution before it is posted.
 
-| Item             | GitHub                                                                                                                                  | GitLab                                                                                                         |
-| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
-| An inline thread | `gh api --method POST repos/{owner}/{repo}/pulls/{number}/comments/{comment_id}/replies -F body=@reply.md` — the thread's first comment | `glab api --method POST "projects/:id/merge_requests/$iid/discussions/$discussion_id/notes" -F body=@reply.md` |
-| A review body    | `gh pr comment <number> --body-file reply.md`, opening with a link to the review it answers                                             | —                                                                                                              |
-| A suggestion     | a reply in the thread whose body carries a ` ```suggestion ` block replacing the commented lines                                        | a note in the discussion whose body carries a ` ```suggestion:-0+0 ` block                                     |
+| Item             | GitHub                                                                                                                                                          | GitLab                                                                                                         |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
+| An inline thread | `gh api --method POST "repos/$owner/$repo/pulls/$number/comments/$root_id/replies" -F body=@reply.md` — `$root_id` the thread's root comment's `fullDatabaseId` | `glab api --method POST "projects/:id/merge_requests/$iid/discussions/$discussion_id/notes" -F body=@reply.md` |
+| A review body    | `gh pr comment <number> --body-file reply.md`, opening with a link to the review it answers                                                                     | —                                                                                                              |
+| A suggestion     | a reply in the thread whose body carries a ` ```suggestion ` block replacing the commented lines                                                                | a note in the discussion whose body carries a ` ```suggestion:-0+0 ` block                                     |
+
+**Every number in an endpoint is the run's own value.** `gh api` fills in `{owner}`, `{repo}` and `{branch}` from the checkout and nothing else, so the request number and the comment id are interpolated from shell variables the run set — a literal `{number}` reaches the forge as text, and the reply fails.
 
 **A reply to a review body names the review**: the reviewer and the review's link in its first line — `Re: the review by @reviewer` linked to the review's `url` — since a conversation comment otherwise floats free of what it answers.
 
@@ -431,6 +480,7 @@ Head: yours · tree: clean, on feat/paginate, contains a1b2c3d
 Inline threads (3)
   [1] @maintainer  src/list.ts:41      "off-by-one on the last page"
       change  src/list.ts — compare with `<` instead of `<=`
+              reply after the push: "Fixed in <sha>: the last page now compares with `<`."
   [2] coderabbitai[bot] (trusted)  src/list.ts:58   "cache the page size"
       reply   "The size is read once per request already, at line 12 — caching it would…"
   [3] @maintainer  src/api.ts:10       "should this be a breaking change?"
@@ -439,26 +489,31 @@ Inline threads (3)
 Review bodies (1)
   [4] @maintainer  CHANGES_REQUESTED   "please add a test for the empty page"
       change  test/list.test.ts — one case for an empty result
+              reply after the push: "Re: the review by @maintainer — added in <sha>: a case for an empty result."
 
 Context (1)
   [5] some-bot[bot] (not in trustedBots)  src/list.ts:3   "rename this"   — nothing proposed
 
-Changes are pushed only after a second confirmation that shows the branch.
+Changes go to origin (github.example.com/acme/api) → feat/paginate, only after a second
+confirmation that shows the branch; <sha> is filled in with the pushed commit.
 Confirm: all · ids (e.g. 1,2,4) · edit <id> · none
 ```
 
-Nothing in it folds; every item that needs a decision is listed with its id.
+Nothing in it folds; every item that needs a decision is listed with its id, and every reply the run may post — the ones that wait on a push included — is shown in the words it will be posted in.
 
 ## Publishing a fix
 
-After the changes are committed, show what the push would publish and ask:
+After the changes are committed, show what the push would publish and ask. `$remote` is the remote [bound to the head repository](#the-push-destination); none bound → nothing is pushed:
 
 ```sh
+git fetch "$remote" "$branch"
+git remote get-url --push "$remote"
 git log --oneline "$remote/$branch..HEAD"
 git push "$remote" "HEAD:$branch"
 ```
 
-- The confirmation names the **remote, the head branch and every commit**. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
+- The confirmation names the **remote, its push URL and the head repository it matched, the head branch and every commit**, and repeats the exact text of each change reply the push would let the run post, `<sha>` still in place. A local branch whose name differs from the head branch is pushed to the head branch by name, never to a new one.
 - **Rejected** → the remote moved. Stop: report it, leave the commits local, post no reply that says a fix landed. Never `--force`, never `--force-with-lease`, never a rebase of the published branch to get past it.
-- **Accepted** → read the pushed SHA (`git rev-parse HEAD`) and only then post the change replies, each naming that commit — on GitHub the full SHA links itself; on GitLab it does too in a note.
+- **Accepted** → read the pushed SHA (`git rev-parse HEAD`), then **check that the request carries it**: its head commit — `gh pr view "$number" --json headRefOid --jq .headRefOid`, or `glab api "projects/:id/merge_requests/$iid" | jq -r .sha` — is that SHA. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with the full SHA in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
+- **The request's head is anything else** → the push went somewhere the request does not read, or someone pushed after it. Post no reply that says a fix landed; report the pushed SHA, the remote it went to and the head the request shows.
 - `atomic-commit` absent → the change stays uncommitted, nothing is pushed, and the change replies wait; the report lists them so the operator can post them once their own commit is published.
