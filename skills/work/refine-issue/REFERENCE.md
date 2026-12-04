@@ -387,7 +387,7 @@ On a forge or Linear the states are **labels**, written through the tracker reci
 
 - **The lock comes first**, then a re-read of the label under it, then the claim — the same order as the loops' lease: the run that wins the lock is the only one that writes the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat the lock at each step boundary; `12` there means it is no longer this run's — stop before the next write and report.
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the one for the other in one call. On a **`ready`** issue a requested second pass writes **no** state: the ready label is the human's, and setting a state beside it would contradict it. Every other state stopped the run at step 3.
-- **The record is the brief's state, not a verdict.** A pass that ends **ready for the label / ready for approval** or **still open / awaiting answers** with **nothing it proposed left out of the body** has stored its brief and left the next move to the human, so it records `awaitingApproval`. That holds where every block the pass proposed was written and read back, or where it proposed nothing — `awaiting answers` on questions the body already holds, reconciled by their existing ids, is such a pass. A pass with a proposal that exists only in its report — a new question or decision printed as the pending write, because there was no approval, the tracker takes no append, or the body moved — has no refined brief in the body for the human to approve, whatever its verdict: it takes the way back like **awaiting the write**. A pass that ends **awaiting the write** has no brief in the body to approve, and one that ends **not worth working** recommends closing, not approving — both take the way back, as does an error. The unit result keeps the verdict as its outcome; the record is not an outcome ([Unit result](#unit-result)).
+- **The record is the brief's state, not a verdict.** A pass that ends **ready for the label / ready for approval** or **still open / awaiting answers** with **nothing it proposed left out of the body** has stored its brief and left the next move to the human, so it records `awaitingApproval`. That holds where every block the pass proposed was written and read back, or where it proposed nothing — `awaiting answers` on questions the body already holds, reconciled by their existing ids, is such a pass. A pass with a proposal that exists only in its report — a new question or decision printed as the pending write, because there was no approval, the tracker takes no append, or the body moved — has no refined brief in the body for the human to approve, whatever its verdict: it takes the way back like **awaiting the write**. A pass that ends **awaiting the write** has no brief in the body to approve, and one that ends **not worth working** recommends closing, not approving — both take the way back, as does an error. The unit result keeps the verdict as its outcome and reports a record that read back in `recorded` ([Recorded](#recorded)).
 - **Its own write.** The claim, the record and the way back are each one tracker call that touches only those labels — never in the call that writes the body, and the record only after the body's read-back. The untriaged marker (`needsTriage`) stays on through both states: the human removes it, and `awaitingApproval` with it, in the one edit that sets `ready` ([Report output](#report-output)).
 - **Read back.** After each write, read the labels again. A record or way back that did not land leaves the issue claimed: report it as an error naming the state the issue still carries, and release the lock all the same — the next run finds the claim with no lock behind it and reconciles it ([a stale claim](#a-stale-refining-claim)).
 - **The human's moves.** Approving is one edit: add `ready`, remove `awaitingApproval` and the marker. Sending the issue back for another pass is removing `awaitingApproval` alone; the issue is then an ordinary candidate again.
@@ -903,6 +903,7 @@ absence is itself what a consumer reads.
   "station": "implement",
   "issue": "github:octo/app#42",
   "outcome": "reviewRequested",
+  "recorded": null,
   "branch": "dev",
   "pr": null,
   "head": "9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e",
@@ -922,6 +923,7 @@ empty array.
 | `station`   | The unit that ran: `implement` (`work-implement`), `review` (`work-review`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                                                                                                              |
 | `issue`     | The issue, tracker-qualified — `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>` — because a Linear key is not a number. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                                                                                               |
 | `outcome`   | What the run ended in, from the vocabulary below.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `recorded`  | The refinement state a `refine` run recorded and read back beside its recommendation, by config key: `awaitingApproval`, once that write is confirmed ([Recorded](#recorded)). `null` where the run recorded none — the state off, the way back taken — and always `null` for `implement` and `review`, whose confirmed transition is their `outcome`.                                                                                                                                                 |
 | `branch`    | The branch the work is on: the issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                                                                                                            |
 | `pr`        | The pull or merge request's web URL. `null` where there is none — under `branch:<name>`, or before one was opened.                                                                                                                                                                                                                                                                                                                                                                                     |
 | `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>` it is this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                                                                                                                                  |
@@ -937,7 +939,8 @@ state, and read it back: the lifecycle label on GitHub, GitLab and Linear; the c
 the issue file under `tracker: local`; and where the config turns a label off, the signal it names
 in its place — the bound pull or merge request for `reviewRequested`, the comment or Linear state for
 `blocked`. The key is the state the issue now stands in: `reviewRequested`, `changesRequested`,
-`ready`, `blocked`, `needsHuman` or `done`.
+`ready`, `blocked`, `needsHuman` or `done`. A refinement's confirmed record stands beside its
+recommendation, in `recorded` ([Recorded](#recorded)).
 A lease — `working`, `reviewing` — is never an outcome: a run that ends holding one did not end under
 its own rules. **Giving a lease back is not an outcome either.** A run that restores the label it
 claimed the issue from, because it stopped before any hand-off or verdict, reports why it stopped —
@@ -963,6 +966,17 @@ bound, such as two different pull requests attached to one Linear issue — is a
 `blocked` with `head: null`, and its report says why no head was judged. So a `review` `needsHuman`
 or `blocked` carries either the full SHA it judged or `null`, and `null` means no head was judged.
 
+### Recorded
+
+**A refinement keeps its recommendation as its outcome, and reports the state it recorded beside
+it.** A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body
+records `awaitingApproval` where the repo configures that state. That record is a transition the run
+confirmed on the tracker — written through the state's mechanism and read back, exactly as a
+hand-off is — so it is reported by its config key in `recorded`, while `outcome` still says what the
+pass recommends. `recorded: "awaitingApproval"` means the issue entered the approval inbox; `null`
+means it did not — the state is off, or the pass took its claim back — and a consumer never infers
+the record from the outcome. A record that did not read back is no record: that run reports `error`.
+
 ### Open questions
 
 **Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
@@ -980,8 +994,9 @@ never in a result.
 - **A consumer that finds the block missing, unparseable, of an unknown `version` or short of a key,
   or breaking any rule its version states, treats the outcome as unknown and reads the tracker.** A
   rule broken is a key of the wrong type, a value outside the vocabulary or not open to its
-  station, or a cross-field rule unmet — a `review` `done` or `changesRequested` whose `head` is not
-  a full SHA, a `review` `needsHuman` or `blocked` whose `head` is neither a full SHA nor `null`, a
+  station, or a cross-field rule unmet — an `implement` or `review` result whose `recorded` is not
+  `null`, a `refine` `awaitingApproval` record beside an outcome other than `recommendReady` or
+  `awaitingAnswers`, a `review` `done` or `changesRequested` whose `head` is not a full SHA, a `review` `needsHuman` or `blocked` whose `head` is neither a full SHA nor `null`, a
   `refine` result with a `round`. A key the consumer does not know breaks nothing: fields may be
   added within a version. The tracker stays the state; the result only reports what this run saw
   and did, and it goes stale the moment anyone else acts on the issue.
