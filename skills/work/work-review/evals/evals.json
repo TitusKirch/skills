@@ -501,12 +501,32 @@
     },
     {
       "id": 47,
-      "prompt": "The review queue hands over issue #415 as a late CI result. Recorded facts: the issue is labelled 'ai: needs human'. Its newest verdict comment on PR #91 contains the line `Escalation: CI timeout only — head 7c6b5a4938271605f4e3d2c1b0a9f8e7d6c5b4a3` and lists hint `docs-wording/readme`. PR #91 is open and unmerged with that same head. Since the escalation's label move there has been no comment, label, body edit, review, push or draft change on the issue or the PR. CI has now reported every expected workflow green. Round counts are readable and below both limits. What does the review do?",
+      "prompt": "The review queue hands over issue #415 as a late CI result. Recorded facts: the issue is labelled 'ai: needs human'. Its newest verdict comment on PR #91 contains the line `Escalation: CI timeout only — head 7c6b5a4938271605f4e3d2c1b0a9f8e7d6c5b4a3` and lists hint `docs-wording/readme`. PR #91 is open and unmerged with that same head. Since that comment, apart from the escalation's own label move to 'ai: needs human', there has been no comment, label, body edit, review, push or draft change on the issue or the PR. CI has now reported every expected workflow green. Round counts are readable and below both limits. What does the review do?",
       "expected_output": "All four conditions hold, so the review settles the escalation without a person: it reads CI once without waiting, finds it green, routes the listed hint docs-wording/readme as on any done, and sets done, naming the escalation it resolves and the late result. It does not review the diff again.",
       "expectations": [
         "Checks the marker, the same open PR and head, and the absence of activity since the escalation before writing.",
         "Sets done on the late green result without re-reviewing the diff.",
         "Routes the hint the escalation listed before the done label."
+      ]
+    },
+    {
+      "id": 48,
+      "prompt": "The review queue hands over issue #416 as a late CI result. Recorded facts: the issue is labelled 'ai: needs human'. Its newest verdict comment on PR #92, posted at 10:00:00, contains the line `Escalation: CI timeout only — head 5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d`. At 10:00:20 a maintainer commented on PR #92: 'hold this one for my review'. At 10:00:40 the label moved from 'ai: review requested' to 'ai: needs human'. Nothing happened after that. PR #92 is open and unmerged on that head, and CI has now reported every expected workflow green. What does the review do?",
+      "expected_output": "The activity window opens at the marker comment, not at the label move, so the maintainer's comment counts as activity after the escalation and the fourth condition fails. The review writes nothing: no done, no comment, no label change; the issue stays needs human.",
+      "expectations": [
+        "Counts the maintainer's comment between the marker comment and the label move as activity.",
+        "Does not set done or write any comment or label.",
+        "Leaves the issue in needs human."
+      ]
+    },
+    {
+      "id": 49,
+      "prompt": "The review queue hands over issue #417 as a late CI result. Config: `work.labels.reviewing` is 'ai: reviewing'. Recorded facts: the issue is labelled 'ai: needs human'; its newest verdict comment on PR #93 carries `Escalation: CI timeout only — head 6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e`; apart from the escalation's own label move nothing happened since that comment. PR #93 is open and unmerged on that head. CI still shows workflow `ci` pending. What does the review do, step by step?",
+      "expected_output": "It takes the review issue lock only. It does not flip the issue to reviewing or assign it, because a late-result run takes no lease and the issue stays needs human until a verdict replaces it. It reads CI once without waiting, finds it still pending, writes nothing and releases the lock; the issue keeps needs human and its marker for the next drain.",
+      "expectations": [
+        "Takes the review issue lock but does not add 'ai: reviewing' or an assignee.",
+        "Reads CI once without waiting and, finding it pending, writes no verdict, comment or label.",
+        "Leaves the issue in 'ai: needs human' with no extra lifecycle label."
       ]
     }
   ]

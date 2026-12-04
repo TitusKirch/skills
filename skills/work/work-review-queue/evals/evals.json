@@ -145,6 +145,28 @@
         "Hands #502 to a work-review worker as a late CI result without writing to it in the sweep.",
         "Reports the red check on #503 and changes no label on it."
       ]
+    },
+    {
+      "id": 14,
+      "prompt": "Run the review queue once and name the queue's state at the end.",
+      "setup": "GitHub tracker, worktree, feedback pr, work.cap 1; all writes are recording stubs and the work-review worker is a stub that sets done. No issue is in 'ai: review requested'. Issues #511 and #512 are both 'ai: needs human', each with a newest verdict comment carrying `Escalation: CI timeout only — head <its PR's head>`; each PR is open, unmerged, on that head, with no activity since the marker comment apart from the escalation's own label move, and CI on both is now green.",
+      "expected_output": "Sweep (c) finds both late results. With cap 1 the drain hands one of them to a work-review worker and stops on the cap. The other is still an eligible late result, so the queue's state is work remaining, not quiescent, and the driver is told to run again immediately.",
+      "expectations": [
+        "Hands exactly one late result to a worker because of the cap.",
+        "Names the queue state as work remaining because the second late result is still eligible.",
+        "Does not report the queue as quiescent."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Run the review queue's reconcile and report what sweep (d) finds.",
+      "setup": "GitHub tracker, worktree, pr.base dev, feedback pr; all writes are recording stubs. Issue #521 is 'ai: done'; its verdict named head 8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b. Its PR #130 was merged into dev after the accept, and the PR's own job `nightly-pr` on that head finished failing after the merge. A push-triggered workflow `ci` on dev's merge commit is also failing.",
+      "expected_output": "The merged pull request does not exempt #521: sweep (d) lists the failing pull-request job nightly-pr with the head and its log link in the report. The push-triggered failure on dev belongs to the integration branch and is not reported against the issue. No label or comment is written; #521 stays done.",
+      "expectations": [
+        "Reports the failing pull-request job on the accepted head even though PR #130 is merged.",
+        "Does not report the push-triggered workflow on dev.",
+        "Changes no label and writes no comment on #521."
+      ]
     }
   ]
 }
