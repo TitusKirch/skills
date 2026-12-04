@@ -34,7 +34,7 @@ A period is a **half-open interval `[start, end)`**, stated in UTC in the report
 
 ### 3. Collect what was recorded inside it
 
-Every issue with a **lifecycle event inside the period** is in scope — a lifecycle label added or removed, a verdict written, or a close of a **loop issue**, one whose recorded history shows the loop claimed it before the close ([A close counts only on a loop issue](REFERENCE.md#a-close-counts-only-on-a-loop-issue)) — whatever its state today. For each, read from the tracker recipe:
+Every issue with a **lifecycle event inside the period** is in scope — a lifecycle label added or removed, a verdict written, or a close of a **loop issue**, one whose recorded history shows the loop took part in it before the close ([A close counts only on a loop issue](REFERENCE.md#a-close-counts-only-on-a-loop-issue)) — whatever its state today. For each, read from the tracker recipe:
 
 - **the lifecycle events** — each lifecycle label added or removed, with its time and who made it;
 - **the verdicts** — the review's verdict comments and the finding lines inside them, from the issue **and** its bound pull or merge request alike, since `work.feedback` can change between rounds ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read));
@@ -53,7 +53,7 @@ Count **only what happened inside the period**, by the rules in [Counting](REFER
 - **Rounds** — under the round definition this tracker allows, stated in the report — and their distribution as counts: how many issues took one round, two, and so on.
 - **Verdicts** — normalized to `accepted`, `changes-requested`, `needs-human` and `blocked`, each from a move out of review; the implement loop's own stops are escalations, never verdicts.
 - **Escalations** — every move to `needs human`, by where it came from; a reason is counted by category only where a record names one, and the rest are **unclassified**.
-- **Findings by kind** — only from the finding lines the review writes (`kind · severity · blocking|hint`); every other finding of a verdict is **unclassified**, never a guessed kind, and a clean acceptance with no findings is kept apart from a verdict whose feedback is prose.
+- **Findings by kind** — only from the finding lines the review writes (`kind · severity · blocking|hint`); no other line is a finding and none is read for one. A `changes-requested` verdict with no blocking line carries **unrecorded feedback**, kept apart from a clean acceptance, and where text sits beside the finding lines the count by kind is a **lower bound**, never a total.
 - **Recurring hints** — hint ids reported on **two or more issues** inside the period, as candidates for a lint rule or an `AGENTS.md` line.
 - **Elapsed time** between tracker events — labelled **elapsed**, never as work time.
 - **Runtime and cost per model** — only from run records that attribute them, with a count of the **observed runs** that lack one, and a word where that population could not be established. **Nothing is estimated.**
