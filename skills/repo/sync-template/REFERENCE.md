@@ -203,22 +203,35 @@ mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 
 The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw: its hash would then describe the edit, the cached merge would omit it, and the apply would overwrite it.
 
-The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too.
+The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too. The recipes run from the repo's top level, so a path reads as the template names it.
 
 ```sh
+# the shallowest parent directory of the repo's $1 that is a link, or exists and is no directory
+parent() {
+  d=$1
+  while d=$(dirname -- "$d"); [ "$d" != . ] && [ "$d" != / ]; do
+    if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then printf '%s\n' "$d"; fi
+  done | tail -n 1
+}
+
+# an object id in the template cache's hash format, so it compares with the template's tree entries
+id() { git -C "$cache" hash-object --stdin; }
+
 # one line per path, the kind, mode and object id of what is there — the same function at the apply
-state() {  # $1 the file to read, $2 the path to name it by
-  if [ -L "$1" ]; then printf 'link 120000 %s %s\n' "$(printf '%s' "$(readlink -- "$1")" | git hash-object --stdin)" "$2"
+state() {  # $1 the file to read, $2 the repo path to name it by
+  a=$(parent "$2")
+  if [ -n "$a" ]; then printf 'parent - %s %s\n' "$(printf '%s' "$a" | id)" "$2"
+  elif [ -L "$1" ]; then printf 'link 120000 %s %s\n' "$(printf '%s' "$(readlink -- "$1")" | id)" "$2"
   elif [ -f "$1" ]; then
     if [ -x "$1" ]; then m=100755; else m=100644; fi
-    printf 'file %s %s %s\n' "$m" "$(git hash-object --no-filters -- "$1")" "$2"
+    printf 'file %s %s %s\n' "$m" "$(id < "$1")" "$2"
   elif [ -e "$1" ]; then printf 'other - - %s\n' "$2"
   else printf 'absent - - %s\n' "$2"; fi
 }
 
 # $run/inputs: one path per line, every path the plan reads, writes or removes
 while IFS= read -r p; do
-  if [ -f "$p" ] || [ -L "$p" ]; then
+  if [ -z "$(parent "$p")" ] && { [ -f "$p" ] || [ -L "$p" ]; }; then
     mkdir -p "$run/local/$(dirname -- "$p")" && cp -P -p -- "$p" "$run/local/$p" ||
       { echo "stop: cannot capture $p"; exit 1; }
     state "$run/local/$p" "$p"
@@ -227,6 +240,10 @@ done < "$run/inputs" > "$run/preview.paths"
 ```
 
 `cp -P -p` copies a link as a link and keeps the mode, so the line describes the entry itself: a file's content and executable bit, a link's own link text. A path that is absent, or a directory, is noted as such and has no copy. **Nothing reads through a captured link**: a relative link copied out of its tree points nowhere, so a link is compared by its line and never merged ([The change set](#the-change-set)).
+
+**Nothing reads or writes through a linked parent either.** A path whose parent directory is a link — a `.github/workflows` that links to workflows shared with other repos — or exists as something other than a directory is noted as `parent`, with the id of that parent's path, and has no copy. A write there would land in the link's target, which the plan never names. Such a path is a **path conflict** whatever its status ([The change set](#the-change-set)), and because `state` checks the parents at the apply too, a parent turned into a link while the plan was open stops the apply ([Before anything is written](#before-anything-is-written)).
+
+The ids are computed by the template cache, so both sides use its hash format even where the repo was initialised with another one.
 
 ## The change set
 
@@ -253,6 +270,8 @@ Every line is one **change**, and its status decides how it is computed. A line 
 |               | nothing at `$old`, `$new` exists | **already in** only where the repo's `$new` equals the template's `$new` at the target. Anything else is **conflict**: the run cannot tell an earlier merge from an unrelated file at that path |
 |               | at neither path                  | **removed here**, as for `M`                                                                                                                                                                    |
 | anything else | —                                | **conflict**: a type change (`T`, file ↔ link) or a status git adds later is the human's                                                                                                        |
+
+**A path the capture noted as `parent` is a path conflict before any row applies**, and a rename is one where either of its paths is. The plan names the parent that is a link. The run writes, renames and removes nothing at such a path, whatever outcome the human gives: their resolution is made in the files themselves, or the change is skipped or kept.
 
 **"Equals" is the whole entry: its kind, its mode and its content.** The repo's side is the line [the capture](#capturing-the-repos-side) noted for the path, the template's side its tree entry at the tag. Both read as mode and object id, so one string comparison settles it:
 
@@ -281,24 +300,54 @@ git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
 
+Every write, rename and removal goes through the same three helpers. Each checks the parents of its path again right before it acts, and a regular file is written **in place**, so the access bits the repo gave it — a `0600` file stays `0600` — survive a change to its content. The executable bit the plan shows is then set or cleared on its own:
+
+```sh
+# room for an entry at the repo's $1: no linked parent, nothing in the way but a regular file
+room() {
+  a=$(parent "$1"); [ -z "$a" ] || { echo "stop: $a, a parent of $1, is a link or no directory"; return 1; }
+  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then rm -f -- "$1" || return 1; fi
+  mkdir -p -- "$(dirname -- "$1")"
+}
+# the regular file $1 written to the repo's $2, in place where a regular file is already there
+put() { room "$2" && cat -- "$1" > "$2"; }
+# the repo's $1 removed
+drop() { room "$1" && rm -f -- "$1"; }
+# the executable bit for mode $2 set or cleared on the repo's $1; every other access bit stays
+bit() {
+  if [ "$2" = 100755 ]; then
+    chmod u+x -- "$1" &&
+      if [ -n "$(find "$1" -prune -perm -g+r)" ]; then chmod g+x -- "$1"; fi &&
+      if [ -n "$(find "$1" -prune -perm -o+r)" ]; then chmod o+x -- "$1"; fi
+  else chmod a-x -- "$1"; fi
+}
+```
+
+Setting the bit adds execute only where read is already granted, so it never widens who can see the file. A new file starts with the permissions the user's umask gives it, as a checkout would.
+
 Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link:
 
 ```sh
-# the template's entry $new at $target, written to the repo's $dest
+# the template's entry $new at $target, already in $run/target/$new, written to the repo's $dest
 mode=$(git -C "$cache" ls-tree "$target" -- "$new" | cut -d' ' -f1)
-case $mode in 100644 | 100755 | 120000) ;; *) echo "stop: $new is no file or link at $target"; exit 1 ;; esac
-rm -f -- "$dest" && mkdir -p -- "$(dirname -- "$dest")" || exit 1
-if [ "$mode" = 120000 ]; then ln -s -- "$(git -C "$cache" cat-file blob "$target:$new")" "$dest"
-else git -C "$cache" cat-file blob "$target:$new" > "$dest" && { [ "$mode" = 100644 ] || chmod +x -- "$dest"; }; fi
+case $mode in
+100644 | 100755) put "$run/target/$new" "$dest" && bit "$dest" "$mode" ;;
+120000) room "$dest" && rm -f -- "$dest" && ln -s -- "$(cat -- "$run/target/$new")" "$dest" ;;
+*) echo "stop: $new is no file or link at $target"; false ;;
+esac || exit 1
 ```
 
-A merged result is copied from `$run/merged/$new`, and its bit is set by the rule above.
+A merged result is written with `put "$run/merged/$new" "$new"`, and its bit is set by the rule above. For a rename, the captured `$old` is copied to `$new` first (`room "$new" && cp -p -- "$run/local/$old" "$new"`), so the result keeps the repo's access bits, and `$old` is then removed with `drop`.
 
 **`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
 
-**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file, in presence or in value. A key one file sets to `null` and the other omits is a difference, because `jq` reads a missing key as `null`:
+**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file, in presence or in value. A key one file sets to `null` and the other omits is a difference, because `jq` reads a missing key as `null`.
+
+**The repo's side is parsed only where the capture noted a regular file.** A `.tituskirch-skills.json` that is a link, for one shared between repos, has a captured copy that points nowhere, and parsing the live file would read through it. So any other kind is a **type conflict**: the plan names the kind it found, the run reads no keys, and the `keep` entry stays as it is until the maintainer gives the handoff an outcome — a regular file in its place and a fresh run, or the keep confirmed again.
 
 ```sh
+kind() { P=$1 awk '{ k = $1 " " $2 " " $3 " "; if (substr($0, length(k) + 1) == ENVIRON["P"]) print $1 }' "$run/preview.paths"; }
+[ "$(kind .tituskirch-skills.json)" = file ] || { echo "type conflict: .tituskirch-skills.json is $(kind .tituskirch-skills.json)"; exit 1; }
 git -C "$cache" show "$target:.tituskirch-skills.json" > "$run/target/.tituskirch-skills.json"
 jq -rn --slurpfile t "$run/target/.tituskirch-skills.json" \
   --slurpfile r "$run/local/.tituskirch-skills.json" \
@@ -373,7 +422,7 @@ printf '%s' "$resolved" | jq -cS '.syncTemplate // null' > "$run/apply.record"  
 cmp -s "$run/preview.paths" "$run/apply.paths" && cmp -s "$run/preview.record" "$run/apply.record"
 ```
 
-**Any difference, and nothing is written**: an edited content, an executable bit set or cleared, a file turned into a link or removed. The changed paths are named, the edit stays as it is, and the run computes and presents a fresh plan in a new run directory. Only that new plan can be confirmed and applied.
+**Any difference, and nothing is written**: an edited content, an executable bit set or cleared, a file turned into a link or removed, a parent directory turned into a link. The changed paths are named, the edit stays as it is, and the run computes and presents a fresh plan in a new run directory. Only that new plan can be confirmed and applied.
 
 ## Writing the record
 

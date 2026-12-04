@@ -61,7 +61,7 @@ git -C "$cache" diff --name-status -M "$base" "$target"
 git merge-file -p --diff3 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
-Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config`. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
+Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
 
 ### 5. Judge — one verdict per change
 
@@ -89,9 +89,9 @@ held 2 · already in 5 · v0.4.0 → v0.6.0
 
 ### 7. Apply — after confirmation
 
-**First check the repo against the preview.** A path the plan reads, writes or removes, or the record, that changed since the preview — its content, its file type or its executable bit → nothing is written, the edit is kept, and a fresh plan is presented ([Before anything is written](REFERENCE.md#before-anything-is-written)). Then, from the confirmed plan's own run directory:
+**First check the repo against the preview.** A path the plan reads, writes or removes, or the record, that changed since the preview — its content, its file type, its executable bit or a parent directory turned into a link → nothing is written, the edit is kept, and a fresh plan is presented ([Before anything is written](REFERENCE.md#before-anything-is-written)). Then, from the confirmed plan's own run directory:
 
-- **apply** → the merged result from the run directory replaces the repo's file; an added item is created, a removed one deleted.
+- **apply** → the merged result from the run directory replaces the repo's file in place, keeping its access bits; an added item is created, a removed one deleted. Each write checks the path's parents again first.
 - **skip / keep** → nothing is written to the file; the decision is recorded as a deviation ([The record](REFERENCE.md#the-record)).
 - **A conflict** → the human decides it: their resolution, a skip or a keep. The run writes conflict markers into a file only when the human asks for them.
 - **The new tag is recorded last**, and only when **every** change has an outcome and no written file carries a conflict marker. An outstanding item leaves the baseline where it was — on adoption, the stated tag — so the record always carries one; the next run computes the same change again, and what was already applied shows as already in. The candidate record is checked against the schema's shape before it is written ([Writing the record](REFERENCE.md#writing-the-record)).
@@ -143,7 +143,7 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Guardrails
 
-- **Git merges, the skill judges.** Every regular-file item is merged by `git merge-file` against the template at both tags, and a link is never merged; a file is never reconstructed by reading the versions and writing a guess.
+- **Git merges, the skill judges.** Every regular-file item is merged by `git merge-file` against the template at both tags, a link is never merged, and nothing is read or written through a linked parent directory; a file is never reconstructed by reading the versions and writing a guess.
 - **The baseline is stated, never inferred.** A recorded tag or one the maintainer states — never one derived from dates or similarity. Neither → stop.
 - **Never walk the template backwards.** A target older than the baseline is refused.
 - **Presents first; writes nothing without confirmation.** Unattended, the run is plan-only. A confirmed plan is applied only from its own run directory, and only while the repo still matches its preview.
