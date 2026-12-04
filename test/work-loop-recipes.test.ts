@@ -1441,3 +1441,57 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
     assert.equal(r.said, 'linked #95 checked');
   });
 });
+
+describe('the selection partition reads labels in the shape each forge returns', () => {
+  const partition = recipe(
+    'skills/work/work-implement/REFERENCE.md',
+    'selection-partition'
+  );
+
+  /** Run the printed partition over `rows` with only `awaitingApproval` configured. */
+  function split(rows: unknown[]) {
+    const done = spawnSync(
+      'bash',
+      [
+        '-c',
+        `triage= refining= awaiting='ai: awaiting approval'\n${partition}`
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, issues: JSON.stringify(rows) }
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    const out = JSON.parse(done.stdout) as {
+      withheld: { number: number }[];
+      queue: { number: number }[];
+    };
+    return {
+      withheld: out.withheld.map((row) => row.number),
+      queue: out.queue.map((row) => row.number)
+    };
+  }
+
+  it('GitHub: label objects, the contradictory row withheld', () => {
+    assert.deepEqual(
+      split([
+        {
+          number: 1,
+          labels: [{ name: 'ai: ready' }, { name: 'ai: awaiting approval' }]
+        },
+        { number: 2, labels: [{ name: 'ai: ready' }] }
+      ]),
+      { withheld: [1], queue: [2] }
+    );
+  });
+
+  it('GitLab: label strings, the contradictory row withheld and a ready-only sibling eligible', () => {
+    assert.deepEqual(
+      split([
+        { iid: 1, number: 1, labels: ['ai: ready', 'ai: awaiting approval'] },
+        { iid: 2, number: 2, labels: ['ai: ready'] }
+      ]),
+      { withheld: [1], queue: [2] }
+    );
+  });
+});

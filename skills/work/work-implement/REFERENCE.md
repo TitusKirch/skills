@@ -1136,16 +1136,19 @@ Both inputs empty means **no eligible query exists** — report that as a config
 **Then partition the result on `$triage`, `$refining` and `$awaiting`** (each skipped when empty) — `$issues` is the query's output, **captured** above rather than printed, and the rows already carry `labels`, so this is local:
 
 ```bash
+# selection-partition:begin
 # withheld: eligible AND untriaged or in a refinement state → report, never work. queue: the rest.
+# A label is an object with a name on GitHub and a bare string on GitLab.
 printf '%s' "$issues" | jq --arg t "$triage" --arg r "$refining" --arg a "$awaiting" \
   '[$t, $r, $a | select(. != "")] as $off
-   | { withheld: [ .[] | select([.labels[].name] | any(IN($off[]))) ],
-       queue:    [ .[] | select([.labels[].name] | any(IN($off[])) | not) ] }'
+   | def off: [.labels[] | if type == "object" then .name else . end] | any(IN($off[]));
+     { withheld: [ .[] | select(off) ], queue: [ .[] | select(off | not) ] }'
+# selection-partition:end
 ```
 
 **Ready-gate off** (`labels.ready: false`): the query above can't filter by a ready label — list open issues and instead **exclude** the in-flight ones (`--search "-label:<working> -label:<blocked>"`), so "never already `working`/`blocked`" still holds without a gate to lean on. Exclude the two refinement states the same way, where configured (`-label:<refining> -label:<awaitingApproval>`): with no gate, they are the only sign that an issue is still being refined or waits for a human's approval, and neither is ever an input here.
 
-**GitLab**: `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label**, unioned locally — `glab` ANDs a comma-separated `--label` where the `gh` search qualifier above ORs it, so comma-joining the two inputs selects only issues carrying both and drains an empty queue in exactly the silence this section is written to prevent. Partition the union on `$triage`, `$refining` and `$awaiting` with the same `jq` above. **Page it to the end**: `glab` returns 30 rows unless told otherwise, so pass `--per-page 100` and repeat with `--page 2, 3, …` until a page comes back shorter than 100 — never `--all`, which widens the **state**, not the page. A page that fails to read leaves the queue unread, never empty.
+**GitLab**: `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label**, unioned locally — `glab` ANDs a comma-separated `--label` where the `gh` search qualifier above ORs it, so comma-joining the two inputs selects only issues carrying both and drains an empty queue in exactly the silence this section is written to prevent. Partition the union on `$triage`, `$refining` and `$awaiting` with the same `jq` above, which reads GitLab's labels as the plain strings `glab` returns. **Page it to the end**: `glab` returns 30 rows unless told otherwise, so pass `--per-page 100` and repeat with `--page 2, 3, …` until a page comes back shorter than 100 — never `--all`, which widens the **state**, not the page. A page that fails to read leaves the queue unread, never empty.
 
 Linear: `list_issues` filtered by team + label(s) + states; order by the native priority field. The triage partition is the same rule on the labels `list_issues` already returns — Linear labels are team-scoped, so `labels.needsTriage` names a label of the configured team.
 
