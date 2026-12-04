@@ -460,6 +460,17 @@ describe('private layers', () => {
       'global',
       { profiles: { ci: { defaultProfile: 'x' } } },
       'profiles.ci.defaultProfile'
+    ],
+    [
+      'local',
+      { work: { concurrency: { extra: 1 } } },
+      'work.concurrency.extra'
+    ],
+    ['global', { attended: { nested: true } }, 'attended.nested'],
+    [
+      'local',
+      { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
+      'profiles.ci.work.concurrency.extra'
     ]
   ];
   for (const [layer, config, path] of undesignated)
@@ -476,6 +487,52 @@ describe('private layers', () => {
       );
       assert.ok(run.stderr.includes(path), `names the path: ${run.stderr}`);
     });
+
+  test('a private key never switches a committed work: false back on', () => {
+    const box = open('minimal.json');
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ language: 'de', work: false })
+    );
+    writeGlobal(box, { work: { concurrency: 2 } });
+    writeLocal(box, { work: { concurrency: 3 } });
+    assert.equal(parse(resolve(box).stdout).work, false, 'from a base layer');
+
+    writeLocal(box, {
+      defaultProfile: 'fast',
+      profiles: { fast: { work: { concurrency: 8 } } }
+    });
+    assert.equal(
+      parse(resolve(box).stdout).work,
+      false,
+      'from a private profile fragment'
+    );
+
+    const explained = JSON.parse(
+      resolve(box, {}, box.resolver, ['--explain']).stdout
+    ) as { keys: { path: string[]; layer: string }[] };
+    assert.deepEqual(
+      explained.keys.find((k) => k.path.join('.') === 'work'),
+      { path: ['work'], layer: 'repo', profile: null },
+      'the committed value is the one explained'
+    );
+  });
+
+  test('a committed profile may still enable what the base disables', () => {
+    const box = open('minimal.json');
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({
+        work: false,
+        profiles: { on: { work: { cap: 2 } } }
+      })
+    );
+    writeLocal(box, { defaultProfile: 'on', work: { concurrency: 3 } });
+    assert.deepEqual(parse(resolve(box).stdout).work, {
+      cap: 2,
+      concurrency: 3
+    });
+  });
 
   test('a private file may carry $schema for its editor', () => {
     const box = open('minimal.json');
@@ -615,9 +672,11 @@ describe('private layers', () => {
       assert.equal(run.status, 0, run.stderr);
       const out = JSON.parse(run.stdout) as {
         profile: string | null;
+        selectedBy: string | null;
         keys: { path: string[]; layer: string; profile: string | null }[];
       };
       assert.equal(out.profile, 'ci');
+      assert.equal(out.selectedBy, 'ci');
       const at = (path: string) =>
         out.keys.find((k) => k.path.join('.') === path);
       assert.deepEqual(at('work.concurrency'), {
@@ -648,6 +707,42 @@ describe('private layers', () => {
       assert.ok(
         !run.stdout.includes('pnpm check'),
         'the explanation dumps no values'
+      );
+    });
+
+    test('names the layer whose default selected the profile', () => {
+      const box = open('with-profiles.json');
+      writeLocal(box, { defaultProfile: 'unattended' });
+      const explain = (env: Record<string, string> = {}) =>
+        JSON.parse(resolve(box, env, box.resolver, ['--explain']).stdout) as {
+          profile: string | null;
+          selectedBy: string | null;
+          keys: { path: string[]; layer: string }[];
+        };
+      const local = explain();
+      assert.equal(local.profile, 'unattended');
+      assert.equal(local.selectedBy, 'local');
+      assert.equal(
+        local.keys.find((k) => k.path.join('.') === 'attended')?.layer,
+        'repo',
+        'the value itself is the committed one'
+      );
+
+      writeLocal(box, {});
+      writeGlobal(box, { defaultProfile: 'audit' });
+      assert.equal(explain().selectedBy, 'global');
+      assert.equal(
+        explain({ TITUSKIRCH_SKILLS_PROFILE: 'unattended' }).selectedBy,
+        'env'
+      );
+
+      writeGlobal(box, { defaultProfile: 'gone' });
+      const fallback = explain();
+      assert.equal(fallback.profile, null);
+      assert.equal(
+        fallback.selectedBy,
+        null,
+        'a default that fell back selected nothing'
       );
     });
 
@@ -688,6 +783,45 @@ describe('private layers', () => {
       language: 'fr',
       attended: false
     });
+  });
+});
+
+describe('a committed revision read from a copy', () => {
+  // A skill checking an approval resolves the committed file, written out to a temporary copy.
+  test('--repo keeps the clone’s private layers and profile selection', () => {
+    const box = open('with-profiles.json');
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.local.json'),
+      JSON.stringify({ defaultProfile: 'unattended' })
+    );
+    const copy = join(box.xdg, '..', 'committed.json');
+    writeFileSync(
+      copy,
+      readFileSync(join(box.repo, '.tituskirch-skills.json'), 'utf8')
+    );
+
+    const bare = resolve(box, {}, box.resolver, [copy]);
+    assert.equal(bare.status, 0, bare.stderr);
+    assert.ok(!('attended' in parse(bare.stdout)), 'a copy alone has no clone');
+
+    const run = resolve(box, {}, box.resolver, ['--repo', box.repo, copy]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(parse(run.stdout).attended, false);
+
+    const explained = resolve(box, {}, box.resolver, [
+      '--explain',
+      '--repo',
+      box.repo,
+      copy
+    ]);
+    assert.equal(JSON.parse(explained.stdout).selectedBy, 'local');
+  });
+
+  test('--repo without a directory is a usage error', () => {
+    const box = open('minimal.json');
+    const run = resolve(box, {}, box.resolver, ['--repo']);
+    assert.equal(run.status, 2);
+    assert.equal(run.stdout, '');
   });
 });
 
@@ -785,6 +919,7 @@ describe('the config block describes the private layers the resolver reads', () 
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), {
       profile: null,
+      selectedBy: null,
       keys: [{ path: ['language'], layer: 'repo', profile: null }]
     });
   });

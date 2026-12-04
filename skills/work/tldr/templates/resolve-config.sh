@@ -8,7 +8,10 @@
 # they all resolve it the same way. Do not edit a copy: it is overwritten wholesale
 # whenever the skills are regenerated. Change it in the skills repo instead.
 #
-# Usage:  sh resolve-config.sh [--explain] [path/to/.tituskirch-skills.json]
+# Usage:  sh resolve-config.sh [--explain] [--repo DIR] [path/to/.tituskirch-skills.json]
+#
+# --repo DIR names the checkout whose repo-local file and git context apply when the
+# config path is a copy, such as a committed revision written to a temporary file.
 #
 # The layers:
 #   global  $XDG_CONFIG_HOME/tituskirch-skills/config.json, else
@@ -18,7 +21,9 @@
 #           linked worktree of a clone reads the same one; never tracked by git
 # The two private layers (global, local) may set only the keys the schema marks
 # "x-privateLayer" — PRIVATE_KEYS below — plus $schema, and a profile fragment
-# they define is held to the same list.
+# they define is held to the same list. A designated key is a leaf: nothing under it
+# is accepted. A private value is dropped where the committed config, under the
+# selected profile, holds a non-object above it, so a committed `work: false` stays off.
 #
 # Profiles are defined in any layer and merge by name in layer order. The name
 # comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
@@ -27,8 +32,9 @@
 # config. A name set explicitly but not defined is an error: a launcher still
 # naming a renamed profile must stop, not run on the base config.
 #
-# --explain prints, instead of the config, which profile was selected and, per
-# leaf key of the result, the layer and profile that set it — never a value.
+# --explain prints, instead of the config, which profile was selected, what selected
+# it (env, ci, local or global) and, per leaf key of the result, the layer and
+# profile that set it — never a value.
 #
 # Exit codes:
 #   0  resolved config on stdout, or no output because there is no config file
@@ -36,6 +42,7 @@
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile the config does not define
 #  12  a config file exists and is not exactly one JSON object — empty, only
 #      whitespace, two documents, an array or a string, or not JSON at all
+#   2  a usage error: --repo without a directory
 #  13  a private layer is refused: it sets a key it may not, or the repo-local
 #      file is tracked by git
 #
@@ -52,15 +59,31 @@ set -e
 PRIVATE_KEYS='[["attended"],["defaultProfile"],["work","concurrency"]]'
 LOCAL_NAME=.tituskirch-skills.local.json
 
-explain=
-if [ "${1:-}" = "--explain" ]; then
-  explain=1
-  shift
-fi
+explain= repo=
+while :; do
+  case ${1:-} in
+  --explain)
+    explain=1
+    shift
+    ;;
+  --repo)
+    if [ -z "${2:-}" ]; then
+      echo "resolve-config: --repo needs a directory" >&2
+      exit 2
+    fi
+    repo=$2
+    shift 2
+    ;;
+  *) break ;;
+  esac
+done
 
 if [ -n "${1:-}" ]; then
   config="$1"
-  dir=$(dirname "$config")
+  dir=${repo:-$(dirname "$config")}
+elif [ -n "$repo" ]; then
+  dir=$repo
+  config=$dir/.tituskirch-skills.json
 else
   dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=
   config=${dir:+$dir/.tituskirch-skills.json}
@@ -122,7 +145,7 @@ for pair in "global:$global" "local:$localfile"; do
   refused=$(jq -r --argjson keys "$PRIVATE_KEYS" '
     def leaves: if type == "object" and length > 0
       then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
-    def designated($p): any($keys[]; . as $d | ($p | length) >= ($d | length) and $p[0:($d | length)] == $d);
+    def designated($p): any($keys[]; . == $p);
     del(.["$schema"]) as $c
     | $c | leaves | select(length > 0) as $p
     | select(
@@ -159,13 +182,13 @@ true | 1 | yes) detected=ci ;;
 esac
 
 if [ -n "${TITUSKIRCH_SKILLS_PROFILE:-}" ]; then
-  profile=$TITUSKIRCH_SKILLS_PROFILE source=env
+  profile=$TITUSKIRCH_SKILLS_PROFILE source=env by=env
 elif [ -n "$detected" ]; then
-  profile=$detected source=ci
+  profile=$detected source=ci by=ci
 else
-  profile=$(layers '$l.defaultProfile // empty | strings' -r) source="repo-local defaultProfile"
+  profile=$(layers '$l.defaultProfile // empty | strings' -r) source="repo-local defaultProfile" by=local
   if [ -z "$profile" ]; then
-    profile=$(layers '$g.defaultProfile // empty | strings' -r) source="global defaultProfile"
+    profile=$(layers '$g.defaultProfile // empty | strings' -r) source="global defaultProfile" by=global
   fi
 fi
 
@@ -181,6 +204,7 @@ if [ -n "$profile" ] &&
   esac
   profile=
 fi
+[ -n "$profile" ] || by=
 
 layers '
   def body: (. // {}) | del(.profiles, .defaultProfile);
@@ -190,17 +214,24 @@ layers '
   def has_path($path): reduce $path[] as $k ({ok: true, v: .};
     if .ok and (.v | type) == "object" and (.v | has($k)) then {ok: true, v: .v[$k]} else {ok: false} end)
     | .ok;
-  [ {layer: "global", profile: null, v: ($g | body)},
+  # A private leaf under a committed non-object would replace that decision with an object.
+  def held($committed): . as $v | reduce ($v | leaves | select(length > 0)) as $k ({};
+    if any(range(1; $k | length) as $i | $k[0:$i];
+        . as $a | $committed | has_path($a) and (getpath($a) | type) != "object")
+    then . else setpath($k; $v | getpath($k)) end);
+  (($r | body) * ($r | fragment)) as $committed
+  | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
     {layer: "repo", profile: null, v: ($r | body)},
-    {layer: "local", profile: null, v: ($l | body)},
-    {layer: "global", profile: $p, v: ($g | fragment)},
+    {layer: "local", profile: null, v: ($l | body | held($committed))},
+    {layer: "global", profile: $p, v: ($g | fragment | held($committed))},
     {layer: "repo", profile: $p, v: ($r | fragment)},
-    {layer: "local", profile: $p, v: ($l | fragment)} ]
+    {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
   | map(.profile |= (if . == "" then null else . end)) as $sources
   | (reduce $sources[].v as $v ({}; . * $v)) as $out
   | if $explain == "" then $out
     else {
       profile: (if $p == "" then null else $p end),
+      selectedBy: (if $by == "" then null else $by end),
       keys: [$out | leaves | select(length > 0) as $k
         | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
-    } end' --arg p "$profile" --arg explain "$explain"
+    } end' --arg p "$profile" --arg by "${by:-}" --arg explain "$explain"

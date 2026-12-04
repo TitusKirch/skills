@@ -467,6 +467,32 @@ describe('posting is approved by the committed config only', () => {
     );
     assert.equal(approval(profiled, profiled), 'false');
   });
+
+  it('resolves the committed file under the profile the clone’s local file selects', () => {
+    const r = repo();
+    const profiled = {
+      ...off,
+      profiles: { laptop: { triageInbox: { comment: true } } }
+    };
+    writeFileSync(join(r.dir, '.gitignore'), '.tituskirch-skills.local.json\n');
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.json'),
+      JSON.stringify(profiled)
+    );
+    r.commit('chore: config');
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.local.json'),
+      JSON.stringify({ defaultProfile: 'laptop' })
+    );
+    const out = r.run(
+      [recipe('REFERENCE.md', 'post-approval')],
+      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})"`,
+      [SKILL],
+      { XDG_CONFIG_HOME: join(r.dir, '.xdg') }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), 'true');
+  });
 });
 
 describe('the ledger lets report-only runs get past the newest issues', () => {
