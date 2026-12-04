@@ -102,6 +102,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`prune-comments`](skills/repo/prune-comments/SKILL.md)   | Reports comments that only restate the code, and removes them after confirmation.                                               |
 | [`pull-request`](skills/repo/pull-request/SKILL.md)       | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                        |
 | [`release`](skills/repo/release/SKILL.md)                 | Drives the release-please flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only. |
+| [`sync-template`](skills/repo/sync-template/SKILL.md)     | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.  |
 | [`update-deps`](skills/repo/update-deps/SKILL.md)         | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                    |
 | [`write-gitignore`](skills/repo/write-gitignore/SKILL.md) | Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.                       |
 

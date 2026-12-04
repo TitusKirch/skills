@@ -1,0 +1,23 @@
+# sync-template — Design
+
+**Let git merge and the skill judge.** The decision record behind `sync-template`: the "why", kept for a human. [REFERENCE.md](REFERENCE.md) holds the "how", and nothing in the skill points here.
+
+## Context
+
+Repositories generated from the `TitusKirch/scaffold` GitHub template drift from it: every later template change had to be carried into each repo by hand, and not every change fits every repo. The issue that specified the skill settled its shape — one version-pinned integration that merges nothing itself, adoption on stated facts only, committed per-decision deviations, a standalone first release — and then settled the tool: `scaffold` has no Copier configuration and no updater, so the sync is plain git between two of its release tags. What it left to the implementation is recorded here.
+
+## Decision
+
+- **Category `repo/`, name `sync-template`.** It changes the repo it runs in, beside `update-deps` and `write-gitignore`; the verb-noun name matches theirs.
+- **Git is the integration, and its pin is the tag.** `git diff` between the recorded tag and the target names the change, `git merge-file` merges each item three-way against the repo's own file. The same split `write-gitignore` keeps with its CLI: the tool owns the mechanics, the skill the verdict.
+- **The template lives in a bare clone under the git common dir.** Fetching its tags into the consuming repo would add a foreign history, tags and objects to every repo synced. A clone of its own keeps the consuming repo's refs untouched and is disposable, like every other cache these skills keep there.
+- **The record is a section of `.tituskirch-skills.json`.** The issue asked for a committed, schema-checked record in the repo. That file is already the committed per-repo record these skills share, and `tituskirch-skills.schema.json` already checks it, so the record reuses both instead of adding a second file and a second schema. It is written by this skill alone and never placed in a profile, like `featuresOffered`.
+- **An item is a template path.** It is what git's change set names and what a human recognises in a plan. A finer grain — a hunk — would not survive the next template change, which rewrites the hunks around it.
+- **A held deviation is raised again when in doubt.** "Materially changes" is judged against the recorded reason. The two failure modes are unequal: raising a held item costs one line in a plan, holding a change the repo needed is the silent drift the skill exists to end.
+- **The tag advances last, and only whole.** An outstanding conflict leaves the baseline in place, so the next run computes the same change again and what was applied shows as already in. A partially advanced baseline would lose the outstanding change for good.
+
+## Consequences
+
+- A repo is adopted once, by a human who knows the tag it came from; a repo whose origin nobody knows cannot be synced, by design.
+- The sync needs network access to the template once per run, for the fetch.
+- Moving the skill into `maintain-repo`'s pass is a separate change, once its place in the order and its behaviour on conflicts are agreed.

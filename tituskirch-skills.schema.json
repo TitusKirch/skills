@@ -86,6 +86,49 @@
         }
       ]
     },
+    "syncTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag"],
+      "description": "sync-template's committed record of the scaffold template (TitusKirch/scaffold) in this repo — written by sync-template alone, after a confirmed sync, and by no other skill. It is a record of facts, not a setting: there is no switch, and absent only means no baseline is recorded yet, which a sync answers by asking the maintainer for the tag the repo was generated from, never by inferring one. Base config only, never in a profile: an overlay cannot have been synced.",
+      "properties": {
+        "tag": {
+          "type": "string",
+          "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+          "description": "The scaffold release tag this repo was last synced to — the baseline the next sync computes the template change from. Written on adoption from the tag the maintainer states, and advanced only when a sync has given every change in it an outcome."
+        },
+        "deviations": {
+          "type": "array",
+          "description": "One entry per template change a human decided not to take, so it is not raised again. A skip covers that one change: the item's next upstream change is judged afresh. A keep is a deliberate local deviation and holds until the template's item or the local policy behind it materially changes. Applied changes leave no entry.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "verdict", "reason", "revision"],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The affected template item: a path in the template, relative to its root, as the template's own tree names it."
+              },
+              "verdict": {
+                "enum": ["skip", "keep"],
+                "description": "skip — the change does not fit this repo; keep — the repo deliberately deviates from the template here."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the change was not taken, in the words the human confirmed."
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+                "description": "The scaffold release tag the item was compared against when the verdict was given."
+              }
+            }
+          }
+        }
+      }
+    },
     "mergeDeps": {
       "description": "merge-deps skill settings, or false to disable the merge-deps skill for the repo. Absent is not disabled — it means report-only, since mergeDeps.merge defaults to false. Named mergeDeps (not deps) to disambiguate against the separate update-deps skill: this section is only ever about merging the dependency-bot request queue. Scope is fixed to a single author: on GitHub the constant app/dependabot, deliberately not configurable; on GitLab the one identity mergeDeps.gitlab.bot names, since no constant exists there. Either way it is one author and never a selector — the key can only narrow.",
       "oneOf": [

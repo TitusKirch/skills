@@ -1460,3 +1460,83 @@ describe('triageInbox — posting is opt-in', () => {
     );
   });
 });
+
+// sync-template's committed record: the scaffold release tag the repo was last synced
+// to, and one entry per change a human decided not to take. It is a record of facts,
+// not a setting, so it has one home — the base config — and no switch.
+describe('syncTemplate — the baseline tag and the deviations held against it', () => {
+  const keep = {
+    item: '.github/workflows/ci.yml',
+    verdict: 'keep',
+    reason: 'this repo runs its gate on a self-hosted runner',
+    revision: 'v0.6.0'
+  };
+
+  test('a baseline tag alone, or with deviations, is a record', () => {
+    accepts({ syncTemplate: { tag: 'v0.6.0' } }, 'a baseline only');
+    accepts(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [
+            keep,
+            { ...keep, item: 'renovate.json', verdict: 'skip' }
+          ]
+        }
+      },
+      'a baseline with a keep and a skip'
+    );
+  });
+
+  test('the baseline is a release tag, and a record without one says nothing', () => {
+    rejects({ syncTemplate: {} }, 'no baseline tag');
+    rejects({ syncTemplate: { tag: 'main' } }, 'a branch is not a release tag');
+    rejects({ syncTemplate: { tag: '0.6.0' } }, 'the tags carry a leading v');
+    rejects({ syncTemplate: false }, 'a record, not a switch');
+  });
+
+  test('every deviation carries the item, the verdict, the reason and the revision', () => {
+    for (const field of ['item', 'verdict', 'reason', 'revision'] as const) {
+      const { [field]: _dropped, ...rest } = keep;
+      rejects(
+        { syncTemplate: { tag: 'v0.6.0', deviations: [rest] } },
+        `a deviation without ${field}`
+      );
+    }
+    rejects(
+      {
+        syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, reason: '' }] }
+      },
+      'an empty reason'
+    );
+    rejects(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [{ ...keep, verdict: 'apply' }]
+        }
+      },
+      'an applied change is not a deviation'
+    );
+    rejects(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [{ ...keep, revision: 'latest' }]
+        }
+      },
+      'the revision is a release tag'
+    );
+    rejects(
+      { syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, note: 'x' }] } },
+      'an unknown field'
+    );
+  });
+
+  test('a profile cannot overlay the record', () => {
+    rejects(
+      { profiles: { ci: { syncTemplate: { tag: 'v0.6.0' } } } },
+      'the record belongs to the base config only'
+    );
+  });
+});

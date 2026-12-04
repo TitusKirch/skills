@@ -159,6 +159,7 @@ const PLAN_CARRIERS = [
   'repo/prune-comments',
   'repo/pull-request',
   'repo/release',
+  'repo/sync-template',
   'repo/update-deps',
   'repo/write-gitignore',
   'work/decide',
@@ -197,6 +198,7 @@ const TLDR_CARRIERS = [
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
+  'repo/sync-template',
   'repo/update-deps',
   'repo/write-gitignore',
   'work/report-loop',
@@ -313,7 +315,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      26,
+      27,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -530,6 +532,10 @@ const authorityClass: Record<
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
   'repo/update-deps': { tier: 'reduced', reads: 'changelogs and advisories' },
+  'repo/sync-template': {
+    tier: 'reduced',
+    reads: "the scaffold template's files, comments and notes included"
+  },
   'repo/write-gitignore': {
     tier: 'reduced',
     reads: "a .gitignore's comments, generated third-party blocks included"
