@@ -254,6 +254,17 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=true');
   });
 
+  it('grants nothing where the committed config lacks the profile the working one selects', () => {
+    const r = repo(local);
+    assert.equal(r.granted(r.main), 'granted=true');
+    r.write(r.main, { ...local, profiles: { laptop: {} } });
+    writeFileSync(
+      join(r.main, '.tituskirch-skills.local.json'),
+      JSON.stringify({ defaultProfile: 'laptop' })
+    );
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
   it('an unpushed revocation on the main tree leaves the append pending', () => {
     const r = repo(local);
     r.write(r.main, { ...local, work: { refine: { append: false } } });

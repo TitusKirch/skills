@@ -136,21 +136,23 @@ if [ -n "$localfile" ] &&
 fi
 
 # Every key path a private file sets that the designation does not cover. A leaf is any
-# value that is not a non-empty object, so an empty object counts: merged over `false`
-# it would switch a disabled section back on.
+# value that is not a non-empty object or array, so an empty object counts: merged over
+# `false` it would switch a disabled section back on. An array is walked by index, so
+# whatever it holds under a designated key is a path of its own and refused.
 for pair in "global:$global" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
   refused=$(jq -r --argjson keys "$PRIVATE_KEYS" '
-    def leaves: if type == "object" and length > 0
+    def leaves: if (type == "object" or type == "array") and length > 0
       then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
     def designated($p): any($keys[]; . == $p);
     del(.["$schema"]) as $c
     | $c | leaves | select(length > 0) as $p
     | select(
         if $p[0] == "profiles" then
-          if ($p | length) == 2 then ($c | getpath($p)) != {}
+          if ($p[1] | type) != "string" then true
+          elif ($p | length) == 2 then ($c | getpath($p)) != {}
           else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]) | not) end
         else designated($p) | not end)
     | $p | map(tostring) | join(".")' "$file")

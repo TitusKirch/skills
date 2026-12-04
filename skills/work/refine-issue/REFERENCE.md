@@ -572,7 +572,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **The human's request explicitly authorizes appending to the named issue** — "refine #42 autonomously and append the result to it". A request to refine autonomously that does not mention the append is **not** such an approval.
 - **The committed `work.refine.append` key is `true`** — the repo's own standing approval for appending refinement blocks to the issues of its configured tracker. It is config, so it is reviewed like any other change to it, and a profile may grant it to the unattended runner alone.
 
-**"Committed" is checked, not assumed — and so are where it was committed, which tree's commit governs the write and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed in the tree that governs the destination**, under the same profile, and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
+**"Committed" is checked, not assumed — and so are where it was committed, which tree's commit governs the write and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed in the tree that governs the destination**, under the same profile — the one the resolver actually selects at each commit has to be the working config's, since a default profile a commit does not define falls back to its base — and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
 
 - **The pass's own claim neither grants nor revokes.** On `local` a `refining` claim is a store commit on the governing tree, unpushed, so read at `HEAD` it would void every pushed grant. Where `HEAD` is exactly that claim commit and it touches the issue file alone, the grant is read at the claim's **parent** — every check below then runs there unchanged. Any other commit on top, or a claim commit touching anything else, is read as it stands.
 - **The governing tree is the destination's, not the caller's.** On `local` the append lands in the **main working tree's** store (`trackers/local.md`), so the grant is read from that tree's `HEAD` — never from a linked worktree the run happens to stand in, whose checkout can predate a revocation committed on the tracker's branch. On Linear the destination lives in no tree, and the tree the run is in governs.
@@ -627,10 +627,14 @@ if working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ] &&
     case $up in refs/remotes/origin/*) [ -n "$revs" ] && revs="$revs $(git -C "$gov" rev-parse "$up")" ;; esac
   fi
   all=${revs:+true}
+  # A default profile a commit does not define falls back to its base, so each commit has to
+  # select the profile the working config selects, or its base grant answers for another one.
+  profile=$(sh "$skill/templates/resolve-config.sh" --explain | jq -c .profile) || all=
   tmp=$(mktemp)
   for rev in $revs; do
     git -C "$gov" show "$rev:.tituskirch-skills.json" > "$tmp" 2> /dev/null &&
       committed=$(sh "$skill/templates/resolve-config.sh" --repo "$gov" "$tmp") && [ -n "$committed" ] &&
+      [ "$(sh "$skill/templates/resolve-config.sh" --explain --repo "$gov" "$tmp" | jq -c .profile)" = "$profile" ] &&
       printf '%s' "$committed" | jq -e --argjson want "$want" "($dest) as \$d
         | .work.refine.append == true and \$d == \$want
         and (\$d.tracker == \"local\" or (\$d.tracker == \"linear\" and \$d.workspace != null))" \
@@ -642,7 +646,7 @@ fi
 # refine-grant:end
 ```
 
-A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a linked worktree whose checkout still carries a grant the governing tree has since revoked; a revocation fetched from `origin` that the governing tree has not pulled — on `local` at `origin/<pr.base>`, tracked or not; a `local` base that cannot be resolved or has no fetched `origin` tip; a committed value under another profile; a committed config selecting another destination for the active tracker; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git -C "$gov" show <commit>:.tituskirch-skills.json` at each of those commits, by the merge rule of [Reading the config](#reading-the-config).
+A key set only in the working tree, the index, an unpushed commit or a commit only another remote holds; a linked worktree whose checkout still carries a grant the governing tree has since revoked; a revocation fetched from `origin` that the governing tree has not pulled — on `local` at `origin/<pr.base>`, tracked or not; a `local` base that cannot be resolved or has no fetched `origin` tip; a committed value under another profile, or a commit that does not define the profile the working config selects; a committed config selecting another destination for the active tracker; or a tracker with no append each leave `granted=false`, and the run reports the pending write and which of these it found. Without `jq` the same facts are read by hand from `git -C "$gov" show <commit>:.tituskirch-skills.json` at each of those commits, by the merge rule of [Reading the config](#reading-the-config).
 
 `attended: false` is neither. With an approval the run appends the blocks with the tracker's **append** (the table in [Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)): the body as it stands, then the blocks — **bound to the revision step 3 read**: a body that moved since is never written to, and the run reports the pending write instead. It changes no line a human wrote, never rewrites an earlier pass's block, and **never accompanies a label change**. It previews nothing and waits for nobody, on every tracker — the `local` file included — since the approval is the confirmation. On a tracker that only replaces the body, the approval changes nothing: the run writes nothing and reports the pending write.
 

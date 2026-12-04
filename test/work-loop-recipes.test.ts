@@ -1495,3 +1495,86 @@ describe('the selection partition reads labels in the shape each forge returns',
     );
   });
 });
+
+describe('work-review routes a hint only where the committed config agrees under the same profile', () => {
+  const route = between('skills/work/work-review/REFERENCE.md', 'hint-route');
+  const skill = join(ROOT, 'skills/work/work-review');
+  const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
+
+  /** The route for `style`, with `committed` at HEAD and `working` on disk. */
+  function routed(
+    committed: object,
+    working: object,
+    local: object | null = null
+  ): string {
+    const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
+    const env = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      XDG_CONFIG_HOME: join(dir, '.xdg'),
+      TITUSKIRCH_SKILLS_PROFILE: '',
+      CI: ''
+    };
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+    };
+    try {
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      const cfg = join(dir, '.tituskirch-skills.json');
+      writeFileSync(join(dir, '.gitignore'), '.tituskirch-skills.local.json\n');
+      writeFileSync(cfg, JSON.stringify(committed));
+      git('add', '-A');
+      git('commit', '-qm', 'chore: config');
+      writeFileSync(cfg, JSON.stringify(working));
+      if (local)
+        writeFileSync(
+          join(dir, '.tituskirch-skills.local.json'),
+          JSON.stringify(local)
+        );
+      const done = spawnSync(
+        'sh',
+        [
+          '-c',
+          `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${route}`
+        ],
+        { cwd: dir, encoding: 'utf8', env: { ...env, skill, kind: 'style' } }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('routes under a committed value', () => {
+    assert.equal(routed(on, on), '"issue"');
+  });
+
+  it('lists a value only the working tree carries', () => {
+    assert.equal(routed({}, on), '"list"');
+  });
+
+  it('routes under the profile the clone’s local file selects', () => {
+    const profiled = { profiles: { laptop: on } };
+    assert.equal(
+      routed(profiled, profiled, { defaultProfile: 'laptop' }),
+      '"issue"'
+    );
+  });
+
+  it('lists where the committed config lacks the profile the working one selects', () => {
+    assert.equal(
+      routed(
+        on,
+        { ...on, profiles: { laptop: {} } },
+        { defaultProfile: 'laptop' }
+      ),
+      '"list"'
+    );
+  });
+});

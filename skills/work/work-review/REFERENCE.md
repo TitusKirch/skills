@@ -798,15 +798,20 @@ A follow-up issue carries the hint's own line as its body's opening, then the sa
 **Committed means committed, not what the working tree says.** The resolver reads the file on disk, so a local, uncommitted edit of `followUp` would otherwise authorize a write the repo never approved. Before a kind's route is used for a write, resolve the config as committed at `HEAD` under the **same** profile and compare that kind's value with the effective one:
 
 ```sh
+# hint-route:begin
 # $skill as in Reading the config; $resolved the resolved config; $kind is hardening or style.
 # Prints the route this run may write under for that kind: the effective value where the
 # committed config, resolved under the same profile, carries exactly the same one, else "list".
-# The profile comes from the same environment, and --repo keeps the clone's private layers,
-# so both resolutions select the same overlay.
+# The profile comes from the same environment, and --repo keeps the clone's private layers.
+# A default profile HEAD does not define falls back to its base, so a HEAD that selects
+# another profile than the working config pins nothing.
 committed=$(mktemp) || exit 1
 held='{}'
-if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null; then
-  held=$(sh "$skill/templates/resolve-config.sh" --repo "$(git rev-parse --show-toplevel)" "$committed") || held='{}'
+top=$(git rev-parse --show-toplevel)
+if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null &&
+  [ "$(sh "$skill/templates/resolve-config.sh" --explain --repo "$top" "$committed" | jq -c .profile)" = \
+    "$(sh "$skill/templates/resolve-config.sh" --explain | jq -c .profile)" ]; then
+  held=$(sh "$skill/templates/resolve-config.sh" --repo "$top" "$committed") || held='{}'
   [ -n "$held" ] || held='{}'
 fi
 rm -f "$committed"
@@ -820,9 +825,10 @@ else
   echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
   echo '"list"'
 fi
+# hint-route:end
 ```
 
-**A value only the working tree carries authorizes nothing**: that kind falls back to `list` for this run, and the report names the kind, both values and that the working-tree one was not used. So does a `HEAD` with no config, or one that does not resolve under the run's profile. `list` writes nothing, so falling back to it can never widen what the repo approved. Without `jq` the resolver exits `10` for both; read the committed file with `git show` yourself, apply the merge rule to it as to the working-tree file, and compare the two values the same way.
+**A value only the working tree carries authorizes nothing**: that kind falls back to `list` for this run, and the report names the kind, both values and that the working-tree one was not used. So does a `HEAD` with no config, or one that does not resolve under the run's profile or does not define it. `list` writes nothing, so falling back to it can never widen what the repo approved. Without `jq` the resolver exits `10` for both; read the committed file with `git show` yourself, apply the merge rule to it as to the working-tree file, and compare the two values the same way.
 
 #### The missing collection
 

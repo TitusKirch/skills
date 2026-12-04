@@ -40,7 +40,7 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 
 ### Posting approval
 
-**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile, and it has to name the **same target** the run is about to post to — tracker, host, Linear team and repo label, the local store's directory. `--repo` gives the committed copy the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
+**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile — the profile the resolver actually selects for each, compared, since a default profile the committed file does not define falls back to its base — and it has to name the **same target** the run is about to post to — tracker, host, Linear team and repo label, the local store's directory. `--repo` gives the committed copy the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
 
 ```sh
 # post-approval:begin
@@ -50,9 +50,15 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 post_approval() {
   tmp=$(mktemp) || { echo false; return 0; }
   verdict=
+  top=$(git rev-parse --show-toplevel)
+  # A default profile the committed file lacks falls back to its base, so a selection that
+  # differs would compare the base's approval against the profile's target.
   if git show HEAD:.tituskirch-skills.json > "$tmp" 2>/dev/null &&
-    committed=$(sh "$1/templates/resolve-config.sh" --repo "$(git rev-parse --show-toplevel)" "$tmp" 2>/dev/null) &&
-    [ -n "$committed" ]; then
+    committed=$(sh "$1/templates/resolve-config.sh" --repo "$top" "$tmp" 2>/dev/null) &&
+    [ -n "$committed" ] &&
+    selected=$(sh "$1/templates/resolve-config.sh" --explain --repo "$top" "$tmp" 2>/dev/null) &&
+    wanted=$(sh "$1/templates/resolve-config.sh" --explain 2>/dev/null) &&
+    [ "$(printf '%s' "$selected" | jq -c .profile)" = "$(printf '%s' "$wanted" | jq -c .profile)" ]; then
     verdict=$(printf '%s' "$committed" | jq -r --argjson w "$2" '
       def posts: (.triageInbox // {}) | type == "object" and .comment == true;
       def target: {

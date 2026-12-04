@@ -471,6 +471,23 @@ describe('private layers', () => {
       'local',
       { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
       'profiles.ci.work.concurrency.extra'
+    ],
+    [
+      'local',
+      { work: { concurrency: [{ extra: 1 }] } },
+      'work.concurrency.0.extra'
+    ],
+    ['global', { attended: [true] }, 'attended.0'],
+    [
+      'local',
+      { profiles: { ci: { work: { concurrency: [{ extra: 1 }] } } } },
+      'profiles.ci.work.concurrency.0.extra'
+    ],
+    ['local', { profiles: [{}] }, 'profiles.0'],
+    [
+      'global',
+      { profiles: [{ work: { concurrency: 2 } }] },
+      'profiles.0.work.concurrency'
     ]
   ];
   for (const [layer, config, path] of undesignated)
