@@ -183,7 +183,7 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-The `## 🛣️ Versioning` and `## 📄 License` blocks are fixed and live verbatim at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand.
+The `## 🛣️ Versioning` and `## 📄 License` blocks live at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand. The Versioning line has one variant per release setup, all spelled out in the template's comment: release-please named, release-me named, the changelog linked alone where no release tool is detected — and no block where there is neither a tool nor a `CHANGELOG.md`.
 
 ## Config
 
