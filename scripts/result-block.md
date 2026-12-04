@@ -56,8 +56,12 @@ empty array.
 
 **The outcome is what the run did with the issue — the hand-off, the verdict or why it stopped —
 never the lease it took.** A hand-off or a verdict is reported by its config key, and only once the
-unit confirmed it on the tracker — wrote the label and read it back. The key is the state the issue
-now stands in: `reviewRequested`, `changesRequested`, `ready`, `blocked`, `needsHuman` or `done`.
+unit confirmed it on the tracker — wrote it through the mechanism the tracker and config give that
+state, and read it back: the lifecycle label on GitHub, GitLab and Linear; the committed `state` of
+the issue file under `tracker: local`; and where the config turns a label off, the signal it names
+in its place — the bound pull or merge request for `reviewRequested`, the comment or Linear state for
+`blocked`. The key is the state the issue now stands in: `reviewRequested`, `changesRequested`,
+`ready`, `blocked`, `needsHuman` or `done`.
 A lease — `working`, `reviewing` — is never an outcome: a run that ends holding one did not end under
 its own rules. **Giving a lease back is not an outcome either.** A run that restores the label it
 claimed the issue from, because it stopped before any hand-off or verdict, reports why it stopped —
@@ -65,19 +69,23 @@ claimed the issue from, because it stopped before any hand-off or verdict, repor
 this run handed the issue on or judged it. Every other end has a value of its own, none of them a
 config key, so a recommendation or a refusal is never read as a transition that happened:
 
-| `outcome`         | Station               | Means                                                                                                                                                                                    |
-| :---------------- | :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                         |
-| `skipped`         | any                   | The run refused the issue: no hand-off, no verdict — a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back. |
-| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                        |
-| `error`           | any                   | No hand-off or verdict, because a write did not land or did not read back — a tracker write, or a review's hint-routing write before `done`. The tracker's state is unknown until read.  |
-| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the ready label for a named revision. Nothing applied it.                                                                                |
-| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                  |
-| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                          |
-| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                          |
+| `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                                                  |
+| :---------------- | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                                       |
+| `skipped`         | any                   | The run refused the issue: no hand-off, no verdict — a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                               |
+| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                                      |
+| `error`           | any                   | No hand-off or verdict, because the run failed before reaching one: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `done`). The tracker's state is unknown until read. |
+| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the ready label for a named revision. Nothing applied it.                                                                                                                                                                                                                                              |
+| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                                                                                                                                                                                |
+| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                                                                                                                                                                                        |
+| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                                                                                                                                                                                        |
 
 **A review verdict names the head it judged**: a `review` result whose outcome is a verdict carries
-that full SHA in `head`, the same one the verdict comment names.
+that full SHA in `head`, the same one the verdict comment names. `done` and `changesRequested` always
+judged a head. **An escalation raised before any head was judged** — the pull request could not be
+bound, such as two different pull requests attached to one Linear issue — is a `needsHuman` or
+`blocked` with `head: null`, and its report says why no head was judged. So a `review` `needsHuman`
+or `blocked` carries either the full SHA it judged or `null`, and `null` means no head was judged.
 
 ### Open questions
 
@@ -96,7 +104,8 @@ never in a result.
 - **A consumer that finds the block missing, unparseable, of an unknown `version` or short of a key,
   or breaking any rule its version states, treats the outcome as unknown and reads the tracker.** A
   rule broken is a key of the wrong type, a value outside the vocabulary or not open to its
-  station, or a cross-field rule unmet — a `review` verdict whose `head` is not a full SHA, a
+  station, or a cross-field rule unmet — a `review` `done` or `changesRequested` whose `head` is not
+  a full SHA, a `review` `needsHuman` or `blocked` whose `head` is neither a full SHA nor `null`, a
   `refine` result with a `round`. A key the consumer does not know breaks nothing: fields may be
   added within a version. The tracker stays the state; the result only reports what this run saw
   and did, and it goes stale the moment anyone else acts on the issue.
