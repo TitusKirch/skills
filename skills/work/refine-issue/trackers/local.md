@@ -21,9 +21,95 @@ Step 3 reads "the body **and** the comments". Here there is no comment stream: *
 
 ## The refinement states are `state` keys
 
-Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval` — the config keys, never the label strings, as for every state on this tracker. Each is a **transition**, written exactly as **Writing a transition** in `work-implement`'s `trackers/local.md` states it: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, written while the tree is on `pr.base`, committed as one commit touching only the issue file. Two departures, both from no state: a claim **from no state** expects the `state` line absent, empty or `null` and inserts `state: 'refining'` as the last frontmatter line; a way back **to no state** removes that line. The assignee is left as it is.
+Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval` — the config keys, never the label strings, as for every state on this tracker. Each is a **transition**, written exactly as **Writing a transition** in `work-implement`'s `trackers/local.md` states it: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, written while the tree is on `pr.base`, committed as one commit touching only the issue file. The assignee is left as it is. Each option works without the other, so the transitions are:
 
-**The record commits the brief with it.** It runs after the append, so the file it commits holds the appended block, and the brief and the state it waits in land in **one** commit — the only commit this skill makes on this tracker, and only where `awaitingApproval` is configured. With it off, the append stays uncommitted for the human as below. A claim's age is the commit time of the store commit that wrote `state: 'refining'`. **The claim rewrites the frontmatter**, so the revision every later comparison is made against — `$read` below — is taken **after** the claim's commit, never before it: taken before, the append would read its own claim as a body that moved.
+| Configured              | claim                 | record — a brief left for the human                   | way back                      |
+| :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |
+| both                    | no state → `refining` | `refining` → `awaitingApproval`, committing the brief | `refining` → the state before |
+| `refining` only         | no state → `refining` | `refining` → no state, the append left uncommitted    | `refining` → no state         |
+| `awaitingApproval` only | none                  | no state → `awaitingApproval`, committing the brief   | nothing to undo               |
+
+- **A write from no state** — the claim, or with `refining` off the record — expects the `state` line absent, empty or `null`. An empty or `null` line is **replaced in place**; only an absent one is inserted, as the last frontmatter line. A second `state` key is never written.
+- **A way back to no state** removes that line.
+- **The record commits the brief with it, where `awaitingApproval` is configured.** It runs after the append, so the file it commits holds the appended block, and the brief and the state it waits in land in **one** commit — the only commit of this skill that carries a brief. The revision the human receives is that commit.
+- **With `awaitingApproval` off the append stays uncommitted** — and so the record that only takes `refining` back commits the state change **alone**, through `local-unclaim` below, never `git commit -- "$f"`, which would commit the whole file, the append with it. The revision the human receives is the file as `local-unclaim` left it: its path and the content hash it prints as `$unclaimed`, never the append's read-back hash, which the frontmatter change made stale.
+
+A claim's age is the commit time of the store commit that wrote `state: 'refining'`. **The claim rewrites the frontmatter**, so the revision every later comparison is made against — `$read` below — is taken **after** the claim's commit, never before it: taken before, the append would read its own claim as a body that moved. **The claim's commit is handed to the grant check as `$claim`**: it sits unpushed on `HEAD` of the tree that governs the grant, and the check reads the grant at its parent instead (`refine-grant` in `REFERENCE.md`).
+
+```sh
+# local-unclaim:begin
+# Under the store lock, on pr.base, after the append and its read-back. $main is the tracker's
+# tree, $f the issue file, $after its raw hash right after the append's read-back
+# (`git hash-object --no-filters "$f"`), $msg the commit message.
+# The commit is HEAD's copy with the claim's state line dropped, built in a scratch index so
+# nothing else staged rides along; the working copy loses the same line and keeps the append.
+unclaimed=
+rel=$(git -C "$main" ls-files --full-name -- "$f")
+tmp=$(mktemp -d)
+drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
+  fm && /^---\r?$/ { fm = 0; print; next }
+  fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
+  { print }
+  END { exit n != 1 }'
+if [ -n "$rel" ] && [ "$(git -C "$main" hash-object --no-filters "$f")" = "$after" ] &&
+  git -C "$main" show "HEAD:$rel" | awk -v q="'" "$drop" > "$tmp/committed" &&
+  awk -v q="'" "$drop" "$f" > "$f.unclaim" &&
+  blob=$(git -C "$main" hash-object -w --no-filters "$tmp/committed") &&
+  mode=$(git -C "$main" ls-tree HEAD -- "$rel" | cut -d' ' -f1) &&
+  GIT_INDEX_FILE="$tmp/index" git -C "$main" read-tree HEAD &&
+  GIT_INDEX_FILE="$tmp/index" git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
+  GIT_INDEX_FILE="$tmp/index" git -C "$main" commit -q -m "$msg" &&
+  git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
+  mv "$f.unclaim" "$f"; then
+  unclaimed=$(git -C "$main" hash-object --no-filters "$f")
+else
+  rm -f "$f.unclaim"
+  echo "the claim was not taken back — the issue still carries refining; report it" >&2
+fi
+rm -rf "$tmp"
+# local-unclaim:end
+```
+
+**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim, the file on disk has to be that committed revision **unchanged** with only whole blocks after it, and each block has to be dated no earlier than the claim. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, or the claim is not the file's last commit: write nothing, release the lock and leave the claim for a human, naming what was found.
+
+```sh
+# local-stale-brief:begin
+# $main is the tracker's tree, $f the issue file that carries `state: 'refining'`.
+found=human
+rel=$(git -C "$main" ls-files --full-name -- "$f")
+claim=$(git -C "$main" log -1 --format=%H -- "$rel")
+day=$(git -C "$main" log -1 --format=%cs "$claim" 2> /dev/null)
+tmp=$(mktemp)
+# Whole blocks only: a dated header, a blank line, entries; a question with one recommended
+# option among at least two; blocks apart by one blank line; the last line ends the file.
+whole='function done() { return !q || (o >= 2 && r == 1) }
+  NR == 1 { if ($0 != "") bad = 1; s = 1; next }
+  s == 1 { if (match($0, /^(Decided|Open questions) \(.*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*\):$/) &&
+      match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) && substr($0, RSTART, 10) >= day) {
+      s = 2; q = ($0 ~ /^Open/); n = 0
+    } else bad = 1
+    next }
+  s == 2 { if ($0 != "") bad = 1; s = 3; next }
+  $0 == "" { if (!n || !done()) bad = 1; s = 1; next }
+  /^- / { if (n && !done()) bad = 1; n++; o = 0; r = 0; next }
+  /^  - / { if (!n) bad = 1; o++; if ($0 ~ /\(recommended\)/) r++; next }
+  { bad = 1 }
+  END { exit bad || s != 3 || !n || !done() }'
+if [ -n "$rel" ] && [ -n "$day" ] && git -C "$main" show "$claim:$rel" > "$tmp" &&
+  awk '/^---\r?$/ { if (++d == 2) exit } d == 1' "$tmp" |
+  grep -Eq "^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"; then
+  size=$(wc -c < "$tmp")
+  if [ "$(git -C "$main" hash-object --no-filters "$f")" = "$(git -C "$main" hash-object --no-filters "$tmp")" ]; then
+    found=none
+  elif [ "$(head -c "$size" "$f" | git -C "$main" hash-object --no-filters --stdin)" = "$(git -C "$main" hash-object --no-filters "$tmp")" ] &&
+    [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" = '\n' ] &&
+    tail -c +"$((size + 1))" "$f" | awk -v day="$day" "$whole"; then
+    found=stored
+  fi
+fi
+rm -f "$tmp"
+# local-stale-brief:end
+```
 
 `work.labels.needsTriage` names a **label**, and the only place a label lives in this file is the free-form `labels` array — a different field from `state`. So the pairing **Report output** prints as one command with two flags is here one edit touching **two lines**. Off by default here as everywhere: unset means no marker to read and none to report.
 
@@ -76,7 +162,7 @@ An append gives up what a temp file renamed into place would buy — all or noth
 
 **No write is pre-approved here either** — `allowed-tools` names reads, which is what leaves `gh issue edit` off the list, and this append is not on it for the same reason. It asks, which is the correct cost for the run's one irreversible step. Preview the file as it will stand and write after confirmation; on a plan-only trigger print this command and stop. **The autonomous mode is the exception here too**: under its standing approval it appends without a preview and waits for nobody, and without one it writes nothing and prints this command as the pending write (**The write and its approval** in `REFERENCE.md`).
 
-**The write is a working-tree edit, and — with `awaitingApproval` off — this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Where it names the revision a ready label would approve, that revision is the file as the append left it: its path and its content hash (`git hash-object --no-filters <path>`, the bytes on disk — the same representation the append compared), stated as **uncommitted** — there is no commit of the append to name, and the human's commit of it is what makes it one. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
+**The write is a working-tree edit, and — with `awaitingApproval` off — this skill does not commit it.** The guardrail is unchanged, and here it is load-bearing rather than incidental — so the report **names the path and says the block is uncommitted**. Where it names the revision a ready label would approve, that revision is the file as the run left it — after the append, or, where `refining` was taken back, as `local-unclaim` left it: its path and its content hash (`git hash-object --no-filters <path>`, the bytes on disk — the same representation the append compared), stated as **uncommitted** — there is no commit of the append to name, and the human's commit of it is what makes it one. Until the repo commits it, the refined brief is exactly as invisible to another clone as a `Decided` block written into a comment would be to the worker, which is the failure the body-not-a-comment rule already refuses. It is also why the append happens only while the tracker's tree is on `pr.base` — the assert in **Which tree is the tracker**, unchanged: an append made while the tree sits on an issue branch lands in that branch's copy and is gone on the hop back.
 
 ## Report output
 
@@ -94,4 +180,4 @@ Apply it: in .agents/issues/0042-add-a-local-tracker.md set `state: 'ready'` and
           "needs triage" from `labels`, then commit it with the appended block
 ```
 
-Reported, never applied — this skill writes no lifecycle state beyond its two refinement states, exactly as it applies no other label. The instruction **names the fields and their values rather than handing over an in-place rewrite**: the human is opening the file to commit it anyway, and a printed `sed -i` would be a runnable form of the one edit this skill is forbidden to make. The `labels` half is omitted where `needsTriage` is unset or the file does not carry it, and the whole line is omitted where the verdict is `still open`. The commit is named as part of the same act because on `local` the approval and the brief live in one file — one commit is where the two cannot drift apart.
+Reported, never applied — this skill writes no lifecycle state beyond its two refinement states, exactly as it applies no other label. The instruction **names the fields and their values rather than handing over an in-place rewrite**: the human is opening the file to commit it anyway, and a printed `sed -i` would be a runnable form of the one edit this skill is forbidden to make. The `labels` half is omitted where `needsTriage` is unset or the file does not carry it, and the whole line is omitted where the verdict is `still open`. Setting `state: 'ready'` replaces an `awaitingApproval` record in the same line, so approving takes the issue out of the approval inbox with no third edit; where that record already committed the brief, the human's commit carries the state and the labels alone. The commit is named as part of the same act because on `local` the approval and the brief live in one file — one commit is where the two cannot drift apart.
