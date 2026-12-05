@@ -1774,6 +1774,70 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 
+  test('a maintenance step takes a worker of its own', () => {
+    for (const step of [
+      'merge-deps',
+      'update-deps',
+      'tituskirch-skills-config',
+      'write-agent-instructions',
+      'write-contributing',
+      'compact-readme',
+      'write-docs'
+    ]) {
+      accepts({ agents: { [step]: { run: 'claude:sonnet@medium' } } }, step);
+    }
+  });
+
+  test('a maintenance step escalates from a first worker to a second', () => {
+    const escalate = ['claude:haiku@medium', 'claude:opus@high'];
+    accepts(
+      { agents: { 'update-deps': { escalate } } },
+      'update-deps escalates'
+    );
+    accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
+    accepts(
+      { agents: { 'write-docs': { escalate } } },
+      'another step may carry one; the pass reports it as having no effect'
+    );
+    rejects(
+      { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
+      'a single worker is no escalation'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: [...escalate, 'codex:gpt-6.2-astra@high'] }
+        }
+      },
+      'escalation is one level'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: ['claude:haiku@medium', 'claude:opus@x'] }
+        }
+      },
+      'each escalation worker is a worker string'
+    );
+    rejects(
+      { agents: { 'update-deps': { run: 'claude:opus', escalate } } },
+      'run and escalate together'
+    );
+    rejects({ agents: { 'update-deps': {} } }, 'a step entry with nothing');
+    rejects(
+      { agents: { 'work-implement': { escalate } } },
+      'the work loops take no escalation'
+    );
+    accepts(
+      {
+        profiles: {
+          unattended: { agents: { 'update-deps': { escalate } } }
+        }
+      },
+      'a profile overlays a step entry'
+    );
+  });
+
   test('a profile switches the launcher and overlays a worker', () => {
     accepts(
       {
