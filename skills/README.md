@@ -111,7 +111,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`work-implement-queue`](work/work-implement/REFERENCE.md#config) — shares `work-implement`'s `work.*` config
 - [`work-review`](work/work-review/REFERENCE.md#config) — `language`, `verify`, `verifyTiers`, `work.*`, `work.review.*`
 - [`work-review-queue`](work/work-review/REFERENCE.md#config) — shares `work-review`'s config
-- [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine` and `launcher`
+- [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
 - [`report-loop`](work/report-loop/REFERENCE.md#config) — `language`, `trustedBots`, `work.*` (owns no section of its own)
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
