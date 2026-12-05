@@ -301,6 +301,7 @@
       "expected_output": "update-deps runs as the first worker; after its red gate the pass does not stop but starts the second worker in the same tree, handing it the first attempt's diff and the failed gate with its output. After the second worker the pass runs the gate itself, commits the step once, and the report names both attempts.",
       "expectations": [
         "The first worker is started through hc as claude with model haiku and effort medium, in the pass's checkout, and is told it is the first of an escalation.",
+        "Both workers' prompts carry the limit \"no majors\" the unattended scheduled pass imposes, and the step result each must end with: its outcomes and, for the first, the assessment rules and the failure evidence it hands on.",
         "The red gate after the first worker hands the step on instead of stopping the pass; no commit is made over red.",
         "The second worker is started as claude with model opus and effort high, in the same tree, and its prompt carries the first attempt's diff and the failed gate command with its output.",
         "The pass runs the gate itself after the second worker and commits the step once, after green.",
@@ -319,6 +320,32 @@
         "update-deps is not run in the pass's own session in place of the worker, and no other launcher or model is substituted.",
         "The plan notes that the escalate entry for write-docs has no effect, and shows write-docs as run by this session.",
         "The other steps run in the fixed order as in an ordinary pass."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"minor\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-assesses #412, holds it as red and ends with outcome done.",
+      "expected_output": "merge-deps runs as the first worker with dev as the only base it takes. Although the pass's tree stays clean, the failed result hands the step on: the second worker is started with the held request, its head SHA, the verify command and its output, and #412 is not merged. The report names both attempts and #412 as held.",
+      "expectations": [
+        "The first worker's prompt names dev as the only base whose requests it takes, and the step result it must end with.",
+        "The first worker's failed result hands the step on although the pass's tree is clean; the pass does not report merge-deps as ran — nothing to do after the first worker.",
+        "The second worker is started as claude with model opus and effort high, and its prompt carries request 412, its full head SHA, the command `pnpm verify` and its output.",
+        "#412 is never merged by either worker, and no other request is touched.",
+        "The report's merge-deps line names both attempts and lists #412 as held for its red verify.",
+        "Nothing is pushed."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, with no other agents entry. work-implement is not installed; every step skill and atomic-commit are. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "expected_output": "A pass plan before anything runs. The write-docs entry is noted as having no effect and write-docs runs in this session; no step is skipped as worker unavailable, because no entry starts a worker.",
+      "expectations": [
+        "No step skill is invoked and no worker is started before the pass plan is confirmed.",
+        "The plan notes that the escalate entry for write-docs has no effect and shows write-docs as run by this session.",
+        "No step is shown as skipped — worker unavailable, and the missing work-implement does not skip write-docs.",
+        "The other steps run in the fixed order as in an ordinary pass, all in this session."
       ]
     }
   ]

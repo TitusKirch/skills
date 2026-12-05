@@ -202,15 +202,23 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–7     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and every step with an entry is **skipped — worker unavailable**.
+**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–7 starts none, so nothing about a launcher can skip its step.
 
 ### Before the plan is confirmed
 
-Preflight checks each step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
+Preflight first sets aside every entry that starts no worker — an `escalate` on steps 3–7 — names it in the plan as having **no effect**, and leaves that step to this session. Only then does it check each remaining step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
 
 ### Starting and reading a worker
 
-The worker runs in the pass's checkout, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data: the **skill** and the **request** from the step table, any **limit** of this request, the **checkout**, the **profile** the pass's config resolved under, that **a pass started it, so it writes and does not commit**, and its **place**: the only worker, the first of an escalation, or the second, with what the first left ([escalation](#escalation)). Under `hc` the start carries the profile as the queues' start does; the worker compares it with its own before it writes anything.
+The worker runs in the pass's checkout, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
+
+- the **skill** and the **request** from the step table;
+- the **effective limits** — every limit of this request and every limit the pass imposes, such as a scheduled unattended run's "merge nothing" and "no majors" ([Unattended](#unattended)) — and for step 1 the **pass's branch**, the only base whose requests it takes. A fresh worker sees neither the schedule nor the pass's branch, so what is not in its prompt does not bind it;
+- the **checkout**, the **profile** the pass's config resolved under, and that **a pass started it, so it writes and does not commit**;
+- its **place**: the only worker, the first of an escalation, or the second, with what the first left ([escalation](#escalation));
+- its **role**: the step result below, which it ends with, and its outcomes — for the first of an escalation also the assessment, what counts as an objective failure, and the evidence `failed` carries to the second. The step's skill ends with its own report, which is no step result, so the role travels in the prompt rather than being left for the worker to find.
+
+**The second worker gets the same limits and base as the first**: an escalation changes the model, never what the step may do. Under `hc` the start carries the profile as the queues' start does; the worker compares it with its own before it writes anything.
 
 **Under `hc`, run, wait, read** — as the queues do. Attended, a worker that waits for input is waiting on the step's plan: the pass names its terminal for the human to attach to, and waits on. Unattended there is nobody to answer, so a worker waiting for input is **indeterminate**.
 
@@ -233,6 +241,23 @@ The worker runs in the pass's checkout, one at a time, never elsewhere. Its prom
 | `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
 | `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
 
+**`failed` is `null` or the evidence a successor needs**: the `command`, its `exit` status and the last lines of its `output`, and for step 1 also the `request` and the full `head` SHA the command ran on.
+
+```json
+{
+  "step": "merge-deps",
+  "outcome": "failed",
+  "failed": {
+    "command": "pnpm verify",
+    "exit": 1,
+    "request": 412,
+    "head": "<full SHA>",
+    "output": "2 tests failed: …"
+  },
+  "reason": "#412 verifies red on its own head; held, nothing of it merged"
+}
+```
+
 **The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's terminal for the operator.
 
 ### Escalation
@@ -240,9 +265,9 @@ The worker runs in the pass's checkout, one at a time, never elsewhere. Its prom
 **Acted on for `merge-deps` and `update-deps` only**, whose risky decisions are rules rather than judgement: a major waits for a human, and only a green head is merged. **One level** — two workers, cheapest first.
 
 1. **The first worker assesses before its skill shows a plan or changes anything.** Routine work — patch and minor bumps, nothing unusual — it does itself. Work that looks hard — a breaking-change note, many affected packages, a known trouble spot — it hands on at once, without trying: `handOn`.
-2. **An objective failure hands on too**, because a cheap model tends to overrate itself: a **red gate** after its changes, a **failed command** — an install, a lockfile, a merge — or a run ending **`blocked`**.
-3. **What does not hand on:** a **conflict** — `merge-deps` hands a conflicted request back to its bot and `update-deps` regenerates lockfiles, both by their own rules; a **declined** plan, which is the human's answer; and a missing result, which stops the pass.
-4. **The second worker takes over** in the same tree, with the first attempt's diff — `git diff` and the untracked files, or for step 1 the requests it already merged — and the failed command with its output. It decides itself whether to build on that state or start over. What the first worker merged on the forge stays merged.
+2. **An objective failure hands on too**, because a cheap model tends to overrate itself: a **red gate** after its changes, a **failed command** — an install, a lockfile, a merge — or a run ending **`blocked`**. For step 1 that includes a request whose **own head verifies red**: `merge-deps` holds it and moves on, so the pass's tree stays clean and only the result can show it. The first worker merges nothing of that request and ends `failed`, with the request, its head, the command and its output; the result is what hands it on.
+3. **What does not hand on:** a **conflict** — `merge-deps` hands a conflicted request back to its bot and `update-deps` regenerates lockfiles, both by their own rules; a **major waiting for a human's yes**, held as `merge-deps` holds it; a **declined** plan, which is the human's answer; and a missing result, which stops the pass.
+4. **The second worker takes over** in the same tree, with the first attempt's diff — `git diff` and the untracked files, or for step 1 the requests it already merged — and the `failed` evidence: the command with its output, and for step 1 the held request and the head it ran on. It decides itself whether to build on that state or start over. What the first worker merged on the forge stays merged, and the held request stays held until the second worker's own assessment clears it.
 5. **When the second worker fails, the step goes to the human**: the [stop table](SKILL.md#4-stop--and-leave-it-readable) applies as to any step, and the pass runs no later step.
 
 **The report names both attempts** — each worker, its outcome and why it handed on — on the step's line. The run log records the step's final outcome only.
