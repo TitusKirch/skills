@@ -429,7 +429,7 @@
             {
               "type": "integer",
               "minimum": 1,
-              "description": "check: the most rounds in which the second worker checks the drafted block against what was agreed."
+              "description": "check: the most rounds in which the second worker checks the drafted block against every sorted point."
             }
           ],
           "minItems": 2,
