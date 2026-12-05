@@ -60,6 +60,9 @@
     "agents": {
       "$ref": "#/$defs/agents"
     },
+    "preview": {
+      "$ref": "#/$defs/preview"
+    },
     "commit": {
       "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",
       "oneOf": [
@@ -303,6 +306,24 @@
       "enum": ["builtin", "hc"],
       "default": "builtin",
       "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table work-implement's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config."
+    },
+    "preview": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["origin", "reachability"],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "pattern": "^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
+          "description": "The origin a client opens: scheme, host and any port, no path and no trailing slash."
+        },
+        "reachability": {
+          "type": "string",
+          "enum": ["local", "private", "public"],
+          "description": "How a client reaches the origin: local (the operator's machine), private (a private network) or public (anyone)."
+        }
+      },
+      "description": "Where a client reaches this repo's running app: the client-visible origin and how it is reached. A skill that configures the app's environment reads the route from here instead of assuming localhost; write-devcontainer is the first that does. origin is scheme, host and any port (http://localhost:3000, https://server.tailnet.ts.net), never a path. reachability is local (the operator's own machine), private (a private network such as a tailnet) or public (anyone, through a tunnel — for clients, webhooks or OAuth callbacks). Settings of a tunnel product stay with whatever provisions the route, never here. Skills only read the route: provisioning one, a public one above all, is a separately authorized action with a named owner for closing it. One origin serves one active preview, so concurrent workers each need a distinct origin configured explicitly, for example one profile each. Usually declared per execution context — a local profile and a remote one. null or absent → no route is declared and no skill assumes one."
     },
     "worker": {
       "type": "string",
@@ -1337,6 +1358,9 @@
         },
         "agents": {
           "$ref": "#/$defs/agents"
+        },
+        "preview": {
+          "$ref": "#/$defs/preview"
         },
         "commit": {
           "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",

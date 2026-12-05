@@ -1797,3 +1797,103 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 });
+
+// The route a client takes to the running app: a client-visible origin plus how it
+// is reached. Tunnel-product settings belong to whatever provisions the route, so
+// the shape holds those two facts and nothing else.
+describe('preview — where a client reaches the app', () => {
+  test('an origin and its reachability, at the root or cleared with null', () => {
+    accepts(
+      { preview: { origin: 'http://localhost:3000', reachability: 'local' } },
+      'a local origin with a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://server.tailnet.ts.net',
+          reachability: 'private'
+        }
+      },
+      'a private origin without a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://preview.example.com:8443',
+          reachability: 'public'
+        }
+      },
+      'a public origin with a port'
+    );
+    accepts({ preview: null }, 'no route declared');
+  });
+
+  test('the origin is scheme, host and port — never a path or a bare host', () => {
+    for (const origin of [
+      '',
+      'localhost:3000',
+      'server.tailnet.ts.net',
+      'https://preview.example.com/',
+      'https://preview.example.com/app',
+      'https://preview.example.com?x=1',
+      'ftp://preview.example.com',
+      'https://'
+    ]) {
+      rejects({ preview: { origin, reachability: 'public' } }, origin);
+    }
+  });
+
+  test('reachability is local, private or public — never a tunnel product', () => {
+    for (const reachability of ['tailscale', 'cloudflared', 'remote', '']) {
+      rejects(
+        { preview: { origin: 'https://x.example.com', reachability } },
+        reachability
+      );
+    }
+  });
+
+  test('both facts are required, and nothing else is accepted', () => {
+    rejects(
+      { preview: { origin: 'http://localhost:3000' } },
+      'no reachability'
+    );
+    rejects({ preview: { reachability: 'local' } }, 'no origin');
+    rejects(
+      {
+        preview: {
+          origin: 'https://x.example.com',
+          reachability: 'public',
+          via: 'cloudflared'
+        }
+      },
+      'a tunnel setting beside the route'
+    );
+  });
+
+  test('a local and a remote profile each declare their own route', () => {
+    accepts(
+      {
+        preview: { origin: 'http://localhost:3000', reachability: 'local' },
+        profiles: {
+          unattended: {
+            preview: {
+              origin: 'https://server.tailnet.ts.net',
+              reachability: 'private'
+            }
+          }
+        }
+      },
+      'a remote profile over a local base'
+    );
+    rejects(
+      {
+        profiles: {
+          unattended: {
+            preview: { origin: 'https://x.example.com', reachability: 'vpn' }
+          }
+        }
+      },
+      'the constraint still applies inside a profile'
+    );
+  });
+});
