@@ -8,19 +8,20 @@
     "branch": "branch:dev",
     "cap": 10,
     "labels": {
-      "ready": "ai: ready",
-      "reviewRequested": "ai: review requested",
-      "done": "ai: done"
+      "approved": "ai: approved",
+      "awaitingReview": "ai: awaiting review",
+      "accepted": "ai: accepted"
     }
   },
   "profiles": {
     "ci": {
-      "work": { "branch": "worktree", "labels": { "ready": "ci: queued" } },
+      "work": { "branch": "worktree", "labels": { "approved": "ci: queued" } },
       "release": false
     },
     "audit": {
       "commit": { "scopeVocab": ["only-this"] },
       "verify": null
-    }
+    },
+    "unattended": { "attended": false }
   }
 }

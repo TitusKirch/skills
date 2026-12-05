@@ -319,12 +319,18 @@ done
   }
 }
 
-const READY = 'ai: ready';
-const labelled = (at: string, login: string, event = 'labeled') => ({
+const READY = 'ai: approved';
+const CHANGES = 'ai: changes requested';
+const labelled = (
+  at: string,
+  login: string,
+  event = 'labeled',
+  name = READY
+) => ({
   event,
   created_at: at,
   actor: { login, id: login === 'maintainer' ? 1001 : 555 },
-  label: { name: READY }
+  label: { name }
 });
 const issue = (
   body: string,
@@ -470,6 +476,71 @@ describe('GitHub: which revision the label approved', () => {
     assert.equal(verdict.later.length, 104);
   });
 
+  describe('an explicit re-run of a blocked issue', () => {
+    const rerun = (pages: Record<string, unknown>) =>
+      against(
+        recipe,
+        'gh',
+        pages,
+        `n=7; label='${READY}'; rerun='${CHANGES}'`
+      )[0] as Record<string, any>;
+    // The prior run's lease took the label off, then the run stopped at `blocked`.
+    const leased = labelled('2026-11-20T10:00:00Z', 'maintainer', 'unlabeled');
+
+    it('reads the approval the lease took off; an ordinary pickup still finds none', () => {
+      const pages = {
+        'timeline-1': [labelled(approvedAt, 'maintainer'), leased],
+        'graphql-1': issue('the bug', [])
+      };
+      assert.equal(run(pages).approved, 'none');
+      const verdict = rerun(pages);
+      assert.equal(verdict.approved, 'current');
+      assert.equal(verdict.approval.login, 'maintainer');
+      assert.equal(verdict.approval.at, approvedAt);
+    });
+
+    it('the later of the two opening labels decides', () => {
+      const reworkAt = '2026-11-21T09:00:00Z';
+      const verdict = rerun({
+        'timeline-1': [
+          labelled(approvedAt, 'outsider'),
+          leased,
+          labelled(reworkAt, 'maintainer', 'labeled', CHANGES),
+          labelled('2026-11-21T10:00:00Z', 'maintainer', 'unlabeled', CHANGES)
+        ],
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(verdict.approval.login, 'maintainer');
+      assert.equal(verdict.approval.at, reworkAt);
+    });
+
+    it('the answer recorded after the block is a later revision, judged by its own editor', () => {
+      const answered = edit(
+        '2026-11-22T10:00:00Z',
+        'maintainer',
+        'the bug\n\nDecided: option B'
+      );
+      const verdict = rerun({
+        'timeline-1': [labelled(approvedAt, 'maintainer'), leased],
+        'graphql-1': issue('the bug\n\nDecided: option B', [answered, filed])
+      });
+      assert.equal(verdict.approved, 'revision');
+      assert.equal(verdict.text, 'the bug');
+      assert.deepEqual(
+        verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+        [['maintainer', 'the bug\n\nDecided: option B']]
+      );
+    });
+
+    it('no opening label ever set approves nothing', () => {
+      const verdict = rerun({
+        'timeline-1': [],
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(verdict.approved, 'none');
+    });
+  });
+
   it('a history that cannot show the approved text is unreadable, never the newer text', () => {
     const cases: [string, Record<string, unknown>][] = [
       // A page is missing: the count says more revisions exist than were read.
@@ -550,7 +621,11 @@ describe('GitLab: who set the label is read from the label events', () => {
       'labels-2': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
       'notes-1': [
         note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
-        note('2026-11-20T09:00:00.000Z', 'maintainer', 'added ~ai: ready label')
+        note(
+          '2026-11-20T09:00:00.000Z',
+          'maintainer',
+          'added ~ai: approved label'
+        )
       ]
     });
     assert.deepEqual(approval, {
@@ -572,6 +647,40 @@ describe('GitLab: who set the label is read from the label events', () => {
     });
     assert.deepEqual(approval, { approved: 'none' });
     assert.equal(changes, undefined);
+  });
+
+  it('an explicit re-run reads the last opening label set, though the lease took it off', () => {
+    const pages = {
+      'labels-1': [
+        event('2026-11-20T09:01:00.000Z', 'add', 'reporter'),
+        event('2026-11-20T10:00:00.000Z', 'remove', 'maintainer'),
+        event('2026-11-21T09:00:00.000Z', 'add', 'maintainer', CHANGES),
+        event('2026-11-21T10:00:00.000Z', 'remove', 'maintainer', CHANGES)
+      ],
+      'notes-1': [
+        note(
+          '2026-11-22T10:00:00.000Z',
+          'maintainer',
+          'changed the description'
+        )
+      ]
+    };
+    assert.deepEqual(run(pages)[0], { approved: 'none' });
+    const [approval, changes] = against(
+      recipe,
+      'glab',
+      pages,
+      `iid=7; label='${READY}'; rerun='${CHANGES}'`
+    );
+    assert.deepEqual(approval, {
+      approved: 'label',
+      login: 'maintainer',
+      id: 11,
+      at: '2026-11-21T09:00:00.000Z'
+    });
+    assert.deepEqual(changes, [
+      { login: 'maintainer', id: 11, at: '2026-11-22T10:00:00.000Z' }
+    ]);
   });
 
   it('a description changed after the approval is named with its author — the earlier text is not there to read', () => {
@@ -605,7 +714,7 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
     try {
       const out = spawnSync(
         'bash',
-        ['-c', `n=${n}; label='ai: ready'\n${recipe}`],
+        ['-c', `n=${n}; label='ai: approved'\n${recipe}`],
         {
           cwd: world.repo,
           env: world.env,
@@ -730,5 +839,1081 @@ describe('GitLab recipes use what the CLI has', () => {
     const failed = run('echo "401 Unauthorized" >&2; exit 1');
     assert.equal(failed.status, 1);
     assert.match(failed.stderr, /could not read !7/);
+  });
+});
+
+// --- a brief-changed stop on a shared branch ------------------------------------------------
+//
+// The stop moves this run's unpushed work off the shared branch onto its kept ref and puts the
+// local tracker's own commits back. The review found the printed recipe resetting when its
+// own preconditions failed: a mixed commit dropped from the replay, a merge replayed after
+// the reset, a store directory read as a regular expression, a kept ref never checked. The
+// recipe is cut out of the REFERENCE and run against real histories of each kind.
+
+describe('work-implement keeps a stopped run’s work off the shared branch', () => {
+  const keep = between('skills/work/work-implement/REFERENCE.md', 'keep-work');
+
+  /** A clone of `dev` whose remote-tracking ref sits at its first commit, the store at `store`. */
+  function shared(store = '.agents/issues', issue = '0088-export.md') {
+    const dir = mkdtempSync(join(tmpdir(), 'keep-work-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+      return done.stdout.trim();
+    };
+    git('init', '-q', '-b', 'dev');
+    git('config', 'user.name', 't');
+    git('config', 'user.email', 't@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    /** Commit these files (path → content) with this subject; hand back its SHA. */
+    const commit = (subject: string, files: Record<string, string>) => {
+      for (const [path, body] of Object.entries(files)) {
+        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        writeFileSync(join(dir, path), body);
+        git('add', '--', path);
+      }
+      git('commit', '-qm', subject, '--allow-empty');
+      return git('rev-parse', 'HEAD');
+    };
+    const base = commit('init', {
+      [`${store}/${issue}`]: 'state: approved\n',
+      'src/a.ts': 'a\n'
+    });
+    git('update-ref', 'refs/remotes/origin/dev', base);
+    const run = (dir_ = store) => {
+      const done = spawnSync('sh', ['-c', keep], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, name: 'dev', ref: '88', dir: dir_ }
+      });
+      return { status: done.status, said: `${done.stdout}${done.stderr}` };
+    };
+    const subjects = (rev: string) =>
+      git('log', '--format=%s', `${base}..${rev}`).split('\n').filter(Boolean);
+    return {
+      dir,
+      git,
+      commit,
+      base,
+      run,
+      subjects,
+      remove: () => rmSync(dir, { recursive: true, force: true })
+    };
+  }
+
+  it('work goes to the kept ref only, and the store commits come back in order', () => {
+    const r = shared();
+    try {
+      r.commit('S1 lease', {
+        '.agents/issues/0088-export.md': 'state: implementing\n'
+      });
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.commit('S2 decided', {
+        '.agents/issues/0088-export.md': 'state: implementing\nDecided\n'
+      });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+      assert.deepEqual(r.subjects('dev'), ['S2 decided', 'S1 lease']);
+      assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
+      assert.equal(
+        r.git('show', 'dev:.agents/issues/0088-export.md'),
+        'state: implementing\nDecided'
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  /** The recipe stopped, said why, and left `dev` and the kept ref as they were. */
+  function stopped(r: ReturnType<typeof shared>, head: string, why: RegExp) {
+    const done = r.run();
+    assert.equal(done.status, 1, done.said);
+    assert.match(done.said, why);
+    assert.equal(r.git('rev-parse', 'HEAD'), head);
+    assert.equal(r.git('symbolic-ref', '--short', 'HEAD'), 'dev');
+    assert.equal(r.git('status', '--porcelain'), '');
+  }
+
+  it('a commit touching the store and src/ stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.commit('S1 lease', {
+        '.agents/issues/0088-export.md': 'state: implementing\n'
+      });
+      r.commit('M1 mixed', {
+        '.agents/issues/0088-export.md': 'state: implementing\nnote\n',
+        'src/a.ts': 'b\n'
+      });
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: .* touches the store and other paths/m
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a merge commit in the range stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.git('checkout', '-qb', 'side');
+      r.commit('X side', { 'src/b.ts': 'x\n' });
+      r.git('checkout', '-q', 'dev');
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: a merge commit in the range/m
+      );
+      assert.equal(
+        spawnSync(
+          'git',
+          ['rev-parse', '-q', '--verify', 'refs/heads/ai/kept/88'],
+          {
+            cwd: r.dir
+          }
+        ).status,
+        1
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a directory that only looks like the store is work, not tracker state', () => {
+    const r = shared();
+    try {
+      r.commit('W1 lookalike', { 'xagents/issues/0088-export.md': 'work\n' });
+      r.commit('W2 dotted', { '.agents/issuesX/note.md': 'work\n' });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'HEAD'), r.base);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+    } finally {
+      r.remove();
+    }
+  });
+
+  /** A lease, a work commit and a human's decision, run through the recipe. */
+  function decisionStays(store: string, issue: string) {
+    const r = shared(store, issue);
+    const file = `${store}/${issue}`;
+    try {
+      r.commit('S1 lease', { [file]: 'state: implementing\n' });
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.commit('S2 decided', { [file]: 'state: implementing\nDecided\n' });
+      const head = r.git('rev-parse', 'HEAD');
+      const done = r.run();
+      assert.equal(done.status, 0, done.said);
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+      assert.deepEqual(r.subjects('dev'), ['S2 decided', 'S1 lease']);
+      assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
+      assert.equal(
+        r.git('show', `dev:${file}`),
+        'state: implementing\nDecided'
+      );
+    } finally {
+      r.remove();
+    }
+  }
+
+  it('a store directory git would quote on display is still the store', () => {
+    decisionStays('tâches', '0088-export.md');
+  });
+
+  it('an issue file git would quote on display is still tracker state', () => {
+    decisionStays('.agents/issues', '0088-café "export".md');
+  });
+
+  it('a kept ref that cannot be created stops it before the branch moves', () => {
+    const r = shared();
+    try {
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      r.git('branch', 'ai/kept', r.base); // ai/kept/88 can no longer be a ref
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: cannot create ai\/kept\/88/m
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a kept ref holding a commit HEAD lacks is not overwritten', () => {
+    const r = shared();
+    try {
+      r.git('checkout', '-qb', 'ai/kept/88');
+      const earlier = r.commit('W0 earlier', { 'src/c.ts': 'c\n' });
+      r.git('checkout', '-q', 'dev');
+      r.commit('W1 work', { 'src/a.ts': 'b\n' });
+      stopped(
+        r,
+        r.git('rev-parse', 'HEAD'),
+        /^stop: ai\/kept\/88 holds commits HEAD lacks/m
+      );
+      assert.equal(r.git('rev-parse', 'ai/kept/88'), earlier);
+    } finally {
+      r.remove();
+    }
+  });
+});
+
+describe('work-review finds an issue’s own range by its tracker’s reference', () => {
+  const range = between('skills/work/work-review/REFERENCE.md', 'issue-range');
+
+  it('the implement skill carries the same recipe', () => {
+    assert.equal(
+      between('skills/work/work-implement/REFERENCE.md', 'issue-range'),
+      range
+    );
+  });
+
+  /** A repository whose `origin/dev` is set by `push()`; commits made on `dev`. */
+  function branch() {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-range-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+      return done.stdout.trim();
+    };
+    git('init', '-q', '-b', 'dev');
+    git('config', 'user.name', 't');
+    git('config', 'user.email', 't@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    const commit = (message: string, files: Record<string, string>) => {
+      for (const [path, body] of Object.entries(files)) {
+        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        writeFileSync(join(dir, path), body);
+        git('add', '--', path);
+      }
+      git('commit', '-qm', message);
+      return git('rev-parse', 'HEAD');
+    };
+    commit('init', {
+      'src/a.ts': 'a\n',
+      '.agents/issues/0088-export.md': 'state: approved\n'
+    });
+    const push = () => git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    const run = (env: Record<string, string>) => {
+      const done = spawnSync('sh', ['-c', range], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, name: 'dev', dir: '', since: '', ...env }
+      });
+      return {
+        status: done.status,
+        said: done.stderr,
+        commits: done.stdout.split('\n').filter(Boolean)
+      };
+    };
+    return {
+      commit,
+      push,
+      run,
+      remove: () => rmSync(dir, { recursive: true, force: true })
+    };
+  }
+
+  it('GitHub: #88 delimited, never #880, and the newest of them is the head', () => {
+    const r = branch();
+    try {
+      const w1 = r.commit('feat: one\n\nRefs #88', { 'src/a.ts': 'b\n' });
+      r.commit('feat: other\n\nRefs #880', { 'src/b.ts': 'b\n' });
+      const w2 = r.commit('fix: two\n\nRefs #88', { 'src/a.ts': 'c\n' });
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [w1, w2]);
+      assert.deepEqual(
+        r.run({ tracker: 'github', n: '88', since: w1 }).commits,
+        [w2]
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('local: the work commit is the head, not the store hand-off a sibling pushed after it', () => {
+    const r = branch();
+    const file = '.agents/issues/0088-export.md';
+    try {
+      r.commit(`chore(issues): ${file} ready → working`, {
+        [file]: 'state: implementing\n'
+      });
+      const work = r.commit(`feat: export\n\nRefs ${file}`, {
+        'src/a.ts': 'b\n'
+      });
+      r.commit(
+        `chore(issues): 0088-export working → awaitingReview\n\nRefs ${file}`,
+        {
+          [file]: 'state: awaitingReview\n'
+        }
+      );
+      r.commit('feat: sibling\n\nRefs .agents/issues/0089-import.md', {
+        'src/b.ts': 'b\n'
+      });
+      r.push(); // the sibling's push carries #88's hand-off with it
+      const env = { tracker: 'local', n: file, dir: '.agents/issues' };
+      const done = r.run(env);
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+      // the confirmation names `work`: nothing of #88 was pushed since, however far dev moved
+      assert.deepEqual(r.run({ ...env, since: work }).commits, []);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('local: the path is matched as text, so 0088- in another issue’s path does not count', () => {
+    const r = branch();
+    try {
+      r.commit('feat: other\n\nRefs .agents/issues/10088-export.md', {
+        'src/b.ts': 'b\n'
+      });
+      const work = r.commit(
+        'feat: export\n\nRefs .agents/issues/0088-export.md',
+        {
+          'src/a.ts': 'b\n'
+        }
+      );
+      r.push();
+      const done = r.run({
+        tracker: 'local',
+        n: '.agents/issues/0088-export.md',
+        dir: '.agents/issues'
+      });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  for (const [tracker, own, other, dir] of [
+    ['github', '#88', '#89', ''],
+    ['gitlab', '#88', '#89', ''],
+    ['linear', 'ENG-88', 'ENG-89', ''],
+    [
+      'local',
+      '.agents/issues/0088-export.md',
+      '.agents/issues/0089-import.md',
+      '.agents/issues'
+    ]
+  ] as const) {
+    it(`${tracker}: a sibling that cites ${own} in prose is not ${own}’s, only its reference line binds`, () => {
+      const r = branch();
+      const n = own.replace(/^#/, '');
+      try {
+        const work = r.commit(`feat: export\n\nRefs ${own}`, {
+          'src/a.ts': 'b\n'
+        });
+        r.push();
+        r.commit(
+          `fix: importer, after ${own}\n\n` +
+            `Unlike ${own}, this changes only the importer.\n` +
+            `Refs ${own} is what the export carries; this is not it.\n\n` +
+            `Refs ${other}`,
+          { 'src/b.ts': 'b\n' }
+        );
+        r.push();
+        const env = { tracker, n, dir };
+        const done = r.run(env);
+        assert.equal(done.status, 0, done.said);
+        assert.deepEqual(done.commits, [work]);
+        // the confirmation names `work`: the sibling's mention is no push of this issue
+        const since = r.run({ ...env, since: work });
+        assert.equal(since.status, 0, since.said);
+        assert.deepEqual(since.commits, []);
+      } finally {
+        r.remove();
+      }
+    });
+  }
+
+  for (const [tracker, own, other, dir] of [
+    ['github', '#88', '#89', ''],
+    ['gitlab', '#88', '#89', ''],
+    ['linear', 'ENG-88', 'ENG-89', ''],
+    [
+      'local',
+      '.agents/issues/0088-export.md',
+      '.agents/issues/0089-import.md',
+      '.agents/issues'
+    ]
+  ] as const) {
+    it(`${tracker}: an example of ${own}’s reference line in a sibling’s body is not ${own}’s, only the footer binds`, () => {
+      const r = branch();
+      const n = own.replace(/^#/, '');
+      try {
+        const work = r.commit(`feat: export\n\nRefs ${own}`, {
+          'src/a.ts': 'b\n'
+        });
+        r.push();
+        r.commit(
+          `docs: show the reference line\n\n` +
+            `A commit binds to its issue with a footer like:\n\n` +
+            '```\n' +
+            `Refs ${own}\n` +
+            '```\n\n' +
+            `Refs ${own}\n\n` +
+            `Refs ${other}`,
+          { 'src/b.ts': 'b\n' }
+        );
+        r.push();
+        const env = { tracker, n, dir };
+        const done = r.run(env);
+        assert.equal(done.status, 0, done.said);
+        assert.deepEqual(done.commits, [work]);
+        const since = r.run({ ...env, since: work });
+        assert.equal(since.status, 0, since.said);
+        assert.deepEqual(since.commits, []);
+      } finally {
+        r.remove();
+      }
+    });
+  }
+
+  it('a body that ends in an example and carries no footer binds to no issue', () => {
+    const r = branch();
+    try {
+      const work = r.commit('feat: export\n\nRefs #88', { 'src/a.ts': 'b\n' });
+      r.commit(
+        'docs: show the reference line\n\nA footer looks like:\n\n```\nRefs #88\n```',
+        { 'src/b.ts': 'b\n' }
+      );
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('the footer binds beside other trailers, and a subject alone is no footer', () => {
+    const r = branch();
+    try {
+      r.commit('Refs #88', { 'src/b.ts': 'b\n' });
+      const work = r.commit(
+        'feat: export\n\nBody.\n\nRefs #88\nCo-authored-by: A <a@example.invalid>\nBREAKING CHANGE: the export moved',
+        { 'src/a.ts': 'b\n' }
+      );
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('linear: a hand-off pushed with the earlier bare-key footer keeps its head', () => {
+    const r = branch();
+    try {
+      const earlier = r.commit('feat: export\n\nENG-88', { 'src/a.ts': 'b\n' });
+      r.commit('feat: other\n\nENG-880', { 'src/b.ts': 'b\n' });
+      r.commit('docs: notes\n\nThe export is ENG-88.\n\nENG-89', {
+        'src/c.ts': 'c\n'
+      });
+      r.push();
+      const env = { tracker: 'linear', n: 'ENG-88', dir: '' };
+      const done = r.run(env);
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [earlier]);
+      const later = r.commit('fix: export\n\nRefs ENG-88', {
+        'src/a.ts': 'c\n'
+      });
+      r.push();
+      assert.deepEqual(r.run(env).commits, [earlier, later]);
+      assert.deepEqual(r.run({ ...env, since: earlier }).commits, [later]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('github: a bare number in the footer is no reference', () => {
+    const r = branch();
+    try {
+      r.commit('feat: export\n\n#88', { 'src/a.ts': 'b\n' });
+      r.push();
+      assert.deepEqual(r.run({ tracker: 'github', n: '88' }).commits, []);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('a tracker it has no reference format for is a stop, never an empty range', () => {
+    const r = branch();
+    try {
+      r.push();
+      const done = r.run({ tracker: 'jira', n: '88' });
+      assert.equal(done.status, 1);
+      assert.match(done.said, /^stop: /m);
+    } finally {
+      r.remove();
+    }
+  });
+});
+
+// --- where a hint goes when its destination already holds it -----------------------------------
+//
+// A review routes each hint it accepts with to a follow-up issue or a collection entry, and
+// looks before and after its write. Two reviews racing, or a human's own entry, can leave the
+// id at its destination more than once. Nothing settles that but a human, so a duplicate must
+// never hold the source issue out of done; and a collection counts checkbox entries, not the
+// description or comment that holds them. The two GitHub blocks run against a stored forge
+// whose second look can differ from its first.
+
+/** Run a hint follow-up block against a stored forge; `after*` is what the second look sees. */
+function routeHint(
+  name: 'hint-followup-issue' | 'hint-followup-collect',
+  forge: {
+    issues?: unknown[];
+    afterIssues?: unknown[];
+    description?: string;
+    comments?: unknown[];
+    afterComments?: unknown[];
+    created?: number;
+    commented?: number;
+  }
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'hint-forge-'));
+  try {
+    const put = (file: string, body: unknown) =>
+      writeFileSync(join(dir, file), JSON.stringify(body));
+    put('issues.json', forge.issues ?? []);
+    put('desc.json', { body: forge.description ?? '' });
+    put('comments.json', forge.comments ?? []);
+    if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
+    if (forge.afterComments) put('after-comments.json', forge.afterComments);
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+d=${dir}
+echo "$*" >> "$d/calls"
+case "$1 $2" in
+  "issue view") echo OPEN; exit 0 ;;
+  "issue create")
+    echo "https://github.com/o/r/issues/${forge.created ?? 300}"
+    [ -f "$d/after-issues.json" ] && cp "$d/after-issues.json" "$d/issues.json"; exit 0 ;;
+  "issue comment")
+    echo "https://github.com/o/r/issues/95#issuecomment-${forge.commented ?? 999}"
+    [ -f "$d/after-comments.json" ] && cp "$d/after-comments.json" "$d/comments.json"; exit 0 ;;
+  "issue close"|"issue edit") exit 0 ;;
+esac
+[ "$1" = api ] || { echo "unexpected call: $*" >&2; exit 1; }
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -X ] && exit 0; done
+case "$2" in
+  *"/issues?state=open"*) f=issues ;;
+  */comments*) f=comments ;;
+  *) f=desc ;;
+esac
+jq -r "$q" "$d/$f.json"
+`,
+      { mode: 0o755 }
+    );
+    const vars = [
+      `id='docs/terse-errors'`,
+      `n=42`,
+      `sha=3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21`,
+      `title='Terse errors'`,
+      `line='docs/terse-errors — style · low — terse'`,
+      `triage='needs triage'`,
+      `c=95`,
+      `hint='style · low — terse'`
+    ].join('\n');
+    const out = spawnSync(
+      'bash',
+      [
+        '-c',
+        `${vars}\n${between('skills/work/work-review/trackers/github.md', name)}`
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+      }
+    );
+    let calls = '';
+    try {
+      calls = readFileSync(join(dir, 'calls'), 'utf8');
+    } catch {}
+    return {
+      status: out.status,
+      said: out.stdout.trim(),
+      // Anything that would take an issue or a comment back.
+      tookBack: /issue close|issue edit|-X (DELETE|PATCH)/.test(calls)
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const carrying = (number: number) => ({
+  number,
+  body: `docs/terse-errors — style · low — terse\n\nFrom #42 at abc\n\nHint id: docs/terse-errors`
+});
+const entry = (ticked: boolean, note = 'terse') =>
+  `- [${ticked ? 'x' : ' '}] \`docs/terse-errors\` — style · low — ${note} · from #42 at abc`;
+const comment = (id: number, at: string, body: string) => ({
+  id,
+  created_at: at,
+  body
+});
+
+describe('a hint whose destination holds it more than once is routed, never held back', () => {
+  it('two open follow-up issues on the first look: both named, nothing created or closed, exit 0', () => {
+    const r = routeHint('hint-followup-issue', {
+      issues: [carrying(214), carrying(210)]
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'duplicate #210 #214');
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a concurrent follow-up seen on the second look: both kept and named, exit 0', () => {
+    const r = routeHint('hint-followup-issue', {
+      afterIssues: [carrying(300), carrying(250)],
+      created: 300
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'duplicate #250 #300');
+    assert.equal(r.tookBack, false);
+  });
+
+  it('an entry in the description and another in a comment: both named with their state, exit 0', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: `intro\r\n${entry(false)}\r\n`,
+      comments: [
+        comment(77, '2026-12-01T00:00:00Z', entry(true, 'sign-off pending'))
+      ]
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: description line 2 unchecked, comment 77 checked'
+    );
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a concurrent entry seen on the second look: both comments kept and named, exit 0', () => {
+    const r = routeHint('hint-followup-collect', {
+      afterComments: [
+        comment(999, '2026-12-04T00:00:01Z', entry(false)),
+        comment(500, '2026-12-04T00:00:00Z', entry(false))
+      ],
+      commented: 999
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: comment 500 unchecked, comment 999 unchecked'
+    );
+    assert.equal(r.tookBack, false);
+  });
+
+  it('a second look that does not show the run’s own write still settles nothing', () => {
+    const r = routeHint('hint-followup-collect', {
+      afterComments: [comment(500, '2026-12-04T00:00:00Z', entry(false))],
+      commented: 999
+    });
+    assert.notEqual(r.status, 0);
+  });
+});
+
+describe('a collection counts checkbox entries, not the texts that hold them', () => {
+  it('an unchecked and a checked entry in one description are two entries, each with its state', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: `${entry(false)}\n${entry(true)}`
+    });
+    assert.equal(r.status, 0);
+    assert.equal(
+      r.said,
+      'duplicate #95: description line 1 unchecked, description line 2 checked'
+    );
+  });
+
+  it('two entries in one comment are two entries, told apart by line', () => {
+    const r = routeHint('hint-followup-collect', {
+      comments: [
+        comment(77, '2026-12-01T00:00:00Z', `${entry(false)}\n${entry(true)}`)
+      ]
+    });
+    assert.equal(
+      r.said,
+      'duplicate #95: comment 77 line 1 unchecked, comment 77 line 2 checked'
+    );
+  });
+
+  it('one ticked entry is linked with its state and gets no second one', () => {
+    const r = routeHint('hint-followup-collect', {
+      description: entry(true)
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.said, 'linked #95 checked');
+  });
+});
+
+describe('the selection partition reads labels in the shape each forge returns', () => {
+  const partition = recipe(
+    'skills/work/work-implement/REFERENCE.md',
+    'selection-partition'
+  );
+
+  /** Run the printed partition over `rows` with only `awaitingApproval` configured. */
+  function split(rows: unknown[]) {
+    const done = spawnSync(
+      'bash',
+      [
+        '-c',
+        `triage= refining= awaiting='ai: awaiting approval'\n${partition}`
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, issues: JSON.stringify(rows) }
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    const out = JSON.parse(done.stdout) as {
+      withheld: { number: number }[];
+      queue: { number: number }[];
+    };
+    return {
+      withheld: out.withheld.map((row) => row.number),
+      queue: out.queue.map((row) => row.number)
+    };
+  }
+
+  it('GitHub: label objects, the contradictory row withheld', () => {
+    assert.deepEqual(
+      split([
+        {
+          number: 1,
+          labels: [{ name: 'ai: approved' }, { name: 'ai: awaiting approval' }]
+        },
+        { number: 2, labels: [{ name: 'ai: approved' }] }
+      ]),
+      { withheld: [1], queue: [2] }
+    );
+  });
+
+  it('GitLab: label strings, the contradictory row withheld and a ready-only sibling eligible', () => {
+    assert.deepEqual(
+      split([
+        {
+          iid: 1,
+          number: 1,
+          labels: ['ai: approved', 'ai: awaiting approval']
+        },
+        { iid: 2, number: 2, labels: ['ai: approved'] }
+      ]),
+      { withheld: [1], queue: [2] }
+    );
+  });
+});
+
+describe('work-review routes a hint only where the committed config agrees under the same profile', () => {
+  const route = between('skills/work/work-review/REFERENCE.md', 'hint-route');
+  const skill = join(ROOT, 'skills/work/work-review');
+  const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
+
+  /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
+  function routed(
+    committed: object,
+    working: object,
+    local: object | null = null
+  ): string {
+    const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
+    const env = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      XDG_CONFIG_HOME: join(dir, '.xdg'),
+      TITUSKIRCH_SKILLS_PROFILE: '',
+      CI: ''
+    };
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+    };
+    try {
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      const cfg = join(dir, '.tituskirch-skills.json');
+      writeFileSync(join(dir, '.gitignore'), '.tituskirch-skills.local.json\n');
+      writeFileSync(cfg, JSON.stringify(committed));
+      git('add', '-A');
+      git('commit', '-qm', 'chore: config');
+      writeFileSync(cfg, JSON.stringify(working));
+      if (local)
+        writeFileSync(
+          join(dir, '.tituskirch-skills.local.json'),
+          JSON.stringify(local)
+        );
+      const done = spawnSync(
+        'sh',
+        [
+          '-c',
+          `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${route}`
+        ],
+        { cwd: dir, encoding: 'utf8', env: { ...env, skill, kind: 'style' } }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('routes under a committed value', () => {
+    assert.equal(routed(on, on), '"issue"');
+  });
+
+  it('lists a value only the working tree carries', () => {
+    assert.equal(routed({}, on), '"list"');
+  });
+
+  it('routes under the profile the clone’s local file selects', () => {
+    const profiled = { profiles: { laptop: on } };
+    assert.equal(
+      routed(profiled, profiled, { defaultProfile: 'laptop' }),
+      '"issue"'
+    );
+  });
+
+  it('lists where the committed config lacks the profile the working one selects', () => {
+    assert.equal(
+      routed(
+        on,
+        { ...on, profiles: { laptop: {} } },
+        { defaultProfile: 'laptop' }
+      ),
+      '"list"'
+    );
+  });
+});
+
+describe('work-implement reads its conflict and diagnosis skills by presence', () => {
+  const read = recipe('skills/work/work-implement/REFERENCE.md', 'work-skill');
+
+  /** Run the printed read for `key` over a resolved config. */
+  function skill(config: unknown, key: string, fallback: string) {
+    return spawnSync('bash', ['-c', read], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        resolved: typeof config === 'string' ? config : JSON.stringify(config),
+        key,
+        default: fallback
+      }
+    });
+  }
+
+  const cases: [string, string][] = [
+    ['resolveConflictsWith', 'resolving-merge-conflicts'],
+    ['diagnoseWith', 'diagnosing-bugs']
+  ];
+
+  for (const [key, fallback] of cases) {
+    it(`${key}: absent drives today's skill`, () => {
+      for (const config of [{}, { work: { cap: 3 } }]) {
+        const done = skill(config, key, fallback);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout.trim(), fallback);
+      }
+    });
+
+    it(`${key}: a name drives that skill`, () => {
+      const done = skill({ work: { [key]: 'other-skill' } }, key, fallback);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), 'other-skill');
+    });
+
+    it(`${key}: null and false drive none`, () => {
+      for (const value of [null, false]) {
+        const done = skill({ work: { [key]: value } }, key, fallback);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout, '', `${String(value)} printed a skill`);
+      }
+    });
+  }
+
+  it('a config it cannot read is a failed read, never the default', () => {
+    const done = skill('{not json', 'diagnoseWith', 'diagnosing-bugs');
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
+  });
+});
+
+describe('the implement queue starts the worker the approved brief asks for', () => {
+  const pick = recipe(
+    'skills/work/work-implement/REFERENCE.md',
+    'implement-worker'
+  );
+
+  /** Run the printed pick over a resolved config and an approved revision. */
+  function worker(config: unknown, text: string) {
+    return spawnSync('bash', ['-c', pick], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        resolved: typeof config === 'string' ? config : JSON.stringify(config),
+        text
+      }
+    });
+  }
+
+  /** The verdict the pick printed, its exit status checked. */
+  function verdict(config: unknown, text: string): Record<string, string> {
+    const done = worker(config, text);
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  }
+
+  const hard = 'claude:claude-fable-5-2@high';
+  const run = 'claude:opus@high';
+  const both = { agents: { 'work-implement': { run, hard } } };
+  const runOnly = { agents: { 'work-implement': { run } } };
+  const block = (entries: string[], header = 'autonomous refine-issue pass') =>
+    [`Decided (${header}, 2026-12-03, agent-decided):`, '', ...entries].join(
+      '\n'
+    );
+  const asked =
+    '- **agent-decided: Implement: hard.** The change spans the lock and the reconcile.';
+  const brief = (...blocks: string[]) =>
+    ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
+
+  it('no entry starts the worker as today, whatever the brief says', () => {
+    for (const config of [{}, { agents: { 'work-review': { run } } }]) {
+      assert.deepEqual(verdict(config, brief(block([asked]))), {
+        start: 'today'
+      });
+    }
+  });
+
+  it('a brief without the entry gets the run worker', () => {
+    const text = brief(
+      block(['- **agent-decided: Writes go through the store.** A rule.'])
+    );
+    assert.deepEqual(verdict(both, text), { start: 'run', worker: run });
+    assert.deepEqual(verdict(runOnly, text), { start: 'run', worker: run });
+  });
+
+  it('the entry in an agent-decided block gets the hard worker', () => {
+    assert.deepEqual(verdict(both, brief(block([asked]))), {
+      start: 'hard',
+      worker: hard
+    });
+    assert.deepEqual(
+      verdict(both, brief(block([asked], 'consensus refine-issue pass'))),
+      { start: 'hard', worker: hard }
+    );
+  });
+
+  it('the entry with no hard worker configured holds the issue', () => {
+    const got = verdict(runOnly, brief(block([asked])));
+    assert.ok(got.hold, JSON.stringify(got));
+    assert.equal(got.start, undefined);
+  });
+
+  it('more than one entry holds the issue, a hard worker configured or not', () => {
+    for (const text of [
+      brief(block([asked, asked])),
+      brief(block([asked]), block([asked], 'consensus refine-issue pass'))
+    ]) {
+      const got = verdict(both, text);
+      assert.ok(got.hold, JSON.stringify(got));
+      assert.equal(got.start, undefined);
+    }
+  });
+
+  it('the anchored entry counts anywhere in the body', () => {
+    const human = [
+      'Decided (maintainer, 2026-12-04):',
+      '',
+      '- **agent-decided: Implement: hard.** Pasted by hand.'
+    ].join('\n');
+    const after = [
+      block(['- **agent-decided: Writes go through the store.** A rule.']),
+      '',
+      'Open questions (autonomous refine-issue pass, 2026-12-03):',
+      '',
+      asked
+    ].join('\n');
+    for (const text of [brief(human), brief(after), brief(asked)]) {
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'hard', worker: hard },
+        text
+      );
+    }
+  });
+
+  it('a line that does not start with the entry is not one', () => {
+    for (const text of [
+      brief(block([`  ${asked}`])),
+      brief(block([`> ${asked}`])),
+      brief(`See ${asked}`)
+    ]) {
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'run', worker: run },
+        text
+      );
+    }
+  });
+
+  it('an entry inside a code fence counts, whatever the fence', () => {
+    for (const fenced of [
+      ['```markdown', block([asked]), '```'],
+      ['~~~markdown', block([asked]), '~~~'],
+      ['````markdown', '```', block([asked]), '```', '````'],
+      ['   ```', block([asked]), '   ```'],
+      ['````markdown', '```', block([asked])]
+    ]) {
+      const text = brief(fenced.join('\n'));
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'hard', worker: hard },
+        text
+      );
+      assert.ok(verdict(runOnly, text).hold, text);
+    }
+  });
+
+  it('a fenced example in a list item never hides the entry after it', () => {
+    const example = ['- ```sh', '  echo example', '  ```'].join('\n');
+    const text = brief(example, block([asked]));
+    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
+    const held = verdict(runOnly, text);
+    assert.ok(held.hold, JSON.stringify(held));
+    assert.equal(held.start, undefined);
+  });
+
+  it('a fenced example beside the approved entry is a second entry', () => {
+    const example = ['```markdown', block([asked]), '```'].join('\n');
+    const got = verdict(both, brief(example, block([asked])));
+    assert.ok(got.hold, JSON.stringify(got));
+    assert.equal(got.start, undefined);
+  });
+
+  it('a body with CRLF line ends reads the same', () => {
+    const text = brief(block([asked])).replaceAll('\n', '\r\n');
+    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
+  });
+
+  it('a config it cannot read is a failed read, never a worker', () => {
+    const done = worker('{not json', brief(block([asked])));
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
   });
 });

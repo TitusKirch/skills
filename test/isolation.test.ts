@@ -102,6 +102,8 @@ const withVerifyIsolated = skillsWithTag('<skills-verify-isolated>');
 const withPlanBlock = skillsWithTag('<skills-plan>');
 const withTldrBlock = skillsWithTag('<skills-tldr>');
 const withForgeBlock = skillsWithTag('<skills-forge>');
+const withDecisionBlock = skillsWithTag('<skills-decision>');
+const withResultBlock = skillsWithTag('<skills-result>');
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -118,8 +120,19 @@ const withForgeBlock = skillsWithTag('<skills-forge>');
  * detection, and a listed one that lost its block keeps the prose that promises it.
  */
 const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
-  base: ['repo/maintain-repo', 'repo/prune-comments', 'repo/update-deps'],
-  isolated: ['repo/merge-deps', 'work/work-implement', 'work/work-review']
+  base: [
+    'repo/address-review',
+    'repo/maintain-repo',
+    'repo/prune-comments',
+    'repo/update-deps',
+    'repo/write-devcontainer'
+  ],
+  isolated: [
+    'repo/merge-deps',
+    'repo/review-external-pr',
+    'work/work-implement',
+    'work/work-review'
+  ]
 };
 
 /**
@@ -150,6 +163,7 @@ const PLAN_CARRIERS = [
   'docs/write-readme',
   'meta/tituskirch-skills-config',
   'meta/validate-skills',
+  'repo/address-review',
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
@@ -157,12 +171,18 @@ const PLAN_CARRIERS = [
   'repo/prune-comments',
   'repo/pull-request',
   'repo/release',
+  'repo/review-external-pr',
+  'repo/sync-template',
   'repo/update-deps',
+  'repo/write-devcontainer',
   'repo/write-gitignore',
   'work/decide',
   'work/issue',
   'work/refine-issue',
+  'work/refine-issue-queue',
+  'work/report-loop',
   'work/tldr',
+  'work/triage-inbox',
   'work/work-implement-queue',
   'work/work-review-queue'
 ];
@@ -188,13 +208,20 @@ const PLAN_CARRIERS = [
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
   'meta/validate-skills',
+  'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
+  'repo/review-external-pr',
+  'repo/sync-template',
   'repo/update-deps',
+  'repo/write-devcontainer',
   'repo/write-gitignore',
+  'work/refine-issue-queue',
+  'work/report-loop',
+  'work/triage-inbox',
   'work/work-implement-queue',
   'work/work-review-queue'
 ];
@@ -219,10 +246,52 @@ const TLDR_CARRIERS = [
  * the block. The two queue skills are absent for the standing reason — they name their
  * worker's REFERENCE instead of mirroring, which the suite at the bottom of this file pins.
  */
+/**
+ * Which skills emit or apply decision records — an open decision as structured data.
+ *
+ * A data contract, not a rule of conduct: the reader on the other end is a tool parsing
+ * fields, so a skill that writes records from its own memory of the shape produces a second
+ * format that only looks like the first. `decide` exports records and applies the answers
+ * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
+ * `tituskirch-skills-config` emits them for the features an unattended run may not decide;
+ * `work-implement` and `work-review` emit them as the open questions of their unit result.
+ *
+ * Declared, because both failure directions are silent: a skill that starts emitting records
+ * without the block invents the fields, and a listed one that lost its block keeps prose
+ * promising a format it no longer defines.
+ */
+const DECISION_CARRIERS = [
+  'meta/tituskirch-skills-config',
+  'work/decide',
+  'work/refine-issue',
+  'work/work-implement',
+  'work/work-review'
+];
+
+/**
+ * Which work-loop units end their report with a unit result — the outcome as one JSON
+ * object a queue, launcher or coordinating agent reads instead of the prose.
+ *
+ * One shape for every unit is the point: a consumer of three units parses one format. The
+ * queue skills are absent — they report a drain, not one issue, and delegate each issue to
+ * the unit that emits its result.
+ *
+ * Declared, because both failure directions are silent: a unit that starts reporting a
+ * result without the block invents its keys, and a listed one that lost its block keeps
+ * prose promising a result nothing defines.
+ */
+const RESULT_CARRIERS = [
+  'work/refine-issue',
+  'work/work-implement',
+  'work/work-review'
+];
+
 const FORGE_CARRIERS = [
+  'repo/address-review',
   'repo/merge-deps',
   'repo/prune-branches',
   'repo/pull-request',
+  'repo/review-external-pr',
   'work/issue',
   'work/work-implement',
   'work/work-review'
@@ -267,7 +336,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      23,
+      30,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -373,11 +442,14 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the lock script ships to exactly the four work-loop skills, byte for byte', () => {
+  test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
-    // and the skills that take a lock are a closed set: the two units and their two queues.
+    // and the skills that take a lock are a closed set: the two units, their two queues,
+    // refine-issue, which locks the issue it refines, and the queue that drains refinement.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
+      'work/refine-issue',
+      'work/refine-issue-queue',
       'work/work-implement',
       'work/work-implement-queue',
       'work/work-review',
@@ -451,13 +523,38 @@ const authorityClass: Record<
   { tier: 'full' | 'reduced'; reads: string } | { tier: 'none'; reason: string }
 > = {
   // FULL — acts on text from an identifiable author.
+  'repo/address-review': {
+    tier: 'full',
+    reads:
+      "a pull request's review threads and review bodies, by humans and by bots"
+  },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/review-external-pr': {
+    tier: 'full',
+    reads:
+      "a contributor's pull request — its diff, description and comments, and an approval comment's author"
+  },
+  'work/decide': {
+    tier: 'full',
+    reads:
+      'a returned answer on the tracker — its respondent is what licenses the write'
+  },
   'work/handoff': { tier: 'full', reads: 'a handoff document author' },
   'work/issue': { tier: 'full', reads: 'issue and comment authors' },
   'work/refine-issue': {
     tier: 'full',
     reads:
       'an issue body and its comments, including a rescope someone else wrote'
+  },
+  'work/report-loop': {
+    tier: 'full',
+    reads:
+      "verdict comments and run records on the loop's issues and pull requests, counted only from authorized authors"
+  },
+  'work/triage-inbox': {
+    tier: 'full',
+    reads:
+      "every new issue's body, edits and comments, by authors with and without authority"
   },
   'work/work-implement': {
     tier: 'full',
@@ -469,6 +566,15 @@ const authorityClass: Record<
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
   'repo/update-deps': { tier: 'reduced', reads: 'changelogs and advisories' },
+  'repo/sync-template': {
+    tier: 'reduced',
+    reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/write-devcontainer': {
+    tier: 'reduced',
+    reads:
+      "an existing devcontainer's comments and hand-written Dockerfile steps"
+  },
   'repo/write-gitignore': {
     tier: 'reduced',
     reads: "a .gitignore's comments, generated third-party blocks included"
@@ -480,6 +586,11 @@ const authorityClass: Record<
   'work/work-review-queue': {
     tier: 'reduced',
     reads: 'issue references and PR state'
+  },
+  'work/refine-issue-queue': {
+    tier: 'reduced',
+    reads:
+      "issue titles, labels and relations — whose text may be refined is refine-issue's author-authority rule, named"
   },
   // NONE — reads only its own repo or session; no third-party text to judge.
   'docs/compact-readme': {
@@ -538,11 +649,6 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
-  },
-  'work/decide': {
-    tier: 'none',
-    reason:
-      "the session's own named decisions and the artifact they belong to — it is steered by the human's answers, not by text it reads"
   },
   'work/tldr': {
     tier: 'none',
@@ -773,6 +879,8 @@ const BRANCH_DIRS: Record<string, string> = {
   'repo/update-deps': 'ecosystems',
   'work/issue': 'trackers',
   'work/refine-issue': 'trackers',
+  'work/report-loop': 'trackers',
+  'work/triage-inbox': 'trackers',
   'work/work-implement': 'trackers',
   'work/work-review': 'trackers'
 };
@@ -832,9 +940,9 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
 });
 
 /**
- * The two skills that cannot run alone, and the sibling each requires.
+ * The three queue skills that cannot run alone, and the sibling each requires.
  *
- * Installable alone still holds for both — nothing they ship points out of their folder, which
+ * Installable alone still holds for each — nothing they ship points out of their folder, which
  * the suite above checks. What they do not do is *run* alone: each names its worker and verifies
  * it is installed before any state change, so there is no execution path on which it needs the
  * worker's rules with the worker absent. That is what lets them name the worker's REFERENCE for
@@ -845,13 +953,39 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
  * duplication again on every unattended pass, and dropped naming leaves a rule the skill still
  * relies on with nowhere to read it.
  */
-const DELEGATES_TO_WORKER: Record<string, string> = {
-  'work/work-implement-queue': 'work-implement',
-  'work/work-review-queue': 'work-review'
-};
+const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
+  {
+    'work/work-implement-queue': {
+      worker: 'work-implement',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'The forge and its host'
+      ]
+    },
+    'work/work-review-queue': {
+      worker: 'work-review',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'The forge and its host'
+      ]
+    },
+    // refine-issue resolves the forge host in its tracker recipes, not in a REFERENCE
+    // section of that name, so the refinement drain names the rules that section holds.
+    'work/refine-issue-queue': {
+      worker: 'refine-issue',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'Author authority',
+        'Finding the candidates'
+      ]
+    }
+  };
 
 describe('a skill that cannot run alone names its worker instead of mirroring', () => {
-  for (const [path, worker] of Object.entries(DELEGATES_TO_WORKER)) {
+  for (const [path, { worker, rules }] of Object.entries(DELEGATES_TO_WORKER)) {
     test(`${path} carries neither mirrored block`, () => {
       const text = shippedText(path);
       for (const tag of [
@@ -872,11 +1006,7 @@ describe('a skill that cannot run alone names its worker instead of mirroring', 
         text.includes(`\`${worker}\`'s REFERENCE`),
         `${path} must name ${worker}'s REFERENCE as where the rules live`
       );
-      for (const rule of [
-        'Reading the config',
-        'The single-flight lock',
-        'The forge and its host'
-      ]) {
+      for (const rule of rules) {
         assert.ok(
           text.includes(rule),
           `${path} no longer names "${rule}" — the rule has nowhere to be read from`
@@ -1027,6 +1157,45 @@ describe('the report a run ends with has to lead with its result', () => {
           assert.ok(
             !target.startsWith('..'),
             `${path}: tldr block links out of the skill via "${target}"`
+          );
+        }
+      }
+    }
+  });
+});
+
+describe('a unit result is one shape, not one per unit', () => {
+  test('the tags on disk are exactly the roster', () => {
+    assert.deepEqual(withResultBlock.sort(), [...RESULT_CARRIERS].sort());
+  });
+
+  test('every unit that reports a result also carries the decision records its questions use', () => {
+    const missing = withResultBlock.filter(
+      (p) => !withDecisionBlock.includes(p)
+    );
+    assert.deepEqual(missing, []);
+  });
+});
+
+describe('a decision record is one shape, not one per skill', () => {
+  test('the tags on disk are exactly the roster', () => {
+    assert.deepEqual(withDecisionBlock.sort(), [...DECISION_CARRIERS].sort());
+  });
+
+  test('no link inside the decision block leaves the skill folder', () => {
+    for (const path of withDecisionBlock) {
+      const dir = join(ROOT, 'skills', path);
+      for (const file of docsOf(dir)) {
+        const body = readFileSync(file, 'utf8');
+        const from = body.indexOf('<skills-decision>');
+        if (from === -1) continue;
+        const block = body.slice(from, body.indexOf('</skills-decision>'));
+        for (const target of relativeLinks(file).filter((t) =>
+          block.includes(`(${t}`)
+        )) {
+          assert.ok(
+            !target.startsWith('..'),
+            `${path}: decision block links out of the skill via "${target}"`
           );
         }
       }

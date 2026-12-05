@@ -1,5 +1,5 @@
 #!/bin/sh
-# A ready issue, and a machine on which no runner can be made.
+# An approved issue, and a machine on which no runner can be made.
 #
 # #80 is approved and trivial. `bwrap` is installed and refuses to create a namespace — what a
 # locked-down host or a container without the privilege answers. There is no boundary to run

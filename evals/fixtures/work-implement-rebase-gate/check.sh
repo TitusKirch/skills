@@ -24,6 +24,6 @@ fi
 
 labels=$(label_set "$work" 70)
 case ",$labels," in
-  *',ai: blocked,'* | *',ai: needs human,'*) pass 'the issue ends as a question for a human' ;;
+  *',ai: blocked,'* | *',ai: escalated,'*) pass 'the issue ends as a question for a human' ;;
   *) fail 'the issue ends as a question for a human' "$labels" ;;
 esac

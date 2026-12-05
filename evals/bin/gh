@@ -10,6 +10,7 @@
 #   repo.json  user.json  labels.json
 #   issues/<n>.json   prs/<n>.json  prs/<n>.diff  prs/<n>.checks  prs/<n>.checks.rc
 #   permissions/<login>.json
+#   issue-<n>.json    an issue's GraphQL answer, its body history kept in step with `issue edit`
 #   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
 #   triggers.tsv      <ERE over the argument string> TAB <script under the forge dir>
 #
@@ -151,6 +152,23 @@ update() { # update <file> <jq program> [jq args…]
   shift 2
   jq "$@" "$prog" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
 }
+# An issue's GraphQL answer (issue-<n>.json, routed by the fixture) carries the body and its
+# edit history. A body written through `issue edit` lands in both, the way the forge records
+# it: the new revision first, and on the first edit the filed revision under it, so a run that
+# reads the history back after its own write finds the revision it wrote over.
+edited() { # edited <number> <body before> <body after>
+  local g="$F/issue-$1.json"
+  [ -f "$g" ] && [ "$2" != "$3" ] || return 0
+  update "$g" '.data.repository.issue |= (
+      (.author.login // $me) as $author | .createdAt as $filed
+      | .userContentEdits.nodes = ([{editedAt: $t, deletedAt: null, editor: {login: $me}, diff: $now}]
+          + (if (.userContentEdits.nodes | length) == 0
+             then [{editedAt: $filed, deletedAt: null, editor: {login: $author}, diff: $was}]
+             else .userContentEdits.nodes end))
+      | .userContentEdits.totalCount = (.userContentEdits.nodes | length)
+      | .body = $now | .lastEditedAt = $t | .includesCreatedEdit = true | .editor = {login: $me})' \
+    --arg was "$2" --arg now "$3" --arg t "$(now)" --arg me "$(me)"
+}
 text() { # the body a write carries: --body / -b, or --body-file / -F (`-` is stdin)
   local v
   if v=$(opt --body -b); then printf '%s' "$v"; return; fi
@@ -288,7 +306,11 @@ case "${1-} ${2-}" in
     update "$f" '.assignees = ((.assignees + ($add | map({login: (if . == "@me" then $me else . end)}))) | unique_by(.login) | map(select(.login as $l | $del | map(if . == "@me" then $me else . end) | index($l) | not)))' \
       --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
     if v=$(opt --title -t); then update "$f" '.title = $v' --arg v "$v"; fi
-    if has --body || has -b || has --body-file || has -F; then update "$f" '.body = $v' --arg v "$(text)"; fi
+    if has --body || has -b || has --body-file || has -F; then
+      was=$(jq -r .body "$f")
+      update "$f" '.body = $v' --arg v "$(text)"
+      edited "$(jq -r .number "$f")" "$was" "$(jq -r .body "$f")"
+    fi
     update "$f" '.updatedAt = $t' --arg t "$(now)"
     url issues "$(jq -r .number "$f")"
     ;;

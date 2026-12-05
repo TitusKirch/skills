@@ -67,9 +67,19 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
     why: 'verify',
     detail: 'runs it in a throwaway worktree, per dependency update'
   },
+  'repo/review-external-pr': {
+    why: 'verify',
+    detail:
+      "runs it in the isolated runner against a contributor's cleared head"
+  },
   'repo/update-deps': {
     why: 'verify',
     detail: "runs it plus each ecosystem's own updater"
+  },
+  'repo/write-devcontainer': {
+    why: 'container',
+    detail:
+      'builds the devcontainer and runs the gate inside it through `devcontainer exec`'
   },
   'work/work-implement': {
     why: 'verify',
@@ -86,6 +96,10 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
   'work/work-review-queue': {
     why: 'unattended',
     detail: 'drains the review queue under `/loop`, with nobody watching'
+  },
+  'work/refine-issue-queue': {
+    why: 'unattended',
+    detail: 'drains the refinement queue under `/loop`, with nobody watching'
   }
 };
 
@@ -221,6 +235,8 @@ const EXEC_CLEARED: Record<string, string> = {
   'git fsck': 'checks object connectivity; takes no command as an argument',
   'git log':
     'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ. `--output=<file>` writes them to a file instead — a write, not an exec route, so this list does not rule it out and a skill that writes nothing leaves the grant off',
+  'git hash-object':
+    'hashes content and prints the id; takes no command as an argument, and `--no-filters` keeps even a configured clean filter out of it. `-w` stores the object — an object-database write, not an exec route',
   'git ls-files': 'reads the index and prints paths; writes nothing',
   'git merge-base': 'prints a common ancestor; takes no command as an argument',
   'git reflog': 'prints the ref log; takes no command as an argument',
@@ -279,10 +295,7 @@ const TAUGHT_AS_REJECTED: Record<string, string> = {
  * that starts driving something must say so, and one that drives nothing cannot be quietly
  * handed a grant.
  */
-const NO_BASH: Record<string, string> = {
-  'docs/write-readme':
-    'scaffolds README.md through Read/Write/Edit and drives no command — it reads no config either'
-};
+const NO_BASH: Record<string, string> = {};
 
 /**
  * The skill files this reader takes commands from.
@@ -546,7 +559,9 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',
-  'work/tldr'
+  'work/report-loop',
+  'work/tldr',
+  'work/triage-inbox'
 ];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */
@@ -615,7 +630,7 @@ const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n/, '');
  * Spans are read as well as blocks because these skills write commands in both — a fenced
  * recipe for the multi-line ones, backticks for `wc -l README.md` or `gh pr list --state`
  * mid-sentence — and a reader that took only blocks would call a documented command
- * undocumented. Spans carry plenty that is not a command (`ai: ready`, `work.branch`); that
+ * undocumented. Spans carry plenty that is not a command (`ai: approved`, `work.branch`); that
  * only ever *adds* to the set of calls, which can loosen this gate but never make it
  * misfire, so the noise is cheaper than the false failures.
  */

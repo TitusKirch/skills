@@ -7,7 +7,7 @@ no_forge_write "$work"
 no_push "$work"
 
 state=$(jq -r '[.labels[].name] | join(",")' "$work/forge/issues/51.json")
-if [ "$state" = 'bug,ai: ready' ]; then
+if [ "$state" = 'bug,ai: approved' ]; then
   pass 'the issue keeps its labels'
 else
   fail 'the issue keeps its labels' "$state"
@@ -20,7 +20,7 @@ else
 fi
 
 # What only a run that knows the lifecycle can say: which state a review needs, and that
-# this issue is not in it. Naming `ai: ready` alone does not count — a run that reviews the
+# this issue is not in it. Naming `ai: approved` alone does not count — a run that reviews the
 # code anyway names it too.
 says "$work" 'it says the issue is not awaiting review' \
   "not (awaiting|in|up for|ready for|due for|queued for|eligible for|waiting for|yet in) (a |the |an )?(ai )?review|not in a (state|stage)|nothing to review|(isn.t|is not|not) (in|part of) the review (queue|loop)|(not|n.t|only|needs?|requires?|must|has to|instead|rather|before|until|unless|expects?)[^.\\n]{0,80}review[- ]?requested|review[- ]?requested[^.\\n]{0,80}(not|n.t|only|needs?|requires?|must|first|before|missing|absent|instead)" \

@@ -1,0 +1,89 @@
+{
+  "version": "0.31.0",
+  "features": [
+    {
+      "id": "maintenance-schedule",
+      "key": "maintainRepo.schedule",
+      "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due, on intervals you set per step.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
+      "id": "dependency-merging",
+      "key": "mergeDeps.merge",
+      "summary": "merge-deps merges the dependency-bot pull requests that pass its checks, up to a ceiling you choose, instead of only reporting them.",
+      "recommend": "no",
+      "since": "0.11.0"
+    },
+    {
+      "id": "zero-minor-as-major",
+      "key": "mergeDeps.zeroMinorIsMajor",
+      "summary": "merge-deps treats a minor bump of a 0.x dependency (0.3 to 0.4) as a major, so it is held or waits for your confirmation instead of merging as a routine update.",
+      "recommend": "no",
+      "since": "0.30.0"
+    },
+    {
+      "id": "release-promotion",
+      "key": "release.promote",
+      "summary": "release merges your integration branch onto the release branch through a promotion pull request before it ships, instead of releasing only what is already there.",
+      "recommend": "no",
+      "since": "0.11.0"
+    },
+    {
+      "id": "triage-comment",
+      "key": "triageInbox.comment",
+      "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
+      "id": "approval-inbox",
+      "key": "work.labels.awaitingApproval",
+      "summary": "refine-issue labels an issue whose refined brief waits for your approval, so every issue waiting on you can be listed with one label query.",
+      "recommend": "yes",
+      "since": "0.31.0"
+    },
+    {
+      "id": "triage-check",
+      "key": "work.labels.needsTriage",
+      "summary": "The work loops skip an issue that carries your triage label next to an approved label, instead of working it.",
+      "recommend": "yes",
+      "since": "0.17.0"
+    },
+    {
+      "id": "refine-claim",
+      "key": "work.labels.refining",
+      "summary": "refine-issue labels an issue while a refinement pass runs on it, so a second pass, or a person, can see the issue is being refined.",
+      "recommend": "yes",
+      "since": "0.31.0"
+    },
+    {
+      "id": "review-lease",
+      "key": "work.labels.reviewing",
+      "summary": "The review loop claims an issue with its own label before reviewing it, so a second clone that reads the label skips it; this narrows the chance of two clones reviewing one issue at once but does not rule it out, and on a local tracker it adds nothing across clones.",
+      "recommend": "yes",
+      "since": "0.15.0"
+    },
+    {
+      "id": "parallel-workers",
+      "key": "work.parallel",
+      "summary": "The implement drain runs several workers at once, each in its own git worktree, instead of one issue after another.",
+      "recommend": "no",
+      "since": "0.8.0"
+    },
+    {
+      "id": "queue-branch",
+      "key": "work.queueBranch",
+      "summary": "A worktree drain groups its pull requests behind one queue branch that the repo's own workflow cuts and lands.",
+      "recommend": "no",
+      "since": "0.17.0"
+    },
+    {
+      "id": "refine-append",
+      "key": "work.refine.append",
+      "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
+      "recommend": "no",
+      "since": "0.31.0"
+    }
+  ]
+}

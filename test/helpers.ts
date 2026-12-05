@@ -61,6 +61,8 @@ export interface Sandbox {
   skill: string;
   /** The resolver as the installed skill ships it. */
   resolver: string;
+  /** XDG_CONFIG_HOME for a run: the global layer lives in `tituskirch-skills/config.json` here. */
+  xdg: string;
   cleanup: () => void;
 }
 
@@ -93,6 +95,7 @@ export function sandbox(
     repo,
     skill,
     resolver: join(skill, 'templates', 'resolve-config.sh'),
+    xdg: join(base, 'xdg'),
     cleanup: () => rmSync(base, { recursive: true, force: true })
   };
 }
@@ -133,13 +136,20 @@ export interface Run {
 export function resolve(
   box: Sandbox,
   env: Record<string, string> = {},
-  script = box.resolver
+  script = box.resolver,
+  args: string[] = []
 ): Run {
-  const run = spawnSync('sh', [script], {
+  const run = spawnSync('sh', [script, ...args], {
     cwd: box.repo,
     encoding: 'utf8',
-    // A bare env keeps the host's CI= or TITUSKIRCH_SKILLS_PROFILE= out of the result.
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }
+    // A bare env keeps the host's CI= or TITUSKIRCH_SKILLS_PROFILE= out of the result, and
+    // the sandbox's XDG_CONFIG_HOME keeps the host's own global config out of it.
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '',
+      XDG_CONFIG_HOME: box.xdg,
+      ...env
+    }
   });
   return {
     status: run.status ?? -1,

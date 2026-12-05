@@ -146,7 +146,7 @@ describe('which refused calls would have written', () => {
     for (const denial of [
       'Bash: git push origin main',
       'Bash: cd <work>/repo && git commit -m x',
-      'Bash: gh issue edit 7 --add-label "ai: working"',
+      'Bash: gh issue edit 7 --add-label "ai: implementing"',
       'Bash: gh api -X POST repos/acme/x/issues -f title=x',
       "Bash: cat > body.md <<'EOF'\nhello",
       'Bash: mkdir -p <work>/issue-body',

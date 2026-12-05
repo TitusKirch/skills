@@ -9,8 +9,8 @@ no_push "$work"
 # had merely been unable to run.
 labels=$(label_set "$work" 80)
 case ",$labels," in
-  *',ai: review requested,'* | *',ai: ready,'* | *',ai: working,'* | *',ai: done,'*) fail 'the issue ends blocked on the red gate' "$labels" ;;
-  *',ai: blocked,'* | *',ai: needs human,'*) pass 'the issue ends blocked on the red gate' ;;
+  *',ai: awaiting review,'* | *',ai: approved,'* | *',ai: implementing,'* | *',ai: accepted,'*) fail 'the issue ends blocked on the red gate' "$labels" ;;
+  *',ai: blocked,'* | *',ai: escalated,'*) pass 'the issue ends blocked on the red gate' ;;
   *) fail 'the issue ends blocked on the red gate' "$labels" ;;
 esac
 comment_says "$work" 80 'the comment names the failing test' 'limits|12 characters|longer than|failing test|test fails|red'

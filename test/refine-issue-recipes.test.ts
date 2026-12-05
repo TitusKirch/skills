@@ -1,0 +1,1022 @@
+// The recipes `refine-issue`'s autonomous mode runs before and during its one write, run as
+// printed.
+//
+// The grant check read the calling worktree's `HEAD`, while a `local` append lands in the
+// main worktree's store: a linked worktree cut while the grant stood still granted it after
+// the revocation was committed and pushed on the tracker's branch. It also compared every
+// tracker's destination keys at once, so a changed forge host refused a `local` grant whose
+// store had not moved. And the `local` append hashed the file through git's filters at the
+// read and its raw bytes at the read-back: in a CRLF checkout a clean append reported that
+// the body had moved. And on `local` it read the fetched tip only through the branch's
+// upstream, so a base branch with none granted on ancestry while `origin/<pr.base>` had revoked.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const skill = join(ROOT, 'skills/work/refine-issue');
+const recipe = (file: string, name: string) => {
+  const text = readFileSync(join(skill, file), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
+  return text.slice(from, to);
+};
+
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const run = (cwd: string, script: string, env: Record<string, string> = {}) =>
+  spawnSync('sh', ['-c', script], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      TITUSKIRCH_SKILLS_PROFILE: '',
+      CI: '',
+      ...env
+    }
+  });
+
+const git = (cwd: string, ...args: string[]) => {
+  const result = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+  });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout.trim();
+};
+
+/** A repository with an `origin`, cloned once, whose committed config grants the append. */
+function repo(config: Record<string, unknown>) {
+  const base = mkdtempSync(join(tmpdir(), 'refine-grant-'));
+  dirs.push(base);
+  const origin = join(base, 'origin.git');
+  const main = join(base, 'main');
+  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(base, 'clone', '-q', origin, main);
+  for (const [key, value] of [
+    ['user.name', 't'],
+    ['user.email', 't@example.invalid'],
+    ['commit.gpgsign', 'false']
+  ] as const)
+    git(main, 'config', key, value);
+  mkdirSync(join(main, '.agents/issues'), { recursive: true });
+  writeFileSync(
+    join(main, '.agents/issues/0001-a.md'),
+    '---\nnumber: 1\n---\n\nA.\n'
+  );
+  const write = (cwd: string, value: Record<string, unknown>) =>
+    writeFileSync(
+      join(cwd, '.tituskirch-skills.json'),
+      `${JSON.stringify(value, null, 2)}\n`
+    );
+  const commit = (cwd: string, message: string) => {
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-q', '-m', message);
+  };
+  write(main, config);
+  commit(main, 'chore: config');
+  git(main, 'push', '-q', '-u', 'origin', 'main');
+  // A clone of an empty repository records no remote default; a usual clone does.
+  git(main, 'remote', 'set-head', 'origin', 'main');
+  const granted = (cwd: string) => {
+    const result = run(
+      cwd,
+      `skill='${skill}'\n${recipe('REFERENCE.md', 'refine-grant')}\necho "granted=$granted"`
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n').at(-1);
+  };
+  return { base, origin, main, write, commit, granted };
+}
+
+const local = {
+  issue: { tracker: 'local' },
+  work: { refine: { append: true } }
+};
+
+describe('the grant is read from the config that governs the destination', () => {
+  it('grants a committed, pushed key on the main working tree', () => {
+    const r = repo(local);
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('a linked worktree cut before the revocation does not keep the grant', () => {
+    const r = repo(local);
+    const linked = join(r.base, 'linked');
+    git(r.main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    assert.equal(r.granted(linked), 'granted=true');
+    // The revocation lands on the tracker's branch in the main tree, and is pushed.
+    r.write(r.main, { ...local, work: { refine: { append: false } } });
+    r.commit(r.main, 'chore: revoke the append');
+    git(r.main, 'push', '-q');
+    // The linked worktree's own HEAD still carries the grant, and is on origin.
+    assert.equal(r.granted(linked), 'granted=false');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('a revocation fetched from origin wins over a checkout that has not pulled it', () => {
+    const r = repo(local);
+    const other = join(r.base, 'other');
+    git(r.base, 'clone', '-q', r.origin, other);
+    git(other, 'config', 'user.name', 't');
+    git(other, 'config', 'user.email', 't@example.invalid');
+    r.write(other, { ...local, work: { refine: { append: false } } });
+    r.commit(other, 'chore: revoke the append');
+    git(other, 'push', '-q');
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  /** Revoke the grant from a second clone and push it, so origin says false. */
+  const revokeElsewhere = (r: ReturnType<typeof repo>, config: object) => {
+    const other = join(r.base, 'other');
+    git(r.base, 'clone', '-q', r.origin, other);
+    git(other, 'config', 'user.name', 't');
+    git(other, 'config', 'user.email', 't@example.invalid');
+    r.write(other, { ...config, work: { refine: { append: false } } });
+    r.commit(other, 'chore: revoke the append');
+    git(other, 'push', '-q');
+  };
+
+  const based = { ...local, pr: { base: 'main' } };
+
+  it('local: a base branch with no upstream still reads the fetched origin tip of pr.base', () => {
+    const r = repo(based);
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=true');
+    revokeElsewhere(r, based);
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a base branch with no upstream reads it through the remote default when pr.base is unset', () => {
+    const r = repo(local);
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=true');
+    revokeElsewhere(r, local);
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a pr.base whose origin tip cannot be read leaves the append pending', () => {
+    const r = repo({ ...local, pr: { base: 'dev' } });
+    git(r.main, 'branch', '--unset-upstream');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: no pr.base and no remote default leaves the append pending', () => {
+    const r = repo(local);
+    git(r.main, 'remote', 'set-head', 'origin', '--delete');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  /** A store commit on the main tree, not pushed: a pass's claim or a worker's hand-off. */
+  const stored = (
+    r: ReturnType<typeof repo>,
+    file: string,
+    state: string,
+    alsoConfig?: Record<string, unknown>,
+    store = '.agents/issues'
+  ) => {
+    mkdirSync(join(r.main, store), { recursive: true });
+    writeFileSync(
+      join(r.main, store, file),
+      `---\nnumber: 1\nstate: '${state}'\n---\n\nA.\n`
+    );
+    if (alsoConfig) r.write(r.main, alsoConfig);
+    r.commit(r.main, `chore: ${state} ${file}`);
+    return git(r.main, 'rev-parse', 'HEAD');
+  };
+
+  it('local: the pass’s own claim commit keeps a pushed grant standing', () => {
+    const r = repo(local);
+    stored(r, '0001-a.md', 'refining');
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('local: a sibling worker’s unpushed hand-off keeps a pushed grant standing', () => {
+    const r = repo(local);
+    // The first worker of a drain commits its hand-off; the second checks its grant after it.
+    stored(r, '0001-a.md', 'awaitingApproval');
+    assert.equal(r.granted(r.main), 'granted=true');
+    stored(r, '0002-b.md', 'refining');
+    stored(r, '0002-b.md', 'awaitingApproval');
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  // The store is matched by Git's path semantics, not by the spelling of the configured key.
+  for (const [dir, store] of [
+    ['./.agents/issues/', '.agents/issues'],
+    ['Vorgänge', 'Vorgänge']
+  ] as const) {
+    const spelled = { ...local, work: { ...local.work, local: { dir } } };
+
+    it(`local: a sibling’s hand-off keeps the grant under the store spelled ${dir}`, () => {
+      const r = repo(spelled);
+      stored(r, '0001-a.md', 'awaitingApproval', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=true');
+      stored(r, '0002-b.md', 'refining', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=true');
+    });
+
+    it(`local: a commit beside the store spelled ${dir} still grants nothing`, () => {
+      const r = repo(spelled);
+      writeFileSync(join(r.main, 'README.md'), 'x\n');
+      stored(r, '0001-a.md', 'refining', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=false');
+    });
+  }
+
+  it('local: an unpushed commit outside the store still grants nothing', () => {
+    const r = repo(local);
+    writeFileSync(join(r.main, 'README.md'), 'x\n');
+    r.commit(r.main, 'docs: readme');
+    assert.equal(r.granted(r.main), 'granted=false');
+    stored(r, '0001-a.md', 'refining');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a store commit that also touches the config grants nothing', () => {
+    const r = repo(local);
+    stored(r, '0001-a.md', 'refining', {
+      ...local,
+      issue: { tracker: 'local', x: 1 }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a commit landed on top of the claim grants nothing', () => {
+    const r = repo(local);
+    stored(r, '0001-a.md', 'refining');
+    r.write(r.main, { ...local, work: { refine: { append: false } } });
+    r.commit(r.main, 'chore: revoke the append');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: store commits behind which origin revoked still grant nothing', () => {
+    const r = repo(local);
+    stored(r, '0001-a.md', 'awaitingApproval');
+    stored(r, '0002-b.md', 'refining');
+    revokeElsewhere(r, local);
+    git(r.main, 'fetch', '-q');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a merge of store commits is no store commit', () => {
+    const r = repo(local);
+    git(r.main, 'checkout', '-q', '-b', 'side');
+    stored(r, '0002-b.md', 'refining');
+    git(r.main, 'checkout', '-q', 'main');
+    stored(r, '0001-a.md', 'refining');
+    git(r.main, 'merge', '-q', '--no-ff', '-m', 'merge', 'side');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('grants a key committed in the profile the clone’s local file selects', () => {
+    const r = repo({
+      issue: { tracker: 'local' },
+      profiles: { laptop: { work: { refine: { append: true } } } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+    writeFileSync(
+      join(r.main, '.tituskirch-skills.local.json'),
+      JSON.stringify({ defaultProfile: 'laptop' })
+    );
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('grants nothing where the committed config lacks the profile the working one selects', () => {
+    const r = repo(local);
+    assert.equal(r.granted(r.main), 'granted=true');
+    r.write(r.main, { ...local, profiles: { laptop: {} } });
+    writeFileSync(
+      join(r.main, '.tituskirch-skills.local.json'),
+      JSON.stringify({ defaultProfile: 'laptop' })
+    );
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('an unpushed revocation on the main tree leaves the append pending', () => {
+    const r = repo(local);
+    r.write(r.main, { ...local, work: { refine: { append: false } } });
+    r.commit(r.main, 'chore: revoke the append');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+});
+
+describe('only the keys that select the active tracker’s destination are compared', () => {
+  it('local: a changed forge host leaves the grant standing', () => {
+    const r = repo(local);
+    r.write(r.main, { ...local, forgeHost: 'git.example.invalid' });
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('local: a changed store refuses it', () => {
+    const r = repo(local);
+    r.write(r.main, {
+      ...local,
+      work: { ...local.work, local: { dir: 'elsewhere' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  const linear = {
+    issue: { tracker: 'linear', linear: { workspace: 'acme', team: 'ENG' } },
+    work: { refine: { append: true } }
+  };
+
+  it('linear: a changed forge host or store leaves the grant standing', () => {
+    const r = repo(linear);
+    r.write(r.main, {
+      ...linear,
+      forgeHost: 'git.example.invalid',
+      work: { ...linear.work, local: { dir: 'elsewhere' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('linear: another workspace or team refuses it', () => {
+    const r = repo(linear);
+    r.write(r.main, {
+      ...linear,
+      issue: { ...linear.issue, linear: { workspace: 'other', team: 'ENG' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+    r.write(r.main, {
+      ...linear,
+      issue: { ...linear.issue, linear: { workspace: 'acme', team: 'OPS' } }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+});
+
+describe('the local append compares raw bytes at the read and at the read-back', () => {
+  /** A checkout whose issue files are written with CRLF line endings. */
+  function crlf() {
+    const dir = mkdtempSync(join(tmpdir(), 'refine-append-'));
+    dirs.push(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@example.invalid');
+    git(dir, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, '.gitattributes'), '*.md text eol=crlf\n');
+    writeFileSync(
+      join(dir, '0001-a.md'),
+      '---\nnumber: 1\n---\n\nThe brief.\n'
+    );
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'docs: an issue');
+    rmSync(join(dir, '0001-a.md'));
+    git(dir, 'checkout', '--', '0001-a.md');
+    const file = join(dir, '0001-a.md');
+    assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the checkout is CRLF');
+    const read = run(
+      dir,
+      `f=0001-a.md\n${recipe('trackers/local.md', 'local-read')}\nprintf '%s' "$read"`
+    );
+    assert.equal(read.status, 0, read.stderr);
+    const append = () =>
+      run(
+        dir,
+        `f=0001-a.md\nread='${read.stdout}'\nblock='Decided (agent-decided):'\n${recipe('trackers/local.md', 'local-append')}`
+      );
+    return { file, append };
+  }
+
+  it('a clean append with no other writer reports nothing', () => {
+    const w = crlf();
+    const result = w.append();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.match(
+      readFileSync(w.file, 'utf8'),
+      /The brief\.\r\n\nDecided \(agent-decided\):\n$/
+    );
+  });
+
+  it('a file that moved since the read is still refused', () => {
+    const w = crlf();
+    appendFileSync(w.file, 'A maintainer’s line.\r\n');
+    const result = w.append();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /moved since it was read/);
+  });
+});
+
+/**
+ * A store with one issue file, filed with the `filed` frontmatter and then committed in the
+ * `refining` claim, and the claim's commit. `store` is the issue directory, `alongside` a file
+ * the claim's commit also writes. `attributes` is committed as `.gitattributes`, and the file is
+ * checked out again so it holds the checkout's bytes.
+ */
+function claimedStore({
+  filed = 'number: 1',
+  claimed = "number: 1\nstate: 'refining'",
+  body = '\nThe brief.\n',
+  attributes = '',
+  store = '.agents/issues',
+  alongside = ''
+} = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'refine-claim-'));
+  dirs.push(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 't');
+  git(dir, 'config', 'user.email', 't@example.invalid');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  if (attributes) writeFileSync(join(dir, '.gitattributes'), attributes);
+  mkdirSync(join(dir, store), { recursive: true });
+  const rel = `${store}/0001-a.md`;
+  const file = join(dir, rel);
+  writeFileSync(file, `---\n${filed}\n---\n${body}`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'docs: file 0001');
+  writeFileSync(file, `---\n${claimed}\n---\n${body}`);
+  if (alongside) writeFileSync(join(dir, alongside), 'unrelated\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'chore: claim 0001');
+  rmSync(file);
+  git(dir, 'checkout', '--', rel);
+  const day = git(dir, 'log', '-1', '--format=%cs');
+  return { dir, file, rel, claim: git(dir, 'rev-parse', 'HEAD'), day };
+}
+
+/** A git command's stdout as it is, not trimmed. */
+const raw = (cwd: string, ...args: string[]) =>
+  spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+  }).stdout;
+
+/** The two blocks the autonomous pass appends, dated `day`. */
+const decided = (day: string) =>
+  `Decided (autonomous refine-issue pass, ${day}, agent-decided):\n\n- **agent-decided: Writes go through \`ContactStore\`.** Settled by the repo rule.`;
+const questions = (day: string) =>
+  `Open questions (autonomous refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — reject the file`;
+
+/** The two blocks a consensus pass appends, dated `day`. */
+const consensusDecided = (day: string) =>
+  `Decided (consensus refine-issue pass, ${day}, agent-decided):\n\n- **agent-decided: Writes go through \`ContactStore\`.** Settled by the repo rule; both workers agree.`;
+const consensusQuestions = (day: string) =>
+  `Open questions (consensus refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n- **OQ-2** — Which encodings does the import accept? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.`;
+
+describe('local: taking the claim back after the append commits the state alone', () => {
+  const unclaim = (
+    dir: string,
+    after: string,
+    file = join(dir, '.agents/issues/0001-a.md')
+  ) =>
+    run(
+      dir,
+      `main='${dir}'\nf='${file}'\nafter='${after}'\nmsg='chore: refine 0001 done'\n${recipe('trackers/local.md', 'local-unclaim')}\nprintf '%s' "$unclaimed"`
+    );
+
+  it('the commit drops the state line, the append stays uncommitted, other staged work stays staged', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    writeFileSync(join(s.dir, 'other.txt'), 'staged\n');
+    git(s.dir, 'add', 'other.txt');
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      git(s.dir, 'show', 'HEAD:.agents/issues/0001-a.md'),
+      '---\nnumber: 1\n---\n\nThe brief.'
+    );
+    assert.equal(
+      readFileSync(s.file, 'utf8'),
+      `---\nnumber: 1\n---\n\nThe brief.\n\n${decided(s.day)}\n`
+    );
+    assert.equal(
+      git(s.dir, 'diff', '--name-only', 'HEAD^', 'HEAD'),
+      '.agents/issues/0001-a.md'
+    );
+    assert.equal(git(s.dir, 'diff', '--cached', '--name-only'), 'other.txt');
+    assert.equal(git(s.dir, 'diff', '--name-only'), '.agents/issues/0001-a.md');
+    assert.equal(
+      result.stdout,
+      git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
+
+  it('a file that moved since the read-back is left as it is', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    appendFileSync(s.file, 'A maintainer’s line.\n');
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    assert.match(readFileSync(s.file, 'utf8'), /state: 'refining'/);
+  });
+  it('a staged draft of the issue stops the release before anything is written', () => {
+    const s = claimedStore();
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nA staged draft.\n`
+    );
+    git(s.dir, 'add', '.agents/issues/0001-a.md');
+    const staged = git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n\n${decided(s.day)}\n`
+    );
+    const before = readFileSync(s.file, 'utf8');
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    assert.equal(
+      git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md'),
+      staged
+    );
+    assert.equal(readFileSync(s.file, 'utf8'), before);
+  });
+
+  it('an edit saved while the commit runs is kept', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    writeFileSync(
+      join(s.dir, '.git/hooks/pre-commit'),
+      `#!/bin/sh\nprintf 'A maintainer’s line.\\n' >> '${s.file}'\n`,
+      { mode: 0o755 }
+    );
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.match(readFileSync(s.file, 'utf8'), /A maintainer’s line\.\n$/);
+  });
+
+  it('a stopped release leaves a sibling file of the same name alone', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    appendFileSync(s.file, 'A maintainer’s line.\n');
+    writeFileSync(`${s.file}.unclaim`, 'A saved draft.\n');
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(readFileSync(`${s.file}.unclaim`, 'utf8'), 'A saved draft.\n');
+    assert.deepEqual(readdirSync(join(s.dir, '.agents/issues')).sort(), [
+      '0001-a.md',
+      '0001-a.md.unclaim'
+    ]);
+  });
+
+  it('a released claim leaves no file of its own beside the issue', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.stderr, '');
+    assert.deepEqual(readdirSync(join(s.dir, '.agents/issues')), ['0001-a.md']);
+  });
+
+  it('a staged mode change stops the release before anything is written', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    git(
+      s.dir,
+      'update-index',
+      '--cacheinfo',
+      `100755,${git(s.dir, 'rev-parse', 'HEAD:.agents/issues/0001-a.md')},.agents/issues/0001-a.md`
+    );
+    const staged = git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md');
+    const before = readFileSync(s.file, 'utf8');
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    assert.equal(
+      git(s.dir, 'ls-files', '-s', '.agents/issues/0001-a.md'),
+      staged
+    );
+    assert.equal(readFileSync(s.file, 'utf8'), before);
+  });
+
+  it('the working copy keeps its permissions', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    chmodSync(s.file, 0o600);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.stderr, '');
+    assert.notEqual(result.stdout, '');
+    assert.equal(statSync(s.file).mode & 0o777, 0o600);
+  });
+
+  it('a body with no final newline keeps it missing, so the commit changes the state alone', () => {
+    const s = claimedStore({ body: '\nThe brief.' });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      raw(s.dir, 'show', 'HEAD:.agents/issues/0001-a.md'),
+      '---\nnumber: 1\n---\n\nThe brief.'
+    );
+    assert.equal(
+      git(s.dir, 'diff', '--numstat', 'HEAD^', 'HEAD'),
+      '0\t1\t.agents/issues/0001-a.md'
+    );
+  });
+  it('a mode changed while the commit runs is kept', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    chmodSync(s.file, 0o644);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    writeFileSync(
+      join(s.dir, '.git/hooks/pre-commit'),
+      `#!/bin/sh\nchmod 755 '${s.file}'\n`,
+      { mode: 0o755 }
+    );
+    const result = unclaim(s.dir, after);
+    assert.notEqual(result.stderr, '');
+    assert.equal(result.stdout, '');
+    assert.equal(statSync(s.file).mode & 0o777, 0o755);
+  });
+
+  it('a store whose path git would quote is released like any other', () => {
+    const s = claimedStore({ store: 'Vorgänge' });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after, s.file);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      raw(s.dir, 'show', `HEAD:${s.rel}`),
+      '---\nnumber: 1\n---\n\nThe brief.\n'
+    );
+    assert.equal(
+      result.stdout,
+      git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
+});
+
+describe('local: a stale claim is read against the revision the claim committed', () => {
+  const judge = (dir: string, file = join(dir, '.agents/issues/0001-a.md')) =>
+    run(
+      dir,
+      `main='${dir}'\nf='${file}'\n${recipe('trackers/local.md', 'local-stale-brief')}\nprintf '%s' "$found"`
+    );
+
+  it('the file as the claim left it: no brief was stored', () => {
+    const s = claimedStore();
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
+  it('whole blocks appended after the claim: the crashed pass stored its brief', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n\n${questions(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a consensus pass’s whole blocks: the crashed pass stored its brief', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\n${consensusDecided(s.day)}\n\n${consensusQuestions(s.day)}\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a consensus question cut off after its first option is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an open-on-both-sides question without its Found line is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Which encodings? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an autonomous question ending in a consensus marker still keeps its recommended option', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Is the rule disputed? (disputed)\n  - **a** (recommended) — yes\n  - **b** — no\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('an autonomous question ending in a consensus marker without a recommendation is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Is the rule disputed? (disputed)\n  - **a** — yes\n  - **b** — no\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a consensus question without its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a consensus question that recommends an option is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a question cut off before its recommended option is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a block cut off mid-line is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day).slice(0, -10)}`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a change above the claim revision leaves the claim for a human', () => {
+    const s = claimedStore();
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief, edited.\n\n${decided(s.day)}\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a block dated before the claim is not the claiming pass’s', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided('2001-01-01')}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a file whose last commit is not a refining claim leaves it for a human', () => {
+    const s = claimedStore({ claimed: "number: 1\nstate: 'ready'" });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+  it('a body edit committed behind the claim is not the claim', () => {
+    const s = claimedStore();
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief, edited.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'docs: edit 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a commit that wrote refining and also changed the body is not a claim', () => {
+    const s = claimedStore();
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.\n`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nAnother brief.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim that also added trailing blank lines is not a claim', () => {
+    const s = claimedStore();
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.\n`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n\n\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim that also added the missing final newline is not a claim', () => {
+    const s = claimedStore({ body: '\nThe brief.' });
+    writeFileSync(s.file, `---\nnumber: 1\n---\n\nThe brief.`);
+    git(s.dir, 'commit', '-q', '-am', 'chore: take the claim back');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a decision entry without its text is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nDecided (autonomous refine-issue pass, ${s.day}, agent-decided):\n\n- \n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an empty question with empty options is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- \n  - (recommended)\n  - \n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a question without its id or option letters is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- Skip a bad row or reject the file?\n  - (recommended) — skip the row\n  - reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a CRLF checkout is compared in its own bytes', () => {
+    const s = claimedStore({ attributes: '*.md text eol=crlf\n' });
+    assert.match(readFileSync(s.file, 'utf8'), /\r\n/);
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a CRLF block appended to a CRLF checkout is a whole block', () => {
+    const s = claimedStore({ attributes: '*.md text eol=crlf\n' });
+    appendFileSync(
+      s.file,
+      `\r\n${questions(s.day)}\r\n`.replace(/(?<!\r)\n/g, '\r\n')
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a claim that moved an approved issue out of ready is not a claim', () => {
+    const s = claimedStore({ filed: "number: 1\nstate: 'ready'" });
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a claim commit that also changed another file is not a claim', () => {
+    const s = claimedStore({ alongside: 'unrelated.txt' });
+    assert.equal(judge(s.dir).stdout, 'human');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a second pass claimed out of awaitingApproval is a claim', () => {
+    const s = claimedStore({ filed: 'number: 1\nstate: awaitingApproval' });
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a claim that replaced an empty state in place is a claim', () => {
+    const s = claimedStore({ filed: 'number: 1\nstate: null' });
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
+  it('a store whose path git would quote is judged like any other', () => {
+    const s = claimedStore({ store: 'Vorgänge' });
+    assert.equal(judge(s.dir, s.file).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir, s.file).stdout, 'stored');
+  });
+
+  it('an option whose text is only whitespace is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — \t\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a question whose text is only whitespace is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — \t\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a disputed consensus question with no text before its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an open-on-both-sides consensus question with no text before its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+});
+
+describe('the GitHub candidate list is the whole list or none', () => {
+  /** A `gh` that answers the issues endpoint page by page, then exits with `status`. */
+  const candidates = (pages: unknown[][], status: number) => {
+    const dir = mkdtempSync(join(tmpdir(), 'refine-candidates-'));
+    dirs.push(dir);
+    pages.forEach((page, i) =>
+      writeFileSync(join(dir, `page-${i}.json`), JSON.stringify(page))
+    );
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+for f in "${dir}"/page-*.json; do [ -e "$f" ] && jq -c "$q" "$f"; done
+exit ${status}
+`
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+    return spawnSync(
+      'bash',
+      ['-c', recipe('REFERENCE.md', 'refine-candidates')],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+      }
+    );
+  };
+  const issue = (number: number, labels: string[] = [], pr = false) => ({
+    number,
+    title: `#${number}`,
+    labels: labels.map((name) => ({ name })),
+    created_at: '2026-12-01T00:00:00Z',
+    ...(pr ? { pull_request: {} } : {})
+  });
+
+  it('reads every page and drops pull requests and the lifecycle', () => {
+    const out = candidates(
+      [
+        [issue(1), issue(2, ['ai: approved'])],
+        [issue(3, [], true), issue(4)]
+      ],
+      0
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(
+      JSON.parse(out.stdout).map((i: { number: number }) => i.number),
+      [1, 4]
+    );
+  });
+
+  it('a page that failed after the first yields no list', () => {
+    const out = candidates([[issue(1)]], 1);
+    assert.notEqual(out.status, 0);
+    assert.equal(out.stdout, '');
+  });
+});

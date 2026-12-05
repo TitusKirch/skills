@@ -105,12 +105,172 @@ One word per step, the same in the plan and in the report:
 | **skipped — not installed**        | The skill is not available in this session                                                                                          |
 | **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                                                           |
 | **skipped — switched off**         | The skill reported itself disabled for this repo by the config                                                                      |
+| **skipped — worker unavailable**   | The step has an `agents` entry whose worker cannot be started here ([Steps as workers](#steps-as-workers)); never run in its place  |
 | **skipped — not asked for**        | The request narrowed the pass                                                                                                       |
 | **stopped**                        | The pass ended here: a red gate, an unfinishable state, a commit that did not come out as one, or no skill to commit the step with  |
 | **stopped — gate unavailable**     | The gate could not be run as required — no runner, a missing input, another toolchain. Not red and not green; nothing was committed |
 | **held — other target**            | Step 1 only: a bot request into another branch than the pass's, left as it is                                                       |
 
 **"Could not run" is never folded into "nothing to do".** A skill that could not reach the forge, read a registry or find its tool reports that itself; the pass repeats it under what it could not establish, in the skill's words.
+
+## Schedule
+
+Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) is the whole mechanism: the run log, the due check, and the one writer of the log.
+
+```sh
+# $skill is this skill's own directory. Run from inside the repo; --base defaults to pr.base.
+sh "$skill/templates/schedule.sh" status          # one line per scheduled step, then the verdict
+sh "$skill/templates/schedule.sh" check           # the verdict alone — what a loop or scheduler runs
+sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was held>"]
+```
+
+| Exit | `check` / `status`                                                                                       | `record`     |
+| :--- | :------------------------------------------------------------------------------------------------------- | :----------- |
+| `0`  | **due** — at least one scheduled step; the last line names them (`due: update-deps write-docs`)          | recorded     |
+| `10` | **nothing to act on** — nothing due, no schedule configured, or the skill is switched off; it says which | —            |
+| `11` | **unknown** — no base, the base not in this clone, a corrupt log, no `jq`, a schedule of another shape   | not recorded |
+| `2`  | a call it cannot serve — a bad verb, an unknown step or outcome                                          | the same     |
+
+**A caller starts an agent on `0` only, and reads only `10` as nothing to act on.** Every other exit, a crash included, is unknown — reported, never folded into either. `check`, `status` and `steps` write nothing: no log, no directory, no ref.
+
+### The steps and what makes them due
+
+A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (`schedule.sh steps`), and the repo's tests hold the two together.
+
+| Step                       | Relevant paths                                                                                                             |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `merge-deps`               | none — bot requests are outside events; by interval only                                                                   |
+| `update-deps`              | none — registry releases are outside events; by interval only                                                              |
+| `tituskirch-skills-config` | `.tituskirch-skills.json`                                                                                                  |
+| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
+| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
+| `compact-readme`           | `README.md`                                                                                                                |
+| `write-docs`               | `docs`                                                                                                                     |
+
+A per-repo override of these paths is deliberately absent: it comes once there is evidence a repo needs one.
+
+### The run log
+
+**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about what it already saw. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id.
+
+**A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither `false` nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. So is **a key the schema does not know** — a misspelt `schedules`, a second key beside `days`, a step name with a stray space — held against the schema on the JSON itself and named as written, never dropped, ignored or trimmed into a step the catalogue knows. `check`, `status` and `record` all end there, and `record` writes nothing. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
+
+**It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
+
+| The step ended …                                                                  | `record` outcome | Baseline | Wakes a worker again                                                                          |
+| :-------------------------------------------------------------------------------- | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
+| **ran — changed**                                                                 | `changed`        | advances | at the next interval or relevant change                                                       |
+| **ran — nothing to do**, **skipped — nothing to reconcile**                       | `unchanged`      | advances | at the next interval or relevant change                                                       |
+| **stopped**, **stopped — gate unavailable**                                       | `failed`         | stays    | yes — the step is still due                                                                   |
+| **declined**                                                                      | `declined`       | stays    | yes — the step is still due                                                                   |
+| **held** as a whole — unattended, not installed, switched off, worker unavailable | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
+| **skipped — not asked for**                                                       | not recorded     | —        | —                                                                                             |
+
+A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held. **Held work is recorded once**, shown in the status and in the report, and delivered nowhere else.
+
+### Unattended
+
+Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
+
+| Step          | Runs, limited to                                    | Held for a human                                            |
+| :------------ | :-------------------------------------------------- | :---------------------------------------------------------- |
+| `merge-deps`  | triage and report — the pass passes "merge nothing" | every merge, whatever `mergeDeps.merge` and `confirm` allow |
+| `update-deps` | its default range — the pass passes "no majors"     | every major, reported by the skill                          |
+| steps 3–7     | the step, under each skill's own unattended rules   | whatever that skill itself holds                            |
+
+**A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` lets `merge-deps` merge when someone runs it — it is not a reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
+
+## Steps as workers
+
+**A step with an entry under the root `agents` key runs as its own worker**, started through the root `launcher`. A step without one runs in the pass's own session, exactly as before. Either way the step's skill writes and does not commit, and the gate, the commit and the report stay with the pass.
+
+```json
+{
+  "launcher": "hc",
+  "agents": {
+    "update-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
+    "merge-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
+    "write-docs": { "run": "claude:sonnet@medium" }
+  }
+}
+```
+
+| Entry                     | The step runs as                                                                                                                          |
+| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| none                      | this session                                                                                                                              |
+| `run`                     | that one worker                                                                                                                           |
+| `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
+| `escalate`, steps 3–7     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
+
+**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–7 starts none, so nothing about a launcher can skip its step.
+
+### Before the plan is confirmed
+
+Preflight first sets aside every entry that starts no worker — an `escalate` on steps 3–7 — names it in the plan as having **no effect**, and leaves that step to this session. Only then does it check each remaining step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
+
+### Starting and reading a worker
+
+The worker runs in the pass's checkout, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
+
+- the **skill** and the **request** from the step table;
+- the **effective limits** — every limit of this request and every limit the pass imposes, such as a scheduled unattended run's "merge nothing" and "no majors" ([Unattended](#unattended)) — and for step 1 the **pass's branch**, the only base whose requests it takes. A fresh worker sees neither the schedule nor the pass's branch, so what is not in its prompt does not bind it;
+- the **checkout**, the **profile** the pass's config resolved under, and that **a pass started it, so it writes and does not commit**;
+- its **place**: the only worker, the first of an escalation, or the second, with what the first left ([escalation](#escalation));
+- its **role**: the step result below, which it ends with, and its outcomes — for both workers of an escalation also what counts as an objective failure and the evidence `failed` carries, and for the first the assessment. The step's skill ends with its own report, which is no step result, so the role travels in the prompt rather than being left for the worker to find.
+
+**The second worker gets the same limits and base as the first**: an escalation changes the model, never what the step may do. Under `hc` the start carries the profile as the queues' start does; the worker compares it with its own before it writes anything.
+
+**Under `hc`, run, wait, read** — as the queues do. Attended, a worker that waits for input is waiting on the step's plan: the pass names its terminal for the human to attach to, and waits on. Unattended there is nobody to answer, so a worker waiting for input is **indeterminate**.
+
+**The worker ends with a step result**, the last thing in its output:
+
+```json
+{
+  "step": "update-deps",
+  "outcome": "done",
+  "failed": null,
+  "reason": "3 minor bumps"
+}
+```
+
+| `outcome`  | The worker                                                             |
+| :--------- | :--------------------------------------------------------------------- |
+| `done`     | did what it was asked, or found nothing to do                          |
+| `declined` | the human said no to its skill's plan                                  |
+| `handOn`   | first of an escalation: assessed the task as hard and changed nothing  |
+| `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
+| `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
+
+**`failed` is `null` or the evidence a successor needs**: the `command`, its `exit` status and the last lines of its `output`, and for step 1, where the command ran on an identified request, also that `request` and the full `head` SHA it ran on. A failure before any request is identified — the listing of the requests itself failing — has no request or head to name, and its command, exit status and output are the whole evidence.
+
+```json
+{
+  "step": "merge-deps",
+  "outcome": "failed",
+  "failed": {
+    "command": "pnpm verify",
+    "exit": 1,
+    "request": 412,
+    "head": "<full SHA>",
+    "output": "2 tests failed: …"
+  },
+  "reason": "#412 verifies red on its own head; held, nothing of it merged"
+}
+```
+
+**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's terminal for the operator.
+
+### Escalation
+
+**Acted on for `merge-deps` and `update-deps` only**, whose risky decisions are rules rather than judgement: a major waits for a human, and only a green head is merged. **One level** — two workers, cheapest first.
+
+1. **The first worker assesses before its skill shows a plan or changes anything.** Routine work — patch and minor bumps, nothing unusual — it does itself. Work that looks hard — a breaking-change note, many affected packages, a known trouble spot — it hands on at once, without trying: `handOn`.
+2. **An objective failure hands on too**, because a cheap model tends to overrate itself: a **red gate** after its changes, a **failed command** — an install, a lockfile, a merge — or a run ending **`blocked`**. For step 1 that includes a request whose **own head verifies red**: `merge-deps` holds it and moves on, so the pass's tree stays clean and only the result can show it. Either worker merges nothing of that request and ends `failed`, with the request, its head, the command and its output; the first worker's result hands it on, the second's goes to the human.
+3. **What does not hand on:** a **conflict** — `merge-deps` hands a conflicted request back to its bot and `update-deps` regenerates lockfiles, both by their own rules; a **major waiting for a human's yes**, held as `merge-deps` holds it; a **declined** plan, which is the human's answer; and a missing result, which stops the pass.
+4. **The second worker takes over** in the same tree, with the first attempt's diff — `git diff` and the untracked files, or for step 1 the requests it already merged — and the `failed` evidence: the command with its output, and for step 1 the held request and the head it ran on, where the failure named one. It decides itself whether to build on that state or start over. What the first worker merged on the forge stays merged, and the held request stays held until the second worker's own assessment clears it.
+5. **When the second worker fails, the step goes to the human**: the [stop table](SKILL.md#4-stop--and-leave-it-readable) applies as to any step, and the pass runs no later step. A second worker ending `failed` or `blocked` stops the pass even where the tree is clean and the gate green — for step 1 a request whose head verified red again — and the report names the request, its head SHA and the failed check.
+
+**The report names both attempts** — each worker, its outcome and why it handed on — on the step's line. The run log records the step's final outcome only.
 
 ## The report
 
@@ -123,6 +283,7 @@ the held major below.
 ## Steps
 1 merge-deps         ran — changed         3 requests merged, 1 major left open
 2 update-deps        ran — changed         a1b2c3d  chore(deps): …
+                     claude:haiku@medium handOn (breaking-change note) → claude:opus@high done
 …
 
 ## Held, and why
@@ -136,21 +297,40 @@ the held major below.
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns **no section of its own** — it reads three keys, each a fact about the repo, and every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
+`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads five root keys, each a fact about the repo or the run; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
-| Key        | Effect                                                                         |
-| :--------- | :----------------------------------------------------------------------------- |
-| `pr.base`  | the branch the pass runs on; unset means ask, never guess                      |
-| `verify`   | the repo's gate, run between steps ([contract](#running-the-repos-checks))     |
-| `language` | the language of the pass plan and the report; a reply follows the conversation |
+| Key                     | Effect                                                                                                                            |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.base`               | the branch the pass runs on, and the base the run log is scoped to; unset means ask, never guess                                  |
+| `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                        |
+| `language`              | the language of the pass plan and the report; a reply follows the conversation                                                    |
+| `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does     |
+| `agents.<step>`         | the worker a step runs as — `run`, or `escalate` for steps 1 and 2; absent → this session ([Steps as workers](#steps-as-workers)) |
+| `launcher`              | how a step's worker starts: `builtin` (default) or `hc`; read only where a step has an `agents` entry                             |
+| `maintainRepo.schedule` | per step, `{ "days": <n> }` — opt-in; only a step named here is ever due; `false` is the recorded decline ([Schedule](#schedule)) |
+| `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                                   |
 
-This skill keeps **no cache** and no state between runs: what a pass did is in the commits and in its report.
+```json
+{
+  "maintainRepo": {
+    "schedule": {
+      "merge-deps": { "days": 1 },
+      "update-deps": { "days": 7 },
+      "write-docs": { "days": 30 }
+    }
+  }
+}
+```
+
+This skill keeps **no cache**. The ordinary pass keeps no state between runs: what it did is in the commits and in its report. The scheduled modes keep one thing, the [run log](#the-run-log), local to the clone.
 
 <skills-config>
 
 ### Reading the config
 
 The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+
+**Two private layers sit around it**, both optional and never committed: the user's **global** file, `$XDG_CONFIG_HOME/tituskirch-skills/config.json` (else `~/.config/tituskirch-skills/config.json`), for personal defaults in every repo, and the clone's **repo-local** `.tituskirch-skills.local.json` beside the committed file, for one machine's overrides of this repo. Later layers win — global, then committed, then repo-local — by the merge rule below. A private layer may set **only** the keys the schema marks `x-privateLayer`, the personal and machine settings, and nothing beneath one; any other key is refused with its path and layer, and a private value never replaces a non-object the committed config holds above it, so a committed `"work": false` stays off. Trust, the verification command, lifecycle labels and merge authority stay governed by the committed file. The repo-local file is **clone-wide**: a linked worktree reads the main worktree's local file and its own committed config, and a tracked local file is refused.
 
 **Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
 
@@ -163,17 +343,21 @@ resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
 case $status in
 0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
 10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
+*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object · 13: private layer refused · 14: renamed key
 esac
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
+**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config" — refused a private layer with exit `13`, naming the file and each key it may not set, or found a renamed `work.labels` key — `ready`, `working`, `reviewRequested`, `needsHuman` or `done`, in the base or in any profile — and exits `14`, naming the key it is now (`approved`, `implementing`, `awaitingReview`, `escalated`, `accepted`). The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
 
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
+The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, then to the repo-local file's `defaultProfile`, then to the global file's, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged; so does a private `defaultProfile` naming no defined profile, with a notice. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay. Any layer may define profiles: definitions merge by name in layer order, a private layer's fragment may set only what the layer itself may, and the selected profile is applied once, last.
 
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result. Any path that resolves the config by other means owes the same semantics.
+**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result, as is `defaultProfile`. Any path that resolves the config by other means owes the same semantics.
 
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` the file, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
+**Name the private layers a plan relies on.** Where a value the plan acts on came from the global or repo-local file, the plan says which — `sh "$skill/templates/resolve-config.sh" --explain` prints, per leaf key, the layer and profile that set it, never a value, and `selectedBy` names what selected the profile — `env`, `ci`, or the `local` or `global` file's default. A profile a private default selected is a private layer the plan relies on, even where every value it sets is committed. Name only what the plan relies on; never dump the private files.
+
+**A committed revision read from a copy keeps the clone.** Where a recipe resolves a committed file written to a temporary path, it passes `--repo <checkout>` before the path, so the clone's private layers, and the profile they select, apply to the copy as they do to the working tree.
+
+**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` each layer that exists, refuse a private layer setting an unmarked key, stop on a renamed `work.labels` key as exit `14` would, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
 
 **Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
 
@@ -185,6 +369,49 @@ value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) ||
 **Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
 
 **Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+
+### Attended or not
+
+**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+
+```sh
+# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
+# `attended` your own read of the file found — `true` or `false`, the selected profile's
+# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
+manual=
+if command -v jq >/dev/null 2>&1; then
+  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
+else
+  case $manual in
+  true | false) attended=$manual ;;
+  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
+  esac
+fi
+```
+
+**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
+
+**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
+
+```json
+{ "profiles": { "unattended": { "attended": false } } }
+```
+
+Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+
+| The step would …                              | Unattended, the skill                                                                                  |
+| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
+| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
+
+**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
+
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+
+**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+
+**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
 
 </skills-config>
 

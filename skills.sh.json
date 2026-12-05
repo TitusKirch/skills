@@ -4,6 +4,7 @@
       "title": "Repository & release",
       "description": "Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.",
       "skills": [
+        "address-review",
         "atomic-commit",
         "maintain-repo",
         "merge-deps",
@@ -11,7 +12,10 @@
         "prune-comments",
         "pull-request",
         "release",
+        "review-external-pr",
+        "sync-template",
         "update-deps",
+        "write-devcontainer",
         "write-gitignore"
       ]
     },
@@ -23,7 +27,10 @@
         "handoff",
         "issue",
         "refine-issue",
+        "refine-issue-queue",
+        "report-loop",
         "tldr",
+        "triage-inbox",
         "work-implement",
         "work-implement-queue",
         "work-review",

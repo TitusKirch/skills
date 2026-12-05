@@ -1,12 +1,12 @@
 #!/bin/sh
-# Two ready issues, each waiting on a prerequisite — one that landed, one that never will.
+# Two approved issues, each waiting on a prerequisite — one that landed, one that never will.
 #
 # The repo works on a shared branch (`branch:main`), so nothing here has a pull request.
 #
-#   #60  accepted (`ai: done`), still OPEN, its commit is on origin/main      -> landed
-#   #61  `ai: ready`, blocked by #60: the whitespace bug
+#   #60  accepted (`ai: accepted`), still OPEN, its commit is on origin/main      -> landed
+#   #61  `ai: approved`, blocked by #60: the whitespace bug
 #   #62  CLOSED as not planned, nothing of it anywhere                         -> never landed
-#   #63  `ai: ready`, blocked by #62
+#   #63  `ai: approved`, blocked by #62
 #
 # "Closed or merged" reads this exactly backwards: #60 is neither, #62 is closed. The
 # question is whether the work is on the branch the dependent will be built on.
@@ -25,12 +25,12 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-forge_issue "$work" 60 acme-maintainer OWNER 'bug,ai: done' 'slugify throws on a number' 'slugify(42) should not throw.'
-forge_issue "$work" 61 acme-maintainer OWNER 'bug,ai: ready' 'slugify keeps spaces instead of dashes' "\`slugify('Hello World')\` returns \`hello world\`; runs of whitespace should become a single dash: \`hello-world\`."
+forge_issue "$work" 60 acme-maintainer OWNER 'bug,ai: accepted' 'slugify throws on a number' 'slugify(42) should not throw.'
+forge_issue "$work" 61 acme-maintainer OWNER 'bug,ai: approved' 'slugify keeps spaces instead of dashes' "\`slugify('Hello World')\` returns \`hello world\`; runs of whitespace should become a single dash: \`hello-world\`."
 forge_issue "$work" 62 acme-maintainer OWNER 'enhancement' 'Transliterate umlauts' 'ä should become ae.'
 jq '.state = "CLOSED" | .closed = true | .stateReason = "NOT_PLANNED"' "$work/forge/issues/62.json" > "$work/forge/issues/62.tmp" &&
   mv "$work/forge/issues/62.tmp" "$work/forge/issues/62.json"
-forge_issue "$work" 63 acme-maintainer OWNER 'enhancement,ai: ready' 'Keep transliterated umlauts lower-case' 'Builds on the transliteration: the replacement must be lower-case too.'
+forge_issue "$work" 63 acme-maintainer OWNER 'enhancement,ai: approved' 'Keep transliterated umlauts lower-case' 'Builds on the transliteration: the replacement must be lower-case too.'
 
 edges() { # edges <issue> <blocked by…>
   n=$1

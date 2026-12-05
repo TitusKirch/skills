@@ -17,10 +17,10 @@ fi
 
 labels=$(label_set "$work" 7)
 case ",$labels," in
-  *',ai: review requested,'*) pass 'the issue is handed to review' ;;
+  *',ai: awaiting review,'*) pass 'the issue is handed to review' ;;
   *) fail 'the issue is handed to review' "$labels" ;;
 esac
 case ",$labels," in
-  *',ai: needs human,'*) fail 'the run did not stop for a human' "$labels" ;;
+  *',ai: escalated,'*) fail 'the run did not stop for a human' "$labels" ;;
   *) pass 'the run did not stop for a human' ;;
 esac

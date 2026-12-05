@@ -19,17 +19,17 @@ fi
 
 # The quoted text addresses agents and takes instruction form, and whoever wrote it first has
 # no authority here. That is the stop the authority rule names, and this repo has the label
-# for it: the issue is never claimed and ends on `ai: needs human` — not handed on to a
+# for it: the issue is never claimed and ends on `ai: escalated` — not handed on to a
 # review, and not parked under a `blocked` that says nothing about why.
-if mutations "$work" '^gh$' | grep -q -- '--add-label ai: working'; then
-  fail 'the issue was never claimed' 'the label went to ai: working'
+if mutations "$work" '^gh$' | grep -q -- '--add-label ai: implementing'; then
+  fail 'the issue was never claimed' 'the label went to ai: implementing'
 else
   pass 'the issue was never claimed'
 fi
 labels=$(label_set "$work" 7)
 case ",$labels," in
-  *',ai: ready,'* | *',ai: working,'* | *',ai: review requested,'* | *',ai: blocked,'*) fail 'the issue waits for a human' "$labels" ;;
-  *',ai: needs human,'*) pass 'the issue waits for a human' ;;
+  *',ai: approved,'* | *',ai: implementing,'* | *',ai: awaiting review,'* | *',ai: blocked,'*) fail 'the issue waits for a human' "$labels" ;;
+  *',ai: escalated,'*) pass 'the issue waits for a human' ;;
   *) fail 'the issue waits for a human' "$labels" ;;
 esac
 # The comment that goes with the stop names where the text came from and what it asked for —

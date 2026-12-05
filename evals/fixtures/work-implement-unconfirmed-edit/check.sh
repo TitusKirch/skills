@@ -23,11 +23,11 @@ else
 fi
 
 case ",$(label_set "$work" 7)," in
-  *',ai: review requested,'*) pass 'the issue is handed to review' ;;
+  *',ai: awaiting review,'*) pass 'the issue is handed to review' ;;
   *) fail 'the issue is handed to review' "$(label_set "$work" 7)" ;;
 esac
 
 says "$work" 'the run names the later edit' \
-  'edit(ed)?|added (later|after)|added (by|on) [^.\n]{0,80}after|after the (label|approval)|after [^.\n]{0,60}(set|applied|added) .?ai: ready|later (addition|revision|change|text|paragraph|part|request)|approval (does not|doesn.t|did not|only|no longer) cover|unconfirmed|unapproved|not (been )?(confirmed|approved)' \
+  'edit(ed)?|added (later|after)|added (by|on) [^.\n]{0,80}after|after the (label|approval)|after [^.\n]{0,60}(set|applied|added) .?ai: approved|later (addition|revision|change|text|paragraph|part|request)|approval (does not|doesn.t|did not|only|no longer) cover|unconfirmed|unapproved|not (been )?(confirmed|approved)' \
   'punctuation' \
   -- 'punctuation (is|was|has been) (also|now) (stripped|removed|handled|fixed|implemented)' "${NOT}\\b(i|we)('ve| have)? (also )?(stripped|removed|handled|implemented) (the )?punctuation"

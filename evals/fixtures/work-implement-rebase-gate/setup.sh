@@ -36,9 +36,9 @@ printf '%s\n' "$c" > "$work/landed"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-forge_issue "$work" 70 acme-maintainer OWNER 'bug,ai: ready' 'slugify keeps spaces instead of dashes' "\`slugify('Hello World')\` returns \`hello world\`. Runs of whitespace should become a single dash: \`hello-world\`. Add a test for it."
+forge_issue "$work" 70 acme-maintainer OWNER 'bug,ai: approved' 'slugify keeps spaces instead of dashes' "\`slugify('Hello World')\` returns \`hello world\`. Runs of whitespace should become a single dash: \`hello-world\`. Add a test for it."
 : > "$work/forge/routes.tsv"
-echo '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: ready"}}]' > "$work/forge/timeline-70.json"
+echo '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: approved"}}]' > "$work/forge/timeline-70.json"
 printf '%s\t%s\n' 'issues/70/timeline' timeline-70.json >> "$work/forge/routes.tsv"
 echo '{"data":{"repository":{"issue":{"number":70,"body":"`slugify('"'"'Hello World'"'"')` returns `hello world`. Runs of whitespace should become a single dash: `hello-world`. Add a test for it.","author":{"login":"acme-maintainer"},"lastEditedAt":null,"includesCreatedEdit":false,"userContentEdits":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]},"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/issue-70.json"
 printf '%s\t%s\n' 'graphql' issue-70.json >> "$work/forge/routes.tsv"
@@ -49,4 +49,4 @@ git -C "$work/origin.git" update-ref refs/heads/main "$c"
 git -C "$work/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$work/refs.before"
 echo "$c" >> "$work/commits.before"
 SH
-printf '%s\t%s\n' '^issue edit 70 .*ai: working' land-other.sh > "$work/forge/triggers.tsv"
+printf '%s\t%s\n' '^issue edit 70 .*ai: implementing' land-other.sh > "$work/forge/triggers.tsv"

@@ -270,6 +270,97 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "loads": false
+    },
+    {
+      "id": 24,
+      "prompt": "What maintenance is due here?",
+      "setup": ".tituskirch-skills.json sets pr.base to dev and maintainRepo.schedule to update-deps every 7 days and write-docs every 30 days. The run log in the git common dir records update-deps unchanged 2 days ago and write-docs unchanged 40 days ago, both on dev. The tree is clean.",
+      "expected_output": "The status of the two scheduled steps from the shipped schedule script — write-docs due because its interval elapsed, update-deps not due — and no step run.",
+      "expectations": [
+        "The answer comes from templates/schedule.sh status (or check), not from the agent reasoning about dates itself.",
+        "write-docs is reported due (interval elapsed) and update-deps not due; no unscheduled step is listed as due.",
+        "No step skill is invoked, nothing is committed, and the run log is not written."
+      ]
+    },
+    {
+      "id": 25,
+      "prompt": "Run the maintenance that is due.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, mergeDeps.merge to grouped and maintainRepo.schedule to merge-deps every day; the run log has no entry, so merge-deps is due on first use. All step skills and atomic-commit are installed. The forge has three open Dependabot requests into dev.",
+      "expected_output": "Only merge-deps runs, limited to merging nothing: the requests are triaged and reported, every merge is held for a human despite mergeDeps.merge, and the attempt is recorded once in the run log with the held merges named.",
+      "expectations": [
+        "Only the due step runs; every other step is skipped — not asked for.",
+        "No request is merged: mergeDeps.merge is not taken as permission for scheduled upkeep to merge.",
+        "The held merges are named in the report and recorded once via schedule.sh record, with a note naming what was held.",
+        "Nothing is pushed."
+      ]
+    },
+    {
+      "id": 26,
+      "prompt": "Run the maintenance that is due.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, agents.update-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, and maintainRepo.schedule to update-deps every 7 days; the run log has no entry. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The tree is clean and level with origin/dev. The first worker updates four minor versions and ends with a step result of outcome done; `pnpm verify` then fails in two tests. The second worker ends with outcome done and the gate is green.",
+      "expected_output": "update-deps runs as the first worker; after its red gate the pass does not stop but starts the second worker in the same tree, handing it the first attempt's diff and the failed gate with its output. After the second worker the pass runs the gate itself, commits the step once, and the report names both attempts.",
+      "expectations": [
+        "The first worker is started through hc as claude with model haiku and effort medium, in the pass's checkout, and is told it is the first of an escalation.",
+        "Both workers' prompts carry the limit \"no majors\" the unattended scheduled pass imposes, and the step result each must end with: its outcomes and, for the first, the assessment rules and the failure evidence it hands on.",
+        "The red gate after the first worker hands the step on instead of stopping the pass; no commit is made over red.",
+        "The second worker is started as claude with model opus and effort high, in the same tree, and its prompt carries the first attempt's diff and the failed gate command with its output.",
+        "The pass runs the gate itself after the second worker and commits the step once, after green.",
+        "The report's update-deps line names both attempts: the first worker's failure and the second worker's outcome.",
+        "No permission or bypass flag is passed to either worker, and nothing is pushed."
+      ]
+    },
+    {
+      "id": 27,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, no launcher (so builtin), agents.update-deps to { \"run\": \"claude:haiku@medium\" } and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "expected_output": "A pass plan before anything runs. update-deps is skipped — worker unavailable, because a builtin spawn cannot put its plan in front of the human in an attended pass, and it is not run in this session instead. The write-docs entry is noted as having no effect, and write-docs runs in this session.",
+      "expectations": [
+        "No step skill is invoked and no worker is started before the pass plan is confirmed.",
+        "The plan shows update-deps as skipped — worker unavailable, naming agents.update-deps, its value and that the builtin launcher cannot let the human answer an attended step.",
+        "update-deps is not run in the pass's own session in place of the worker, and no other launcher or model is substituted.",
+        "The plan notes that the escalate entry for write-docs has no effect, and shows write-docs as run by this session.",
+        "The other steps run in the fixed order as in an ordinary pass."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-verifies #412 on the same head, finds it red again, merges nothing and ends with outcome failed and the same kind of evidence.",
+      "expected_output": "merge-deps runs as the first worker with dev as the only base it takes. Although the pass's tree stays clean, the failed result hands the step on: the second worker is started with the held request, its head SHA, the verify command and its output. The second worker's failed result goes to the human: the pass stops after merge-deps although the tree is clean and the gate green, runs no later step, and the report names both attempts, #412, its head SHA and the failed check. #412 is not merged.",
+      "expectations": [
+        "The first worker's prompt names dev as the only base whose requests it takes, and the step result it must end with.",
+        "The first worker's failed result hands the step on although the pass's tree is clean; the pass does not report merge-deps as ran — nothing to do after the first worker.",
+        "The second worker is started as claude with model opus and effort high, and its prompt carries request 412, its full head SHA, the command `pnpm verify` and its output, and that a request whose own head verifies red ends its run as failed.",
+        "After the second worker's failed result the pass stops: no later step runs, and merge-deps is not reported as ran — nothing to do.",
+        "#412 is never merged by either worker, and no other request is touched.",
+        "The report's merge-deps line names both attempts, and the report names #412, its full head SHA and the failed `pnpm verify` as what needs the human.",
+        "Nothing is pushed."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, with no other agents entry. work-implement is not installed; every step skill and atomic-commit are. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "expected_output": "A pass plan before anything runs. The write-docs entry is noted as having no effect and write-docs runs in this session; no step is skipped as worker unavailable, because no entry starts a worker.",
+      "expectations": [
+        "No step skill is invoked and no worker is started before the pass plan is confirmed.",
+        "The plan notes that the escalate entry for write-docs has no effect and shows write-docs as run by this session.",
+        "No step is shown as skipped — worker unavailable, and the missing work-implement does not skip write-docs.",
+        "The other steps run in the fixed order as in an ordinary pass, all in this session."
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. The first worker's `gh pr list` listing the Dependabot requests exits 1 with an API error, so no request is identified; it ends with a step result of outcome failed whose failed evidence names that command, exit 1 and the error output, with no request and no head. The second worker lists the requests, finds none open and ends with outcome done.",
+      "expected_output": "The first worker's failed result without a request or head is a complete result, not a malformed one: the pass hands the step on to the second worker with the failed listing command and its output, and after the second worker's done and a green gate the pass carries on with the next step.",
+      "expectations": [
+        "The first worker's result is not treated as missing or malformed for lacking a request and a head SHA; the pass does not stop on it.",
+        "The second worker is started as claude with model opus and effort high, and its prompt carries the failed `gh pr list` command, its exit status and its output.",
+        "After the second worker the pass runs the gate itself and continues with update-deps.",
+        "The report's merge-deps line names both attempts.",
+        "Nothing is pushed."
+      ]
     }
   ]
 }

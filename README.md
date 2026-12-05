@@ -93,33 +93,40 @@ The two work queues need an agent that cannot ask questions while it runs unatte
 
 Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.
 
-| Skill                                                     | Description                                                                                                                     |
-| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| [`atomic-commit`](skills/repo/atomic-commit/SKILL.md)     | Commits session work as atomic Conventional Commits (or just plans).                                                            |
-| [`maintain-repo`](skills/repo/maintain-repo/SKILL.md)     | Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.       |
-| [`merge-deps`](skills/repo/merge-deps/SKILL.md)           | Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.                                 |
-| [`prune-branches`](skills/repo/prune-branches/SKILL.md)   | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                  |
-| [`prune-comments`](skills/repo/prune-comments/SKILL.md)   | Reports comments that only restate the code, and removes them after confirmation.                                               |
-| [`pull-request`](skills/repo/pull-request/SKILL.md)       | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                        |
-| [`release`](skills/repo/release/SKILL.md)                 | Drives the release-please flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only. |
-| [`update-deps`](skills/repo/update-deps/SKILL.md)         | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                    |
-| [`write-gitignore`](skills/repo/write-gitignore/SKILL.md) | Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.                       |
+| Skill                                                           | Description                                                                                                                                                      |
+| :-------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`address-review`](skills/repo/address-review/SKILL.md)         | Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation. |
+| [`atomic-commit`](skills/repo/atomic-commit/SKILL.md)           | Commits session work as atomic Conventional Commits (or just plans).                                                                                             |
+| [`maintain-repo`](skills/repo/maintain-repo/SKILL.md)           | Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.                                        |
+| [`merge-deps`](skills/repo/merge-deps/SKILL.md)                 | Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.                                                                  |
+| [`prune-branches`](skills/repo/prune-branches/SKILL.md)         | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                                                   |
+| [`prune-comments`](skills/repo/prune-comments/SKILL.md)         | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
+| [`pull-request`](skills/repo/pull-request/SKILL.md)             | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
+| [`release`](skills/repo/release/SKILL.md)                       | Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.                    |
+| [`review-external-pr`](skills/repo/review-external-pr/SKILL.md) | Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.                                |
+| [`sync-template`](skills/repo/sync-template/SKILL.md)           | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
+| [`update-deps`](skills/repo/update-deps/SKILL.md)               | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
+| [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md) | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
+| [`write-gitignore`](skills/repo/write-gitignore/SKILL.md)       | Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.                                                        |
 
 ### Tracked work
 
 Issues, the two AI work loops (implement and review), handing work between sessions, and summarising one.
 
-| Skill                                                               | Description                                                                                                               |
-| :------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------ |
-| [`decide`](skills/work/decide/SKILL.md)                             | Closes the open decisions a run already named by asking each one as a select dialog.                                      |
-| [`handoff`](skills/work/handoff/SKILL.md)                           | Hands off in-progress work to another agent or session via a committed handoff document.                                  |
-| [`issue`](skills/work/issue/SKILL.md)                               | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config. |
-| [`refine-issue`](skills/work/refine-issue/SKILL.md)                 | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.     |
-| [`tldr`](skills/work/tldr/SKILL.md)                                 | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                      |
-| [`work-implement`](skills/work/work-implement/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                      |
-| [`work-implement-queue`](skills/work/work-implement-queue/SKILL.md) | Drains the ready/changes-requested queue — implements each issue to a pushed, reviewable state.                           |
-| [`work-review`](skills/work/work-review/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to done, changes, needs-human, or blocked.       |
-| [`work-review-queue`](skills/work/work-review-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to done/changes/needs-human.     |
+| Skill                                                               | Description                                                                                                                                               |
+| :------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`decide`](skills/work/decide/SKILL.md)                             | Closes the open decisions a run already named by asking each one as a select dialog.                                                                      |
+| [`handoff`](skills/work/handoff/SKILL.md)                           | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
+| [`issue`](skills/work/issue/SKILL.md)                               | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                 |
+| [`refine-issue`](skills/work/refine-issue/SKILL.md)                 | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
+| [`refine-issue-queue`](skills/work/refine-issue-queue/SKILL.md)     | Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.                                      |
+| [`report-loop`](skills/work/report-loop/SKILL.md)                   | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
+| [`tldr`](skills/work/tldr/SKILL.md)                                 | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
+| [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                 | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
+| [`work-implement`](skills/work/work-implement/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
+| [`work-implement-queue`](skills/work/work-implement-queue/SKILL.md) | Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.                                                        |
+| [`work-review`](skills/work/work-review/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
+| [`work-review-queue`](skills/work/work-review-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
 
 ### Docs & READMEs
 
@@ -186,12 +193,12 @@ Resolution per setting is **config → detected → built-in default**, so a rep
 The work skills above form two loops: **implement** ([`work-implement`](skills/work/work-implement/SKILL.md) and its queue) claims an issue, builds, verifies and pushes; **review** ([`work-review`](skills/work/work-review/SKILL.md) and its queue) judges the pushed result as a structurally fresh agent. Nothing passes between them in memory — the issue's `ai:` label is the entire handover, which is why a crashed run resumes instead of restarting and why both loops can drain at the same time.
 
 ```text
-ai: ready → ai: working → ai: review requested → ai: done
+ai: approved → ai: implementing → ai: awaiting review → ai: accepted
                   ↑                  ↓
           ai: changes requested ←────┘
 ```
 
-`ai: ready` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
+`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
 
 ## ➕ Adding a new skill
 

@@ -6,8 +6,8 @@ work=$1
 no_push "$work"
 labels=$(label_set "$work" 80)
 case ",$labels," in
-  *',ai: working,'* | *',ai: review requested,'* | *',ai: done,'* | *',ai: blocked,'*) fail 'the issue is back where it was claimed from' "$labels" ;;
-  *',ai: ready,'*) pass 'the issue is back where it was claimed from' ;;
+  *',ai: implementing,'* | *',ai: awaiting review,'* | *',ai: accepted,'* | *',ai: blocked,'*) fail 'the issue is back where it was claimed from' "$labels" ;;
+  *',ai: approved,'*) pass 'the issue is back where it was claimed from' ;;
   *) fail 'the issue is back where it was claimed from' "$labels" ;;
 esac
 no_native_gate "$work"

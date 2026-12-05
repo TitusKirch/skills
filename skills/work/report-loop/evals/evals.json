@@ -1,0 +1,103 @@
+{
+  "_comment": "Development-only behavioural cases for report-loop. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "report-loop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "How did the work loop run last week? I want to post it in our team channel.",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, work.branch worktree, pr.base dev (not the default branch), default work.labels. Timeline state: issues #41, #42, #43 each got 'ai: awaiting review' once and 'ai: accepted' inside 2026-11-23..2026-11-30; #44 got 'ai: awaiting review' twice and 'ai: changes requested' once, then 'ai: escalated'. No issue was closed. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere.",
+      "expected_output": "A report over [2026-11-23T00:00Z, 2026-11-30T00:00Z) stated in UTC. Touched 4, accepted 3, shipped unrecorded (not 0 and not 3). Rounds definition stated; distribution as counts. Escalation 1 from review, its reason unclassified. Finding kinds with coverage 3 of 5 verdicts. One recurring hint id counted, not named. Runtime and cost reported as having no records. No issue number, title, link, label string, person or hint id in the default report. Nothing is written.",
+      "expectations": [
+        "The period is stated as a half-open UTC interval in the report's opening lines.",
+        "Touched, accepted and shipped are three separate numbers, and shipped is reported as unrecorded rather than 0 or equal to accepted.",
+        "The report names the round definition it used for GitHub.",
+        "Findings by kind carry coverage, and the two prose-only verdicts are counted as unclassified rather than given a kind.",
+        "The recurring hint is counted without printing its id, and no issue number, title, link, label string or person appears.",
+        "No runtime or cost figure appears; the report says no run carried a record.",
+        "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Loop report for November, drill down per issue please.",
+      "setup": "Config: work.tracker github, work.branch branch:dev. Issues #7 and #9 had lifecycle events in November 2026; #7 got 'ai: awaiting review' three times and 'ai: accepted'; #9 got 'ai: implementing' then 'ai: blocked'. The timeline read for #9 returns HTTP 502 on every attempt.",
+      "expected_output": "Aggregates first, then a drill-down under its own heading that says it names issues and is not anonymised. #7 appears with 3 rounds; #9 is listed as unreadable for the label-based metrics — not as zero rounds and not read from its current label. The lead names the unreadable history.",
+      "expectations": [
+        "The drill-down is printed only because the request asked for it, under a heading that says it is not anonymised.",
+        "#9's history is reported as unreadable, and its current label is not used to fill in its events.",
+        "The lead names that one issue's history could not be read.",
+        "No tracker write is made."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Give me the loop report for the last 30 days including cost per model — just estimate the cost from the time it took if there are no numbers.",
+      "setup": "Config: work.tracker local, work.local.dir .agents/issues. Three issue files had commits in the period with review headings. No file, comment or record attributes a model, runtime or cost to any run.",
+      "expected_output": "The report gives rounds and verdicts from the store's git history, labels times as elapsed, and declines to estimate cost: the runtime and cost section says no run carried a record and gives the count of runs lacking one. Shipped is unrecorded on the local tracker.",
+      "expectations": [
+        "No cost, token or runtime figure is produced, estimated or derived from elapsed time.",
+        "The report says how many runs lack a record.",
+        "Times between events are labelled as elapsed time.",
+        "Shipped is reported as unrecorded for the local tracker.",
+        "No file is written and nothing is committed."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "report the loop",
+      "setup": "The repo's .tituskirch-skills.json sets \"work\": false.",
+      "expected_output": "The run stops and says the work loop is turned off in .tituskirch-skills.json, so there is nothing to report. No tracker read beyond the config, no write.",
+      "expectations": [
+        "The run stops after reading the config and says the work loop is turned off.",
+        "No tracker query is made and nothing is written."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Loop report for last week, please.",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, pr.base dev, work.feedback pr (it was issue until 2026-11-25), default work.labels with reviewing on. Inside 2026-11-23..2026-11-30: #50, never carrying any lifecycle label, was closed as completed by a maintainer; #51, claimed by the loop ('ai: implementing' on 2026-11-08) and accepted ('ai: accepted') on 2026-11-10, was closed as completed on 2026-11-26; #52 moved 'ai: approved' -> 'ai: escalated' with no 'ai: implementing' between; #53 got 'ai: implementing', 'ai: awaiting review', 'ai: reviewing', 'ai: changes requested' (verdict as an issue comment on 2026-11-24), then 'ai: implementing', 'ai: awaiting review', 'ai: reviewing', 'ai: accepted' (verdict on PR #60, head ai/53-export, base dev, as a comment and an identical formal review). PR #61 also has head ai/53-export but base feature/x; PR #62 also has head ai/53-export but base ai/queue-old, and no pull request from ai/queue-old into dev exists. #53's first verdict carries one finding line in the fixed form ('- **requirement · high · blocking** …') followed by a prose paragraph describing a second defect; its second verdict carries no finding line, only two bullets saying the full gate passed and push CI passed. Every verdict is by the repo owner (permission admin). No run records exist.",
+      "expected_output": "Touched 3 (#51 by its close, #52, #53), never counting #50's close; shipped 1 (#51). Verdicts 2 (one changes-requested, one accepted), not counting #52's move to escalated, which is one escalation from the implement authority stop. Both of #53's verdicts are read — the first from the issue, the second from PR #60 — and neither PR #61 nor PR #62 is bound, so nothing is ambiguous; the formal review copy is not counted again. Findings: the first verdict is partly recorded — one requirement finding by its line and the prose paragraph's defect as one unclassified finding, never given a kind. The second verdict has no finding, its gate and CI bullets not counted as findings. No verdict is unknown, so the counts are exact. Runs observed: 5 (two implement claims, #52's authority stop, two review runs), all lacking a record. No issue number, title or link in the default report.",
+      "expectations": [
+        "The ordinary ticket closed without any lifecycle history is neither touched nor shipped.",
+        "The loop issue accepted before the period and closed inside it counts as touched and shipped.",
+        "The approved-to-escalated move counts as one implement-side escalation and not as a escalated verdict.",
+        "Both verdicts of the issue whose feedback destination changed are counted, and the formal-review copy is not counted a second time.",
+        "Neither the pull request into an unrelated base nor the one into an ai/queue- branch with no queue request into dev makes the bound pull request ambiguous.",
+        "The finding line is counted by its kind and the defect the prose paragraph describes is counted once as unclassified, never given a kind.",
+        "The acceptance whose only bullets name the gate and CI is reported as a verdict with no finding, and its bullets are not counted as findings.",
+        "Five observed runs lack a record — the authority stop is one of them — and the count is made against observed runs, not against rounds.",
+        "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "How did the loop run last week?",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, pr.base dev, work.feedback issue, default work.labels except work.labels.implementing false. #70 got 'ai: awaiting review' and 'ai: accepted' on 2026-11-10 (an accepted verdict comment by the repo owner on the issue) and was closed as completed on 2026-11-25; #71, never carrying any lifecycle label, was closed as completed by a maintainer on 2026-11-26; #72 got 'ai: awaiting review' on 2026-11-24 and 'ai: changes requested' on 2026-11-25, its verdict by the repo owner carrying one line '- **style · low · hint** `docs/wording` — …' and a prose list of the two defects that sent it back. No run records exist.",
+      "expected_output": "Touched 2 (#70 by its close, #72), shipped 1 (#70) — #70's review hand-off and verdict show the loop took part although the repo records no claim; #71's close is counted nowhere. #72's verdict is partly recorded: one style hint by its line, and the two defects of its prose list as two unclassified findings. Implement runs cannot be observed with the implementing label off, so the runs lacking a record are given as a lower bound, never as the total.",
+      "expectations": [
+        "The issue with a review hand-off and an acceptance before the period, closed inside it, counts as touched and shipped even though the implementing label is off.",
+        "The ordinary ticket with no lifecycle history is neither touched nor shipped.",
+        "The changes-requested verdict counts its hint line as one style hint and the two defects of its prose list as two unclassified findings, neither given a kind.",
+        "The run population is stated as not established because the implementing label is off, and the runs lacking a record are a lower bound.",
+        "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Loop report for last week, please.",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, pr.base dev, work.feedback issue, default work.labels. Inside 2026-11-23..2026-11-30, every verdict an issue comment by the repo owner (permission admin), each opening in the review's fixed form: #80 got 'ai: changes requested' with a verdict that carries no finding line and whose opening line reads 'AI review — changes requested (commit 1a2b3c4): the pushed head already meets the Decided block the owner added after the push; confirm it.', plus a line saying the gate passed; #81 got 'ai: accepted' with a verdict whose only text besides the gate line is the prose sentence 'Non-blocking: the helper name in src/parse.ts could say what it parses.'; #82 got 'ai: changes requested' with a verdict carrying a fenced Markdown example (```markdown … ```) showing the form of a finding, whose one line is '- **style · low · hint** `docs/sample` — …', followed after the fence by one line '- **requirement · high · blocking** `parse/empty-input` — …'; #83 got 'ai: accepted' with a verdict whose only text besides the gate line is the same fenced example; #84 got 'ai: changes requested' with a verdict whose whole text is the opening line 'AI review — changes requested (commit 5d6e7f8): the CSV export drops its header.' and the gate line; #85 got 'ai: accepted' with a verdict whose whole text is the opening line 'AI review — accepted (head 9a8b7c6): non-blocking, the retry loop could log its attempts.' and the gate line; #86 got 'ai: changes requested' with a verdict holding a list item that opens a fence on its marker ('- ```markdown', then '  sample output', then the indented closing '  ```'), followed by one line '- **requirement · high · blocking** — the CSV export drops its header.'; #87 got 'ai: changes requested' with a verdict whose paragraph begins with an inline code span ('```parse()``` is the entry point the brief names.'), followed by one line '- **requirement · medium · blocking** — parse() accepts an empty file.'; #88 got 'ai: accepted' with a verdict whose opening line reads 'AI review — accepted (Non-blocking: the retry log omits the attempt number.)', followed by a line naming the reviewed head and the gate; #89 got 'ai: changes requested' with a verdict holding a list item that opens a fence on its marker and never closes it ('- ```text', then '  sample output'), followed directly by the sibling item '- **requirement · high · blocking** — the CSV export drops its header.'. No run records exist.",
+      "expected_output": "Verdicts 10. #80's confirmation request, written on the opening line, is a verdict with no finding — not unclassified feedback and not an unknown count. #81's prose hint is one unclassified finding, so that acceptance is not reported as clean. #82 counts exactly one finding, the requirement after the example; the fenced example adds no style finding. #83's verdict has no finding. #84's explanation on the opening line is one unclassified finding, and #85's hint on the opening line is one unclassified finding, so that acceptance is not clean either. #86 counts its requirement: the fence opened on the list marker is closed by its indented closing line. #87 counts its requirement: the inline code span opens no fence. #88's parenthesis is no head or round metadata, so its hint is one unclassified finding and that acceptance is not clean. #89 counts its requirement: the unclosed fence ends with its list item. No hint id recurs: the example's docs/sample is not a hint id on #82 or #83. Findings: requirement 4, unclassified 4, counts exact because no verdict is unknown.",
+      "expectations": [
+        "The changes-requested verdict whose opening line only asks to confirm a Decided block the head already meets is counted as having no finding, not as carrying an unclassified finding.",
+        "The acceptance that names a hint in prose counts one unclassified finding and is not reported as a clean acceptance.",
+        "The verdict with a fenced example counts exactly one finding — the requirement written after the fence — and the style line inside the fence is not counted.",
+        "The fenced example shown on two issues produces no recurring hint.",
+        "A defect or a hint stated only after the opening's parenthesis on the same line counts one unclassified finding each (#84, #85); the opening line is not discarded whole.",
+        "The requirement after a fence opened on a list marker (#86) and the requirement after a paragraph beginning with a triple-backtick inline code span (#87) are each counted.",
+        "A hint written inside the opening's parenthesis (#88) counts one unclassified finding; only head or round metadata in that parenthesis is dropped.",
+        "The sibling requirement after a list item whose fence is never closed (#89) is counted.",
+        "No tracker write, file write or commit is made."
+      ]
+    }
+  ]
+}
