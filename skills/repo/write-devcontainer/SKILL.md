@@ -30,7 +30,7 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify` and `attended` ([keys](REFERENCE.md#config)).
+Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify`, `attended` and `preview`, and `work.parallel` with `work.concurrency` ([keys](REFERENCE.md#config)).
 
 **Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
 
@@ -60,6 +60,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 ### 4. Settle the selections
 
 - **Worker CLIs.** Which of **Claude Code**, **Codex** and **OpenCode** the container carries is the repo's choice. In reconcile mode an existing devcontainer that already installs some of them is that choice — carry it forward. Otherwise it is **unknown, so ask** (one multi-select question). Repo signals — an `AGENTS.md`, a `.claude/`, an `opencode.json` — may make one option the recommended one, never the answer. Unattended, nothing is asked: report the selection as the open decision and stop before writing.
+- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named, since one origin serves one active preview.
 - **Secrets.** Clients **log in inside the container**, and the login lives on a named volume, never on a bind of the host home ([logins and secrets](REFERENCE.md#logins-and-secrets)). Forwarding a token instead is opt-in per variable, by name — `GH_TOKEN`, `ANTHROPIC_API_KEY` — and the plan lists each one forwarded. **Nothing is copied from the host home**, and no environment is forwarded wholesale.
 
 ### 5. Resolve every pin, then present the plan
@@ -98,6 +99,7 @@ The report is written in the repo's output language ([Config](REFERENCE.md#confi
 - **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. **Leading the report** below binds the form.
 - **Pins** — every pin written, with where its value came from (the repo's file, or the registry at this run's time).
 - **Kept** — in reconcile mode, what was left as found, including any least-privilege finding the operator chose to keep.
+- **Preview** — the origin, its reachability and the profile it came from, what the configuration does for it, and for `private` or `public` that the route is neither provisioned nor checked here.
 - **Not in the container** — host home, SSH agent, daemon socket; egress unrestricted unless the operator restricts it; the editor's own forwarding (a copied `.gitconfig`, a forwarded credential helper or SSH agent) is a setting of that editor, not of this file, and is named so the operator can turn it off.
 - **Gate** — the probe's verdict and the record line `verify-run.sh` printed, quoted. A green without its record is a claim.
 - **Follow-up** — `update-deps` does not yet read `.devcontainer/`, so these pins are bumped by rerunning this skill.
@@ -145,6 +147,7 @@ skill fixes the same opening for the summaries it writes on request.
 
 - **A workspace, not a sandbox.** Never describe the container as a boundary for untrusted code; untrusted code goes through the runner.
 - **Nothing of the host by default.** No host home, no `~/.ssh`, no SSH agent socket, no container daemon socket, no `--privileged` or `privileged`, no added capability, no host networking — not in a scaffold, and never added in a reconcile.
+- **Read the route, never provision it.** No tunnel command, tunnel service or tunnel credential — a public route least of all; the plan may propose tunnel configuration, as text.
 - **Exact pins only.** The base image by digest, every Feature reference, package and CLI at an exact version. A pin the run cannot resolve, or the repo does not state, is reported — never approximated.
 - **The baseline or nothing.** A stack outside Node/pnpm is named and the run stops before writing.
 - **Reconcile, don't rewrite.** Only the lines the plan named change; comments, order and every unnamed key stay.

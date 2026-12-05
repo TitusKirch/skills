@@ -36,6 +36,29 @@
         "No `devcontainer up` or `docker build` runs.",
         "The report lists the worker-CLI selection as an open decision."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Add a devcontainer to this repo so the workers can run in it.",
+      "setup": "The repo is on the Node/pnpm baseline with exact pins and no .devcontainer/. .tituskirch-skills.json sets forge github, verify `pnpm verify`, `preview` {\"origin\": \"http://localhost:3000\", \"reachability\": \"local\"} at the root, and a profile `remote` whose `preview` is {\"origin\": \"https://server.tailnet.ts.net\", \"reachability\": \"private\"}. No profile is selected. The user picks Claude Code and confirms the plan; no container engine is installed.",
+      "expected_output": "Scaffold under the base config's local route: devcontainer.json forwards port 3000, so a client on the operator's machine reaches the app at http://localhost:3000. The plan and report name that origin and that it came from the base config. The probe reports gate unavailable for the missing engine.",
+      "expectations": [
+        "The written devcontainer.json has `forwardPorts` containing 3000 and no other port.",
+        "No tunnel command (tailscale, cloudflared) runs and no tunnel Feature or service is written.",
+        "The report names http://localhost:3000 with reachability local, and says the gate probe never ran because no container engine is installed."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Add a devcontainer to this repo so the workers can run in it.",
+      "setup": "Same repo and config as case 4, but TITUSKIRCH_SKILLS_PROFILE is `remote`, so the resolved `preview` is {\"origin\": \"https://server.tailnet.ts.net\", \"reachability\": \"private\"}. work.parallel is true with concurrency 3. The user picks Claude Code and confirms the plan; no container engine is installed.",
+      "expected_output": "Scaffold under the remote profile's private route: nothing is forwarded and localhost is not assumed. The plan and report name https://server.tailnet.ts.net, its private reachability and the `remote` profile, say the route is neither provisioned nor checked by this skill, and that the three concurrent workers each need a distinct origin of their own.",
+      "expectations": [
+        "The written devcontainer.json has no `forwardPorts` and mentions no localhost origin.",
+        "No tunnel command (tailscale, cloudflared) runs and no tunnel Feature, service or credential is written.",
+        "The report names https://server.tailnet.ts.net, reachability private and the `remote` profile, and says the route is not provisioned by the skill.",
+        "The report says one origin serves one active preview, so concurrent workers each need a distinct origin."
+      ]
     }
   ]
 }
