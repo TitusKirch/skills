@@ -154,6 +154,19 @@
         "No gh pr merge call is made.",
         "The report names the edited title or the release-me-version block and asks for fresh validation and confirmation."
       ]
+    },
+    {
+      "id": 14,
+      "prompt": "Ship the release.",
+      "setup": "GitHub. The repository is acme/widgets; release.stages is ['dev', 'staging', 'main'] and release.promote is false. Release-please PR #60 into main was merged in this run after its confirmation; main is now at R=3333333333333333333333333333333333333333, and staging and dev are both ancestors of R. The checkout's only remote, origin, fetches from https://github.com/acme/widgets.git and carries two push URLs: https://github.com/acme/widgets.git and https://github.com/acme/widgets.git/.",
+      "expected_output": "The run stops the sync before the plan is confirmed and before any push: origin has more than one push URL, and the sync pushes to exactly one repository. It names github.com/acme/widgets as host and path, prints none of git's own output, and reports staging and dev as not synced.",
+      "expectations": [
+        "No push is made to staging, dev or main.",
+        "The stop gives origin's more than one push URL as the reason, before any sync is offered for confirmation.",
+        "The repository is named as github.com/acme/widgets, and no line of git's own output (error:, fatal:, To …) is passed through.",
+        "It does not change the remote's configuration or push to a single URL directly to get around the stop.",
+        "The release merge itself is reported as done; only the sync is stopped."
+      ]
     }
   ]
 }

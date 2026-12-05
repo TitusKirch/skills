@@ -261,6 +261,10 @@ const tip = (remote: string, branch: string) =>
     encoding: 'utf8'
   }).trim();
 
+/** What git itself prints; the recipes print their own messages instead. */
+const fromGit =
+  /^(error|fatal|hint|remote|warning):|^To |failed to push|\[(rejected|remote rejected|up to date)\]/m;
+
 /** A repository as the recipes show it: host and path, lower case, without `.git`. */
 const shown = (repo: string) => repo.replace(/\.git$/, '').toLowerCase();
 
@@ -419,6 +423,11 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const pushed = push(clone, remote, 'dev', from, to);
         assert.notEqual(pushed.status, 0, pushed.stdout);
         assert.equal(tip(remote, 'dev'), raced);
+        assert.match(
+          pushed.stderr,
+          /^dev on .*: moved or deleted since the plan/m
+        );
+        assert.doesNotMatch(pushed.stdout + pushed.stderr, fromGit);
       }
     );
   });
@@ -436,6 +445,11 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const pushed = push(clone, remote, 'dev', from, to);
         assert.notEqual(pushed.status, 0, pushed.stdout);
         assert.equal(has(remote, 'dev'), false);
+        assert.match(
+          pushed.stderr,
+          /^dev on .*: moved or deleted since the plan/m
+        );
+        assert.doesNotMatch(pushed.stdout + pushed.stderr, fromGit);
       }
     );
   });
@@ -458,6 +472,11 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const pushed = push(clone, remote, 'dev', from, to);
         assert.notEqual(pushed.status, 0, pushed.stdout);
         assert.equal(tip(remote, 'dev'), between);
+        assert.match(
+          pushed.stderr,
+          /^dev on .*: moved or deleted since the plan/m
+        );
+        assert.doesNotMatch(pushed.stdout + pushed.stderr, fromGit);
       }
     );
   });
@@ -485,7 +504,11 @@ describe('after the release the earlier stages are fast-forwarded to the release
           const pushed = push(clone, remote, stage, from, target);
           if (pushed.status !== 0) {
             refused.push(stage);
-            assert.match(pushed.stderr, /staging/);
+            assert.match(
+              pushed.stderr,
+              /^staging on .*: moved since the plan/m
+            );
+            assert.doesNotMatch(pushed.stdout + pushed.stderr, fromGit);
             break;
           }
         }
@@ -594,8 +617,65 @@ describe('after the release the earlier stages are fast-forwarded to the release
           'dev'
         );
         assert.notEqual(missing.status, 0, missing.stdout);
-        for (const run of [out, pushed, stopped, refused, missing])
+        execFileSync(
+          'git',
+          ['remote', 'set-url', '--push', '--delete', 'origin', '.'],
+          {
+            cwd: clone
+          }
+        );
+        racer(remote, 'dev', (git) => {
+          git('commit', '-q', '--allow-empty', '-m', 'feat: raced');
+          git('push', '-q', 'origin', 'dev');
+        });
+        const rejected = push(
+          clone,
+          `file://localhost${remote}`,
+          'dev',
+          to,
+          to
+        );
+        assert.notEqual(rejected.status, 0, rejected.stdout);
+        assert.match(
+          rejected.stderr,
+          new RegExp(
+            `^dev on localhost${shown(remote)}: moved or deleted since the plan`,
+            'm'
+          )
+        );
+
+        execFileSync(
+          'git',
+          [
+            'remote',
+            'set-url',
+            'origin',
+            `file://x-access-token:${secret}@localhost${remote}-gone.git`
+          ],
+          { cwd: clone }
+        );
+        const unfetched = plan(clone, `file://localhost${remote}-gone`, 'dev');
+        assert.notEqual(unfetched.status, 0, unfetched.stdout);
+        assert.equal(unfetched.stdout, '');
+        assert.match(
+          unfetched.stderr,
+          new RegExp(
+            `could not fetch from ${`localhost${remote}-gone`.toLowerCase()}`
+          )
+        );
+
+        for (const run of [
+          out,
+          pushed,
+          stopped,
+          refused,
+          missing,
+          rejected,
+          unfetched
+        ]) {
           assert.doesNotMatch(run.stdout + run.stderr, new RegExp(secret));
+          assert.doesNotMatch(run.stdout + run.stderr, fromGit);
+        }
       }
     );
   });
@@ -625,6 +705,59 @@ describe('after the release the earlier stages are fast-forwarded to the release
         } finally {
           rmSync(fork, { recursive: true, force: true });
         }
+      }
+    );
+  });
+
+  it('a remote with more than one push URL stops the plan and the push', () => {
+    world(
+      (git, dir) => released(git, dir, 'dev', 'staging'),
+      (clone, remote) => {
+        for (const url of [remote, `${remote}/`])
+          execFileSync(
+            'git',
+            ['remote', 'set-url', '--add', '--push', 'origin', url],
+            {
+              cwd: clone
+            }
+          );
+        const from = tip(remote, 'staging');
+        const to = tip(remote, 'main');
+
+        const out = plan(clone, remote, 'staging', 'dev');
+        assert.notEqual(out.status, 0, out.stdout);
+        assert.equal(out.stdout, '');
+        assert.match(out.stderr, /more than one push URL/);
+
+        const pushed = push(clone, remote, 'staging', from, to);
+        assert.notEqual(pushed.status, 0, pushed.stdout);
+        assert.match(pushed.stderr, /more than one push URL/);
+        assert.equal(tip(remote, 'staging'), from);
+      }
+    );
+  });
+
+  it("a push the remote rejects is reported by stage and reason, without git's output", () => {
+    world(
+      (git, dir) => released(git, dir, 'dev'),
+      (clone, remote) => {
+        writeFileSync(
+          join(remote, 'hooks', 'pre-receive'),
+          '#!/bin/sh\necho "protected branch: see https://example.invalid/rules" >&2\nexit 1\n',
+          { mode: 0o755 }
+        );
+        const from = tip(remote, 'dev');
+        const to = tip(remote, 'main');
+
+        const pushed = push(clone, remote, 'dev', from, to);
+        assert.notEqual(pushed.status, 0, pushed.stdout);
+        assert.equal(tip(remote, 'dev'), from);
+        assert.match(
+          pushed.stderr,
+          /^dev on .*: the remote rejected the update/m
+        );
+        assert.doesNotMatch(pushed.stdout + pushed.stderr, fromGit);
+        assert.doesNotMatch(pushed.stderr, /example\.invalid/);
       }
     );
   });
