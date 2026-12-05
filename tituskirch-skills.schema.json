@@ -416,7 +416,7 @@
           "items": {
             "$ref": "#/$defs/worker"
           },
-          "description": "Exactly two workers, started by every refine-issue run, direct or under refine-issue-queue, through the root launcher. Each refines the issue on its own, then states agreement or a counter-position on each of the other's decisions; what both agree on is written as agent-decided, and what stays disputed, or what both hold open, goes to the human with both positions. The first drafts the block, the second checks it before anything is written. Whichever two are configured run; a pair from one provider is allowed."
+          "description": "Exactly two workers, started through the root launcher: a direct refine-issue run starts both, and under refine-issue-queue the queue starts the first, which starts the second. Each refines the issue on its own, then states agreement or a counter-position on each of the other's decisions; what both agree on is written as agent-decided, and what stays disputed, or what both hold open, goes to the human with both positions. The first drafts the block, the second checks it before anything is written. Whichever two are configured run; a pair from one provider is allowed."
         },
         "rounds": {
           "type": "array",
