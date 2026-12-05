@@ -6,14 +6,14 @@ Mechanics for the [`write-devcontainer`](SKILL.md) skill: the keys it reads, the
 
 **This skill owns no config section.** Which worker CLIs a container carries is recorded in the container itself — an existing devcontainer is the answer, and a new one asks — so a key here could only disagree with the file it describes. It reads keys other sections already own:
 
-| Key        | Use                                                                               |
-| :--------- | :-------------------------------------------------------------------------------- |
-| `language` | report wording (shared root key).                                                 |
-| `forge`    | which forge CLI the container installs — `github` → `gh`, `gitlab` → `glab`.      |
-| `verify`   | the gate the probe runs inside the container ([the probe](#the-probe)).           |
-| `attended` | `false` → plan only, nothing written ([plan only](#unattended-plan-only)).        |
-| `preview`  | where a client reaches the running app ([the preview route](#the-preview-route)). |
-| `work`     | `parallel` and `concurrency` only, to say when one origin is shared by workers.   |
+| Key        | Use                                                                                    |
+| :--------- | :------------------------------------------------------------------------------------- |
+| `language` | report wording (shared root key).                                                      |
+| `forge`    | which forge CLI the container installs — `github` → `gh`, `gitlab` → `glab`.           |
+| `verify`   | the gate the probe runs inside the container ([the probe](#the-probe)).                |
+| `attended` | `false` → plan only, nothing written ([plan only](#unattended-plan-only)).             |
+| `preview`  | where a client reaches the running app ([the preview route](#the-preview-route)).      |
+| `work`     | `parallel`, `cap` and `concurrency` only, to say when one origin is shared by workers. |
 
 <skills-config>
 
@@ -358,21 +358,23 @@ RUN set -eu; \
 }
 ```
 
-**What is absent is the point.** No `mounts` entry binds a host path, no `runArgs` widens the runtime, no `remoteEnv` exists until the operator names a variable to forward, and no `forwardPorts` exists unless the resolved `preview` is `local` ([the preview route](#the-preview-route)). `postCreateCommand` installs the lockfile as committed; it runs the repo's lifecycle scripts, which is the trusted-workspace model this container is for.
+**What is absent is the point.** No `mounts` entry binds a host path, no `runArgs` widens the runtime, no `remoteEnv` exists until the operator names a variable to forward, and no `forwardPorts` or `portsAttributes` exists unless the resolved `preview` is `local` ([the preview route](#the-preview-route)). `postCreateCommand` installs the lockfile as committed; it runs the repo's lifecycle scripts, which is the trusted-workspace model this container is for.
 
 ## The preview route
 
 `preview` says where a client reaches the running app: an `origin` — scheme, host and any port — and its `reachability`, `local`, `private` or `public`. **Read it from the resolved config**, so the profile the run resolved under decides it: a local session and a remote runner each declare their own route, and the plan names the profile it came from.
 
-| Resolved `preview`    | The scaffold, or the reconcile's desired state                                             | The plan and the report say                                                                                                                               |
-| :-------------------- | :----------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| absent or `null`      | no `forwardPorts`                                                                          | no route is declared, so none is assumed — `localhost` included                                                                                           |
-| `local`               | `"forwardPorts": [<port>]` — the origin's port, else `80` for `http` and `443` for `https` | the origin, and that the editor attached from the operator's machine forwards that port to it                                                             |
-| `private` or `public` | no `forwardPorts` added                                                                    | the origin and its reachability, and that the route to it is **not provisioned or checked** by this skill; under `public`, that the app is open to anyone |
+| Resolved `preview`    | The scaffold, or the reconcile's desired state                                                                                                                   | The plan and the report say                                                                                                                                                                               |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent or `null`      | no `forwardPorts`                                                                                                                                                | no route is declared, so none is assumed — `localhost` included                                                                                                                                           |
+| `local`               | `"forwardPorts": [<port>]` — the origin's port, else `80` for `http` and `443` for `https` — and `"portsAttributes": { "<port>": { "requireLocalPort": true } }` | the origin, and that the editor attached from the operator's machine forwards that port to it — on that same local port or not at all, so a port another app holds fails the forward instead of moving it |
+| `private` or `public` | no `forwardPorts` added                                                                                                                                          | the origin and its reachability, and that the route to it is **not provisioned or checked** by this skill; under `public`, that the app is open to anyone                                                 |
 
 **Skills only read the route.** Provisioning it — a tailnet share, a tunnel, a public route above all — is a separately authorized action with a named owner who closes it again, never a step of this skill: no tunnel command runs, no tunnel service, Feature or credential is added, and a tunnel product's own settings are not read from the config. The plan may **propose** tunnel configuration, as text the operator acts on — never as a file or a command this run writes or runs.
 
-**One origin serves one active preview.** Where the resolved `work.parallel` is `true` and `work.concurrency` is above `1`, the plan and the report say that concurrent workers each need a distinct origin, configured explicitly — one profile each — and that this one serves one of them. Nothing allocates an origin per worker.
+**The local port is the origin's, or there is no forward.** Without `requireLocalPort` an editor whose local port is taken forwards to another one without saying so, and the origin then reaches whatever app holds the port. With it the forward fails visibly, and the report names the origin's port so the operator frees it.
+
+**One origin serves one active preview.** Where the implement queue's effective concurrency is above `1`, the plan and the report say that concurrent workers each need a distinct origin, configured explicitly — one profile each — and that this one serves one of them. Nothing allocates an origin per worker. The effective concurrency is the queue's own: `1` where `work` is `false` or the resolved `work.parallel` is not `true`, otherwise the lower of `work.cap` (default `10`) and `work.concurrency` (default: `cap`).
 
 ## Logins and secrets
 
@@ -401,7 +403,7 @@ Read the existing configuration as **JSONC** — comments and trailing commas ar
 | a bind of the host home or a directory under it, `~/.ssh`, `SSH_AUTH_SOCK`, the daemon socket                                                                                                            | **remove?** — one line each, with what it exposes; kept if the operator says so                                      |
 | `--privileged`, `--cap-add`, `--network=host` or a `--security-opt <profile>=unconfined` in `runArgs`, or the same through the `privileged`, `capAdd` and `securityOpt` properties                       | **remove?** — same, except an option [the loosened option](#the-loosened-option) offered and the operator confirmed  |
 | a forwarded variable the operator did not name, or `${localEnv:…}` of a whole environment                                                                                                                | **remove?** — same                                                                                                   |
-| under a `local` [preview route](#the-preview-route), the origin's port missing from `forwardPorts`                                                                                                       | **add** — that one port, every other entry kept                                                                      |
+| under a `local` [preview route](#the-preview-route), the origin's port missing from `forwardPorts`, or its `portsAttributes` entry without `requireLocalPort: true`                                      | **add** — that port and `requireLocalPort: true` on its entry, every other entry and attribute kept                  |
 | anything else — extensions, settings, ports, commands, hand-written Dockerfile steps                                                                                                                     | **keep** — not listed line by line; counted in the report                                                            |
 
 **A widening the operator keeps is reported, every one.** The report's **Kept** section names each `remove?` line that was declined, with what it exposes, and says the container no longer meets the least-privilege default.

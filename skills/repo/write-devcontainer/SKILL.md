@@ -30,7 +30,7 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify`, `attended` and `preview`, and `work.parallel` with `work.concurrency` ([keys](REFERENCE.md#config)).
+Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
 
 **Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
 
@@ -60,7 +60,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 ### 4. Settle the selections
 
 - **Worker CLIs.** Which of **Claude Code**, **Codex** and **OpenCode** the container carries is the repo's choice. In reconcile mode an existing devcontainer that already installs some of them is that choice — carry it forward. Otherwise it is **unknown, so ask** (one multi-select question). Repo signals — an `AGENTS.md`, a `.claude/`, an `opencode.json` — may make one option the recommended one, never the answer. Unattended, nothing is asked: report the selection as the open decision and stop before writing.
-- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named, since one origin serves one active preview.
+- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port and requires that same local port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named — where the implement queue's effective concurrency is above `1` — since one origin serves one active preview.
 - **Secrets.** Clients **log in inside the container**, and the login lives on a named volume, never on a bind of the host home ([logins and secrets](REFERENCE.md#logins-and-secrets)). Forwarding a token instead is opt-in per variable, by name — `GH_TOKEN`, `ANTHROPIC_API_KEY` — and the plan lists each one forwarded. **Nothing is copied from the host home**, and no environment is forwarded wholesale.
 
 ### 5. Resolve every pin, then present the plan
