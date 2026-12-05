@@ -111,7 +111,7 @@ const withResultBlock = skillsWithTag('<skills-result>');
  * `base` runs it in the working tree; `isolated` runs it in a tree that is not the working
  * tree — a PR head, a pushed branch, a worktree the run made for itself — so it installs
  * that tree's lockfile first. A skill that can be either, depending on how the repo
- * configures it, belongs in `isolated`: `work-implement` verifies in place when sequential
+ * configures it, belongs in `isolated`: `implement-issue` verifies in place when sequential
  * but in a fresh worktree once `parallel` is on, and the install section is scoped by its
  * own heading, so the isolated body is the superset that stays correct on both paths.
  *
@@ -130,8 +130,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   isolated: [
     'repo/merge-deps',
     'repo/review-external-pr',
-    'work/work-implement',
-    'work/work-review'
+    'work/implement-issue',
+    'work/review-issue'
   ]
 };
 
@@ -144,8 +144,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  * how a package list ended up folded into `<details>` and arrived as an empty summary line;
  * a listed one that lost its block keeps the promise with nothing behind it.
  *
- * The four skills deliberately absent present no plan to answer: `handoff` and `vhs-demo`
- * deliver a file, and `work-implement` / `work-review` are single units a drain invokes, whose
+ * The four skills deliberately absent present no plan to answer: `handoff` and `record-demo`
+ * deliver a file, and `implement-issue` / `review-issue` are single units a drain invokes, whose
  * output is a short outcome rather than something a human reads to decide.
  *
  * `tldr` carries it while waiting for no answer at all, and that is the criterion rather than an
@@ -161,7 +161,7 @@ const PLAN_CARRIERS = [
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
-  'meta/tituskirch-skills-config',
+  'meta/configure-tituskirch-skills',
   'meta/validate-skills',
   'repo/address-review',
   'repo/atomic-commit',
@@ -183,8 +183,8 @@ const PLAN_CARRIERS = [
   'work/report-loop',
   'work/tldr',
   'work/triage-inbox',
-  'work/work-implement-queue',
-  'work/work-review-queue'
+  'work/implement-issue-queue',
+  'work/review-issue-queue'
 ];
 
 /**
@@ -222,8 +222,8 @@ const TLDR_CARRIERS = [
   'work/refine-issue-queue',
   'work/report-loop',
   'work/triage-inbox',
-  'work/work-implement-queue',
-  'work/work-review-queue'
+  'work/implement-issue-queue',
+  'work/review-issue-queue'
 ];
 
 /**
@@ -253,19 +253,19 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `tituskirch-skills-config` emits them for the features an unattended run may not decide;
- * `work-implement` and `work-review` emit them as the open questions of their unit result.
+ * `configure-tituskirch-skills` emits them for the features an unattended run may not decide;
+ * `implement-issue` and `review-issue` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
  * without the block invents the fields, and a listed one that lost its block keeps prose
  * promising a format it no longer defines.
  */
 const DECISION_CARRIERS = [
-  'meta/tituskirch-skills-config',
+  'meta/configure-tituskirch-skills',
   'work/decide',
   'work/refine-issue',
-  'work/work-implement',
-  'work/work-review'
+  'work/implement-issue',
+  'work/review-issue'
 ];
 
 /**
@@ -282,8 +282,8 @@ const DECISION_CARRIERS = [
  */
 const RESULT_CARRIERS = [
   'work/refine-issue',
-  'work/work-implement',
-  'work/work-review'
+  'work/implement-issue',
+  'work/review-issue'
 ];
 
 const FORGE_CARRIERS = [
@@ -293,8 +293,8 @@ const FORGE_CARRIERS = [
   'repo/pull-request',
   'repo/review-external-pr',
   'work/issue',
-  'work/work-implement',
-  'work/work-review'
+  'work/implement-issue',
+  'work/review-issue'
 ];
 
 describe('the forge driver and its host are one rule, not one per skill', () => {
@@ -367,7 +367,7 @@ describe('the generated config block is self-contained', () => {
   });
 
   test('every path the block points at exists in an isolated copy', () => {
-    const box = sandbox('minimal.json', 'work/work-implement');
+    const box = sandbox('minimal.json', 'work/implement-issue');
     boxes.push(box);
     const file = join(box.skill, 'REFERENCE.md');
     const body = readFileSync(file, 'utf8');
@@ -448,12 +448,12 @@ describe('the generated config block is self-contained', () => {
     // refine-issue, which locks the issue it refines, and the queue that drains refinement.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
+      'work/implement-issue',
+      'work/implement-issue-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
-      'work/work-implement',
-      'work/work-implement-queue',
-      'work/work-review',
-      'work/work-review-queue'
+      'work/review-issue',
+      'work/review-issue-queue'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'worklock.sh'),
@@ -556,11 +556,14 @@ const authorityClass: Record<
     reads:
       "every new issue's body, edits and comments, by authors with and without authority"
   },
-  'work/work-implement': {
+  'work/implement-issue': {
     tier: 'full',
     reads: 'an issue body and review feedback'
   },
-  'work/work-review': { tier: 'full', reads: 'an issue body and its comments' },
+  'work/review-issue': {
+    tier: 'full',
+    reads: 'an issue body and its comments'
+  },
   // REDUCED — reads third-party text with no author to check.
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
@@ -579,11 +582,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads: "a .gitignore's comments, generated third-party blocks included"
   },
-  'work/work-implement-queue': {
+  'work/implement-issue-queue': {
     tier: 'reduced',
     reads: 'issue references and PR state'
   },
-  'work/work-review-queue': {
+  'work/review-issue-queue': {
     tier: 'reduced',
     reads: 'issue references and PR state'
   },
@@ -597,7 +600,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own README — no third-party text"
   },
-  'docs/vhs-demo': {
+  'docs/record-demo': {
     tier: 'none',
     reason: "the repo's own CLI and tape — no third-party text"
   },
@@ -627,7 +630,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own project metadata — no third-party text"
   },
-  'meta/tituskirch-skills-config': {
+  'meta/configure-tituskirch-skills': {
     tier: 'none',
     reason: "the repo's own config and signals — no third-party text"
   },
@@ -881,8 +884,8 @@ const BRANCH_DIRS: Record<string, string> = {
   'work/refine-issue': 'trackers',
   'work/report-loop': 'trackers',
   'work/triage-inbox': 'trackers',
-  'work/work-implement': 'trackers',
-  'work/work-review': 'trackers'
+  'work/implement-issue': 'trackers',
+  'work/review-issue': 'trackers'
 };
 
 /**
@@ -955,16 +958,16 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
  */
 const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
   {
-    'work/work-implement-queue': {
-      worker: 'work-implement',
+    'work/implement-issue-queue': {
+      worker: 'implement-issue',
       rules: [
         'Reading the config',
         'The single-flight lock',
         'The forge and its host'
       ]
     },
-    'work/work-review-queue': {
-      worker: 'work-review',
+    'work/review-issue-queue': {
+      worker: 'review-issue',
       rules: [
         'Reading the config',
         'The single-flight lock',

@@ -2,7 +2,7 @@
 
 The **local files** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`, read in the **main working tree** at its committed state. The layout and frontmatter are the ones `work-implement`'s `trackers/local.md` states; a per-issue worktree's copy is a checkout artifact this skill does not read.
+The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`, read in the **main working tree** at its committed state. The layout and frontmatter are the ones `implement-issue`'s `trackers/local.md` states; a per-issue worktree's copy is a checkout artifact this skill does not read.
 
 **A file has no event log, so git is the history.** Every event is the commit that wrote it, and its time is that commit's committer date:
 

@@ -67,7 +67,7 @@ A real feature usually spans several types: how-it-works (`concepts`) + usage (`
 
 **ADRs are not this skill's.** The decision log in `docs/99.adr/` has its own contract — a fixed section, a permanent id per record, an append-only lifecycle — and `write-adr` owns all of it. A concept page explains how a thing works _today_ and is edited when it changes; an ADR records why an architecture was chosen, _then_, and never changes.
 
-**Media follows its own [contract](REFERENCE.md#media).** Use `docs/_assets/` for documentation captures, reuse artifacts shared with a README, and prefer Mermaid for diffable diagrams. For a requested terminal capture, optionally call `vhs-demo` with the page, docs context and output path; its absence leaves an explicitly outstanding capture. The writer owns inclusion/layout and the capture skill owns production/verification.
+**Media follows its own [contract](REFERENCE.md#media).** Use `docs/_assets/` for documentation captures, reuse artifacts shared with a README, and prefer Mermaid for diffable diagrams. For a requested terminal capture, optionally call `record-demo` with the page, docs context and output path; its absence leaves an explicitly outstanding capture. The writer owns inclusion/layout and the capture skill owns production/verification.
 
 ## Decisions belong to write-adr
 

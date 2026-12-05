@@ -279,7 +279,7 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | Codex       | `@openai/codex`             |
 | OpenCode    | `opencode-ai`               |
 
-**Official Features are the default.** `gh` comes from `ghcr.io/devcontainers/features/github-cli`, its reference and its `version` option both exact. `glab` has no official Feature, so it is installed from its release archive in the Dockerfile and checked against the published checksum before it is unpacked — the same shape `vhs-demo` uses for its sources. Where the devcontainer CLI writes a `devcontainer-lock.json` beside the config, it records the digest each Feature resolved to; it belongs in the commit with the config.
+**Official Features are the default.** `gh` comes from `ghcr.io/devcontainers/features/github-cli`, its reference and its `version` option both exact. `glab` has no official Feature, so it is installed from its release archive in the Dockerfile and checked against the published checksum before it is unpacked — the same shape `record-demo` uses for its sources. Where the devcontainer CLI writes a `devcontainer-lock.json` beside the config, it records the digest each Feature resolved to; it belongs in the commit with the config.
 
 **Bumping these pins is a rerun of this skill.** Teaching `update-deps` to read `.devcontainer/` is a separate change, and the report says so.
 

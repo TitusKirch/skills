@@ -67,7 +67,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 
 **Resolve now, from the registry, and write exactly what was resolved** ([resolving the pins](REFERENCE.md#resolving-the-pins)):
 
-- the **base image** — `node:<node pin>-<distro>-slim` by **digest**, as `vhs-demo` pins its renderer;
+- the **base image** — `node:<node pin>-<distro>-slim` by **digest**, as `record-demo` pins its renderer;
 - every **OS package** the Dockerfile installs, at the exact version that base offers;
 - **pnpm** at the `packageManager` version, and each selected **worker CLI** at an exact npm version — **the version the repo already declares for it** in `package.json` or in a pin source the repo designates ([a declared worker pin](REFERENCE.md#a-declared-worker-pin)), and the registry's current release only where it declares none. Two declarations that disagree are a stop before any file changes, naming both;
 - the **forge CLI** — `gh` through the **official** `github-cli` Feature, the Feature reference and its `version` option both exact; `glab`, which has no official Feature, as a release download checked against its published checksum.

@@ -17,7 +17,7 @@ remembered to list it:
   nothing about the result means anything until it is. Whose change is under test does not enter
   into it — a worktree holding the run's _own_ commits is as empty as one holding a stranger's.
 - **Either, decided by config** — carries **isolated**. A skill whose tree depends on how the repo
-  configures it (`work-implement`, sequential in the working tree but in a fresh worktree once
+  configures it (`implement-issue`, sequential in the working tree but in a fresh worktree once
   `parallel` is on) cannot be classified per run from here, and the isolated body is the safe
   superset: its install section is scoped by its own heading to the non-working-tree case, so the
   working-tree path reads past it unchanged. Carrying **base** and hand-writing the install into the

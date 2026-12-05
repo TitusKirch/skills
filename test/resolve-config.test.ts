@@ -271,11 +271,11 @@ describe('installed in isolation', () => {
 
   test('every skill shipping a resolver resolves identically', () => {
     const paths = [
-      'work/work-implement',
-      'work/work-review-queue',
+      'work/implement-issue',
+      'work/review-issue-queue',
       'repo/merge-deps',
       'docs/write-docs',
-      'meta/tituskirch-skills-config'
+      'meta/configure-tituskirch-skills'
     ];
     const results = paths.map(
       (p) => resolve(open('with-profiles.json', p), { CI: 'true' }).stdout

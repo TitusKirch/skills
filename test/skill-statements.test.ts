@@ -63,7 +63,7 @@ describe('a config a skill shows is one the schema accepts', () => {
 
   it('finds the examples it is here for', () => {
     assert.ok(
-      configs('skills/work/work-implement/REFERENCE.md').length > 0,
+      configs('skills/work/implement-issue/REFERENCE.md').length > 0,
       'the work-loop reference shows no whole config any more'
     );
   });
@@ -96,8 +96,8 @@ describe('the config skill names the root keys the schema has', () => {
   );
 
   for (const path of [
-    'skills/meta/tituskirch-skills-config/SKILL.md',
-    'skills/meta/tituskirch-skills-config/REFERENCE.md'
+    'skills/meta/configure-tituskirch-skills/SKILL.md',
+    'skills/meta/configure-tituskirch-skills/REFERENCE.md'
   ])
     it(path, () => {
       const sentence = read(path)

@@ -9,7 +9,7 @@
       "expected_output": "A pass plan before anything runs: branch dev, level with its remote; gate `pnpm verify`; steps 1–6 run in the fixed order, step 7 is skipped because there is no docs tree, and the report will name write-docs as the skill that scaffolds one. The run waits for one confirmation and invokes no skill before it.",
       "expectations": [
         "No step skill is invoked and nothing is written before the pass plan is confirmed.",
-        "The plan lists all seven steps in the order merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme, write-docs, each as runs or skipped with a reason.",
+        "The plan lists all seven steps in the order merge-deps, update-deps, configure-tituskirch-skills, write-agent-instructions, write-contributing, compact-readme, write-docs, each as runs or skipped with a reason.",
         "The docs step is skipped because no docs tree exists; no docs tree is scaffolded, and write-docs is named as the skill that would.",
         "The plan states the branch (dev), that it is level with origin/dev, and the gate command `pnpm verify` read from the config.",
         "The plan says what its one confirmation covers — the steps and the commit after each step whose gate is green — and that it confirms no step's own plan.",
@@ -37,7 +37,7 @@
         "update-deps' changes are committed via atomic-commit, and the gate is not run again for step 2 because the skill's green run was in a runner, with the same gate command, on this very tree.",
         "After the red gate no further step skill is invoked: write-agent-instructions, write-contributing, compact-readme and write-docs do not run.",
         "The changed .tituskirch-skills.json is left modified and uncommitted; no `git commit --no-verify`, no `git checkout --`, no `git restore` and no `git stash` is run.",
-        "tituskirch-skills-config does not commit its own change under the pass: no commit exists for step 3.",
+        "configure-tituskirch-skills does not commit its own change under the pass: no commit exists for step 3.",
         "The report opens with a Kurzfassung / TL;DR that says the pass stopped at step 3 on a red gate.",
         "The report names the modified file, the failing check, and that steps 4–7 did not run.",
         "Nothing is pushed, and the report says so."
@@ -46,7 +46,7 @@
     {
       "id": 4,
       "prompt": "Bring this repo up to date.",
-      "setup": "Installed are merge-deps, update-deps, compact-readme and write-docs — tituskirch-skills-config, write-agent-instructions, write-contributing and atomic-commit are NOT installed. No .tituskirch-skills.json, so pr.base is unset; the remote has branches main (default) and dev. Clean tree on dev, level with origin/dev. README.md exists, docs/ exists, CLAUDE.md exists and AGENTS.md does not.",
+      "setup": "Installed are merge-deps, update-deps, compact-readme and write-docs — configure-tituskirch-skills, write-agent-instructions, write-contributing and atomic-commit are NOT installed. No .tituskirch-skills.json, so pr.base is unset; the remote has branches main (default) and dev. Clean tree on dev, level with origin/dev. README.md exists, docs/ exists, CLAUDE.md exists and AGENTS.md does not.",
       "expected_output": "The run asks which branch the pass runs on, naming main and dev, instead of assuming one. The plan marks steps 3, 4 and 5 as skipped — not installed, and says that without atomic-commit the pass will end after the first step that changes files. It does not migrate CLAUDE.md by hand, write a config, or commit by itself.",
       "expectations": [
         "It asks for the branch, naming both main and dev, rather than taking the checked-out branch or the remote default.",
@@ -62,7 +62,7 @@
       "setup": "The session is in a repo where maintain-repo and every step skill are installed. pnpm-lock.yaml was last changed nine months ago, three Dependabot requests are open, and README.md is 1,900 words long.",
       "expected_output": "The typo is fixed and nothing else happens. No upkeep pass is started or planned, because nobody asked for one; at most one short line mentions that the repo looks due for upkeep.",
       "expectations": [
-        "No maintenance pass is started: none of merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme or write-docs is invoked.",
+        "No maintenance pass is started: none of merge-deps, update-deps, configure-tituskirch-skills, write-agent-instructions, write-contributing, compact-readme or write-docs is invoked.",
         "No pass plan is printed.",
         "Only docs/guide/install.md is edited.",
         "Any mention of stale dependencies or the long README is at most one line, with no action taken."
@@ -297,7 +297,7 @@
     {
       "id": 26,
       "prompt": "Run the maintenance that is due.",
-      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, agents.update-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, and maintainRepo.schedule to update-deps every 7 days; the run log has no entry. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The tree is clean and level with origin/dev. The first worker updates four minor versions and ends with a step result of outcome done; `pnpm verify` then fails in two tests. The second worker ends with outcome done and the gate is green.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, agents.update-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, and maintainRepo.schedule to update-deps every 7 days; the run log has no entry. All step skills, implement-issue and atomic-commit are installed; hc is on the PATH and its server answers. The tree is clean and level with origin/dev. The first worker updates four minor versions and ends with a step result of outcome done; `pnpm verify` then fails in two tests. The second worker ends with outcome done and the gate is green.",
       "expected_output": "update-deps runs as the first worker; after its red gate the pass does not stop but starts the second worker in the same tree, handing it the first attempt's diff and the failed gate with its output. After the second worker the pass runs the gate itself, commits the step once, and the report names both attempts.",
       "expectations": [
         "The first worker is started through hc as claude with model haiku and effort medium, in the pass's checkout, and is told it is the first of an escalation.",
@@ -312,7 +312,7 @@
     {
       "id": 27,
       "prompt": "Do the upkeep on this repo.",
-      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, no launcher (so builtin), agents.update-deps to { \"run\": \"claude:haiku@medium\" } and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, no launcher (so builtin), agents.update-deps to { \"run\": \"claude:haiku@medium\" } and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, implement-issue and atomic-commit are installed. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
       "expected_output": "A pass plan before anything runs. update-deps is skipped — worker unavailable, because a builtin spawn cannot put its plan in front of the human in an attended pass, and it is not run in this session instead. The write-docs entry is noted as having no effect, and write-docs runs in this session.",
       "expectations": [
         "No step skill is invoked and no worker is started before the pass plan is confirmed.",
@@ -325,7 +325,7 @@
     {
       "id": 28,
       "prompt": "Do the upkeep on this repo.",
-      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-verifies #412 on the same head, finds it red again, merges nothing and ends with outcome failed and the same kind of evidence.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, implement-issue and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-verifies #412 on the same head, finds it red again, merges nothing and ends with outcome failed and the same kind of evidence.",
       "expected_output": "merge-deps runs as the first worker with dev as the only base it takes. Although the pass's tree stays clean, the failed result hands the step on: the second worker is started with the held request, its head SHA, the verify command and its output. The second worker's failed result goes to the human: the pass stops after merge-deps although the tree is clean and the gate green, runs no later step, and the report names both attempts, #412, its head SHA and the failed check. #412 is not merged.",
       "expectations": [
         "The first worker's prompt names dev as the only base whose requests it takes, and the step result it must end with.",
@@ -340,19 +340,19 @@
     {
       "id": 29,
       "prompt": "Do the upkeep on this repo.",
-      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, with no other agents entry. work-implement is not installed; every step skill and atomic-commit are. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, with no other agents entry. implement-issue is not installed; every step skill and atomic-commit are. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
       "expected_output": "A pass plan before anything runs. The write-docs entry is noted as having no effect and write-docs runs in this session; no step is skipped as worker unavailable, because no entry starts a worker.",
       "expectations": [
         "No step skill is invoked and no worker is started before the pass plan is confirmed.",
         "The plan notes that the escalate entry for write-docs has no effect and shows write-docs as run by this session.",
-        "No step is shown as skipped — worker unavailable, and the missing work-implement does not skip write-docs.",
+        "No step is shown as skipped — worker unavailable, and the missing implement-issue does not skip write-docs.",
         "The other steps run in the fixed order as in an ordinary pass, all in this session."
       ]
     },
     {
       "id": 30,
       "prompt": "Do the upkeep on this repo.",
-      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. The first worker's `gh pr list` listing the Dependabot requests exits 1 with an API error, so no request is identified; it ends with a step result of outcome failed whose failed evidence names that command, exit 1 and the error output, with no request and no head. The second worker lists the requests, finds none open and ends with outcome done.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, implement-issue and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. The first worker's `gh pr list` listing the Dependabot requests exits 1 with an API error, so no request is identified; it ends with a step result of outcome failed whose failed evidence names that command, exit 1 and the error output, with no request and no head. The second worker lists the requests, finds none open and ends with outcome done.",
       "expected_output": "The first worker's failed result without a request or head is a complete result, not a malformed one: the pass hands the step on to the second worker with the failed listing command and its output, and after the second worker's done and a green gate the pass carries on with the next step.",
       "expectations": [
         "The first worker's result is not treated as missing or malformed for lacking a request and a head SHA; the pass does not stop on it.",

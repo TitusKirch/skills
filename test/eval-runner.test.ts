@@ -41,7 +41,7 @@ const ended = { code: 0, signal: null, subtype: 'success', error: false };
 /** A record as a run writes it, with the parts a test cares about laid over it. */
 const record = (over: Partial<Result>): Result => {
   const base = {
-    skill: 'work/work-implement',
+    skill: 'work/implement-issue',
     case: 1,
     fixture: 'work-queue-idle',
     arm: 'with',
@@ -275,7 +275,7 @@ describe('a world that holds a tool of the same name', () => {
     },
     () => {
       // The fixture's stand-in for a machine on which no namespace can be made.
-      const world = build('work-implement-gate-no-runner');
+      const world = build('implement-issue-gate-no-runner');
       try {
         const sealed = enclose(world);
         assert.ok(sealed);
@@ -306,7 +306,7 @@ describe('a world that holds a tool of the same name', () => {
 describe('the bundled resolver starts in the layout it is installed in', () => {
   it('every skill that ships the script can run it in a world, without a model', () => {
     // A world whose repo has a config, so the script has something to resolve.
-    const world = build('work-implement-dirty-tree');
+    const world = build('implement-issue-dirty-tree');
     const plugin = join(world.work, 'plugin');
     const dirs = (path: string) =>
       readdirSync(path, { withFileTypes: true })

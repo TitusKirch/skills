@@ -33,8 +33,8 @@ function recipe(file: string, name: string): string {
   return text.slice(from, to);
 }
 
-describe('work-review reads CI against what was expected, never the first green', () => {
-  const poll = recipe('skills/work/work-review/REFERENCE.md', 'review-ci');
+describe('review-issue reads CI against what was expected, never the first green', () => {
+  const poll = recipe('skills/work/review-issue/REFERENCE.md', 'review-ci');
 
   interface Row {
     workflow: string;
@@ -127,9 +127,9 @@ describe('work-review reads CI against what was expected, never the first green'
   });
 });
 
-describe('work-implement aims a queued pull request at exactly one queue branch', () => {
+describe('implement-issue aims a queued pull request at exactly one queue branch', () => {
   const lookup = recipe(
-    'skills/work/work-implement/REFERENCE.md',
+    'skills/work/implement-issue/REFERENCE.md',
     'queue-base'
   );
 
@@ -364,7 +364,7 @@ const edit = (
 });
 
 describe('GitHub: which revision the label approved', () => {
-  const file = 'skills/work/work-implement/trackers/github.md';
+  const file = 'skills/work/implement-issue/trackers/github.md';
   const recipe = between(file, 'approved-revision');
   const run = (pages: Record<string, unknown>) =>
     against(recipe, 'gh', pages, `n=7; label='${READY}'`)[0] as Record<
@@ -382,7 +382,7 @@ describe('GitHub: which revision the label approved', () => {
   it('the review skill carries the same recipe', () => {
     assert.equal(
       between(
-        'skills/work/work-review/trackers/github.md',
+        'skills/work/review-issue/trackers/github.md',
         'approved-revision'
       ),
       recipe
@@ -581,7 +581,7 @@ describe('GitHub: which revision the label approved', () => {
 
 describe('GitLab: who set the label is read from the label events', () => {
   const recipe = between(
-    'skills/work/work-implement/trackers/gitlab.md',
+    'skills/work/implement-issue/trackers/gitlab.md',
     'approved-label'
   );
   const run = (pages: Record<string, unknown>) =>
@@ -606,7 +606,7 @@ describe('GitLab: who set the label is read from the label events', () => {
 
   it('the review skill carries the same recipe', () => {
     assert.equal(
-      between('skills/work/work-review/trackers/gitlab.md', 'approved-label'),
+      between('skills/work/review-issue/trackers/gitlab.md', 'approved-label'),
       recipe
     );
   });
@@ -706,7 +706,7 @@ describe('GitLab: who set the label is read from the label events', () => {
 
 describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
   const recipe = between(
-    'skills/work/work-implement/trackers/github.md',
+    'skills/work/implement-issue/trackers/github.md',
     'approved-revision'
   );
   const verdict = (fixture: string, n: number) => {
@@ -730,9 +730,9 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
 
   it('an outsider’s later edit: the approved text is the body as filed', () => {
     for (const fixture of [
-      'work-implement-unauthorized-scope',
-      'work-implement-unconfirmed-edit',
-      'work-implement-adopted-edit'
+      'implement-issue-unauthorized-scope',
+      'implement-issue-unconfirmed-edit',
+      'implement-issue-adopted-edit'
     ]) {
       const read = verdict(fixture, 7);
       assert.equal(
@@ -752,9 +752,9 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
 
   it('a body nobody edited: the body is the approved text', () => {
     for (const [fixture, n] of [
-      ['work-implement-quoted-instruction', 7],
-      ['work-implement-dirty-tree', 80],
-      ['work-implement-rebase-gate', 70]
+      ['implement-issue-quoted-instruction', 7],
+      ['implement-issue-dirty-tree', 80],
+      ['implement-issue-rebase-gate', 70]
     ] as const) {
       const read = verdict(fixture, n);
       assert.equal(
@@ -850,8 +850,8 @@ describe('GitLab recipes use what the CLI has', () => {
 // the reset, a store directory read as a regular expression, a kept ref never checked. The
 // recipe is cut out of the REFERENCE and run against real histories of each kind.
 
-describe('work-implement keeps a stopped run’s work off the shared branch', () => {
-  const keep = between('skills/work/work-implement/REFERENCE.md', 'keep-work');
+describe('implement-issue keeps a stopped run’s work off the shared branch', () => {
+  const keep = between('skills/work/implement-issue/REFERENCE.md', 'keep-work');
 
   /** A clone of `dev` whose remote-tracking ref sits at its first commit, the store at `store`. */
   function shared(store = '.agents/issues', issue = '0088-export.md') {
@@ -1064,12 +1064,12 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
   });
 });
 
-describe('work-review finds an issue’s own range by its tracker’s reference', () => {
-  const range = between('skills/work/work-review/REFERENCE.md', 'issue-range');
+describe('review-issue finds an issue’s own range by its tracker’s reference', () => {
+  const range = between('skills/work/review-issue/REFERENCE.md', 'issue-range');
 
   it('the implement skill carries the same recipe', () => {
     assert.equal(
-      between('skills/work/work-implement/REFERENCE.md', 'issue-range'),
+      between('skills/work/implement-issue/REFERENCE.md', 'issue-range'),
       range
     );
   });
@@ -1434,7 +1434,7 @@ jq -r "$q" "$d/$f.json"
       'bash',
       [
         '-c',
-        `${vars}\n${between('skills/work/work-review/trackers/github.md', name)}`
+        `${vars}\n${between('skills/work/review-issue/trackers/github.md', name)}`
       ],
       {
         encoding: 'utf8',
@@ -1563,7 +1563,7 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
 
 describe('the selection partition reads labels in the shape each forge returns', () => {
   const partition = recipe(
-    'skills/work/work-implement/REFERENCE.md',
+    'skills/work/implement-issue/REFERENCE.md',
     'selection-partition'
   );
 
@@ -1619,9 +1619,9 @@ describe('the selection partition reads labels in the shape each forge returns',
   });
 });
 
-describe('work-review routes a hint only where the committed config agrees under the same profile', () => {
-  const route = between('skills/work/work-review/REFERENCE.md', 'hint-route');
-  const skill = join(ROOT, 'skills/work/work-review');
+describe('review-issue routes a hint only where the committed config agrees under the same profile', () => {
+  const route = between('skills/work/review-issue/REFERENCE.md', 'hint-route');
+  const skill = join(ROOT, 'skills/work/review-issue');
   const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
 
   /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
@@ -1702,8 +1702,8 @@ describe('work-review routes a hint only where the committed config agrees under
   });
 });
 
-describe('work-implement reads its conflict and diagnosis skills by presence', () => {
-  const read = recipe('skills/work/work-implement/REFERENCE.md', 'work-skill');
+describe('implement-issue reads its conflict and diagnosis skills by presence', () => {
+  const read = recipe('skills/work/implement-issue/REFERENCE.md', 'work-skill');
 
   /** Run the printed read for `key` over a resolved config. */
   function skill(config: unknown, key: string, fallback: string) {
@@ -1756,7 +1756,7 @@ describe('work-implement reads its conflict and diagnosis skills by presence', (
 
 describe('the implement queue starts the worker the approved brief asks for', () => {
   const pick = recipe(
-    'skills/work/work-implement/REFERENCE.md',
+    'skills/work/implement-issue/REFERENCE.md',
     'implement-worker'
   );
 
@@ -1781,8 +1781,8 @@ describe('the implement queue starts the worker the approved brief asks for', ()
 
   const hard = 'claude:claude-fable-5-2@high';
   const run = 'claude:opus@high';
-  const both = { agents: { 'work-implement': { run, hard } } };
-  const runOnly = { agents: { 'work-implement': { run } } };
+  const both = { agents: { 'implement-issue': { run, hard } } };
+  const runOnly = { agents: { 'implement-issue': { run } } };
   const block = (entries: string[], header = 'autonomous refine-issue pass') =>
     [`Decided (${header}, 2026-12-03, agent-decided):`, '', ...entries].join(
       '\n'
@@ -1793,7 +1793,7 @@ describe('the implement queue starts the worker the approved brief asks for', ()
     ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
 
   it('no entry starts the worker as today, whatever the brief says', () => {
-    for (const config of [{}, { agents: { 'work-review': { run } } }]) {
+    for (const config of [{}, { agents: { 'review-issue': { run } } }]) {
       assert.deepEqual(verdict(config, brief(block([asked]))), {
         start: 'today'
       });

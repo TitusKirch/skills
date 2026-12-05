@@ -2,7 +2,7 @@
 
 The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the host this repo resolves (`forgeHost`, else the remote).
 
-**Every read follows the same three rules**, the ones `work-review`'s round count states: capture the response into a variable so a failed request is visible, run the filter in a **local** `jq` (`gh api` has no `--arg`, so a label string never becomes filter text), and accept only page arrays — `gh` prints an error body on stdout, which must never be read as zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
+**Every read follows the same three rules**, the ones `review-issue`'s round count states: capture the response into a variable so a failed request is visible, run the filter in a **local** `jq` (`gh api` has no `--arg`, so a label string never becomes filter text), and accept only page arrays — `gh` prints an error body on stdout, which must never be read as zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
 
 - **Issues in scope** — every issue updated at or after `start`, open and closed, by GraphQL cursor; `filterBy.since` matches the issue's last update, so a lifecycle event inside the period always brings the issue in — and so does any ordinary ticket a maintainer closed. The list is candidates, never the touched count: the period's own filter is applied to the events, below, and a close only to a loop issue. Never `gh issue list --search`, which the search API stops at 1000 results.
 

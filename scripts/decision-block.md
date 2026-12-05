@@ -11,9 +11,9 @@ It is a mirrored block rather than a section one skill owns because it is a **da
 skill is absent; a record cannot, because the reader on the other end is a tool parsing fields, and
 a "plainest form this run can state" is a different format to it. So every skill that **emits or
 applies** decision records carries the block: `decide` exports and applies them, `refine-issue`
-emits them for the questions its autonomous mode collects, `tituskirch-skills-config` emits them
+emits them for the questions its autonomous mode collects, `configure-tituskirch-skills` emits them
 for the features an unattended run may not decide and applies the answers that come back, and
-`work-implement` and `work-review` carry it because their unit result hands open questions over as
+`implement-issue` and `review-issue` carry it because their unit result hands open questions over as
 records.
 `test/isolation.test.ts` records the roster.
 

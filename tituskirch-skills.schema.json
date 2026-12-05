@@ -29,11 +29,11 @@
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
-      "description": "Narrower gates beside the root verify key, which work-review may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by work-review, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and work-implement always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
+      "description": "Narrower gates beside the root verify key, which review-issue may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by review-issue, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and implement-issue always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
@@ -46,7 +46,7 @@
     "featuresOffered": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "description": "The version of the feature catalogue (tituskirch-skills-config's templates/features.json) that the last attended feature offer showed — written by tituskirch-skills-config alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
+      "description": "The version of the feature catalogue (configure-tituskirch-skills's templates/features.json) that the last attended feature offer showed — written by configure-tituskirch-skills alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
     },
     "attended": {
       "type": "boolean",
@@ -305,7 +305,7 @@
       "type": "string",
       "enum": ["builtin", "hc"],
       "default": "builtin",
-      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table work-implement's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config."
+      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table implement-issue's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config."
     },
     "preview": {
       "type": ["object", "null"],
@@ -344,12 +344,12 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: work-implement under work-implement-queue, work-review under work-review-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. work-implement may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker.",
+      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker.",
       "properties": {
-        "work-implement": {
+        "implement-issue": {
           "$ref": "#/$defs/implementAgentEntry"
         },
-        "work-review": {
+        "review-issue": {
           "$ref": "#/$defs/agentEntry"
         },
         "refine-issue": {
@@ -361,7 +361,7 @@
         "update-deps": {
           "$ref": "#/$defs/stepAgentEntry"
         },
-        "tituskirch-skills-config": {
+        "configure-tituskirch-skills": {
           "$ref": "#/$defs/stepAgentEntry"
         },
         "write-agent-instructions": {
@@ -393,7 +393,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["run"],
-      "description": "What work-implement-queue starts for each issue: the run worker, or the hard worker where the brief the approved label approved recommends it with an agent-decided Implement: hard entry. That entry with no hard worker here, or more than one such entry, holds the issue unworked and reported.",
+      "description": "What implement-issue-queue starts for each issue: the run worker, or the hard worker where the brief the approved label approved recommends it with an agent-decided Implement: hard entry. That entry with no hard worker here, or more than one such entry, holds the issue unworked and reported.",
       "properties": {
         "run": {
           "$ref": "#/$defs/worker",
@@ -574,7 +574,7 @@
       "type": "array",
       "default": [],
       "uniqueItems": true,
-      "description": "Allowlist of automated authors (apps and bots) whose third-party text the skills that read it may treat as authoritative — empty by default, so no bot is trusted until a repo names it, the way merge-deps names app/dependabot. A human author is never listed here (repo write/maintain/admin permission is checked live instead); this list exists because an app's write access is not readable with a normal token. On Linear an OAuth app is the equivalent case and belongs here too, recognised by its @oauthapp.linear.app email. Read by work-implement, work-review, handoff, merge-deps and issue; the queue, update-deps and release skills read it in their reduced form.",
+      "description": "Allowlist of automated authors (apps and bots) whose third-party text the skills that read it may treat as authoritative — empty by default, so no bot is trusted until a repo names it, the way merge-deps names app/dependabot. A human author is never listed here (repo write/maintain/admin permission is checked live instead); this list exists because an app's write access is not readable with a normal token. On Linear an OAuth app is the equivalent case and belongs here too, recognised by its @oauthapp.linear.app email. Read by implement-issue, review-issue, handoff, merge-deps and issue; the queue, update-deps and release skills read it in their reduced form.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -838,7 +838,7 @@
             "enum": [
               "merge-deps",
               "update-deps",
-              "tituskirch-skills-config",
+              "configure-tituskirch-skills",
               "write-agent-instructions",
               "write-contributing",
               "compact-readme",
@@ -1095,7 +1095,7 @@
           "description": "Where the two loops write their round-by-round output — review verdicts and their rationale, the implementer's blocked reason, a surfaced label/body conflict. \"pr\" puts it on the pull request, leaving the issue its requirement, its lifecycle label and a link to the thread; \"issue\" puts it in the issue's comments, for a loop that opens no pull request. No fixed default: it follows work.branch, so worktree defaults to \"pr\" and branch:<name> to \"issue\". In \"pr\" mode with no pull request to post to, the feedback falls back to the issue rather than being dropped, and a formal review the forge refuses on a self-authored pull request falls back to a plain pull-request comment."
         },
         "resolveConflictsWith": {
-          "description": "The skill work-implement drives when a rebase onto a shared branch (branch:<name>) halts on conflicted files, or null/false to never resolve a conflict by an agent. Read by presence, like the root grillWith: absent → drive resolving-merge-conflicts; a name → drive that skill; null/false → drive none, and the conflict ends the run blocked with the work unpushed. A named skill that is not installed takes the same fallback, blocked. A named skill that declares disable-model-invocation is a config error: the run reports it and ends blocked, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it. The called skill governs only the method: whether the intents carry, and so whether the run stops blocked, stays work-implement's decision.",
+          "description": "The skill implement-issue drives when a rebase onto a shared branch (branch:<name>) halts on conflicted files, or null/false to never resolve a conflict by an agent. Read by presence, like the root grillWith: absent → drive resolving-merge-conflicts; a name → drive that skill; null/false → drive none, and the conflict ends the run blocked with the work unpushed. A named skill that is not installed takes the same fallback, blocked. A named skill that declares disable-model-invocation is a config error: the run reports it and ends blocked, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it. The called skill governs only the method: whether the intents carry, and so whether the run stops blocked, stays implement-issue's decision.",
           "oneOf": [
             {
               "type": "string",
@@ -1110,7 +1110,7 @@
           ]
         },
         "diagnoseWith": {
-          "description": "The skill work-implement drives to build a feedback loop before hypothesising — when the issue itself is a bug, and when the gate is red before the run may call it unfixable — or null/false to never drive one. Read by presence, like the root grillWith: absent → drive diagnosing-bugs; a name → drive that skill; null/false → drive none: a bug issue is implemented without the loop, and a red gate ends blocked with a comment saying diagnosis is turned off instead of listing loop constructions. A named skill that is not installed takes today's fallback — implement as without it, block as without it. A named skill that declares disable-model-invocation is a config error: the run reports it and takes that same fallback, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it.",
+          "description": "The skill implement-issue drives to build a feedback loop before hypothesising — when the issue itself is a bug, and when the gate is red before the run may call it unfixable — or null/false to never drive one. Read by presence, like the root grillWith: absent → drive diagnosing-bugs; a name → drive that skill; null/false → drive none: a bug issue is implemented without the loop, and a red gate ends blocked with a comment saying diagnosis is turned off instead of listing loop constructions. A named skill that is not installed takes today's fallback — implement as without it, block as without it. A named skill that declares disable-model-invocation is a config error: the run reports it and takes that same fallback, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it.",
           "oneOf": [
             {
               "type": "string",
@@ -1223,7 +1223,7 @@
         "review": {
           "type": "object",
           "additionalProperties": false,
-          "description": "AI-review-gate options (work-review / work-review-queue). Absent → defaults.",
+          "description": "AI-review-gate options (review-issue / review-issue-queue). Absent → defaults.",
           "properties": {
             "maxRounds": {
               "type": "integer",
@@ -1294,7 +1294,7 @@
         "loop": {
           "type": "object",
           "additionalProperties": false,
-          "description": "How a repeating driver (/loop, cron, a human) paces re-runs of a queue drain that ended in backpressure — nothing eligible right now, but the counterpart loop can still produce this loop's input. Read by work-implement-queue and work-review-queue only; the units never wait. A drain that ended on the cap is work remaining, not backpressure, and re-runs immediately without consulting these. `mode` says how a wait is paced, `wait` and `maxWait` how long it may last; none of them decides WHETHER to wait, which is the queue-state cascade's job. Deliberately not the single-flight lock's stale window, which is crash detection measured in hours: two jobs, two numbers.",
+          "description": "How a repeating driver (/loop, cron, a human) paces re-runs of a queue drain that ended in backpressure — nothing eligible right now, but the counterpart loop can still produce this loop's input. Read by implement-issue-queue and review-issue-queue only; the units never wait. A drain that ended on the cap is work remaining, not backpressure, and re-runs immediately without consulting these. `mode` says how a wait is paced, `wait` and `maxWait` how long it may last; none of them decides WHETHER to wait, which is the queue-state cascade's job. Deliberately not the single-flight lock's stale window, which is crash detection measured in hours: two jobs, two numbers.",
           "properties": {
             "mode": {
               "type": "string",
@@ -1465,7 +1465,7 @@
         "verify": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. work-implement runs it before pushing, work-review against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
         },
         "verifyTiers": {
           "$ref": "#/$defs/verifyTiers",

@@ -1095,7 +1095,7 @@ describe('the interview engine', () => {
   });
 });
 
-// work.resolveConflictsWith and work.diagnoseWith name the two skills work-implement
+// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
 // drives as optional calls. They sit in `work`, not at the root beside grillWith,
 // because only the work loop drives either one; their three states match grillWith's.
 describe('the work loop’s conflict and diagnosis skills', () => {
@@ -1759,20 +1759,20 @@ describe('launcher and agents name how workers start and what they run', () => {
       {
         launcher: 'hc',
         agents: {
-          'work-implement': { run: 'claude:opus@high' },
-          'work-review': { run: 'codex:gpt-6.2-astra@xhigh' }
+          'implement-issue': { run: 'claude:opus@high' },
+          'review-issue': { run: 'codex:gpt-6.2-astra@xhigh' }
         }
       },
       'claude and codex workers under hc'
     );
     accepts(
-      { agents: { 'work-review': { run: 'claude:claude-opus-5-5' } } },
+      { agents: { 'review-issue': { run: 'claude:claude-opus-5-5' } } },
       'a worker without an effort'
     );
     accepts(
       {
         agents: {
-          'work-implement': { run: 'opencode:anthropic/claude-opus-5-5@max' }
+          'implement-issue': { run: 'opencode:anthropic/claude-opus-5-5@max' }
         }
       },
       'an opencode model carries its provider'
@@ -1796,7 +1796,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       'opencode:claude-opus-5-5',
       'claude:opus --dangerously-skip-permissions'
     ]) {
-      rejects({ agents: { 'work-implement': { run } } }, run);
+      rejects({ agents: { 'implement-issue': { run } } }, run);
     }
   });
 
@@ -1805,9 +1805,9 @@ describe('launcher and agents name how workers start and what they run', () => {
       { agents: { 'atomic-commit': { run: 'claude:opus' } } },
       'a skill that never runs as a worker'
     );
-    rejects({ agents: { 'work-review': {} } }, 'an entry with nothing to run');
+    rejects({ agents: { 'review-issue': {} } }, 'an entry with nothing to run');
     rejects(
-      { agents: { 'work-review': { run: 'claude:opus', model: 'x' } } },
+      { agents: { 'review-issue': { run: 'claude:opus', model: 'x' } } },
       'an unknown field in an entry'
     );
   });
@@ -1816,7 +1816,7 @@ describe('launcher and agents name how workers start and what they run', () => {
     for (const step of [
       'merge-deps',
       'update-deps',
-      'tituskirch-skills-config',
+      'configure-tituskirch-skills',
       'write-agent-instructions',
       'write-contributing',
       'compact-readme',
@@ -1863,7 +1863,7 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
     rejects({ agents: { 'update-deps': {} } }, 'a step entry with nothing');
     rejects(
-      { agents: { 'work-implement': { escalate } } },
+      { agents: { 'implement-issue': { escalate } } },
       'the work loops take no escalation'
     );
     accepts(
@@ -1951,7 +1951,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       'refinement takes no escalation'
     );
     rejects(
-      { agents: { 'work-implement': { consensus } } },
+      { agents: { 'implement-issue': { consensus } } },
       'only refinement runs as a consensus'
     );
     accepts(
@@ -1972,11 +1972,11 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 
-  test('work-implement may name a hard worker beside its run worker', () => {
+  test('implement-issue may name a hard worker beside its run worker', () => {
     accepts(
       {
         agents: {
-          'work-implement': {
+          'implement-issue': {
             run: 'claude:opus@high',
             hard: 'claude:claude-fable-5-2@high'
           }
@@ -1987,7 +1987,7 @@ describe('launcher and agents name how workers start and what they run', () => {
     accepts(
       {
         agents: {
-          'work-implement': {
+          'implement-issue': {
             run: 'claude:opus@high',
             hard: 'codex:gpt-6.2-astra@xhigh'
           }
@@ -1996,13 +1996,13 @@ describe('launcher and agents name how workers start and what they run', () => {
       'the hard worker may be another client'
     );
     rejects(
-      { agents: { 'work-implement': { hard: 'claude:opus@max' } } },
+      { agents: { 'implement-issue': { hard: 'claude:opus@max' } } },
       'a hard worker without a run worker'
     );
     rejects(
       {
         agents: {
-          'work-implement': {
+          'implement-issue': {
             run: 'claude:opus@high',
             hard: 'claude:opus@turbo'
           }
@@ -2013,13 +2013,13 @@ describe('launcher and agents name how workers start and what they run', () => {
     rejects(
       {
         agents: {
-          'work-review': {
+          'review-issue': {
             run: 'codex:gpt-6.2-astra@high',
             hard: 'claude:opus'
           }
         }
       },
-      'only work-implement has a hard worker'
+      'only implement-issue has a hard worker'
     );
     rejects(
       {
@@ -2034,7 +2034,7 @@ describe('launcher and agents name how workers start and what they run', () => {
         profiles: {
           herdr: {
             agents: {
-              'work-implement': {
+              'implement-issue': {
                 run: 'claude:opus@high',
                 hard: 'claude:claude-fable-5-2@max'
               }
@@ -2053,7 +2053,7 @@ describe('launcher and agents name how workers start and what they run', () => {
         profiles: {
           herdr: {
             launcher: 'hc',
-            agents: { 'work-review': { run: 'codex:gpt-6.2-astra@high' } }
+            agents: { 'review-issue': { run: 'codex:gpt-6.2-astra@high' } }
           }
         }
       },
@@ -2064,7 +2064,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       'the enum still applies inside a profile'
     );
     rejects(
-      { profiles: { herdr: { agents: { 'work-review': { run: 'x' } } } } },
+      { profiles: { herdr: { agents: { 'review-issue': { run: 'x' } } } } },
       'the worker pattern still applies inside a profile'
     );
   });

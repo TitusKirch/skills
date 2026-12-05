@@ -2,7 +2,7 @@
 name: maintain-repo
 metadata:
   summary: Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.
-description: Runs one upkeep pass over a repo by calling the maintenance skills in a fixed order — merge-deps, update-deps, tituskirch-skills-config, write-agent-instructions, write-contributing, compact-readme, write-docs — each under its own plan and confirmation, with the repo's gate and a commit between steps and one report at the end. It does none of their work itself, reconciles what exists and starts nothing new unless asked, and stops on a red gate. Never pushes. Opt-in per-step schedules add a status, a due-only run and a forced step, with a model-free check a scheduler can run. For one of those jobs alone, use that skill. Invoke manually only — never fires proactively. Use when the user asks for repo upkeep, maintenance or housekeeping as a whole, to bring a repo up to date, or says things like "maintain this repo", "do the upkeep", "run the maintenance pass", "Repo pflegen", "Wartungslauf", "bring das Repo auf Stand".
+description: Runs one upkeep pass over a repo by calling the maintenance skills in a fixed order — merge-deps, update-deps, configure-tituskirch-skills, write-agent-instructions, write-contributing, compact-readme, write-docs — each under its own plan and confirmation, with the repo's gate and a commit between steps and one report at the end. It does none of their work itself, reconciles what exists and starts nothing new unless asked, and stops on a red gate. Never pushes. Opt-in per-step schedules add a status, a due-only run and a forced step, with a model-free check a scheduler can run. For one of those jobs alone, use that skill. Invoke manually only — never fires proactively. Use when the user asks for repo upkeep, maintenance or housekeeping as a whole, to bring a repo up to date, or says things like "maintain this repo", "do the upkeep", "run the maintenance pass", "Repo pflegen", "Wartungslauf", "bring das Repo auf Stand".
 allowed-tools:
   - Read
   - Glob
@@ -23,15 +23,15 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 ## The pass
 
-| #   | Step               | Skill                      | Asked to                                                           |
-| :-- | :----------------- | :------------------------- | :----------------------------------------------------------------- |
-| 1   | Bot requests       | `merge-deps`               | triage and merge what the dependency bot opened                    |
-| 2   | Dependencies       | `update-deps`              | update in its default range, and report what it holds              |
-| 3   | Skills config      | `tituskirch-skills-config` | reconcile the config, check it for drift, offer undecided features |
-| 4   | Agent instructions | `write-agent-instructions` | fold other clients' files in, reconcile, cut a grown file          |
-| 5   | Contributor guide  | `write-contributing`       | reconcile                                                          |
-| 6   | README             | `compact-readme`           | compact, where the README has grown                                |
-| 7   | Docs               | `write-docs`               | reconcile                                                          |
+| #   | Step               | Skill                         | Asked to                                                           |
+| :-- | :----------------- | :---------------------------- | :----------------------------------------------------------------- |
+| 1   | Bot requests       | `merge-deps`                  | triage and merge what the dependency bot opened                    |
+| 2   | Dependencies       | `update-deps`                 | update in its default range, and report what it holds              |
+| 3   | Skills config      | `configure-tituskirch-skills` | reconcile the config, check it for drift, offer undecided features |
+| 4   | Agent instructions | `write-agent-instructions`    | fold other clients' files in, reconcile, cut a grown file          |
+| 5   | Contributor guide  | `write-contributing`          | reconcile                                                          |
+| 6   | README             | `compact-readme`              | compact, where the README has grown                                |
+| 7   | Docs               | `write-docs`                  | reconcile                                                          |
 
 **The order is the dependency order.** Dependencies come first because they can replace the tools and the skills every later step runs on; the config next, because the writers after it read it; the instruction file and the guide before the README and the docs, which link to them; the docs last, because they describe the result.
 
@@ -72,7 +72,7 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 ### 1. Preflight — read-only
 
 - **Resolve the config** and the branch the pass runs on: `pr.base`, else **ask**, naming the remote's branches. Never the branch the session happens to be on ([REFERENCE.md](REFERENCE.md#preflight)).
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-config` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
 - **The tree is clean — untracked files included, asked for by name.** Anything modified or untracked → **stop** and name the files. A repo that sets `status.showUntrackedFiles=no` shows none unless the read asks for them, and a file nobody saw ends up in a step's commit. Never stash them, never commit them along: the pass tells a step's changes from the tree's by starting clean.
 - **The base is level with its remote — the base, not the branch the session is on.** Measured on the local base against the remote's ([recipe](REFERENCE.md#preflight)). Behind → pulling is the plan's first action. Ahead → step 1 is skipped, because a merge on the forge would diverge the branch. Diverged → stop. **Could not be measured** — no local base, no upstream, a fetch that failed — is **unknown**, said as that: step 1 does not run on a base nobody could place.
 - **The gate is known, and it can run here** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)), and a runner to run it in. None declared is a finding the plan states, never a pass. **No runner can be made** → the plan says **gate unavailable**, with the missing capability, before anything is confirmed: no step that changes the tree could be committed.

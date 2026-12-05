@@ -39,7 +39,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **the root `trust.refine`** — the repo's [trust policy](REFERENCE.md#the-trust-policy), default `authority`;
 - **the root `attended`** and **`trustedBots`**, and the lifecycle strings under `work.labels.*`.
 
-**An undecided feature gets one line, nothing more.** Where `triageInbox.comment` is **unset** in the resolved config, print once per run: _"`triageInbox.comment` is an opt-in feature this repo has not decided — `tituskirch-skills-config` offers it."_ Then carry on with the default — the report only. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.
+**An undecided feature gets one line, nothing more.** Where `triageInbox.comment` is **unset** in the resolved config, print once per run: _"`triageInbox.comment` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default — the report only. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.
 
 Config and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md). The tracker recipes are one file each, and this step settles which: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
 

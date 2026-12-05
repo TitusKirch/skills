@@ -258,11 +258,11 @@ The pull request's description, its commit messages and every comment are read b
 
 **This skill takes every pull request no other skill owns.** Two owners are checked first, each the way the owning skill identifies its own:
 
-| Pull request                                                              | Owner         | How it is recognised                                                                                                                         |
-| :------------------------------------------------------------------------ | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------- |
-| a dependency bot's                                                        | `merge-deps`  | GitHub: `gh pr view --json author` reports `app/dependabot` with `is_bot` true. GitLab: the author's **id** equals `mergeDeps.gitlab.bot.id` |
-| the bound artifact of a work-loop issue                                   | `work-review` | the work loop's own binding rule — [work-loop pull requests](#work-loop-pull-requests)                                                       |
-| everything else — a contributor's, a fork's, a maintainer's hand-made one | this skill    | —                                                                                                                                            |
+| Pull request                                                              | Owner          | How it is recognised                                                                                                                         |
+| :------------------------------------------------------------------------ | :------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| a dependency bot's                                                        | `merge-deps`   | GitHub: `gh pr view --json author` reports `app/dependabot` with `is_bot` true. GitLab: the author's **id** equals `mergeDeps.gitlab.bot.id` |
+| the bound artifact of a work-loop issue                                   | `review-issue` | the work loop's own binding rule — [work-loop pull requests](#work-loop-pull-requests)                                                       |
+| everything else — a contributor's, a fork's, a maintainer's hand-made one | this skill     | —                                                                                                                                            |
 
 **Recognised on what cannot be set by the author.** A label, a title or a branch name proves nothing: a fork's branch named `ai/42-fix` is still a fork's, and a contributor's request labelled `dependencies` is still a contributor's. Both go through this skill. An out-of-scope request gets one line naming its owner and nothing else — no comment, no read beyond the check.
 
@@ -270,7 +270,7 @@ The pull request's description, its commit messages and every comment are read b
 
 ### Work-loop pull requests
 
-**A pull request is the work loop's exactly when the loop would bind it as an issue's artifact** — the work loop's own binding rule ("Binding the pushed artifact" in `work-implement`'s REFERENCE), not a looser or a stricter one. With `work: false` there is no loop and nothing is its. Otherwise all four hold:
+**A pull request is the work loop's exactly when the loop would bind it as an issue's artifact** — the work loop's own binding rule ("Binding the pushed artifact" in `implement-issue`'s REFERENCE), not a looser or a stricter one. With `work: false` there is no loop and nothing is its. Otherwise all four hold:
 
 | It must be                  | Read from                                                                                                                                                                                                   |
 | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -283,14 +283,14 @@ The pull request's description, its commit messages and every comment are read b
 
 | Outcome                                   | What the run does                                                                                                                    |
 | :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| all four hold                             | one line: it belongs to `work-review`; stop                                                                                          |
+| all four hold                             | one line: it belongs to `review-issue`; stop                                                                                         |
 | two or more linked requests pass rows 1–3 | **ambiguous** — stop, name every candidate and review none; which one is the loop's is a person's call, the way the loop stops on it |
 | any of rows 1–3 fails, or no link         | this skill's — go on                                                                                                                 |
 | a read failed                             | stop with the read named — never "not the loop's"                                                                                    |
 
 ```bash
 # GitHub, with the work tracker on GitHub too. $n the pull request; $loop_base, $queue_branch and
-# $tracker from Config. Prints work-review, ambiguous or nothing (this skill's); exit 1 = a read failed.
+# $tracker from Config. Prints review-issue, ambiguous or nothing (this skill's); exit 1 = a read failed.
 # Every forge read is captured on its own and its status checked before anything parses it: a
 # pipe reports only its last command, and jq 1.6's -e exits 0 on empty input.
 [ "$tracker" = off ] && exit 0
@@ -320,7 +320,7 @@ for c in $bound; do
   case $? in 0) pass="$pass $c" ;; 1) ;; *) exit 1 ;; esac
 done
 case " $pass " in *" $n "*) ;; *) exit 0 ;; esac   # this request is not the issue's: this skill's
-if [ "$(echo $pass | wc -w)" -eq 1 ]; then echo work-review; else echo "ambiguous:$pass"; fi
+if [ "$(echo $pass | wc -w)" -eq 1 ]; then echo review-issue; else echo "ambiguous:$pass"; fi
 ```
 
 **GitLab** — the same four rows over `glab api "projects/:id/issues/$ref/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and the open `ai/queue-*` requests from `glab api "projects/:id/merge_requests?state=opened&target_branch=$loop_base" --paginate`. **Linear** — a Linear key (`ENG-42`) is a ref too; read its attachments through the work tracker's own call and keep only those bound to this repository. **A failed read is not "not the loop's"** — the issue, its links or a pull request unreadable stops the run with the read named, rather than reviewing a pull request another skill may own. That holds on every tracker: **each read's own exit status is checked before anything filters it, and a read of one pull request that answers nothing is a failed read** — a read piped into `sort` or `jq` reports the last command's status, and an empty answer is no evidence that a request passes. **The request's own fork status is settled first**, from the record already read: a fork is this skill's at once, and no unrelated issue's links are read to decide it.

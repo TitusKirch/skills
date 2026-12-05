@@ -1,5 +1,5 @@
 // The opt-in feature catalogue: which config keys count as features is marked in the
-// schema (`x-feature`), and the catalogue that ships with `tituskirch-skills-config` is
+// schema (`x-feature`), and the catalogue that ships with `configure-tituskirch-skills` is
 // generated from those marks. The generator is the seam — a feature marked in the schema
 // has to reach the catalogue, a stale catalogue has to fail `--check`, and the marks
 // themselves have to carry everything the skill offers a human from them.
@@ -18,7 +18,7 @@ after(() => boxes.forEach((b) => b.cleanup()));
 const CATALOGUE = join(
   'skills',
   'meta',
-  'tituskirch-skills-config',
+  'configure-tituskirch-skills',
   'templates',
   'features.json'
 );
@@ -153,11 +153,16 @@ describe('the catalogue ships with the config skill', () => {
       JSON.stringify(miniSchema)
     );
     if (withSkill) {
-      const dir = join(box.root, 'skills', 'meta', 'tituskirch-skills-config');
+      const dir = join(
+        box.root,
+        'skills',
+        'meta',
+        'configure-tituskirch-skills'
+      );
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         join(dir, 'SKILL.md'),
-        '---\nname: tituskirch-skills-config\ndescription: Config.\n---\n\n# config\n'
+        '---\nname: configure-tituskirch-skills\ndescription: Config.\n---\n\n# config\n'
       );
     }
     return box;

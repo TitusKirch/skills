@@ -35,8 +35,8 @@ assert.match(
 const OPENCODE = process.env.OPENCODE_BIN ?? 'opencode';
 const REQUIRED = process.env.OPENCODE_REQUIRED === 'true';
 const QUEUES = [
-  'work-implement-queue',
-  'work-review-queue',
+  'implement-issue-queue',
+  'review-issue-queue',
   'refine-issue-queue'
 ];
 const homes: string[] = [];

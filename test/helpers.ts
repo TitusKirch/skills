@@ -68,11 +68,11 @@ export interface Sandbox {
 
 /**
  * Build a throwaway repo with `fixture` as its config, plus an isolated copy of
- * `skillPath` (e.g. "work/work-implement"). Nothing is written inside this repo.
+ * `skillPath` (e.g. "work/implement-issue"). Nothing is written inside this repo.
  */
 export function sandbox(
   fixture: string | null,
-  skillPath = 'work/work-implement'
+  skillPath = 'work/implement-issue'
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-test-'));
   const repo = join(base, 'repo');

@@ -6,15 +6,15 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 One row per step. **Signal** is what has to exist for the step to run under the default rule — upkeep reconciles what exists. **Missing** is what the report says when it does not, and which skill a widened request hands the scaffolding to.
 
-| #   | Skill                      | Signal                                                       | Missing → the report names                                   |
-| :-- | :------------------------- | :----------------------------------------------------------- | :----------------------------------------------------------- |
-| 1   | `merge-deps`               | A forge remote the skill can reach                           | Nothing — no open bot request is "ran, nothing to do"        |
-| 2   | `update-deps`              | A manifest or lockfile of an ecosystem it knows              | Nothing — the skill reports an ecosystem it could not read   |
-| 3   | `tituskirch-skills-config` | `.tituskirch-skills.json` at the repo root                   | The config, and this skill's own guided setup                |
-| 4   | `write-agent-instructions` | An instruction file of any client — `AGENTS.md`, `CLAUDE.md` | The instruction file, and `write-agent-instructions`         |
-| 5   | `write-contributing`       | `CONTRIBUTING.md`                                            | The guide, and `write-contributing`                          |
-| 6   | `compact-readme`           | `README.md`                                                  | The README, and `write-readme` — a different skill scaffolds |
-| 7   | `write-docs`               | A `docs/` tree                                               | The docs tree, and `write-docs`                              |
+| #   | Skill                         | Signal                                                       | Missing → the report names                                   |
+| :-- | :---------------------------- | :----------------------------------------------------------- | :----------------------------------------------------------- |
+| 1   | `merge-deps`                  | A forge remote the skill can reach                           | Nothing — no open bot request is "ran, nothing to do"        |
+| 2   | `update-deps`                 | A manifest or lockfile of an ecosystem it knows              | Nothing — the skill reports an ecosystem it could not read   |
+| 3   | `configure-tituskirch-skills` | `.tituskirch-skills.json` at the repo root                   | The config, and this skill's own guided setup                |
+| 4   | `write-agent-instructions`    | An instruction file of any client — `AGENTS.md`, `CLAUDE.md` | The instruction file, and `write-agent-instructions`         |
+| 5   | `write-contributing`          | `CONTRIBUTING.md`                                            | The guide, and `write-contributing`                          |
+| 6   | `compact-readme`              | `README.md`                                                  | The README, and `write-readme` — a different skill scaffolds |
+| 7   | `write-docs`                  | A `docs/` tree                                               | The docs tree, and `write-docs`                              |
 
 **Whether a signal is present is read from the tree, not decided here.** Whether there is anything to _do_ is the step's skill's call: a README that is already compact, a config with no drift, an instruction file with nothing to cut all end as **ran — nothing to do**, said by that skill.
 
@@ -85,7 +85,7 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 
 **The base is measured again immediately before step 1**, on the base: the plan may be minutes old, and where its first action was a switch or a pull the earlier numbers were another branch's.
 
-**Not on the base branch** → the plan's first action is switching to it, which the clean tree makes safe. **`pr.base` unset** → ask; where the answer should outlive the run, `tituskirch-skills-config` writes it — that is step 3's skill, and its own plan.
+**Not on the base branch** → the plan's first action is switching to it, which the clean tree makes safe. **`pr.base` unset** → ask; where the answer should outlive the run, `configure-tituskirch-skills` writes it — that is step 3's skill, and its own plan.
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 
@@ -137,15 +137,15 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 
 A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (`schedule.sh steps`), and the repo's tests hold the two together.
 
-| Step                       | Relevant paths                                                                                                             |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `merge-deps`               | none — bot requests are outside events; by interval only                                                                   |
-| `update-deps`              | none — registry releases are outside events; by interval only                                                              |
-| `tituskirch-skills-config` | `.tituskirch-skills.json`                                                                                                  |
-| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
-| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
-| `compact-readme`           | `README.md`                                                                                                                |
-| `write-docs`               | `docs`                                                                                                                     |
+| Step                          | Relevant paths                                                                                                             |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `merge-deps`                  | none — bot requests are outside events; by interval only                                                                   |
+| `update-deps`                 | none — registry releases are outside events; by interval only                                                              |
+| `configure-tituskirch-skills` | `.tituskirch-skills.json`                                                                                                  |
+| `write-agent-instructions`    | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
+| `write-contributing`          | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
+| `compact-readme`              | `README.md`                                                                                                                |
+| `write-docs`                  | `docs`                                                                                                                     |
 
 A per-repo override of these paths is deliberately absent: it comes once there is evidence a repo needs one.
 
@@ -202,7 +202,7 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–7     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–7 starts none, so nothing about a launcher can skip its step.
+**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–7 starts none, so nothing about a launcher can skip its step.
 
 ### Before the plan is confirmed
 

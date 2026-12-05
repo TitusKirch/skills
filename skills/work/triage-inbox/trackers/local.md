@@ -2,7 +2,7 @@
 
 The **local files** branch of `triage-inbox` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`, in the **main working tree**. The layout and frontmatter are the ones `work-implement`'s `trackers/local.md` states; a per-issue worktree's copy is a checkout artifact this skill neither reads nor writes.
+The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`, in the **main working tree**. The layout and frontmatter are the ones `implement-issue`'s `trackers/local.md` states; a per-issue worktree's copy is a checkout artifact this skill neither reads nor writes.
 
 - **Inbox** — every file whose top-level frontmatter `state` is absent, empty or `null` (a freshly filed issue carries no `state:` line). Parse only the opening frontmatter, never a whole-file `grep`: a code example in the body must not decide anything. Missing or unclosed frontmatter is an error to report, not an inbox entry. Newest first is `number` descending; every file is read each run, so the inbox is one page with no cursor, and covered files cost no slot.
 - **Read** — the file is the whole issue: one read, and no comment stream.

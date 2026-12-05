@@ -107,7 +107,7 @@ export function paths(root: string): Paths {
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
     schema: join(root, 'tituskirch-skills.schema.json'),
-    configSkill: join(root, 'skills', 'meta', 'tituskirch-skills-config')
+    configSkill: join(root, 'skills', 'meta', 'configure-tituskirch-skills')
   };
 }
 
@@ -784,7 +784,7 @@ function syncContracts(
 
 // The opt-in features a repo is offered. Which config keys count as one is marked in the
 // schema itself — an `x-feature` annotation beside the key — and this projects those marks
-// into the catalogue `tituskirch-skills-config` ships, so the skill can say what an
+// into the catalogue `configure-tituskirch-skills` ships, so the skill can say what an
 // installed version supports without fetching the schema, and a feature exists in exactly
 // one place. The catalogue is versioned by the newest release among its features rather
 // than by the package version: release-please bumps the package without running this
@@ -913,7 +913,7 @@ function syncFeatures(
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, expected);
   }
-  return ['skills/meta/tituskirch-skills-config/templates/features.json'];
+  return ['skills/meta/configure-tituskirch-skills/templates/features.json'];
 }
 
 // Description limits and YAML punctuation are stricter than our discovery parser.

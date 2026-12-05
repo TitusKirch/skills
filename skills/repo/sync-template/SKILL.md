@@ -61,7 +61,7 @@ git -C "$cache" diff --name-status -M "$base" "$target"
 git merge-file -p --diff3 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
-Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
+Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `configure-tituskirch-skills` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
 
 ### 5. Judge — one verdict per change
 
@@ -81,7 +81,7 @@ One plan, every change with a visible id, its verdict, its reason and its merge 
  2 skip       .github/workflows/release.yml   no release-please here — the repo ships by tag
  3 keep       renovate.json                   deliberate: this repo updates through dependabot
  4 ?          .editorconfig                   CONFLICT — template and repo both changed indent rules
- 5 hand over  .tituskirch-skills.json         template changed docs, profiles — carry with tituskirch-skills-config
+ 5 hand over  .tituskirch-skills.json         template changed docs, profiles — carry with configure-tituskirch-skills
 held 2 · already in 5 · v0.4.0 → v0.6.0
 ```
 
@@ -100,7 +100,7 @@ The record is the only part of `.tituskirch-skills.json` this skill writes ([Wri
 
 ### 8. Report
 
-In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `tituskirch-skills-config`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
+In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `configure-tituskirch-skills`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
 
 <skills-plan>
 

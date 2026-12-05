@@ -2,7 +2,7 @@
 
 The **local files** branch of `refine-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`. The layout, the frontmatter fields, the store's resolution and the writes' ordering rule are stated once, in **Which tree is the tracker**, **The file** and **Resolving the store** (`work-implement`'s `trackers/local.md`), and every one of them applies here unchanged: `$main` is the main working tree, `$store` its `<dir>` resolved absolutely and existence-checked, `$f` the issue file inside it, and a per-issue worktree's copy is a checkout artifact this skill neither reads nor writes.
+The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`. The layout, the frontmatter fields, the store's resolution and the writes' ordering rule are stated once, in **Which tree is the tracker**, **The file** and **Resolving the store** (`implement-issue`'s `trackers/local.md`), and every one of them applies here unchanged: `$main` is the main working tree, `$store` its `<dir>` resolved absolutely and existence-checked, `$f` the issue file inside it, and a per-issue worktree's copy is a checkout artifact this skill neither reads nor writes.
 
 **The forge axis is untouched.** `local` is a tracker, not a forge, so the root `forge` key still says where pull requests live — which is what keeps half the already-solved check below working.
 
@@ -21,7 +21,7 @@ Step 3 reads "the body **and** the comments". Here there is no comment stream: *
 
 ## The refinement states are `state` keys
 
-Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval` — the config keys, never the label strings, as for every state on this tracker. Each is a **transition**, written exactly as **Writing a transition** in `work-implement`'s `trackers/local.md` states it: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, written while the tree is on `pr.base`, committed as one commit touching only the issue file. The assignee is left as it is. Each option works without the other, so the transitions are:
+Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval` — the config keys, never the label strings, as for every state on this tracker. Each is a **transition**, written exactly as **Writing a transition** in `implement-issue`'s `trackers/local.md` states it: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, written while the tree is on `pr.base`, committed as one commit touching only the issue file. The assignee is left as it is. Each option works without the other, so the transitions are:
 
 | Configured              | claim                 | record — a brief left for the human                   | way back                      |
 | :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |

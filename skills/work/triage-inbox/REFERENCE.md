@@ -36,7 +36,7 @@ policy=$(printf '%s' "$resolved" | jq -r '.trust.refine? // "authority"') || exi
 tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') || tracker=
 ```
 
-**An empty `$tracker` is a stop, not a default.** No tracker configured means there is no inbox to read; say so and point at `tituskirch-skills-config`.
+**An empty `$tracker` is a stop, not a default.** No tracker configured means there is no inbox to read; say so and point at `configure-tituskirch-skills`.
 
 ### Posting approval
 

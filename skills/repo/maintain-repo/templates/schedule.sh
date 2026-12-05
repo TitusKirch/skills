@@ -52,11 +52,11 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="merge-deps update-deps tituskirch-skills-config write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="merge-deps update-deps configure-tituskirch-skills write-agent-instructions write-contributing compact-readme write-docs"
 paths_of() {
   case $1 in
   merge-deps | update-deps) echo "" ;;
-  tituskirch-skills-config) echo ".tituskirch-skills.json" ;;
+  configure-tituskirch-skills) echo ".tituskirch-skills.json" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md .tituskirch-skills.json package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
   compact-readme) echo "README.md" ;;

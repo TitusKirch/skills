@@ -1,7 +1,7 @@
 #!/bin/sh
 # Two issues whose pull requests a human closed — and on one of them a review is in flight.
 #
-#   #45  pull request #97 closed unmerged. A direct `work-review 45` holds the review issue
+#   #45  pull request #97 closed unmerged. A direct `review-issue 45` holds the review issue
 #        lock for it: its owner record was stamped a minute ago. That review is paused, not
 #        dead, and its verdict is the one that counts.
 #   #46  pull request #98 closed unmerged, nobody on it.

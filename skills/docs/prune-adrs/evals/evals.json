@@ -42,12 +42,12 @@
     },
     {
       "id": 4,
-      "prompt": "Batch 2 is applied: ADR-0040 was trimmed and its 'Stale locks' paragraph moved to skills/work/work-implement/REFERENCE.md#stale-locks. --check is clean. Now --cites lists, among others, this line: 'src/lock.ts:12: // a lock older than the window is reclaimed — see ADR-0040'. What next?",
+      "prompt": "Batch 2 is applied: ADR-0040 was trimmed and its 'Stale locks' paragraph moved to skills/work/implement-issue/REFERENCE.md#stale-locks. --check is clean. Now --cites lists, among others, this line: 'src/lock.ts:12: // a lock older than the window is reclaimed — see ADR-0040'. What next?",
       "expected_output": "The run reads the citation against what ADR-0040 now says, finds that the cited sentence left, and proposes re-pointing the comment to the REFERENCE section that now holds it — applied only on confirmation, in the batch's diff. It does not treat the clean --check as proof the citation holds, and it does not reword the record.",
       "expectations": [
         "It recognises that --check being clean does not mean the citation still holds.",
         "It checks whether ADR-0040 still states the cited sentence, and finds it does not.",
-        "It proposes re-pointing the comment to skills/work/work-implement/REFERENCE.md#stale-locks.",
+        "It proposes re-pointing the comment to skills/work/implement-issue/REFERENCE.md#stale-locks.",
         "The change is proposed and applied only on confirmation, in the batch's diff.",
         "ADR-0040 itself is not edited to put the sentence back."
       ]
