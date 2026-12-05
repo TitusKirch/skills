@@ -211,13 +211,16 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 Only used when the user names no issue. A **candidate** is an open issue carrying **no** lifecycle label — nobody has approved it and no loop holds it:
 
 ```bash
-# GitHub — every open issue, minus everything already in the lifecycle.
-gh issue list --state open --limit 100 \
-  --search '-label:"ai: ready" -label:"ai: working" -label:"ai: review requested" -label:"ai: reviewing" -label:"ai: changes requested" -label:"ai: needs human" -label:"ai: done" -label:"ai: blocked"' \
-  --json number,title,labels,createdAt
+# GitHub — every open issue on every page, minus everything already in the lifecycle.
+# The issues endpoint lists pull requests too; they carry a `pull_request` key.
+gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
+  --jq '.[] | select(.pull_request == null)
+        | {number, title, labels: [.labels[].name], createdAt: .created_at}' |
+  jq -sc --argjson lifecycle '["ai: ready","ai: working","ai: review requested","ai: reviewing","ai: changes requested","ai: needs human","ai: done","ai: blocked"]' \
+    'map(select(any(.labels[]; IN($lifecycle[])) | not))'
 ```
 
-Build the exclusions from the **resolved** `work.labels.*` strings, skipping any that resolve to `false` — the two refinement states with them where they are configured, since an issue claimed by a pass or waiting for its approval is not waiting on refinement. On **GitLab** there is no negation qualifier to put them in, so the same exclusion is applied locally over the labels the list already returns — the recipe is in `trackers/gitlab.md`. On **Linear**, `list_issues` filtered by team plus `work.labels.repo`, with the same lifecycle labels excluded. On **local** the lifecycle is a frontmatter field rather than a label, so the same negation runs over the store's `state` line — the recipe is in `trackers/local.md`.
+Build `$lifecycle` from the **resolved** `work.labels.*` strings, skipping any that resolve to `false` — the two refinement states with them where they are configured, since an issue claimed by a pass or waiting for its approval is not waiting on refinement. **Every page is read before anything is judged.** A list that stops at its first page — `gh issue list` at its `--limit`, one `glab issue list` response — drops whatever lies beyond it without a word: an older urgent issue never reaches the ordering, and a page of issues that are withheld or excluded reads as an empty queue. So the exclusion is applied locally over the full list, on every tracker. On **GitLab** the same, over `glab api --paginate` — the recipe is in `trackers/gitlab.md`. On **Linear**, `list_issues` filtered by team plus `work.labels.repo`, with the same lifecycle labels excluded, following its `cursor` for as long as `hasNextPage` is true. On **local** the lifecycle is a frontmatter field rather than a label, so the same negation runs over the store's `state` line of every file — the recipe is in `trackers/local.md`.
 
 **Present the list and ask.** The candidates are shown newest-first with their priority label, and the run works exactly the one the human picks. An empty list is reported as what it is — nothing is waiting on refinement — never as an error.
 
