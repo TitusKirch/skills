@@ -746,7 +746,7 @@ Which levels exist at all depends on the model, so read these as _implement abov
 
 ## Launching a worker
 
-Two root keys say how a **drain** starts each fresh worker and what that worker runs. Only the queues read them: a direct `work-implement` or `work-review` run already is the worker, and starts nothing.
+Two root keys say how a **drain** starts each fresh worker and what that worker runs. Of the work loops only the queues read them: a direct `work-implement` or `work-review` run already is the worker, and starts nothing. `maintain-repo` reads them too, for the steps of its pass that run as workers, and builds those starts from the same table.
 
 ```json
 {

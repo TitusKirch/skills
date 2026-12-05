@@ -105,6 +105,7 @@ One word per step, the same in the plan and in the report:
 | **skipped — not installed**        | The skill is not available in this session                                                                                          |
 | **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                                                           |
 | **skipped — switched off**         | The skill reported itself disabled for this repo by the config                                                                      |
+| **skipped — worker unavailable**   | The step has an `agents` entry whose worker cannot be started here ([Steps as workers](#steps-as-workers)); never run in its place  |
 | **skipped — not asked for**        | The request narrowed the pass                                                                                                       |
 | **stopped**                        | The pass ended here: a red gate, an unfinishable state, a commit that did not come out as one, or no skill to commit the step with  |
 | **stopped — gate unavailable**     | The gate could not be run as required — no runner, a missing input, another toolchain. Not red and not green; nothing was committed |
@@ -156,14 +157,14 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 
 **It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
 
-| The step ended …                                              | `record` outcome | Baseline | Wakes a worker again                                                                          |
-| :------------------------------------------------------------ | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
-| **ran — changed**                                             | `changed`        | advances | at the next interval or relevant change                                                       |
-| **ran — nothing to do**, **skipped — nothing to reconcile**   | `unchanged`      | advances | at the next interval or relevant change                                                       |
-| **stopped**, **stopped — gate unavailable**                   | `failed`         | stays    | yes — the step is still due                                                                   |
-| **declined**                                                  | `declined`       | stays    | yes — the step is still due                                                                   |
-| **held** as a whole — unattended, not installed, switched off | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
-| **skipped — not asked for**                                   | not recorded     | —        | —                                                                                             |
+| The step ended …                                                                  | `record` outcome | Baseline | Wakes a worker again                                                                          |
+| :-------------------------------------------------------------------------------- | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
+| **ran — changed**                                                                 | `changed`        | advances | at the next interval or relevant change                                                       |
+| **ran — nothing to do**, **skipped — nothing to reconcile**                       | `unchanged`      | advances | at the next interval or relevant change                                                       |
+| **stopped**, **stopped — gate unavailable**                                       | `failed`         | stays    | yes — the step is still due                                                                   |
+| **declined**                                                                      | `declined`       | stays    | yes — the step is still due                                                                   |
+| **held** as a whole — unattended, not installed, switched off, worker unavailable | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
+| **skipped — not asked for**                                                       | not recorded     | —        | —                                                                                             |
 
 A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held. **Held work is recorded once**, shown in the status and in the report, and delivered nowhere else.
 
@@ -179,6 +180,73 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 
 **A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` lets `merge-deps` merge when someone runs it — it is not a reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
 
+## Steps as workers
+
+**A step with an entry under the root `agents` key runs as its own worker**, started through the root `launcher`. A step without one runs in the pass's own session, exactly as before. Either way the step's skill writes and does not commit, and the gate, the commit and the report stay with the pass.
+
+```json
+{
+  "launcher": "hc",
+  "agents": {
+    "update-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
+    "merge-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
+    "write-docs": { "run": "claude:sonnet@medium" }
+  }
+}
+```
+
+| Entry                     | The step runs as                                                                                                                          |
+| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| none                      | this session                                                                                                                              |
+| `run`                     | that one worker                                                                                                                           |
+| `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
+| `escalate`, steps 3–7     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
+
+**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and every step with an entry is **skipped — worker unavailable**.
+
+### Before the plan is confirmed
+
+Preflight checks each step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
+
+### Starting and reading a worker
+
+The worker runs in the pass's checkout, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data: the **skill** and the **request** from the step table, any **limit** of this request, the **checkout**, the **profile** the pass's config resolved under, that **a pass started it, so it writes and does not commit**, and its **place**: the only worker, the first of an escalation, or the second, with what the first left ([escalation](#escalation)). Under `hc` the start carries the profile as the queues' start does; the worker compares it with its own before it writes anything.
+
+**Under `hc`, run, wait, read** — as the queues do. Attended, a worker that waits for input is waiting on the step's plan: the pass names its terminal for the human to attach to, and waits on. Unattended there is nobody to answer, so a worker waiting for input is **indeterminate**.
+
+**The worker ends with a step result**, the last thing in its output:
+
+```json
+{
+  "step": "update-deps",
+  "outcome": "done",
+  "failed": null,
+  "reason": "3 minor bumps"
+}
+```
+
+| `outcome`  | The worker                                                             |
+| :--------- | :--------------------------------------------------------------------- |
+| `done`     | did what it was asked, or found nothing to do                          |
+| `declined` | the human said no to its skill's plan                                  |
+| `handOn`   | first of an escalation: assessed the task as hard and changed nothing  |
+| `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
+| `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
+
+**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's terminal for the operator.
+
+### Escalation
+
+**Acted on for `merge-deps` and `update-deps` only**, whose risky decisions are rules rather than judgement: a major waits for a human, and only a green head is merged. **One level** — two workers, cheapest first.
+
+1. **The first worker assesses before its skill shows a plan or changes anything.** Routine work — patch and minor bumps, nothing unusual — it does itself. Work that looks hard — a breaking-change note, many affected packages, a known trouble spot — it hands on at once, without trying: `handOn`.
+2. **An objective failure hands on too**, because a cheap model tends to overrate itself: a **red gate** after its changes, a **failed command** — an install, a lockfile, a merge — or a run ending **`blocked`**.
+3. **What does not hand on:** a **conflict** — `merge-deps` hands a conflicted request back to its bot and `update-deps` regenerates lockfiles, both by their own rules; a **declined** plan, which is the human's answer; and a missing result, which stops the pass.
+4. **The second worker takes over** in the same tree, with the first attempt's diff — `git diff` and the untracked files, or for step 1 the requests it already merged — and the failed command with its output. It decides itself whether to build on that state or start over. What the first worker merged on the forge stays merged.
+5. **When the second worker fails, the step goes to the human**: the [stop table](SKILL.md#4-stop--and-leave-it-readable) applies as to any step, and the pass runs no later step.
+
+**The report names both attempts** — each worker, its outcome and why it handed on — on the step's line. The run log records the step's final outcome only.
+
 ## The report
 
 ```text
@@ -190,6 +258,7 @@ the held major below.
 ## Steps
 1 merge-deps         ran — changed         3 requests merged, 1 major left open
 2 update-deps        ran — changed         a1b2c3d  chore(deps): …
+                     claude:haiku@medium handOn (breaking-change note) → claude:opus@high done
 …
 
 ## Held, and why
@@ -203,7 +272,7 @@ the held major below.
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads three root keys, each a fact about the repo; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
+`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads five root keys, each a fact about the repo or the run; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
 
 | Key                     | Effect                                                                                                                            |
 | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
@@ -211,6 +280,8 @@ the held major below.
 | `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                        |
 | `language`              | the language of the pass plan and the report; a reply follows the conversation                                                    |
 | `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does     |
+| `agents.<step>`         | the worker a step runs as — `run`, or `escalate` for steps 1 and 2; absent → this session ([Steps as workers](#steps-as-workers)) |
+| `launcher`              | how a step's worker starts: `builtin` (default) or `hc`; read only where a step has an `agents` entry                             |
 | `maintainRepo.schedule` | per step, `{ "days": <n> }` — opt-in; only a step named here is ever due; `false` is the recorded decline ([Schedule](#schedule)) |
 | `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                                   |
 

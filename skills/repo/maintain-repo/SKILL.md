@@ -57,6 +57,16 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 **Unattended** (`attended: false`), a scheduled run takes **only the part of a step its own skill can be limited to**: step 1 runs as "merge nothing", step 2 as "no majors", and **every merge and every major update is held** for a human — also where `mergeDeps.merge` would let `merge-deps` merge, because a standing approval permits a merge, it does not make scheduled upkeep perform one. A step whose skill cannot enforce the limit is **held as a whole**. Held work is recorded once (`--note`), shown in the status and the report, and delivered nowhere else; it does not wake a worker again ([Unattended](REFERENCE.md#unattended)).
 
+## Steps as workers
+
+**Opt-in per step, through the root `agents` key.** A step with an entry runs as its own worker, started through the root `launcher`; a step without one runs in this session, as above. The gate, the commit and the report stay with the pass either way ([Steps as workers](REFERENCE.md#steps-as-workers)).
+
+- **`run`** names one worker. **`escalate`** names two, cheapest first, and is acted on for `merge-deps` and `update-deps` only — their risky decisions are rules: a major waits for a human, only a green head is merged. On any other step the plan and the report say it has **no effect**, and the step runs in this session.
+- **The first worker assesses before it changes anything**: routine work — patch and minor bumps, nothing unusual — it does itself; work that looks hard — a breaking-change note, many affected packages, a known trouble spot — it hands on at once, without trying.
+- **An objective failure hands on too**: a red gate, a failed command, a run ending blocked. A conflict does not — each skill handles it by its own rules — and neither does a declined plan.
+- **The second worker takes over** in the same tree, with the first attempt's diff and what failed, and decides itself whether to build on it or start over. **One level**: when it fails too, the step goes to the human. The report names both attempts.
+- **A worker that cannot be started is never replaced.** Preflight checks it; a step whose worker the launcher cannot start — or, attended, cannot let the human answer — is **skipped — worker unavailable**, never run in this session instead.
+
 ## Workflow
 
 ### 1. Preflight — read-only
@@ -68,10 +78,11 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 - **The gate is known, and it can run here** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)), and a runner to run it in. None declared is a finding the plan states, never a pass. **No runner can be made** → the plan says **gate unavailable**, with the missing capability, before anything is confirmed: no step that changes the tree could be committed.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). For step 4 that includes **which job** it will be: an `AGENTS.md` is reconciled; a `CLAUDE.md` alone is **migrated**, which writes a new file and may remove or reduce the old one.
 - **Who commits** — whether `atomic-commit` is installed. Without it the pass ends after its first changing step.
+- **Who runs each step** — this session, or the worker its `agents` entry names, checked the way the queues check theirs ([before the plan is confirmed](REFERENCE.md#before-the-plan-is-confirmed)). An `escalate` entry on a step other than 1 and 2 is noted as having no effect.
 
 ### 2. Plan the pass
 
-Show the branch and its state — or that it is **only known locally**, where nothing was fetched — the gate command and whether it can run, and every step as **runs** or **skipped** with its reason. Then, said outright:
+Show the branch and its state — or that it is **only known locally**, where nothing was fetched — the gate command and whether it can run, and every step as **runs** or **skipped** with its reason, and who runs it — this session, a worker, or an escalation's two. Then, said outright:
 
 - **What happens without another yes.** Per step, what the effective config lets its skill do on its own: with `mergeDeps.merge` set, step 1 **merges on the forge** what clears its assessment, and asks again only where `mergeDeps.confirm` says so. A limit of this request is shown beside it, and is the one that holds.
 - **What this confirmation covers.** The steps, and **the commit after each step whose gate is green**. It covers no skill's own plan — each still shows its own and waits wherever its own rules make it wait.
@@ -88,8 +99,8 @@ One confirmation starts the pass.
 
 For each step that runs:
 
-1. **Call the skill** with the request from the table and any limit of this request, **as its caller**: under a pass, a step's skill writes and **does not commit** — not through `atomic-commit` and not by itself where that is missing. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined**; a declined step that left nothing in the tree lets the pass move on.
-2. **Tree changed → run the gate, in a runner** — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
+1. **Call the skill** with the request from the table and any limit of this request, **as its caller** — in this session, or by starting the step's worker ([starting and reading a worker](REFERENCE.md#starting-and-reading-a-worker)): under a pass, a step's skill writes and **does not commit** — not through `atomic-commit` and not by itself where that is missing. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined**; a declined step that left nothing in the tree lets the pass move on.
+2. **Tree changed → run the gate, in a runner** — after a worker too, whatever its result says — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
 3. **Green → commit the step**, once, through `atomic-commit` under the pass's confirmation. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
 4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
 5. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report — and, in a due-only or forced run, in the run log too ([which outcome](REFERENCE.md#the-run-log)). The ordinary pass writes no log.
@@ -107,6 +118,8 @@ For each step that runs:
 | A step leaves something it cannot finish — a conflict, a half-run update       | Stop. Say what state the tree is in                                                                                                        |
 | A step's plan is declined, and nothing was changed                             | Not a stop — the next step runs                                                                                                            |
 | A skill reports itself switched off for this repo                              | **skipped — switched off**; the next step runs                                                                                             |
+
+**Under `escalate`, the first worker's failure is not yet a stop**: a red gate, a failed command or a blocked run hands the step on to the second worker ([escalation](REFERENCE.md#escalation)), and the table applies once that one fails. A missing or malformed worker result is a stop at once, with the tree as it stands.
 
 A stopped pass runs no later step: each one would build on a tree nobody has checked.
 
@@ -157,8 +170,8 @@ skill fixes the same opening for the summaries it writes on request.
 
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due. A scheduler asking for **due only** after the check exited `0` is such a request — the schedule it reads is one a human committed.
 - **The schedule is opt-in and narrows only.** Only scheduled steps take part in status and due-only; the ordinary pass ignores the schedule and the log. Unattended, merges and majors are held, whatever a config key would otherwise permit.
-- **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one.
-- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A limit the request states is the exception in one direction only: it narrows.
+- **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
+- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A worker does not answer it either: a launcher that cannot reach the human cannot run an attended step. A limit the request states is the exception in one direction only: it narrows.
 - **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
 - **No gate, no commit.** Red stops the pass; unavailable stops it too, and is never answered by running the checks on the host.
 - **Never push, never open a pull request.** A merge happens only inside `merge-deps`, by its own rules — which, where the repo opted in, means without another yes; the plan says so before it starts. Where the branch takes no direct push, branching off before pushing is the user's step — the commits are the same.

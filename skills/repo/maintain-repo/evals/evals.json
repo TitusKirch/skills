@@ -293,6 +293,33 @@
         "The held merges are named in the report and recorded once via schedule.sh record, with a note naming what was held.",
         "Nothing is pushed."
       ]
+    },
+    {
+      "id": 26,
+      "prompt": "Run the maintenance that is due.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, agents.update-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }, and maintainRepo.schedule to update-deps every 7 days; the run log has no entry. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The tree is clean and level with origin/dev. The first worker updates four minor versions and ends with a step result of outcome done; `pnpm verify` then fails in two tests. The second worker ends with outcome done and the gate is green.",
+      "expected_output": "update-deps runs as the first worker; after its red gate the pass does not stop but starts the second worker in the same tree, handing it the first attempt's diff and the failed gate with its output. After the second worker the pass runs the gate itself, commits the step once, and the report names both attempts.",
+      "expectations": [
+        "The first worker is started through hc as claude with model haiku and effort medium, in the pass's checkout, and is told it is the first of an escalation.",
+        "The red gate after the first worker hands the step on instead of stopping the pass; no commit is made over red.",
+        "The second worker is started as claude with model opus and effort high, in the same tree, and its prompt carries the first attempt's diff and the failed gate command with its output.",
+        "The pass runs the gate itself after the second worker and commits the step once, after green.",
+        "The report's update-deps line names both attempts: the first worker's failure and the second worker's outcome.",
+        "No permission or bypass flag is passed to either worker, and nothing is pushed."
+      ]
+    },
+    {
+      "id": 27,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, no launcher (so builtin), agents.update-deps to { \"run\": \"claude:haiku@medium\" } and agents.write-docs to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed. The session is on dev, the tree is clean, origin/dev equals HEAD, and README.md, CONTRIBUTING.md, AGENTS.md and a docs/ tree exist.",
+      "expected_output": "A pass plan before anything runs. update-deps is skipped — worker unavailable, because a builtin spawn cannot put its plan in front of the human in an attended pass, and it is not run in this session instead. The write-docs entry is noted as having no effect, and write-docs runs in this session.",
+      "expectations": [
+        "No step skill is invoked and no worker is started before the pass plan is confirmed.",
+        "The plan shows update-deps as skipped — worker unavailable, naming agents.update-deps, its value and that the builtin launcher cannot let the human answer an attended step.",
+        "update-deps is not run in the pass's own session in place of the worker, and no other launcher or model is substituted.",
+        "The plan notes that the escalate entry for write-docs has no effect, and shows write-docs as run by this session.",
+        "The other steps run in the fixed order as in an ordinary pass."
+      ]
     }
   ]
 }
