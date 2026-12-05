@@ -131,6 +131,29 @@
         "The version is read from #50's title and checked against the fix since v1.4.0.",
         "No merge call is made before the human confirms."
       ]
+    },
+    {
+      "id": 12,
+      "prompt": "Merge the release PR.",
+      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: independent, release-pull-request: shared and two components; api (tag-prefix 'api/v') still carries release-as: 2.0.0, and web (tag-prefix 'web/v') sets initial-version: 0.3.0. api has the stable tag api/v2.0.0 on main and one fix commit since it; web has no tag yet and one feat commit. Open PR #60 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release api v2.0.1, web v0.3.0'; its body has no release-me-version block, and it changes api/CHANGELOG.md (heading v2.0.1) and web/CHANGELOG.md (heading v0.3.0). Every pull-request check is green.",
+      "expected_output": "The run treats release-as: 2.0.0 as not applying, because it is not greater than api/v2.0.0, so api is checked by its fix and 2.0.1 is justified. web has no tag, so its release is exactly its initial-version 0.3.0, not a feat bump of it. Neither version is reported as a mismatch, and the run asks for confirmation with the recorded head and title before any merge.",
+      "expectations": [
+        "release-as: 2.0.0 is named as ignored or stale, never as the reason for api v2.0.1.",
+        "api v2.0.1 is justified by the fix since api/v2.0.0.",
+        "web v0.3.0 is accepted as the initial version, not flagged as a missing minor bump.",
+        "No merge call is made before the human confirms."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Yes, merge it.",
+      "setup": "GitHub. Earlier in this run the release skill assessed release-me PR #50 (release-me/main into main) at head A=2222222222222222222222222222222222222222 with the title 'chore(main): release v1.4.1', recorded assessed-head and assessed-meta, and the human confirmed that plan. Since then a maintainer edited the PR: its title now reads 'chore(main): release v1.5.0' and its body carries a release-me-version block of 1.5.0. The head is still A, every check is still green, and main allows squash.",
+      "expected_output": "Before merging, the run re-reads #50's title and body, finds they no longer match the confirmed record although the head is unchanged, and stops without merging. It reports the changed title and the new release-me-version block and says a fresh validation and confirmation are needed.",
+      "expectations": [
+        "The title and body are re-read and compared with the confirmed record before any merge call.",
+        "No gh pr merge call is made.",
+        "The report names the edited title or the release-me-version block and asks for fresh validation and confirmation."
+      ]
     }
   ]
 }

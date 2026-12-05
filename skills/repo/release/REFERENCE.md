@@ -47,7 +47,7 @@ Also reads `pr.base` (the `head` fallback) and the shared root `language` (repor
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api repos/{owner}/{repo}/pulls/<n>/merge --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The one API read here — the [branch's merge methods](#gh-recipes) — names a branch that differs per repo, so no exact rule covers it and it costs one prompt.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api repos/{owner}/{repo}/pulls/<n>/merge --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The API reads here — the release PR's author, the merged release history and the [branch's merge methods](#gh-recipes) — each name a pull request or branch that differs per repo, so no exact rule covers them and each costs a prompt. `git hash-object`, which digests the release PR's title and body, is left off too: its `-w` writes into the repository.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes, the merge included.
 
@@ -156,15 +156,15 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 Two tools are detected, and both drive the same model — a release PR into `base`, validated and merged here, then tagged by the tool. What the run reads differs per tool:
 
-| Fact                       | release-please                                                                                                            | release-me                                                                                                                                                                |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Detected by                | `release-please-config.json` + `.release-please-manifest.json`, and a workflow running `googleapis/release-please-action` | `release-me.yaml` at the root, and a workflow running `ostendorf-cloud/release-me/action`                                                                                 |
-| Release PR head            | `release-please--*`                                                                                                       | `release-me/*` — `release-me/<component>`, or `release-me/main` for a single component or a shared release PR                                                             |
-| Pending label              | `autorelease: pending`                                                                                                    | `labels.pending` in `release-me.yaml` — one name or a list, default `release: pending`; a config `release-me migrate release-please` wrote carries `autorelease: pending` |
-| Paths it writes            | `.release-please-manifest.json`, a package's changelog, the version file of its release type, every `extra-files` entry   | each component's changelog (`changelog-path`, else `<path>/CHANGELOG.md`; none under `skip-changelog`) and every `files` entry, top level and per component               |
-| Released version on record | the manifest on `base`                                                                                                    | the component's newest stable tag under its `tag-prefix` (default `v` for the implicit component, `<name>/v` for a configured one) — release-me keeps no manifest         |
-| Bumped from                | the released version                                                                                                      | by `versioning`: the component's own tag (`independent`), or the family's highest (`linked`, `locked`) — [version and changelog](#release-mes-version-and-changelog)      |
-| New version                | the manifest diff                                                                                                         | the PR's title, the component's changelog heading (`## [vX.Y.Z](…/compare/<last tag>...<new tag>)`) and its `files` entries in the diff — all of them must agree          |
+| Fact                       | release-please                                                                                                            | release-me                                                                                                                                                                                     |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detected by                | `release-please-config.json` + `.release-please-manifest.json`, and a workflow running `googleapis/release-please-action` | `release-me.yaml` at the root, and a workflow running `ostendorf-cloud/release-me/action`                                                                                                      |
+| Release PR head            | `release-please--*`                                                                                                       | `release-me/*` — `release-me/<component>`, or `release-me/main` for a single component or a shared release PR                                                                                  |
+| Pending label              | `autorelease: pending`                                                                                                    | `labels.pending` in `release-me.yaml` — one name or a list, default `release: pending`; a config `release-me migrate release-please` wrote carries `autorelease: pending`                      |
+| Paths it writes            | `.release-please-manifest.json`, a package's changelog, the version file of its release type, every `extra-files` entry   | each component's changelog (`changelog-path`, else `<path>/CHANGELOG.md`; none under `skip-changelog`) and every `files` entry, top level and per component                                    |
+| Released version on record | the manifest on `base`                                                                                                    | the component's newest stable tag under its `tag-prefix` (default `v` for the implicit component, `<name>/v` for a configured one) — release-me keeps no manifest                              |
+| Bumped from                | the released version                                                                                                      | by `versioning`: the component's own tag (`independent`), or the family's highest (`linked`, `locked`); none → `initial-version` — [version and changelog](#release-mes-version-and-changelog) |
+| New version                | the manifest diff                                                                                                         | the PR's title, the component's changelog heading (`## [vX.Y.Z](…/compare/<last tag>...<new tag>)`) and its `files` entries in the diff — all of them must agree                               |
 
 ### release-me's version and changelog
 
@@ -176,7 +176,16 @@ Two tools are detected, and both drive the same model — a release PR into `bas
 | `linked`                | the family's highest newest-stable tag, bumped by the highest change among **every** changed component | each one with entries       |
 | `locked`                | the same family version                                                                                | every component, every time |
 
-So under `linked` a component at `0.10.0`, in a family whose highest tag is `0.14.0`, releases a `fix` as `0.14.1` — correct, and a check against the component's own tag would flag it. Read every component's newest stable tag to find the family's highest; under `linked` and `locked` the family bumps with the top-level `bump-minor-pre-major` and `bump-patch-for-minor-pre-major`, a component's own value counting only under `independent`. A `versioning-strategy` other than `default`, a `release-as` key, a `Release-As` footer or a `release-me-version` block in the PR's body sets the version by rule rather than by commit type — show that as the reason, not as a mismatch.
+So under `linked` a component at `0.10.0`, in a family whose highest tag is `0.14.0`, releases a `fix` as `0.14.1` — correct, and a check against the component's own tag would flag it. Read every component's newest stable tag to find the family's highest; under `linked` and `locked` the family bumps with the top-level `bump-minor-pre-major` and `bump-patch-for-minor-pre-major`, a component's own value counting only under `independent`.
+
+**Which source sets the version is release-me's [forced version precedence](https://github.com/ostendorf-cloud/release-me/blob/4fa3a73a5c58a6995f5ef3ae8830e2606f7e4220/docs/overrides.md#forced-version-precedence)**, and the first that applies wins:
+
+1. a `release-me-version` block in the release PR's body;
+2. the `release-as` key — the component's own under `independent`, else the top level's;
+3. the highest `Release-As` footer among the window's commits;
+4. none of them: the effective `initial-version` where there is **no tag to bump from** — under `independent` the component has no stable tag, under `linked` and `locked` no component of the family has one — once any commit bumps; otherwise the bump the commits compute.
+
+A forced value **applies** only where it is a plain `X.Y.Z`, an optional `v` in front, that is **strictly greater** than the tag it is bumped from; the block alone may carry a pre-release. One that does not apply is ignored by release-me, and the next source decides. So a `release-as: 2.0.0` left in the file after `2.0.0` shipped explains nothing, and an ordinary `fix` releases `2.0.1`. Show a forced version as the reason only where it applies. A first release is the initial version itself, not a bump of it: under `initial-version: 0.3.0` (the component's own key under `independent`, else the top level's, default `0.1.0`) a first `feat` is `0.3.0`. A `versioning-strategy` other than `default` changes the computed bump by rule rather than by commit type — show that as the reason, not as a mismatch.
 
 **The changelog is checked where release-me writes one.** Each released component writes to its `changelog-path` (else `<path>/CHANGELOG.md`; the implicit component's is `CHANGELOG.md`), and that diff has to carry the new version's section, matching its commits. Under `skip-changelog` — top level, or the component's own key, which wins — release-me leaves the file alone: no changelog diff is expected, and with no `files` entry either the release commit is empty and so is the PR's diff. The version is then read from the PR's **title** — release-me reads it back from there after the merge, so it carries every released component's version in any configuration — and the notes from the PR's body, which still holds the version's section; both are checked against the same commits.
 
@@ -442,6 +451,9 @@ git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
 # The read is captured first: a pipe would turn a failed read into an empty list.
 open=$(gh pr list --base "$base" --state open --limit 1000 \
   --json number,headRefName,isCrossRepository,labels,author,title) || exit 1
+# A list that comes back at its limit may be a prefix, and one candidate in a prefix is not
+# exactly one.
+test "$(printf '%s' "$open" | jq 'length')" -lt 1000 || exit 1
 printf '%s' "$open" |
   jq --arg prefix "$prefix" '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith($prefix)))]'
 ```
@@ -454,11 +466,14 @@ printf '%s' "$open" |
 # Who opened it, by the id that does not change. `gh pr view --json author` carries no id.
 gh api "repos/{owner}/{repo}/pulls/$n" --jq '.user | "\(.id) \(.login) \(.type)"'
 # Who opened the last release this repo shipped into this base — the same $prefix, and again
-# this repository's own branch, never a fork's.
-merged=$(gh pr list --base "$base" --state merged --limit 30 \
-  --json number,headRefName,isCrossRepository,mergedAt) || exit 1
+# this repository's own branch, never a fork's. Every page of the merged history: the newest
+# 30 pull requests can hold no release at all. --jq runs once per page, so it only selects;
+# the latest is picked once the pages are joined.
+merged=$(gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=$base&per_page=100" \
+  --jq '.[] | select(.merged_at != null and .head.repo.id == .base.repo.id)
+        | {number, headRefName: .head.ref, mergedAt: .merged_at, id: .user.id}') || exit 1
 printf '%s' "$merged" |
-  jq --arg prefix "$prefix" '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith($prefix)))] | sort_by(.mergedAt) | last | .number'
+  jq -s --arg prefix "$prefix" 'map(select(.headRefName | startswith($prefix))) | sort_by(.mergedAt) | last // empty | {number, id}'
 
 # What it changes — every path, not the first page of them.
 gh pr view "$n" --json files --jq '.files[].path'
@@ -506,16 +521,24 @@ fi
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
 
+**The release PR's title and body are bound the same way.** Editing either moves no head, and the release is cut from both: release-me reads the version back from the title and the notes and a `release-me-version` block from the body. So record them with the head as one digest — a literal a later command can compare against — and show the title in the plan.
+
 ```bash
 assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1
 test -n "$assessed_head" || exit 1
+# Captured before it is hashed: a pipe would hash a failed read's empty output.
+meta=$(gh pr view "$n" --json title,body --jq '{title, body}') || exit 1
+test -n "$meta" || exit 1
+assessed_meta=$(printf '%s' "$meta" | git hash-object --stdin) || exit 1
 gh pr checks "$n" \
   && gh pr diff "$n" \
   && test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" \
-  && printf 'assessed-head=%s\n' "$assessed_head"
+  && meta=$(gh pr view "$n" --json title,body --jq '{title, body}') \
+  && test "$(printf '%s' "$meta" | git hash-object --stdin)" = "$assessed_meta" \
+  && printf 'assessed-head=%s\nassessed-meta=%s\n' "$assessed_head" "$assessed_meta"
 ```
 
-Inspect the manifest and changelog in that diff and apply the checklist below; printing a SHA is not a green assessment on its own. Persist the full SHA with the assessment in this run's record. When confirmation arrives in a later tool call, restore `$assessed_head` from that record's literal value, not from a fresh current-head query. Immediately before merging, recheck the resolved host/repository, request number and base/head branches against the recorded identity. Missing identity, a changed target, an unsupported CLI flag or a head mismatch means stop and report. A new head needs new validation and human confirmation; never retry with a substituted SHA, omit the guard or use `--admin` to bypass it. A resumed run starts a new assessment.
+Inspect the manifest and changelog in that diff and apply the checklist below; printing a SHA is not a green assessment on its own. Persist the full SHA and the title-and-body digest with the assessment in this run's record. When confirmation arrives in a later tool call, restore `$assessed_head` and `$assessed_meta` from that record's literal values, not from a fresh query. Immediately before merging, recheck the resolved host/repository, request number and base/head branches against the recorded identity, and the release PR's title and body against the digest. Missing identity, a changed target, an unsupported CLI flag, a head mismatch or a changed title or body means stop and report. A new head, title or body needs new validation and human confirmation; never retry with a substituted value, omit the guard or use `--admin` to bypass it. A resumed run starts a new assessment.
 
 **Merge it** — with a method the release branch allows, read from the forge rather than assumed:
 
@@ -527,6 +550,11 @@ methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
 
 ```bash
 test -n "$assessed_head" || exit 1
+# The release PR: the title and body still the ones confirmed. --match-head-commit cannot see them.
+test -n "$assessed_meta" || exit 1
+meta=$(gh pr view "$n" --json title,body --jq '{title, body}') || exit 1
+test -n "$meta" || exit 1
+test "$(printf '%s' "$meta" | git hash-object --stdin)" = "$assessed_meta" || exit 1
 # Choose exactly one permitted method; both bind to the confirmed assessment.
 gh pr merge "$n" --squash --match-head-commit "$assessed_head"
 gh pr merge "$n" --merge --match-head-commit "$assessed_head"
@@ -538,12 +566,12 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 
 The skill **gathers**; the human **decides**. Every box is a fact to show in the plan, not a gate to auto-clear:
 
-| Check     | Fact to show                                                                                                                                                                                                                                |
-| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Identity  | this repository, the tool's head branch and pending label ([release tools](#release-tools)), opened by the release identity (matched on `user.id`), exactly one such PR                                                                     |
-| Scope     | every changed path is one the tool writes — [release tools](#release-tools); any other path is named and stops the run                                                                                                                      |
-| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count                                             |
-| Bump      | the new version vs. the version it is bumped from ([release tools](#release-tools)) — for release-me by `versioning`, the family's highest under `linked`/`locked` — and the commit types since the component's own release that justify it |
-| Changelog | where the tool writes one, its diff non-empty and its entries matching those commits; a release-me component under `skip-changelog` has none, and its version and notes are read from the PR's title and body                               |
+| Check     | Fact to show                                                                                                                                                                                                                                                                                                           |
+| :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity  | this repository, the tool's head branch and pending label ([release tools](#release-tools)), opened by the release identity (matched on `user.id`), exactly one such PR                                                                                                                                                |
+| Scope     | every changed path is one the tool writes — [release tools](#release-tools); any other path is named and stops the run                                                                                                                                                                                                 |
+| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count                                                                                                                        |
+| Bump      | the new version vs. the version it is bumped from ([release tools](#release-tools)) — for release-me by `versioning`, the family's highest under `linked`/`locked`, `initial-version` where there is none — and the commit types since the component's own release that justify it, or the forced version that applies |
+| Changelog | where the tool writes one, its diff non-empty and its entries matching those commits; a release-me component under `skip-changelog` has none, and its version and notes are read from the PR's title and body                                                                                                          |
 
 Any mismatch — a bump the commits don't justify, an empty changelog where one is written, a red or missing check — is **reported, never merged around**.
