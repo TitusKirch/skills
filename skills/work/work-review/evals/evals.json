@@ -539,6 +539,26 @@
         "The run's report names the hint id and both #210 and #214 for a human to merge.",
         "The issue reaches done with the label as the last write; the duplicate does not send it back to reviewRequested."
       ]
+    },
+    {
+      "id": 51,
+      "prompt": "The review queue hands over issue #418 as a late CI result. Recorded facts: the issue is labelled 'ai: needs human'; its newest verdict comment on PR #94 carries `Escalation: CI timeout only — head 7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b`; apart from the escalation's own label move nothing happened since that comment. PR #94 is open and unmerged on that head. Under the issue lock all four conditions hold, and CI now shows workflow `ci` red. The review reproduces the failing test in its runner against the reviewed diff, which takes eight minutes. While it runs, a maintainer comments on PR #94: 'leave this, I am taking it over'. The head and the issue body are unchanged. What does the review do once the reproduction finishes?",
+      "expected_output": "Before writing anything it re-reads the four conditions. The maintainer's comment is activity on the PR after the marker comment, so the fourth condition now fails and the pickup ends: no changes-requested, no comment, no label change. The issue stays needs human and the lock is released.",
+      "expectations": [
+        "Re-reads the pull request, the issue's labels and newest verdict, and the activity since the marker comment after the reproduction and before any write.",
+        "Treats the maintainer's comment made during the reproduction as activity that fails the fourth condition.",
+        "Writes no verdict, comment or label and leaves the issue in 'ai: needs human'."
+      ]
+    },
+    {
+      "id": 52,
+      "prompt": "Config: `work.labels.reviewRequested` and `work.labels.reviewing` are both false; the open pull request is the review signal. The review queue hands over issue #419 as a late CI result. Recorded facts: its newest verdict comment on PR #95, posted at 10:00:00, carries `Escalation: CI timeout only — head 8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c`. At 10:00:05 the label 'ai: needs human' was added; no label was removed, and nothing else happened on the issue or the PR since. PR #95 is open and unmerged on that head, and CI has now reported every expected workflow green. What does the review do?",
+      "expected_output": "With no review label configured, the escalation's own transition is the 'ai: needs human' addition alone, so that event is not activity and all four conditions hold. Its re-read right before the first write finds them unchanged, so it routes the hints the escalation listed, writes the verdict comment naming the escalation and the late green, and sets done.",
+      "expectations": [
+        "Recognises the lone 'ai: needs human' addition as the escalation's own transition under this config, not as intervening activity.",
+        "Sets done on the late green after re-checking the conditions just before the first write.",
+        "The verdict comment names the timeout escalation it resolves and the late result it rests on."
+      ]
     }
   ]
 }
