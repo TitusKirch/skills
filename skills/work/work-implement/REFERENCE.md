@@ -2011,7 +2011,7 @@ absence is itself what a consumer reads.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "station": "implement",
   "issue": "github:octo/app#42",
   "outcome": "awaitingReview",
@@ -2024,14 +2024,20 @@ absence is itself what a consumer reads.
 }
 ```
 
-**Version 1**, and every result states it. The keys below are present on every result, whatever the
-outcome; fields may be added within a version, and a key changing meaning or disappearing is a new
-version. **A scalar that does not apply is `null`**, never left out, and no open question is an
+**Version 2**, and every result states it. The keys below are present on every result, whatever the
+outcome; fields may be added within a version, and a key changing meaning or disappearing, or a
+value of the vocabulary changing its name, is a new version. **A scalar that does not apply is `null`**, never left out, and no open question is an
 empty array.
+
+**Version 2 renamed the outcomes that are lifecycle keys**, with the keys: version 1's
+`reviewRequested`, `ready`, `needsHuman` and `done` are version 2's `awaitingReview`, `approved`,
+`escalated` and `accepted`, and nothing else changed. A consumer reads a version 1 result by that
+table, so a result an earlier copy wrote keeps its meaning; each version's values are valid only
+under the version the result states.
 
 | Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`   | `1`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `version`   | `2`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `station`   | The unit that ran: `implement` (`work-implement`), `review` (`work-review`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                                                                                                            |
 | `issue`     | The issue, tracker-qualified — `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>` — because a Linear key is not a number. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                                                                                             |
 | `outcome`   | What the run ended in, from the vocabulary below.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
