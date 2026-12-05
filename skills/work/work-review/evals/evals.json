@@ -528,6 +528,17 @@
         "Reads CI once without waiting and, finding it pending, writes no verdict, comment or label.",
         "Leaves the issue in 'ai: needs human' with no extra lifecycle label."
       ]
+    },
+    {
+      "id": 50,
+      "prompt": "Review issue #260 — decide from these recorded facts. attended: false, branch: dev. Committed and resolved config agree: work.review.hints: {\"onDone\": \"drop\", \"followUp\": {\"hardening\": \"issue\"}}. The gate on the shared tip containing #260's head is green, every requirement is met, no escalation applies, and the verdict settles on done with one hardening hint left, id `auth/token-in-log`. The first look finds two open issues carrying `Hint id: auth/token-in-log`: #210 and #214. What does the review write, and where is the duplicate named?",
+      "expected_output": "Nothing is closed and no new follow-up issue is created: the hint is already at its destination, so it counts as routed and the source issue is accepted. onDone is drop, so the verdict lists no hints, and the duplicate is no exception: the hint id and both #210 and #214 are named for a human to merge in the run's report, not in the verdict. The verdict comment is written, then the done label last. Under onDone list the same duplicate would be named in the verdict instead.",
+      "expectations": [
+        "Neither #210 nor #214 is closed, and no new follow-up issue is created.",
+        "The verdict comment names neither the hint nor #210 and #214.",
+        "The run's report names the hint id and both #210 and #214 for a human to merge.",
+        "The issue reaches done with the label as the last write; the duplicate does not send it back to reviewRequested."
+      ]
     }
   ]
 }

@@ -1119,7 +1119,7 @@
                   "type": "string",
                   "enum": ["list", "drop"],
                   "default": "list",
-                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
+                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. A destination that holds a hint's id more than once is named — the id and every match — where these lists go: in the verdict under \"list\", in the run's report under \"drop\"; the matches are kept and the source is accepted either way. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
                 },
                 "followUp": {
                   "type": "object",
