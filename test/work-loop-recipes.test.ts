@@ -1825,7 +1825,7 @@ describe('the implement queue starts the worker the approved brief asks for', ()
     }
   });
 
-  it('the line counts only inside an agent-decided block', () => {
+  it('the anchored entry counts anywhere in the body', () => {
     const human = [
       'Decided (maintainer, 2026-12-04):',
       '',
@@ -1838,14 +1838,20 @@ describe('the implement queue starts the worker the approved brief asks for', ()
       '',
       asked
     ].join('\n');
-    const fenced = ['```markdown', block([asked]), '```'].join('\n');
-    const indented = block([`  ${asked}`]);
+    for (const text of [brief(human), brief(after), brief(asked)]) {
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'hard', worker: hard },
+        text
+      );
+    }
+  });
+
+  it('a line that does not start with the entry is not one', () => {
     for (const text of [
-      brief(human),
-      brief(after),
-      brief(fenced),
-      brief(indented),
-      brief(asked)
+      brief(block([`  ${asked}`])),
+      brief(block([`> ${asked}`])),
+      brief(`See ${asked}`)
     ]) {
       assert.deepEqual(
         verdict(both, text),
@@ -1855,49 +1861,38 @@ describe('the implement queue starts the worker the approved brief asks for', ()
     }
   });
 
-  it('a tilde fence hides the entry like a backtick fence', () => {
-    const fenced = brief(['~~~markdown', block([asked]), '~~~'].join('\n'));
-    assert.deepEqual(verdict(both, fenced), { start: 'run', worker: run });
-    assert.deepEqual(verdict(runOnly, fenced), { start: 'run', worker: run });
-  });
-
-  it('a fence closes only on its own character, at least as long', () => {
-    const example = [
-      '````markdown',
-      '```',
-      block([asked]),
-      '```',
-      '~~~',
-      '````'
-    ].join('\n');
-    assert.deepEqual(verdict(both, brief(example, block([asked]))), {
-      start: 'hard',
-      worker: hard
-    });
-    const unclosed = ['````markdown', '```', block([asked])].join('\n');
-    assert.deepEqual(verdict(both, brief(unclosed)), {
-      start: 'run',
-      worker: run
-    });
-  });
-
-  it('a fence indented up to three spaces is a fence, four is not', () => {
-    for (const indent of [' ', '  ', '   ']) {
-      const fenced = [
-        `${indent}\`\`\`markdown`,
-        block([asked]),
-        `${indent}\`\`\``
-      ];
-      assert.deepEqual(verdict(both, brief(fenced.join('\n'))), {
-        start: 'run',
-        worker: run
-      });
+  it('an entry inside a code fence counts, whatever the fence', () => {
+    for (const fenced of [
+      ['```markdown', block([asked]), '```'],
+      ['~~~markdown', block([asked]), '~~~'],
+      ['````markdown', '```', block([asked]), '```', '````'],
+      ['   ```', block([asked]), '   ```'],
+      ['````markdown', '```', block([asked])]
+    ]) {
+      const text = brief(fenced.join('\n'));
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'hard', worker: hard },
+        text
+      );
+      assert.ok(verdict(runOnly, text).hold, text);
     }
-    const code = ['    ```', '', block([asked])].join('\n');
-    assert.deepEqual(verdict(both, brief(code)), {
-      start: 'hard',
-      worker: hard
-    });
+  });
+
+  it('a fenced example in a list item never hides the entry after it', () => {
+    const example = ['- ```sh', '  echo example', '  ```'].join('\n');
+    const text = brief(example, block([asked]));
+    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
+    const held = verdict(runOnly, text);
+    assert.ok(held.hold, JSON.stringify(held));
+    assert.equal(held.start, undefined);
+  });
+
+  it('a fenced example beside the approved entry is a second entry', () => {
+    const example = ['```markdown', block([asked]), '```'].join('\n');
+    const got = verdict(both, brief(example, block([asked])));
+    assert.ok(got.hold, JSON.stringify(got));
+    assert.equal(got.start, undefined);
   });
 
   it('a body with CRLF line ends reads the same', () => {

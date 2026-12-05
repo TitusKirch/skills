@@ -813,7 +813,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it**, from the issue's approved brief and `agents.work-implement`. The brief recommends the `hard` worker with one fixed agent-decided entry — `- **agent-decided: Implement: hard.** <reason>`, which `refine-issue` writes (**The blocks it writes** in its REFERENCE). The ready label approves the brief including that line, so the line counts only in the revision the label approved, read exactly as `work-implement`'s step 3 reads it ([which revision the label approved](#which-revision-the-label-approved)), and only as a top-level entry of a `Decided` block whose header is marked `agent-decided` — never in a human's block, an `Open questions` block, a code fence or plain text.
+**The implement queue picks the worker per issue, immediately before it starts it**, from the issue's approved brief and `agents.work-implement`. The brief recommends the `hard` worker with one fixed agent-decided entry — `- **agent-decided: Implement: hard.** <reason>`, which `refine-issue` writes (**The blocks it writes** in its REFERENCE). The ready label approves the brief including that line, so the line counts only in the revision the label approved, read exactly as `work-implement`'s step 3 reads it ([which revision the label approved](#which-revision-the-label-approved)). Within that revision the selection parses no Markdown: every line that starts with the entry counts, inside a code fence, a list or any block, and a line that merely mentions it — indented, quoted or mid-sentence — does not. A fenced example can therefore select `hard`, which only runs the stronger worker, while an approved entry is never missed; an example beside an approved entry is a second entry and holds the issue.
 
 | `agents.work-implement` | The approved brief                    | The queue                                                                                                       |
 | :---------------------- | :------------------------------------ | :-------------------------------------------------------------------------------------------------------------- |
@@ -835,26 +835,9 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 implement_worker() {
   entry=$(printf '%s' "$resolved" | jq -c '.agents["work-implement"] // null') || return 1
   [ "$entry" != null ] || { echo '{"start":"today"}'; return 0; }
+  # Counted on every line, fenced or not: a fenced example may select hard, never hide an entry.
   asked=$(printf '%s\n' "$text" | tr -d '\r' | awk '
-    # A fence opens on 3+ backticks or tildes after at most three spaces, and closes only on
-    # the same character, at least as long, with nothing after it but blanks.
-    function fence_at(s,   i) {
-      i = 1
-      while (i <= 4 && substr(s, i, 1) == " ") i++
-      ch = substr(s, i, 1); len = 0
-      if (i > 4 || (ch != "`" && ch != "~")) return 0
-      while (substr(s, i + len, 1) == ch) len++
-      rest = substr(s, i + len)
-      return len >= 3
-    }
-    fence {
-      if (fence_at($0) && ch == fch && len >= flen && rest ~ /^[ \t]*$/) fence = 0
-      next
-    }
-    fence_at($0) && !(ch == "`" && index(rest, "`")) { fence = 1; fch = ch; flen = len; next }
-    /^Decided \(.*agent-decided\):[[:space:]]*$/ { block = 1; next }
-    block && /^[^-[:space:]]/ { block = 0 }
-    block && /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
+    /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
     END { print n + 0 }') || return 1
   printf '%s' "$entry" | jq -c --argjson n "$asked" '
     if $n > 1 then {hold: "the approved brief carries \($n) Implement: hard entries"}
