@@ -65,6 +65,14 @@ paths_of() {
   esac
 }
 
+# Steps renamed after runs were logged, as old:new. A logged run under the old name still
+# counts for the new one; the config and `record` take the new name only.
+RENAMED_STEPS="tituskirch-skills-config:configure-tituskirch-skills"
+old_name_of() {
+  for pair in $RENAMED_STEPS; do [ "${pair#*:}" = "$1" ] && echo "${pair%%:*}"; done
+  return 0
+}
+
 known_step() {
   for s in $STEPS; do [ "$s" = "$1" ] && return 0; done
   return 1
@@ -205,7 +213,9 @@ for c in $tips; do hexlen=${#c} && break; done
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
   [ -f "$log" ] && [ -r "$log" ] || unknown "the run log cannot be read: $log"
-  bad=$(awk -F '\t' -v steps=" $STEPS " -v hexlen="$hexlen" '
+  logged=$STEPS
+  for pair in $RENAMED_STEPS; do logged="$logged ${pair%%:*}"; done
+  bad=$(awk -F '\t' -v steps=" $logged " -v hexlen="$hexlen" '
     function ids(f, n, a, i) {
       n = split(f, a, ",")
       if (n < 1) return 0
@@ -267,8 +277,8 @@ read_log() {
     printf -- '-\t-\t-\t-\t-\t-\t-\t-\n'
     return
   }
-  awk -F '\t' -v base="$base" -v step="$1" '
-    $3 == base && $4 == step {
+  awk -F '\t' -v base="$base" -v step="$1" -v old="$(old_name_of "$1")" '
+    $3 == base && ($4 == step || (old != "" && $4 == old)) {
       last_t = $2; last_o = $5
       if ($5 == "changed" || $5 == "unchanged") {
         bt = $2; bo = $5; bc = $6; rt = $2; rc = $6; held = ($7 == "" ? "-" : $7)

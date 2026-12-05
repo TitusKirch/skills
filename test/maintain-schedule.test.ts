@@ -432,6 +432,28 @@ describe('the log belongs to one clone and stays out of the tree', () => {
     });
 });
 
+describe('a step renamed after its runs were logged', () => {
+  it('a record under the old name keeps its baseline under the new one', () => {
+    const dir = repo(scheduled({ 'configure-tituskirch-skills': 30 }));
+    logged(dir, 'tituskirch-skills-config', 'unchanged', DAY);
+    const done = run(dir, ['status']);
+    assert.equal(done.status, NOTHING, done.out + done.err);
+    assert.equal(stateOf(done.out, 'configure-tituskirch-skills'), 'not due');
+    const rec = run(dir, ['record', 'configure-tituskirch-skills', 'changed']);
+    assert.equal(rec.status, 0, rec.out + rec.err);
+  });
+
+  it('the old name is still no step to record or schedule', () => {
+    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const rec = run(dir, ['record', 'tituskirch-skills-config', 'changed']);
+    assert.equal(rec.status, BAD_CALL, rec.out + rec.err);
+    const old = repo(scheduled({ 'tituskirch-skills-config': 7 }));
+    const done = run(old, ['check']);
+    assert.equal(done.status, UNKNOWN, done.out + done.err);
+    assert.match(done.err, /unknown skill.*\bconfigure-tituskirch-skills\b/);
+  });
+});
+
 describe('calls it cannot serve', () => {
   it('a bad verb, step or outcome exits 2', () => {
     const dir = repo(scheduled({ 'update-deps': 7 }));
