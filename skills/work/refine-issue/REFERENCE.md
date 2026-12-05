@@ -850,7 +850,7 @@ Open questions (consensus refine-issue pass, 2026-12-05):
 - **`(open on both sides)`** — both hold the point open; the options are what the two found possible, and a `Found:` line carries what they found.
 - **Ids, reconciling and answering** follow the autonomous mode unchanged: one choice, one id, continued from the highest in the body; a human answers by a dated `Decided` entry naming the id and the option.
 - **Each question is a decision record** as in the autonomous report, with `recommended` `null`.
-- **The fixed markers stay as written in any language** — `(disputed)`, `(open on both sides)`, `Found:`, `worker 1`, `worker 2` — beside the autonomous mode's own.
+- **The fixed markers stay as written in any language** — `consensus refine-issue pass` in the header, `(disputed)`, `(open on both sides)`, `Found:`, `worker 1`, `worker 2` — beside the autonomous mode's own. The header is what tells a reader which grammar its questions follow.
 
 ### Writing the consensus
 

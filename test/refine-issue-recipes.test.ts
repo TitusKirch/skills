@@ -731,6 +731,33 @@ describe('local: a stale claim is read against the revision the claim committed'
     assert.equal(judge(s.dir).stdout, 'human');
   });
 
+  it('an autonomous question ending in a consensus marker still keeps its recommended option', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Is the rule disputed? (disputed)\n  - **a** (recommended) — yes\n  - **b** — no\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('an autonomous question ending in a consensus marker without a recommendation is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — Is the rule disputed? (disputed)\n  - **a** — yes\n  - **b** — no\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a consensus question without its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
   it('a consensus question that recommends an option is not a whole block', () => {
     const s = claimedStore();
     appendFileSync(
