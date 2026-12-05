@@ -1838,6 +1838,102 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 
+  test('refine-issue runs as one worker or as two that must agree', () => {
+    const consensus = [
+      'claude:claude-fable-5-2@high',
+      'codex:gpt-6.2-astra@high'
+    ];
+    accepts(
+      { agents: { 'refine-issue': { run: 'claude:opus@high' } } },
+      'one refinement worker'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus } } },
+      'a consensus pair with the default rounds'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus, rounds: [3, 1] } } },
+      'a consensus pair with its own cross and check rounds'
+    );
+    accepts(
+      {
+        agents: {
+          'refine-issue': {
+            consensus: ['claude:opus@high', 'claude:sonnet@high']
+          }
+        }
+      },
+      'a pair from one provider is the config’s choice'
+    );
+    rejects(
+      { agents: { 'refine-issue': { consensus: ['claude:opus@high'] } } },
+      'one worker is no consensus'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: [...consensus, 'claude:opus@high'] }
+        }
+      },
+      'consensus is exactly two workers'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: ['claude:opus@high', 'codex:gpt@huge'] }
+        }
+      },
+      'each consensus worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', consensus }
+        }
+      },
+      'run and consensus together'
+    );
+    rejects(
+      { agents: { 'refine-issue': { run: 'claude:opus', rounds: [2, 2] } } },
+      'rounds belong to a consensus'
+    );
+    for (const rounds of [[2], [2, 2, 2], [0, 2], [2, 0], [1.5, 2], ['2', 2]]) {
+      rejects(
+        { agents: { 'refine-issue': { consensus, rounds } } },
+        `rounds ${JSON.stringify(rounds)}`
+      );
+    }
+    rejects({ agents: { 'refine-issue': {} } }, 'an entry with nothing to run');
+    rejects(
+      {
+        agents: {
+          'refine-issue': { escalate: ['claude:haiku', 'claude:opus'] }
+        }
+      },
+      'refinement takes no escalation'
+    );
+    rejects(
+      { agents: { 'work-implement': { consensus } } },
+      'only refinement runs as a consensus'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: { launcher: 'hc', agents: { 'refine-issue': { consensus } } }
+        }
+      },
+      'a profile overlays the refinement entry'
+    );
+    rejects(
+      {
+        profiles: {
+          herdr: { agents: { 'refine-issue': { consensus: ['x', 'y'] } } }
+        }
+      },
+      'the worker pattern still applies to a consensus inside a profile'
+    );
+  });
+
   test('a profile switches the launcher and overlays a worker', () => {
     accepts(
       {
