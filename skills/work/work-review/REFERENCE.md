@@ -910,7 +910,7 @@ glab mr diff "$iid"
 On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the branch**, so the code lands **before** review. The issue still is not `done` until review passes:
 
 - The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that carry this issue's reference **in its tracker's own format**, and, on a re-review, only those **newer than the head the previous verdict named** — the recipe below, run as printed. A range that is empty after that cut means this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, that is the round's whole point: review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `reviewRequested`.
-- **The reference is the tracker's, its reference line binds it, and a store transition is not the work.** A commit is the issue's when one line of its message **is** the reference line the implementer writes — `Refs ` and the reference, the whole line, nothing before or after it. On `github` and `gitlab` the reference is the number (`Refs #88`; the whole line is what keeps `Refs #880` out, where a bare `--grep '#30'` also returns #304's). On `linear` it is the key (`Refs ENG-88`). On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `work-implement`'s `trackers/local.md`), compared as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. **A mention anywhere else is prose, not a reference**: a sibling's commit that cites #88 in its subject or body ("unlike #88", "after `Refs #88` landed") and carries `Refs #89` is #89's, and taken for #88's it would become #88's issue head — the SHA its brief record is looked up by and a [confirmation](#a-confirmation-round) must name — so a valid confirmation would be refused although #88's implementation never changed. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
+- **The reference is the tracker's, the footer binds it, and a store transition is not the work.** A commit is the issue's when a line of its **footer** **is** the reference line the implementer writes — `Refs ` and the reference, the whole line, nothing before or after it. The footer is the message's last paragraph, after the subject, with every line a trailer (`Token: value`, `Token #value`, `BREAKING CHANGE: …`, a `Refs ` line, or a value carried onto an indented next line); a message whose last paragraph is prose or an example has no footer and binds to no issue. On `github` and `gitlab` the reference is the number (`Refs #88`; the whole line is what keeps `Refs #880` out, where a bare `--grep '#30'` also returns #304's). On `linear` it is the key (`Refs ENG-88`), and a footer line that is the bare key alone (`ENG-88`) binds too: earlier copies told the implementer to reference the Linear key that way, and an issue handed off under them must keep its head. On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `work-implement`'s `trackers/local.md`), compared as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. **A mention anywhere else is prose, not a reference** — in the subject, in the body, and as a whole line in the body too, which is what an example of the reference line is: a sibling's commit that cites #88 in its subject or body ("unlike #88", "after `Refs #88` landed", a fenced `Refs #88` showing the format) and carries `Refs #89` in its footer is #89's, and taken for #88's it would become #88's issue head — the SHA its brief record is looked up by and a [confirmation](#a-confirmation-round) must name — so a valid confirmation would be refused although #88's implementation never changed. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
 
   ```sh
   # issue-range:begin
@@ -919,23 +919,40 @@ On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the
   # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
   # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
   # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
-  # A commit is the issue's when one line of its message IS the reference line — `Refs #42`,
-  # `Refs ENG-42`, `Refs <path>` — whole: the reference cited anywhere else is prose.
+  # A commit is the issue's when its footer — the message's last paragraph, after the subject,
+  # every line a trailer — has a line that IS the reference: `Refs #42`, `Refs ENG-42` or the
+  # earlier bare `ENG-42`, `Refs <path>`. The reference anywhere in the body is prose.
   dir=${dir#./}; dir=${dir%/}
   [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+  alt=
   case $tracker in                                   # the issue's reference line, whole
   github | gitlab) ref="Refs #$n" ;;
-  linear) ref="Refs $n" ;;
+  linear) ref="Refs $n"; alt=$n ;;                   # alt: the bare key earlier hand-offs carry
   local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
     ref="Refs $n" ;;
   *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
   esac
   tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-  commits=$(git rev-list --reverse -F --grep="$ref" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+  commits=$(git rev-list --reverse -F --grep="${alt:-$ref}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
   for c in $commits; do
     msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
-    printf '%s\n' "$msg" | sed 's/[[:space:]]*$//' | grep -Fqx -e "$ref"  # a line that IS the reference
-    case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: cited in prose only
+    printf '%s\n' "$msg" | ref=$ref alt=$alt awk '
+      { sub(/[[:space:]]+$/, "") }
+      $0 == "" { k = 0; next }
+      k == 0 { paras++ }
+      { line[++k] = $0 }
+      END {
+        if (paras < 2) exit 1                        # a subject alone has no footer
+        for (i = 1; i <= k; i++) {
+          l = line[i]
+          if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
+          if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
+          if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
+          exit 1                                     # prose: the last paragraph is body, no footer
+        }
+        exit !hit
+      }'
+    case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
     if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
       git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
       case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac

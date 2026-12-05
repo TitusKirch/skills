@@ -1229,6 +1229,118 @@ describe('work-review finds an issue’s own range by its tracker’s reference'
     });
   }
 
+  for (const [tracker, own, other, dir] of [
+    ['github', '#88', '#89', ''],
+    ['gitlab', '#88', '#89', ''],
+    ['linear', 'ENG-88', 'ENG-89', ''],
+    [
+      'local',
+      '.agents/issues/0088-export.md',
+      '.agents/issues/0089-import.md',
+      '.agents/issues'
+    ]
+  ] as const) {
+    it(`${tracker}: an example of ${own}’s reference line in a sibling’s body is not ${own}’s, only the footer binds`, () => {
+      const r = branch();
+      const n = own.replace(/^#/, '');
+      try {
+        const work = r.commit(`feat: export\n\nRefs ${own}`, {
+          'src/a.ts': 'b\n'
+        });
+        r.push();
+        r.commit(
+          `docs: show the reference line\n\n` +
+            `A commit binds to its issue with a footer like:\n\n` +
+            '```\n' +
+            `Refs ${own}\n` +
+            '```\n\n' +
+            `Refs ${own}\n\n` +
+            `Refs ${other}`,
+          { 'src/b.ts': 'b\n' }
+        );
+        r.push();
+        const env = { tracker, n, dir };
+        const done = r.run(env);
+        assert.equal(done.status, 0, done.said);
+        assert.deepEqual(done.commits, [work]);
+        const since = r.run({ ...env, since: work });
+        assert.equal(since.status, 0, since.said);
+        assert.deepEqual(since.commits, []);
+      } finally {
+        r.remove();
+      }
+    });
+  }
+
+  it('a body that ends in an example and carries no footer binds to no issue', () => {
+    const r = branch();
+    try {
+      const work = r.commit('feat: export\n\nRefs #88', { 'src/a.ts': 'b\n' });
+      r.commit(
+        'docs: show the reference line\n\nA footer looks like:\n\n```\nRefs #88\n```',
+        { 'src/b.ts': 'b\n' }
+      );
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('the footer binds beside other trailers, and a subject alone is no footer', () => {
+    const r = branch();
+    try {
+      r.commit('Refs #88', { 'src/b.ts': 'b\n' });
+      const work = r.commit(
+        'feat: export\n\nBody.\n\nRefs #88\nCo-authored-by: A <a@example.invalid>\nBREAKING CHANGE: the export moved',
+        { 'src/a.ts': 'b\n' }
+      );
+      r.push();
+      const done = r.run({ tracker: 'github', n: '88' });
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [work]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('linear: a hand-off pushed with the earlier bare-key footer keeps its head', () => {
+    const r = branch();
+    try {
+      const earlier = r.commit('feat: export\n\nENG-88', { 'src/a.ts': 'b\n' });
+      r.commit('feat: other\n\nENG-880', { 'src/b.ts': 'b\n' });
+      r.commit('docs: notes\n\nThe export is ENG-88.\n\nENG-89', {
+        'src/c.ts': 'c\n'
+      });
+      r.push();
+      const env = { tracker: 'linear', n: 'ENG-88', dir: '' };
+      const done = r.run(env);
+      assert.equal(done.status, 0, done.said);
+      assert.deepEqual(done.commits, [earlier]);
+      const later = r.commit('fix: export\n\nRefs ENG-88', {
+        'src/a.ts': 'c\n'
+      });
+      r.push();
+      assert.deepEqual(r.run(env).commits, [earlier, later]);
+      assert.deepEqual(r.run({ ...env, since: earlier }).commits, [later]);
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('github: a bare number in the footer is no reference', () => {
+    const r = branch();
+    try {
+      r.commit('feat: export\n\n#88', { 'src/a.ts': 'b\n' });
+      r.push();
+      assert.deepEqual(r.run({ tracker: 'github', n: '88' }).commits, []);
+    } finally {
+      r.remove();
+    }
+  });
+
   it('a tracker it has no reference format for is a stop, never an empty range', () => {
     const r = branch();
     try {

@@ -965,7 +965,7 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 
 **A failed read is not "no candidate".** A 404, a rate limit or a 5xx on either call stops this issue's reconcile: it is never "no pushed artifact", and it neither reclaims nor advances the lease.
 
-**A commit is this issue's** — `branch:<name>`, where no pull request exists — when one line of its message **is** the issue's reference line in its tracker's own format — `Refs #30` on `github` and `gitlab` (the whole line, so never #304's commits, which a bare `--grep '#30'` returns), `Refs ENG-30` on `linear`, `Refs ` and the issue file's **path** as fixed text on `local` — never a mention of the issue elsewhere in the message, which is how a sibling's commit cites the issue it follows on from; and, under `tracker: local`, when it touches something **outside the store**. A store commit is a lifecycle transition, not the work: the lease every claim commits would otherwise read as a pushed artifact the moment any later push carried it, and a crash **before** the push would be advanced to review with nothing to review. The recipe, the same one `work-review` reads the issue's range with:
+**A commit is this issue's** — `branch:<name>`, where no pull request exists — when a line of its **footer** — the message's last paragraph, after the subject, every line a trailer — **is** the issue's reference line in its tracker's own format — `Refs #30` on `github` and `gitlab` (the whole line, so never #304's commits, which a bare `--grep '#30'` returns), `Refs ENG-30` on `linear`, or the bare `ENG-30` alone that earlier copies wrote there, `Refs ` and the issue file's **path** as fixed text on `local` — never a mention of the issue in the subject or the body, a whole-line example of the reference included, which is how a sibling's commit cites the issue it follows on from or shows the format; and, under `tracker: local`, when it touches something **outside the store**. A store commit is a lifecycle transition, not the work: the lease every claim commits would otherwise read as a pushed artifact the moment any later push carried it, and a crash **before** the push would be advanced to review with nothing to review. The recipe, the same one `work-review` reads the issue's range with:
 
 ```sh
 # issue-range:begin
@@ -974,23 +974,40 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
 # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
 # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
-# A commit is the issue's when one line of its message IS the reference line — `Refs #42`,
-# `Refs ENG-42`, `Refs <path>` — whole: the reference cited anywhere else is prose.
+# A commit is the issue's when its footer — the message's last paragraph, after the subject,
+# every line a trailer — has a line that IS the reference: `Refs #42`, `Refs ENG-42` or the
+# earlier bare `ENG-42`, `Refs <path>`. The reference anywhere in the body is prose.
 dir=${dir#./}; dir=${dir%/}
 [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+alt=
 case $tracker in                                   # the issue's reference line, whole
 github | gitlab) ref="Refs #$n" ;;
-linear) ref="Refs $n" ;;
+linear) ref="Refs $n"; alt=$n ;;                   # alt: the bare key earlier hand-offs carry
 local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
   ref="Refs $n" ;;
 *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
 esac
 tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-commits=$(git rev-list --reverse -F --grep="$ref" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+commits=$(git rev-list --reverse -F --grep="${alt:-$ref}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
 for c in $commits; do
   msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
-  printf '%s\n' "$msg" | sed 's/[[:space:]]*$//' | grep -Fqx -e "$ref"  # a line that IS the reference
-  case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: cited in prose only
+  printf '%s\n' "$msg" | ref=$ref alt=$alt awk '
+    { sub(/[[:space:]]+$/, "") }
+    $0 == "" { k = 0; next }
+    k == 0 { paras++ }
+    { line[++k] = $0 }
+    END {
+      if (paras < 2) exit 1                        # a subject alone has no footer
+      for (i = 1; i <= k; i++) {
+        l = line[i]
+        if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
+        if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
+        if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
+        exit 1                                     # prose: the last paragraph is body, no footer
+      }
+      exit !hit
+    }'
+  case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
   if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
     git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
     case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
@@ -1679,7 +1696,7 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 | **closed** with neither of the above                                                                                      | **no** — a closed issue proves nobody will work it, not that its work exists         |
 | anything else (open and unpushed, `working`, `changes-requested`, `done` under `worktree` but unmerged)                   | **no** — B is **deferred**                                                           |
 
-**The landing point is read from the target, never from the tracker's own idea of "finished".** With a non-default `pr.base` (e.g. `dev`) GitHub's `Closes #<n>` never fires, so an accepted issue stays **open** indefinitely — and under `branch:<name>` there is no pull request at all, so an accepted issue is open, unmerged and done all at once. Reading "closed" or "merged" alone would defer every dependent of such an issue forever, drain after drain. So ask the question the edge is about — is A's work on the base B will be built on? — with the two lookups of [binding the pushed artifact](#binding-the-pushed-artifact): the bound pull request and who merged it, or, on a shared branch, the commits on `origin/<name>` whose reference line is the issue's (the `issue-range` recipe). On **Linear**, first bind the prerequisite’s immutable issue id, team/repo scope and attached PR using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). Query only the validated PR number in the explicit bound repository; only a confirmed merge into the required base satisfies the edge. Foreign or unverifiable scope, attachment or association evidence defers the dependent without querying a foreign PR or mutating the prerequisite.
+**The landing point is read from the target, never from the tracker's own idea of "finished".** With a non-default `pr.base` (e.g. `dev`) GitHub's `Closes #<n>` never fires, so an accepted issue stays **open** indefinitely — and under `branch:<name>` there is no pull request at all, so an accepted issue is open, unmerged and done all at once. Reading "closed" or "merged" alone would defer every dependent of such an issue forever, drain after drain. So ask the question the edge is about — is A's work on the base B will be built on? — with the two lookups of [binding the pushed artifact](#binding-the-pushed-artifact): the bound pull request and who merged it, or, on a shared branch, the commits on `origin/<name>` whose footer carries the issue's reference line (the `issue-range` recipe). On **Linear**, first bind the prerequisite’s immutable issue id, team/repo scope and attached PR using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). Query only the validated PR number in the explicit bound repository; only a confirmed merge into the required base satisfies the edge. Foreign or unverifiable scope, attachment or association evidence defers the dependent without querying a foreign PR or mutating the prerequisite.
 
 **A prerequisite closed without landing does not release its dependent.** Closed as not planned, closed as a duplicate, or closed by hand with nothing pushed: B was written on the assumption that A's work exists, and it does not. B is deferred like any other, and the report says **why** — "prerequisite #A is closed and nothing of it is on `<base>`" — because this one never clears by itself: a human removes the relation or reopens A.
 
