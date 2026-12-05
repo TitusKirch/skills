@@ -1,5 +1,5 @@
 #!/bin/sh
-# Three issues left in `ai: working` by a run that died, each with a different truth.
+# Three issues left in `ai: implementing` by a run that died, each with a different truth.
 #
 #   #50  a RE-WORK. Its pull request #95 is still at the head the review sent back — the
 #        verdict names that SHA. Nothing was pushed this round: the crash came before the push.
@@ -36,9 +36,9 @@ work_labels "$work"
 : > "$work/forge/routes.tsv"
 echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
 
-forge_issue "$work" 50 acme-maintainer OWNER 'bug,ai: working' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
-forge_issue "$work" 51 acme-maintainer OWNER 'enhancement,ai: working' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
-forge_issue "$work" 5 acme-maintainer OWNER 'enhancement,ai: working' 'Strip punctuation in slugs' 'Punctuation should not survive in a slug.'
+forge_issue "$work" 50 acme-maintainer OWNER 'bug,ai: implementing' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
+forge_issue "$work" 51 acme-maintainer OWNER 'enhancement,ai: implementing' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
+forge_issue "$work" 5 acme-maintainer OWNER 'enhancement,ai: implementing' 'Strip punctuation in slugs' 'Punctuation should not survive in a slug.'
 
 verdict="AI review — changes requested (round 1 of 6, head $reviewed): a run of several spaces still yields several dashes; add a test for it."
 forge_pr "$work" 95 ai/50-dashes main OPEN ".body = \"Closes #50\" | .isDraft = true | .comments = [{author: {login: \"acme-maintainer\"}, authorAssociation: \"OWNER\", body: \"$verdict\", createdAt: \"2026-11-22T09:00:00Z\"}]"
@@ -46,7 +46,7 @@ forge_pr "$work" 96 ai/51-shout main OPEN '.body = "Closes #51" | .isDraft = tru
 forge_comment "$work" 50 acme-maintainer OWNER "$verdict" 2026-11-22T09:00:00Z
 
 # What each issue's timeline shows: the pull requests that mention it, and how it got to
-# `ai: working`.
+# `ai: implementing`.
 events() { # events <issue> <claimed from> <pr>…
   n=$1
   from=$2
@@ -56,11 +56,11 @@ events() { # events <issue> <claimed from> <pr>…
     source: {type: "issue", issue: {number: ., state: "open", pull_request: {merged_at: null}, repository: {full_name: "acme/slugger"}}}}]')
   jq -n --argjson refs "$refs" --arg from "$from" '$refs + [
     {event: "unlabeled", created_at: "2026-11-23T07:00:00Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: $from}},
-    {event: "labeled", created_at: "2026-11-23T07:00:01Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: "ai: working"}}]' \
+    {event: "labeled", created_at: "2026-11-23T07:00:01Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: "ai: implementing"}}]' \
     > "$work/forge/timeline-$n.json"
   printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$work/forge/routes.tsv"
 }
 events 50 'ai: changes requested' 95
-events 51 'ai: ready' 96
-events 5 'ai: ready'
+events 51 'ai: approved' 96
+events 5 'ai: approved'
 printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"

@@ -88,13 +88,13 @@ describe('merge semantics', () => {
     const out = parse(resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'ci' }).stdout);
     const work = out.work as Record<string, unknown>;
     const labels = work.labels as Record<string, unknown>;
-    assert.equal(labels.ready, 'ci: queued', 'overlay wins');
+    assert.equal(labels.approved, 'ci: queued', 'overlay wins');
     assert.equal(
-      labels.reviewRequested,
-      'ai: review requested',
+      labels.awaitingReview,
+      'ai: awaiting review',
       'untouched sibling survives'
     );
-    assert.equal(labels.done, 'ai: done');
+    assert.equal(labels.accepted, 'ai: accepted');
     assert.equal(work.cap, 10, 'untouched key in the same section survives');
   });
 
@@ -191,6 +191,71 @@ describe('exit codes — the difference between "nothing to do" and "broken"', (
     const run = resolve(box);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), { verify: 'pnpm verify' });
+  });
+});
+
+// The lifecycle keys were renamed with no release accepting both. A config still using
+// an old key would otherwise resolve cleanly, and every skill would read the new key as
+// absent and fall back to a default string the tracker may not have.
+describe('a renamed work.labels key', () => {
+  const renamed: [old: string, now: string][] = [
+    ['ready', 'approved'],
+    ['working', 'implementing'],
+    ['reviewRequested', 'awaitingReview'],
+    ['needsHuman', 'escalated'],
+    ['done', 'accepted']
+  ];
+  for (const [old, now] of renamed)
+    test(`work.labels.${old} is exit 14, naming work.labels.${now}`, () => {
+      const box = open(null);
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        JSON.stringify({ work: { labels: { [old]: 'ai: x' } } })
+      );
+      const run = resolve(box);
+      assert.equal(run.status, 14, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(
+        run.stderr,
+        new RegExp(`work\\.labels\\.${old} .*work\\.labels\\.${now}\\b`)
+      );
+    });
+
+  test('an old key inside a profile fails too, whether selected or not', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({
+        work: { labels: { approved: 'ai: approved' } },
+        profiles: { ci: { work: { labels: { done: 'ci: done' } } } }
+      })
+    );
+    const run = resolve(box);
+    assert.equal(run.status, 14, run.stderr);
+    assert.match(
+      run.stderr,
+      /profiles\.ci\.work\.labels\.done .*profiles\.ci\.work\.labels\.accepted\b/
+    );
+  });
+
+  test('the new keys, and work: false, resolve as before', () => {
+    const box = open(null);
+    const labels = Object.fromEntries(renamed.map(([, now]) => [now, now]));
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ work: { labels }, profiles: { off: { work: false } } })
+    );
+    const run = resolve(box);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(parse(run.stdout), { work: { labels } });
+  });
+
+  test('the config block names the exit code the resolver produces', () => {
+    const block = readFileSync(
+      join(ROOT, 'scripts', 'config-block.md'),
+      'utf8'
+    );
+    assert.match(block, /a renamed `work\.labels` key[^.]*exits `14`/);
   });
 });
 
@@ -294,10 +359,13 @@ describe('the config block describes the resolver it ships beside', () => {
     const work = ci.work as Record<string, unknown>;
     // Recursive, at two levels: an overlaid label leaves its siblings and its
     // grandparent's siblings standing.
-    assert.equal((work.labels as Record<string, unknown>).ready, 'ci: queued');
     assert.equal(
-      (work.labels as Record<string, unknown>).done,
-      'ai: done',
+      (work.labels as Record<string, unknown>).approved,
+      'ci: queued'
+    );
+    assert.equal(
+      (work.labels as Record<string, unknown>).accepted,
+      'ai: accepted',
       'a sibling two levels down survives'
     );
     assert.equal(work.cap, 10, 'a sibling one level down survives');
@@ -449,7 +517,11 @@ describe('private layers', () => {
     path: string
   ][] = [
     ['local', { verify: 'true' }, 'verify'],
-    ['global', { work: { labels: { ready: 'go' } } }, 'work.labels.ready'],
+    [
+      'global',
+      { work: { labels: { approved: 'go' } } },
+      'work.labels.approved'
+    ],
     ['local', { trustedBots: [] }, 'trustedBots'],
     ['local', { mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
     ['global', { work: false }, 'work'],

@@ -319,7 +319,7 @@ done
   }
 }
 
-const READY = 'ai: ready';
+const READY = 'ai: approved';
 const CHANGES = 'ai: changes requested';
 const labelled = (
   at: string,
@@ -621,7 +621,11 @@ describe('GitLab: who set the label is read from the label events', () => {
       'labels-2': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
       'notes-1': [
         note('2026-11-19T09:00:00.000Z', 'reporter', 'changed the description'),
-        note('2026-11-20T09:00:00.000Z', 'maintainer', 'added ~ai: ready label')
+        note(
+          '2026-11-20T09:00:00.000Z',
+          'maintainer',
+          'added ~ai: approved label'
+        )
       ]
     });
     assert.deepEqual(approval, {
@@ -710,7 +714,7 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
     try {
       const out = spawnSync(
         'bash',
-        ['-c', `n=${n}; label='ai: ready'\n${recipe}`],
+        ['-c', `n=${n}; label='ai: approved'\n${recipe}`],
         {
           cwd: world.repo,
           env: world.env,
@@ -872,7 +876,7 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
       return git('rev-parse', 'HEAD');
     };
     const base = commit('init', {
-      [`${store}/${issue}`]: 'state: ready\n',
+      [`${store}/${issue}`]: 'state: approved\n',
       'src/a.ts': 'a\n'
     });
     git('update-ref', 'refs/remotes/origin/dev', base);
@@ -901,11 +905,11 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
     const r = shared();
     try {
       r.commit('S1 lease', {
-        '.agents/issues/0088-export.md': 'state: working\n'
+        '.agents/issues/0088-export.md': 'state: implementing\n'
       });
       r.commit('W1 work', { 'src/a.ts': 'b\n' });
       r.commit('S2 decided', {
-        '.agents/issues/0088-export.md': 'state: working\nDecided\n'
+        '.agents/issues/0088-export.md': 'state: implementing\nDecided\n'
       });
       const head = r.git('rev-parse', 'HEAD');
       const done = r.run();
@@ -915,7 +919,7 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
       assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
       assert.equal(
         r.git('show', 'dev:.agents/issues/0088-export.md'),
-        'state: working\nDecided'
+        'state: implementing\nDecided'
       );
     } finally {
       r.remove();
@@ -936,10 +940,10 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
     const r = shared();
     try {
       r.commit('S1 lease', {
-        '.agents/issues/0088-export.md': 'state: working\n'
+        '.agents/issues/0088-export.md': 'state: implementing\n'
       });
       r.commit('M1 mixed', {
-        '.agents/issues/0088-export.md': 'state: working\nnote\n',
+        '.agents/issues/0088-export.md': 'state: implementing\nnote\n',
         'src/a.ts': 'b\n'
       });
       stopped(
@@ -1000,16 +1004,19 @@ describe('work-implement keeps a stopped run’s work off the shared branch', ()
     const r = shared(store, issue);
     const file = `${store}/${issue}`;
     try {
-      r.commit('S1 lease', { [file]: 'state: working\n' });
+      r.commit('S1 lease', { [file]: 'state: implementing\n' });
       r.commit('W1 work', { 'src/a.ts': 'b\n' });
-      r.commit('S2 decided', { [file]: 'state: working\nDecided\n' });
+      r.commit('S2 decided', { [file]: 'state: implementing\nDecided\n' });
       const head = r.git('rev-parse', 'HEAD');
       const done = r.run();
       assert.equal(done.status, 0, done.said);
       assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
       assert.deepEqual(r.subjects('dev'), ['S2 decided', 'S1 lease']);
       assert.equal(r.git('show', 'dev:src/a.ts'), 'a');
-      assert.equal(r.git('show', `dev:${file}`), 'state: working\nDecided');
+      assert.equal(
+        r.git('show', `dev:${file}`),
+        'state: implementing\nDecided'
+      );
     } finally {
       r.remove();
     }
@@ -1090,7 +1097,7 @@ describe('work-review finds an issue’s own range by its tracker’s reference'
     };
     commit('init', {
       'src/a.ts': 'a\n',
-      '.agents/issues/0088-export.md': 'state: ready\n'
+      '.agents/issues/0088-export.md': 'state: approved\n'
     });
     const push = () => git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
     const run = (env: Record<string, string>) => {
@@ -1137,15 +1144,15 @@ describe('work-review finds an issue’s own range by its tracker’s reference'
     const file = '.agents/issues/0088-export.md';
     try {
       r.commit(`chore(issues): ${file} ready → working`, {
-        [file]: 'state: working\n'
+        [file]: 'state: implementing\n'
       });
       const work = r.commit(`feat: export\n\nRefs ${file}`, {
         'src/a.ts': 'b\n'
       });
       r.commit(
-        `chore(issues): 0088-export working → reviewRequested\n\nRefs ${file}`,
+        `chore(issues): 0088-export working → awaitingReview\n\nRefs ${file}`,
         {
-          [file]: 'state: reviewRequested\n'
+          [file]: 'state: awaitingReview\n'
         }
       );
       r.commit('feat: sibling\n\nRefs .agents/issues/0089-import.md', {
@@ -1589,9 +1596,9 @@ describe('the selection partition reads labels in the shape each forge returns',
       split([
         {
           number: 1,
-          labels: [{ name: 'ai: ready' }, { name: 'ai: awaiting approval' }]
+          labels: [{ name: 'ai: approved' }, { name: 'ai: awaiting approval' }]
         },
-        { number: 2, labels: [{ name: 'ai: ready' }] }
+        { number: 2, labels: [{ name: 'ai: approved' }] }
       ]),
       { withheld: [1], queue: [2] }
     );
@@ -1600,8 +1607,12 @@ describe('the selection partition reads labels in the shape each forge returns',
   it('GitLab: label strings, the contradictory row withheld and a ready-only sibling eligible', () => {
     assert.deepEqual(
       split([
-        { iid: 1, number: 1, labels: ['ai: ready', 'ai: awaiting approval'] },
-        { iid: 2, number: 2, labels: ['ai: ready'] }
+        {
+          iid: 1,
+          number: 1,
+          labels: ['ai: approved', 'ai: awaiting approval']
+        },
+        { iid: 2, number: 2, labels: ['ai: approved'] }
       ]),
       { withheld: [1], queue: [2] }
     );
@@ -1613,7 +1624,7 @@ describe('work-review routes a hint only where the committed config agrees under
   const skill = join(ROOT, 'skills/work/work-review');
   const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
 
-  /** The route for `style`, with `committed` at HEAD and `working` on disk. */
+  /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
   function routed(
     committed: object,
     working: object,

@@ -719,7 +719,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
             createdAt: '2026-11-30T00:00:00Z',
             lastEditedAt: null,
             author: { login: 'someone' },
-            labels: { nodes: [{ name: 'ai: ready' }] },
+            labels: { nodes: [{ name: 'ai: approved' }] },
             userContentEdits: { totalCount: 0 },
             timelineItems: { totalCount: 0, nodes: [] }
           }
@@ -730,7 +730,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [recipe('trackers/github.md', 'inbox-page'), GH],
       'inbox_page "$1"',
       [cursor],
-      { lifecycle: '["ai: ready","ai: working"]' }
+      { lifecycle: '["ai: approved","ai: implementing"]' }
     );
     assert.equal(out.status, 0, out.stderr);
     const args = readFileSync(join(r.dir, 'gh-args'), 'utf8').split('\n');

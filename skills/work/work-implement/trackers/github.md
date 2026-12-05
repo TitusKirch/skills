@@ -2,11 +2,11 @@
 
 The **GitHub** branch of the work loop — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-- **Lifecycle** — labels are flat (`ai: ready` …); flip with `gh issue edit <n> --add-label <x> --remove-label <y>`, assign with `--add-assignee`.
+- **Lifecycle** — labels are flat (`ai: approved` …); flip with `gh issue edit <n> --add-label <x> --remove-label <y>`, assign with `--add-assignee`.
 - **Dependencies** — `blockedBy` / `parent`, GraphQL-only (see **Dependency ordering** in `REFERENCE.md`).
 - **Mutex** — the `mutex: <group>` label convention (GitHub has no order-free relation); read straight off the labels `gh issue list --json …,labels` already returns, so it costs no extra call (**Parallel-batch mutex** in `REFERENCE.md`).
 - **Eligible** — `gh issue list --state open --label … --limit 1000`: without `--limit` the list stops at 30 rows, and a list that comes back at exactly its limit may be a prefix (**Selection query** in `REFERENCE.md`). Priority via `work.priorityLabels`.
-- **PR link** — `Closes #<n>` in the PR body links the PR to the issue, and auto-closes it on merge **into the default branch only**. With a non-default `pr.base` (e.g. `dev`) that merge fires neither, so the keyword is **traceability, not the route to `done`** (**Terminal `done`, and what `reviewRequested` / `reviewing` mean now** in `REFERENCE.md`).
+- **PR link** — `Closes #<n>` in the PR body links the PR to the issue, and auto-closes it on merge **into the default branch only**. With a non-default `pr.base` (e.g. `dev`) that merge fires neither, so the keyword is **traceability, not the route to `accepted`** (**Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now** in `REFERENCE.md`).
 - **Reconcile** — find an issue's pull request through the issue's timeline and bind it before using it (**Binding the pushed artifact** in `REFERENCE.md`). `closedByPullRequestsReferences` is **not** the lookup: it stays empty for a pull request merged into a non-default base.
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read before the claim:
 
@@ -14,7 +14,7 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
   # approved-revision:begin
   # $n is the issue number, $label the label that opened it for the loop (ready, or
   # changes-requested on a re-work). On an explicit re-run of a blocked issue, $label is the
-  # ready label and $rerun the changes-requested one. Prints one JSON verdict.
+  # approved label and $rerun the changes-requested one. Prints one JSON verdict.
   approved_revision() {
     # 1. The approval: who set the label last, and when. The label events are merged over ALL
     #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
@@ -79,7 +79,7 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
   | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `current`    | Nobody edited the body after the label was set.                                                                                                      | Works from the body — once `approval.login` is settled by `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.                                                                          |
   | `revision`   | The body was edited after the label; `text` is the body as it was approved, `later` every revision since, in order.                                  | Works from `text`. Each entry of `later` is judged by **its own** editor: an authorized editor's revision adds what it changed against the one before, an entry with no `editor` or an unauthorized one adds nothing. |
-  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.                                              | Stops: `needsHuman` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                |
+  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.                                              | Stops: `escalated` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                 |
   | `none`       | The label is not on record as standing — it was never set through an event, or was taken off again; on a re-run, neither opening label was ever set. | Not eligible; nothing was approved.                                                                                                                                                                                   |
 
   A failed read of either call is not a verdict: the function returns non-zero and the issue is left as it is.

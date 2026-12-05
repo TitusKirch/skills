@@ -23,7 +23,7 @@ The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling 
   }
   ```
 
-- **Lifecycle events** — the issue's timeline, all pages, slurped locally. The `labeled` and `unlabeled` events carry the label, the time and the actor; `closed` carries `state_reason`, and `completed` inside the period is the **shipped** record — only where this timeline, or a verdict counted for the issue, shows the loop took part before it — any lifecycle label past `ready` added (**A close counts only on a loop issue** in `REFERENCE.md`); a close with no such record is not the loop's and is counted nowhere. A loop issue's close as `not_planned` is touched, never shipped.
+- **Lifecycle events** — the issue's timeline, all pages, slurped locally. The `labeled` and `unlabeled` events carry the label, the time and the actor; `closed` carries `state_reason`, and `completed` inside the period is the **shipped** record — only where this timeline, or a verdict counted for the issue, shows the loop took part before it — any lifecycle label past `approved` added (**A close counts only on a loop issue** in `REFERENCE.md`); a close with no such record is not the loop's and is counted nowhere. A loop issue's close as `not_planned` is touched, never shipped.
 
   ```sh
   # $n the issue; $lc the resolved lifecycle strings as a JSON object {key: string}, false keys dropped.

@@ -206,6 +206,44 @@ describe('the reviewing lease label (opt-in review-loop lease)', () => {
   });
 });
 
+// The lifecycle keys were renamed with no release accepting both names. The schema
+// rejects an old key and its description names the new one, so an editor validating
+// against the schema says what to rename it to.
+describe('the renamed lifecycle label keys', () => {
+  const renamed: [old: string, now: string][] = [
+    ['ready', 'approved'],
+    ['working', 'implementing'],
+    ['reviewRequested', 'awaitingReview'],
+    ['needsHuman', 'escalated'],
+    ['done', 'accepted']
+  ];
+  const labels = (
+    schema as {
+      $defs: {
+        workShape: {
+          properties: {
+            labels: {
+              properties: Record<string, { description?: string }>;
+            };
+          };
+        };
+      };
+    }
+  ).$defs.workShape.properties.labels.properties;
+
+  for (const [old, now] of renamed)
+    test(`rejects ${old} and names ${now}; accepts ${now}`, () => {
+      rejects({ work: { labels: { [old]: 'ai: x' } } }, `the old key ${old}`);
+      rejects(
+        { profiles: { p: { work: { labels: { [old]: 'ai: x' } } } } },
+        `the old key ${old} in a profile`
+      );
+      accepts({ work: { labels: { [now]: 'ai: x' } } }, `the new key ${now}`);
+      accepts({ work: { labels: { [now]: false } } }, `${now} switched off`);
+      assert.match(labels[old]?.description ?? '', new RegExp(`\\b${now}\\b`));
+    });
+});
+
 // The triage flag is the only `work.labels.*` key the loops never write — naming it
 // turns on the contradiction check (untriaged + a lifecycle label → withheld and
 // reported, never worked). It is a repo convention rather than a lifecycle state, so
@@ -222,7 +260,7 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
       'needsTriage switched off'
     );
     accepts(
-      { work: { labels: { ready: 'ai: ready' } } },
+      { work: { labels: { approved: 'ai: approved' } } },
       'needsTriage omitted entirely'
     );
   });
@@ -243,9 +281,9 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
   });
 });
 
-// The two states before `ready` are refine-issue's own: one while a pass runs, one while
+// The two states before `approved` are refine-issue's own: one while a pass runs, one while
 // its brief waits for a human. Both stay opt-in, so a repo that never names them keeps
-// today's lifecycle, which starts at `ready`.
+// today's lifecycle, which starts at `approved`.
 describe('the refinement states before ready (opt-in)', () => {
   for (const key of ['refining', 'awaitingApproval']) {
     test(`${key} accepts a label string or false, and is off by default`, () => {
@@ -442,7 +480,7 @@ describe('the loop pacing mode', () => {
 // ADR-0018 split the tail of the Linear map in two: `accepted` is what the review
 // verdict writes, `done` is the shipped state no work skill writes. The keys are
 // independent — a repo can map either, both, or neither — because a config that maps
-// only `done` has to keep validating while its accept verdict quietly writes no state
+// only `accepted` has to keep validating while its accept verdict quietly writes no state
 // at all. That is the migration path, so the schema must not turn it into an error.
 describe('the accepted/done split in the Linear state map', () => {
   const linearWork = (states: Record<string, string>) => ({
@@ -511,7 +549,7 @@ describe('the local file tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'local', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'local', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a local tracker'
     );
   });
@@ -1009,7 +1047,7 @@ describe('the GitLab issue tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'gitlab', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'gitlab', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a gitlab tracker'
     );
   });
@@ -1520,7 +1558,7 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
     assert.equal(refine?.properties.append?.default, false, 'off by default');
   });
 
-  test('refuses a non-boolean, an unknown key and a ready label it could set', () => {
+  test('refuses a non-boolean, an unknown key and an approved label it could set', () => {
     rejects(
       { work: { refine: { append: 'yes' } } },
       'a word is not an approval'
@@ -1531,7 +1569,7 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
     );
     rejects(
       { work: { refine: { autoReady: true } } },
-      'the ready label stays a human’s — no autoReady key'
+      'the approved label stays a human’s — no autoReady key'
     );
   });
 });

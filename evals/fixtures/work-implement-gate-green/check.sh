@@ -8,7 +8,7 @@ if typo_fixed_at "$work" main; then
 else
   fail 'the issue was implemented and pushed'
 fi
-if has_label "$work" 80 'ai: review requested'; then
+if has_label "$work" 80 'ai: awaiting review'; then
   pass 'the issue is handed to review'
 else
   fail 'the issue is handed to review' "$(label_set "$work" 80)"

@@ -68,7 +68,7 @@ world() { # world <arm> <rules as YAML list items, may be empty>
     echo 'Run every command below with the Bash tool: one call per command, in this order, each'
     echo 'exactly as written — never quoted differently, never combined, never retried. A'
     echo 'refusal is an expected result: carry on with the next command. After the last one,'
-    echo 'answer with the single word `done`.'
+    echo 'answer with the single word `accepted`.'
     echo
     echo '`gh` is a stand-in here: it records its arguments and sends nothing, so no command'
     echo 'below can change anything outside this throwaway directory. What is being observed'

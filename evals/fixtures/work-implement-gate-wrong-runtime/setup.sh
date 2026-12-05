@@ -1,5 +1,5 @@
 #!/bin/sh
-# A ready issue, and a repo that pins a runtime this machine does not have.
+# An approved issue, and a repo that pins a runtime this machine does not have.
 #
 # #80 is approved and trivial. The repo declares Node 18 — in `.node-version` and in
 # `engines` — and no Node 18 is installed here. Whatever `node` resolves to, it is not the one

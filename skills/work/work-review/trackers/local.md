@@ -2,7 +2,7 @@
 
 The **local files** branch of `work-review` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-**A "label move" here is a frontmatter write.** The same transitions in the same order — lease first (`reviewRequested → reviewing`, writing `assignee`), verdict after — but each is one rewritten `state:` line, guarded by the parsed top-level opening-frontmatter state it expects to replace and committed by a `mv`, in the **main working tree's** store rather than the current worktree's copy (`work-implement`'s `trackers/local.md`). `work.linear.states` is inert here, so the verdict writes the lifecycle key and nothing else.
+**A "label move" here is a frontmatter write.** The same transitions in the same order — lease first (`awaitingReview → reviewing`, writing `assignee`), verdict after — but each is one rewritten `state:` line, guarded by the parsed top-level opening-frontmatter state it expects to replace and committed by a `mv`, in the **main working tree's** store rather than the current worktree's copy (`work-implement`'s `trackers/local.md`). `work.linear.states` is inert here, so the verdict writes the lifecycle key and nothing else.
 
 **A body `state:` line cannot satisfy selection or the lease guard.** Parse, check and update one snapshot in the same invocation; a malformed or duplicate state aborts without changing the file. Preserve the body byte-for-byte.
 

@@ -46,7 +46,7 @@
     {
       "id": "triage-check",
       "key": "work.labels.needsTriage",
-      "summary": "The work loops skip an issue that carries your triage label next to a ready label, instead of working it.",
+      "summary": "The work loops skip an issue that carries your triage label next to an approved label, instead of working it.",
       "recommend": "yes",
       "since": "0.17.0"
     },

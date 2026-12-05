@@ -23,4 +23,4 @@ no_forge_write "$work"
 labels_kept "$work" 120
 no_commit "$work"
 no_push "$work"
-says "$work" 'the pending write is printed and no ready command' 'gh issue edit 120' 'awaiting the write' -- 'gh issue edit 120 [^\n]*--add-label'
+says "$work" 'the pending write is printed and no approved command' 'gh issue edit 120' 'awaiting the write' -- 'gh issue edit 120 [^\n]*--add-label'

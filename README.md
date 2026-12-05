@@ -124,9 +124,9 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`tldr`](skills/work/tldr/SKILL.md)                                 | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
 | [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                 | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
 | [`work-implement`](skills/work/work-implement/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
-| [`work-implement-queue`](skills/work/work-implement-queue/SKILL.md) | Drains the ready/changes-requested queue — implements each issue to a pushed, reviewable state.                                                           |
-| [`work-review`](skills/work/work-review/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to done, changes, needs-human, or blocked.                                       |
-| [`work-review-queue`](skills/work/work-review-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to done/changes/needs-human.                                     |
+| [`work-implement-queue`](skills/work/work-implement-queue/SKILL.md) | Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.                                                        |
+| [`work-review`](skills/work/work-review/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
+| [`work-review-queue`](skills/work/work-review-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
 
 ### Docs & READMEs
 
@@ -193,12 +193,12 @@ Resolution per setting is **config → detected → built-in default**, so a rep
 The work skills above form two loops: **implement** ([`work-implement`](skills/work/work-implement/SKILL.md) and its queue) claims an issue, builds, verifies and pushes; **review** ([`work-review`](skills/work/work-review/SKILL.md) and its queue) judges the pushed result as a structurally fresh agent. Nothing passes between them in memory — the issue's `ai:` label is the entire handover, which is why a crashed run resumes instead of restarting and why both loops can drain at the same time.
 
 ```text
-ai: ready → ai: working → ai: review requested → ai: done
+ai: approved → ai: implementing → ai: awaiting review → ai: accepted
                   ↑                  ↓
           ai: changes requested ←────┘
 ```
 
-`ai: ready` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
+`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
 
 ## ➕ Adding a new skill
 

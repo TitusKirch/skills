@@ -24,8 +24,8 @@ Skip that rule and the failure is **silent**, which is the shape this driver is 
 
 1. the drain leases `state: 'working'` in the store;
 2. the worker's worktree, branched off `pr.base` beforehand, still reads `state: 'ready'`;
-3. the worker advances to `reviewRequested` in whichever copy its cwd happens to land in — into the worktree, it either commits lifecycle churn onto the PR branch or dirties the tree and trips the clean-tree assert (**Lease & race rules** in `REFERENCE.md`); into the store, the PR branch still carries a stale `ready`;
-4. the review drain reads the store, sees no `reviewRequested`, and the issue is **invisible to the review queue** — indistinguishable from a drained one.
+3. the worker advances to `awaitingReview` in whichever copy its cwd happens to land in — into the worktree, it either commits lifecycle churn onto the PR branch or dirties the tree and trips the clean-tree assert (**Lease & race rules** in `REFERENCE.md`); into the store, the PR branch still carries a stale `approved`;
+4. the review drain reads the store, sees no `awaitingReview`, and the issue is **invisible to the review queue** — indistinguishable from a drained one.
 
 Two consequences follow from there being exactly one writable copy:
 
@@ -37,8 +37,8 @@ Two consequences follow from there being exactly one writable copy:
 
 1. the drain writes `state: 'working'` in the store while the tree is on `pr.base`;
 2. the tree hops onto `ai/0042-…`, and the store — same path, same tree — is now that branch's copy;
-3. the worker advances to `reviewRequested`; the write commits onto the **PR branch**, or dirties the tree;
-4. the tree hops back to `pr.base`, the review drain reads the store and sees no `reviewRequested` — **invisible to the review queue**, indistinguishable from a drained one. Step 4 of the walkthrough above, reached without breaking a single rule.
+3. the worker advances to `awaitingReview`; the write commits onto the **PR branch**, or dirties the tree;
+4. the tree hops back to `pr.base`, the review drain reads the store and sees no `awaitingReview` — **invisible to the review queue**, indistinguishable from a drained one. Step 4 of the walkthrough above, reached without breaking a single rule.
 
 **So the store is written only while the tracker's tree is on `pr.base`.** The transition before the hop is written before it, the transition after the work is written after the hop back — never from the issue branch. This is a **rule about ordering, not about paths**, which is why the `$main` resolution above does not catch it, and it holds in every configuration: under `branch:<name>` the shared branch **is** `pr.base`, and under `parallel: true` the drain never leaves it, so the assert below is free there and load-bearing only in the hopping cell.
 
@@ -82,13 +82,13 @@ parent: null
 ```
 
 - **Frontmatter is the tracker's data; the prose is the issue.** Only the fields above are read as tracker state — a line in the body is text, never a relation, a state or a priority, the same split the label-vs-body rule (**Label vs body precedence** in `REFERENCE.md`) draws everywhere else.
-- **`state` holds the config key** (`ready`, `working`, `reviewRequested`, `reviewing`, `changesRequested`, `needsHuman`, `done`, `blocked`, and the two refinement states `refining` and `awaitingApproval`, which only `refine-issue` writes), **never the `work.labels.*` string.** A file has no label catalog to resolve a string against, so the key — the thing every rule in the loop already reasons about — is what is written. The `labels.*` strings are simply unused here, and `labels.<key>: false` still turns the mechanic off: no file carries that key, so nothing selects on it.
+- **`state` holds the config key** (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, and the two refinement states `refining` and `awaitingApproval`, which only `refine-issue` writes), **never the `work.labels.*` string.** A file has no label catalog to resolve a string against, so the key — the thing every rule in the loop already reasons about — is what is written. The `labels.*` strings are simply unused here, and `labels.<key>: false` still turns the mechanic off: no file carries that key, so nothing selects on it.
 - **`priority` is matched against `work.priorityLabels`** (**Config** in `REFERENCE.md`) — verbatim, or against an entry's segment after a `: ` separator, so a ladder of `priority: high` accepts both `'priority: high'` and a bare `'high'`. **Unmatched or absent ranks lowest**, never highest: an unranked issue must not jump the queue.
 - **`assignee`** is what the reconcile's guard (**Reconcile** in `REFERENCE.md`) reads. It is only as distinct as the runner's own git identity, and nothing here proves it is per-runner — so the default-to-shared rule applies unchanged: take the **age-gated** path, never a bare-assignee reclaim.
 - **`labels`** is free-form and carries no lifecycle meaning; the loop never writes it.
-- **Nothing is ever deleted.** `done` and `blocked` are states, not removals — a skill never deletes or moves an issue file. Archiving is the repo's own business.
+- **Nothing is ever deleted.** `accepted` and `blocked` are states, not removals — a skill never deletes or moves an issue file. Archiving is the repo's own business.
 - **Read state only from opening frontmatter.** The first line must be `---`; the next delimiter closes the metadata. Parse the top-level `state` field only inside that block. A body example, nested field or later YAML fence never supplies state. Missing or unclosed frontmatter, duplicate `state` keys, malformed scalars and unknown lifecycle values are errors to report, not an empty queue or permission to proceed.
-- **Reading is quote-tolerant; writing is canonical.** Bare, single-quoted and double-quoted scalars denote the same lifecycle key; accept trailing whitespace and paired quotes. An absent field, empty value or YAML `null` means no lifecycle state, never `ready`. Writes emit the single-quoted form. Use an available YAML parser or a bounded parser for this documented scalar format; do not replace parsing with whole-file `grep`.
+- **Reading is quote-tolerant; writing is canonical.** Bare, single-quoted and double-quoted scalars denote the same lifecycle key; accept trailing whitespace and paired quotes. An absent field, empty value or YAML `null` means no lifecycle state, never `approved`. Writes emit the single-quoted form. Use an available YAML parser or a bounded parser for this documented scalar format; do not replace parsing with whole-file `grep`.
 - **Selection is not a claim.** Re-read that same frontmatter state at the worker's mandatory state decision and immediately before a transition. Every reader — implementation, review, refinement and resume — uses this boundary. A helper defined in an earlier shell call is unavailable in the next: include the parser in the command that uses it, or parse through the current tool directly. Never treat a failed parse as an empty matcher.
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read from git: `git log --follow --format='%H %an %aI' -- <file>` names the commit that set `state: ready` and every later commit that touched the prose. A file's authority is the push that brought it in: a revision committed on a branch of this repo came through someone with write access, and one that arrived through a **fork's merge request** is somebody else's text. **An uncommitted change proves no author** — work from the last committed revision, name the uncommitted difference in the report, and take it up only where the operator confirms it in this session.
 
@@ -113,7 +113,7 @@ The check is that `$store` **exists**. A missing directory under `tracker: local
 
 ## Eligible
 
-Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `ready` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.ready` says. A body containing either word or a literal `state:` line has no effect. A parser failure names the file and stops selection; it must not be reported as a drained queue.
+Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `approved` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.approved` says. A body containing either word or a literal `state:` line has no effect. A parser failure names the file and stops selection; it must not be reported as a drained queue.
 
 Order the matches by `priority` (above), then by `number` — the file tracker's stand-in for creation order, and stable in a way a filesystem listing is not.
 

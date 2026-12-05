@@ -1002,7 +1002,7 @@ exit ${status}
   it('reads every page and drops pull requests and the lifecycle', () => {
     const out = candidates(
       [
-        [issue(1), issue(2, ['ai: ready'])],
+        [issue(1), issue(2, ['ai: approved'])],
         [issue(3, [], true), issue(4)]
       ],
       0

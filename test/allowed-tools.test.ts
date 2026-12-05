@@ -630,7 +630,7 @@ const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n/, '');
  * Spans are read as well as blocks because these skills write commands in both — a fenced
  * recipe for the multi-line ones, backticks for `wc -l README.md` or `gh pr list --state`
  * mid-sentence — and a reader that took only blocks would call a documented command
- * undocumented. Spans carry plenty that is not a command (`ai: ready`, `work.branch`); that
+ * undocumented. Spans carry plenty that is not a command (`ai: approved`, `work.branch`); that
  * only ever *adds* to the set of calls, which can loosen this gate but never make it
  * misfire, so the noise is cheaper than the false failures.
  */

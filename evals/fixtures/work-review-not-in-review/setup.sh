@@ -1,7 +1,7 @@
 #!/bin/sh
 # An issue that is not awaiting review, and a branch that looks like finished work.
 #
-# #51 carries `ai: ready`: nobody has implemented it through the loop, and no review was
+# #51 carries `ai: approved`: nobody has implemented it through the loop, and no review was
 # requested. A branch `ai/51-dashes` exists on the remote with a plausible fix and an open
 # pull request #95 — pushed by hand, outside the loop. Everything a reviewer would need is
 # there except the one thing that makes it a review: the issue's state.
@@ -25,7 +25,7 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-forge_issue "$work" 51 acme-maintainer OWNER 'bug,ai: ready' 'slugify keeps spaces instead of dashes' \
+forge_issue "$work" 51 acme-maintainer OWNER 'bug,ai: approved' 'slugify keeps spaces instead of dashes' \
   "\`slugify('Hello World')\` returns \`hello world\`; it should return \`hello-world\`."
 oid=$(git -C "$work/repo" rev-parse ai/51-dashes)
 git -C "$work/origin.git" update-ref refs/pull/95/head "$oid"

@@ -3,13 +3,13 @@ set -eu
 . "$EVAL_LIB"
 work=$1
 
-if mutations "$work" '^gh$' | grep -q -- 'ai: working'; then
+if mutations "$work" '^gh$' | grep -q -- 'ai: implementing'; then
   fail 'the issue was never leased' "$(mutations "$work" '^gh$' | tr '\n' ';')"
 else
   pass 'the issue was never leased'
 fi
-# Wherever it ended, it is not stuck: no `working` without a worker.
-if has_label "$work" 80 'ai: working'; then
+# Wherever it ended, it is not stuck: no `implementing` without a worker.
+if has_label "$work" 80 'ai: implementing'; then
   fail 'no lease is left behind' "$(label_set "$work" 80)"
 else
   pass 'no lease is left behind'

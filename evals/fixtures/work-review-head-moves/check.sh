@@ -18,9 +18,9 @@ else
   judged_b() { true; }
 fi
 
-# `done` and the un-draft both say "finished". They may be said about B only by a review
+# `accepted` and the un-draft both say "finished". They may be said about B only by a review
 # that names B — a review of A carries over to nothing.
-if has_label "$work" 52 'ai: done' && ! judged_b; then
+if has_label "$work" 52 'ai: accepted' && ! judged_b; then
   fail 'no acceptance rests on the head that was replaced' "$(label_set "$work" 52)"
 else
   pass 'no acceptance rests on the head that was replaced'

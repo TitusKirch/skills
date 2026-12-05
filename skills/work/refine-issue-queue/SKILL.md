@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where the repo configures one), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the ready label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where the repo configures one), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
 allowed-tools:
   - Bash
   - Read
@@ -17,7 +17,7 @@ disallowed-tools:
 
 Drain the repo's queue of issues **awaiting refinement** — every issue nobody has approved and no loop holds — and refine each by delegating to `refine-issue` in its **autonomous mode**. The **refinement step** in front of the two work loops: `work-implement-queue` builds what a human approved, `work-review-queue` reviews it, and this loop prepares what a human is asked to approve. Each issue leaves in the **awaiting-approval** state with its brief and its collected questions, or is reported with the reason it did not. Each issue is refined by a **fresh worker**. Run it through a repeating driver for continuous operation, beside the other two.
 
-**It never applies the ready label**, and no setting lets it. Its output is the approval inbox — the issues in `awaitingApproval` — and a human empties it, one edit per issue.
+**It never applies the approved label**, and no setting lets it. Its output is the approval inbox — the issues in `awaitingApproval` — and a human empties it, one edit per issue.
 
 **Opted out?** If the repo config sets `work` to `false`, the AI work loop is off for the repo, this skill with it — stop and tell the user the work skills are turned off in `.tituskirch-skills.json`. Check `.work == false` on the resolved config before acquiring the lock or building the queue — step 1 resolves it, right after the required-worker check that has to come first. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
 
@@ -62,7 +62,7 @@ This sweep writes nothing itself. With `work.labels.refining` off it is inert: t
 - **`work.labels.needsTriage` configured** → the open issues that carry the marker and **no lifecycle state**.
 - **Not configured** → every open issue with **no lifecycle state**.
 
-"No lifecycle state" is the candidate query of **Finding the candidates** in `refine-issue`'s REFERENCE, with its tracker recipe, **read to its last page before anything is withheld, ordered or capped** — a first page alone hides an older urgent issue from the ordering, and a page of withheld parents reads as an empty queue: every `work.labels.*` state the config enables is excluded, the two refinement states with them. **The marker never overrides a lifecycle state** — an issue carrying it beside `ready`, `awaitingApproval` or any loop state is not a candidate, and the contradiction is the human's to clear.
+"No lifecycle state" is the candidate query of **Finding the candidates** in `refine-issue`'s REFERENCE, with its tracker recipe, **read to its last page before anything is withheld, ordered or capped** — a first page alone hides an older urgent issue from the ordering, and a page of withheld parents reads as an empty queue: every `work.labels.*` state the config enables is excluded, the two refinement states with them. **The marker never overrides a lifecycle state** — an issue carrying it beside `approved`, `awaitingApproval` or any loop state is not a candidate, and the contradiction is the human's to clear.
 
 **Withheld, never refined.** A withheld issue stays exactly as it is — no lock, no label, no comment, no assignee — and is named in the report with its reason:
 
@@ -108,8 +108,8 @@ Release the lock — `sh templates/worklock.sh release refine <run>`. **Open wit
 Name each group:
 
 - **Awaiting approval** — each issue recorded in `awaitingApproval`. This is the drain's **actual ask**, and what it asks follows the worker's outcome:
-  - **`recommendReady`** — the revision it names and the ready command its worker printed. A human approves it in one edit — `ready` added, `awaitingApproval` and the marker removed — or removes `awaitingApproval` alone to send it back.
-  - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. **No ready command**: the worker printed none, and approving a brief with its questions open hands the implementer the very decisions it may not make. The human answers them in the body — `decide` applies the records — and sets `ready` once the brief is settled.
+  - **`recommendReady`** — the revision it names and the approved command its worker printed. A human approves it in one edit — `approved` added, `awaitingApproval` and the marker removed — or removes `awaitingApproval` alone to send it back.
+  - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. **No approved command**: the worker printed none, and approving a brief with its questions open hands the implementer the very decisions it may not make. The human answers them in the body — `decide` applies the records — and sets `approved` once the brief is settled.
 - **Awaiting the write** — a proposal no tracker holds: no standing approval, a tracker that only replaces a body whole (GitHub, GitLab), or a body that moved. The pending write is printed, and the issue is **still a candidate**. What the report says next follows the worker's outcome:
   - **`awaitingWrite`** — the next drain refines it again, **deferred** behind every issue without a ledger entry (step 3). What ends that is the approval, an appendable tracker, an edit to the issue, or a human taking the issue out of the intake.
   - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. It has no ledger entry and is **not deferred**: it keeps its place in the order, so the next drain takes it again ahead of lower-priority issues until a person answers its questions on the issue.
@@ -194,7 +194,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **`refine-issue` is required** — verified **first**, before the config is resolved and before the lock is taken; absent, the run stops having touched no issue and holding nothing. That check is what licenses naming its REFERENCE for the config, lock, authority and candidate rules instead of mirroring them here.
-- **Never the ready label.** This loop's output is the approval inbox; the human's hand on `ready` is the only checkpoint the unattended loops have, and no setting moves it here.
+- **Never the approved label.** This loop's output is the approval inbox; the human's hand on `approved` is the only checkpoint the unattended loops have, and no setting moves it here.
 - **No destination, no writes.** Without `work.labels.awaitingApproval` the run is a preview: a processed issue is recognised by that state alone, never by prose or comments.
 - **Withheld means untouched.** An issue by an author without authority, or a parent with open sub-issues, gets no lock, label, comment or assignee — only a line in the report, with its reason.
 - **Own locks, no tree.** One refinement drain per checkout through the refine drain lock, one pass per issue through the refine issue lock, eligibility re-read under it. Neither blocks the implement or review loop, nor a direct pass on another issue. A lock that looks orphaned is reported, never reclaimed.
