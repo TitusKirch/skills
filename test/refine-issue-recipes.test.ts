@@ -944,6 +944,24 @@ describe('local: a stale claim is read against the revision the claim committed'
     );
     assert.equal(judge(s.dir).stdout, 'human');
   });
+
+  it('a disputed consensus question with no text before its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an open-on-both-sides consensus question with no text before its marker is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
 });
 
 describe('the GitHub candidate list is the whole list or none', () => {
