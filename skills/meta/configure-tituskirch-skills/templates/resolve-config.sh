@@ -46,8 +46,9 @@
 #   2  a usage error: --repo without a directory
 #  13  a private layer is refused: it sets a key it may not, or the repo-local
 #      file is tracked by git
-#  14  the committed config sets a renamed work.labels key, in its base or in
-#      any profile; the message names the key it was renamed to
+#  14  the committed config sets a renamed work.labels key, or keys an agents or
+#      maintainRepo.schedule entry by a renamed skill, in its base or in any
+#      profile; the message names the new name
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
@@ -62,6 +63,8 @@ set -e
 PRIVATE_KEYS='[["attended"],["defaultProfile"],["work","concurrency"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
+# The skills renamed with no release accepting both names, old name to new.
+RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"configure-tituskirch-skills"}'
 LOCAL_NAME=.tituskirch-skills.local.json
 
 explain= repo=
@@ -182,9 +185,21 @@ if [ -n "$config" ]; then
         | {at: "profiles.\(.key).work.labels", v: (.value | objects | .work | objects | .labels | objects)}) ]
     | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
     | "\($at).\(.) was renamed to \($at).\($m[.])"' "$config")
-  if [ -n "$renamed" ]; then
-    printf '%s\n' "$renamed" | while IFS= read -r line; do
+  # A skill-keyed entry under an old name is an unknown skill, never an alias of the new one.
+  renamed_skills=$(jq -r --argjson m "$RENAMED_SKILLS" '
+    def keyed($at): [ {at: "\($at)agents", v: (.agents | objects)},
+      {at: "\($at)maintainRepo.schedule", v: (.maintainRepo | objects | .schedule | objects)} ];
+    [ (objects | keyed("")),
+      (objects | .profiles | objects | to_entries[] | .key as $p | .value | objects
+        | keyed("profiles.\($p).")) ]
+    | flatten | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
+    | "\($at).\(.) names an unknown skill — \(.) was renamed to \($m[.])"' "$config")
+  if [ -n "$renamed" ] || [ -n "$renamed_skills" ]; then
+    [ -z "$renamed" ] || printf '%s\n' "$renamed" | while IFS= read -r line; do
       echo "resolve-config: $config: $line — rename the key, its value stays" >&2
+    done
+    [ -z "$renamed_skills" ] || printf '%s\n' "$renamed_skills" | while IFS= read -r line; do
+      echo "resolve-config: $config: $line; key the entry by the new name" >&2
     done
     exit 14
   fi

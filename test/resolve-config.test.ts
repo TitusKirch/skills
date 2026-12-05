@@ -259,6 +259,82 @@ describe('a renamed work.labels key', () => {
   });
 });
 
+// The skills renamed with no release accepting both names. A config keying a worker or a
+// schedule entry by an old name would otherwise resolve cleanly, and the skill reading the
+// new key would run as if the entry were absent.
+describe('a skill keyed under its old name', () => {
+  const keyed: [at: string[], old: string, now: string][] = [
+    [['agents'], 'work-implement', 'implement-issue'],
+    [['agents'], 'work-review', 'review-issue'],
+    [['agents'], 'tituskirch-skills-config', 'configure-tituskirch-skills'],
+    [
+      ['maintainRepo', 'schedule'],
+      'tituskirch-skills-config',
+      'configure-tituskirch-skills'
+    ]
+  ];
+  const nest = (at: string[], leaf: unknown): unknown =>
+    at.reduceRight<unknown>((v, k) => ({ [k]: v }), leaf);
+  for (const [at, old, now] of keyed)
+    test(`${at.join('.')}.${old} is exit 14, an unknown skill naming ${now}`, () => {
+      const box = open(null);
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        JSON.stringify(nest(at, { [old]: { days: 7 } }))
+      );
+      const run = resolve(box);
+      assert.equal(run.status, 14, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(
+        run.stderr,
+        new RegExp(`${at.join('\\.')}\\.${old} .*unknown skill.*\\b${now}\\b`)
+      );
+    });
+
+  test('an old name inside a profile fails too, whether selected or not', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({
+        profiles: { ci: { agents: { 'work-review': { run: 'x' } } } }
+      })
+    );
+    const run = resolve(box);
+    assert.equal(run.status, 14, run.stderr);
+    assert.match(
+      run.stderr,
+      /profiles\.ci\.agents\.work-review .*unknown skill.*\breview-issue\b/
+    );
+  });
+
+  test('the new names, and maintainRepo: false, resolve as before', () => {
+    const box = open(null);
+    const config = {
+      agents: { 'implement-issue': { run: 'x' }, 'review-issue': { run: 'y' } },
+      maintainRepo: {
+        schedule: { 'configure-tituskirch-skills': { days: 7 } }
+      },
+      profiles: { off: { maintainRepo: false } }
+    };
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify(config)
+    );
+    const run = resolve(box);
+    assert.equal(run.status, 0, run.stderr);
+    const { profiles: _, ...base } = config;
+    assert.deepEqual(parse(run.stdout), base);
+  });
+
+  test('the config block names the old skill names as an exit-14 stop', () => {
+    const block = readFileSync(
+      join(ROOT, 'scripts', 'config-block.md'),
+      'utf8'
+    );
+    assert.match(block, /exit `14` stops a skill keyed under its old name/);
+  });
+});
+
 describe('installed in isolation', () => {
   test('the resolver works from a skill copied out of the repo', () => {
     // The copy has no repo root above it, so anything reaching outside the skill
