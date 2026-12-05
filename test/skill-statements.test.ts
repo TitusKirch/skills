@@ -30,9 +30,11 @@ function configs(path: string): unknown[] {
       const value = JSON.parse(body as string) as Record<string, unknown>;
       // A whole config: a root key of the schema at its top level. A fragment that shows
       // one section's inside is not one. A unit result shares `issue` and `pr` with the
-      // root keys; its `station` says it is a report, not a config.
+      // root keys, and so does a consensus worker's result; its `station` or `phase` says
+      // it is a report, not a config.
       if (
         !('station' in value) &&
+        !('phase' in value) &&
         Object.keys(value).some((key) => key in schema.properties)
       )
         found.push(value);
