@@ -752,17 +752,21 @@ Two root keys say how a **drain** starts each fresh worker and what that worker 
 {
   "launcher": "builtin",
   "agents": {
-    "work-implement": { "run": "claude:opus@high" },
+    "work-implement": {
+      "run": "claude:opus@high",
+      "hard": "claude:claude-fable-5-2@high"
+    },
     "work-review": { "run": "codex:gpt-6.2-astra@high" }
   },
   "profiles": { "herdr": { "launcher": "hc" } }
 }
 ```
 
-| Key                  | Effect                                                                                                                                                                           |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `launcher`           | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
-| `agents.<skill>.run` | the worker the queue starts for `work-implement` (implement queue) or `work-review` (review queue), as `client:model@effort`                                                     |
+| Key                          | Effect                                                                                                                                                                           |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launcher`                   | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
+| `agents.<skill>.run`         | the worker the queue starts for `work-implement` (implement queue) or `work-review` (review queue), as `client:model@effort`                                                     |
+| `agents.work-implement.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets))     |
 
 **A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a client's own short selector (`opus`) is allowed and does not go stale, and an OpenCode model carries its provider (`opencode:anthropic/claude-opus-5-5`). `@effort` is optional; without it the client's own default applies. The schema checks the shape and each client's levels, and a profile overlays an entry like any other object.
 
@@ -801,11 +805,55 @@ The queue checks the launch at step 1, after the config resolves and **before th
 
 1. `launcher` is `builtin` or `hc`.
 2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. The entry for the skill this queue starts parses as a worker, and its client has a row above. Under `hc` with no entry, that is the failure.
-4. Under `hc`: the client has a start in its row — `opencode` has none — and the effort is one the row allows — for `codex`, one that model lists. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path, never the bare name: the hc core looks programs up on its own login `PATH`, which can lack a directory the drain's has.
-5. Under `builtin`: the entry, if any, is one the host's spawn can carry.
+3. The entry for the skill this queue starts parses as a worker, and its client has a row above — the `hard` worker too, where `work-implement`'s entry names one. Under `hc` with no entry, that is the failure.
+4. Under `hc`: each worker the entry names has a start in its client's row — `opencode` has none — and the effort is one the row allows — for `codex`, one that model lists. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path, never the bare name: the hc core looks programs up on its own login `PATH`, which can lack a directory the drain's has.
+5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 
 Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: not another model, not the client's default effort, and never the `builtin` spawn in place of a launcher that is not available.
+
+### Which worker an issue gets
+
+**The implement queue picks the worker per issue, immediately before it starts it**, from the issue's approved brief and `agents.work-implement`. The brief recommends the `hard` worker with one fixed agent-decided entry — `- **agent-decided: Implement: hard.** <reason>`, which `refine-issue` writes (**The blocks it writes** in its REFERENCE). The ready label approves the brief including that line, so the line counts only in the revision the label approved, read exactly as `work-implement`'s step 3 reads it ([which revision the label approved](#which-revision-the-label-approved)), and only as a top-level entry of a `Decided` block whose header is marked `agent-decided` — never in a human's block, an `Open questions` block, a code fence or plain text.
+
+| `agents.work-implement` | The approved brief                    | The queue                                                                                                       |
+| :---------------------- | :------------------------------------ | :-------------------------------------------------------------------------------------------------------------- |
+| no entry                | anything                              | starts the worker as it does without the key ([no entry, no change](#launching-a-worker)); the line is not read |
+| an entry                | no `Implement: hard` entry            | starts `run`                                                                                                    |
+| an entry naming `hard`  | one `Implement: hard` entry           | starts `hard`                                                                                                   |
+| an entry without `hard` | one `Implement: hard` entry           | **holds** the issue                                                                                             |
+| an entry                | more than one `Implement: hard` entry | **holds** the issue                                                                                             |
+
+**A held issue is not worked, and nothing is written for it.** No lock, lease, label, assignee or comment: like a [withheld](#contradictory-labels) issue it leaves this run's queue, is not eligible for the [queue state](#queue-state), and is named in the report with the reason and what clears it — a `hard` worker added to the config, or the brief corrected and approved again. Nothing falls back to `run`: the human approved the stronger worker.
+
+**An approval the queue cannot read picks `run`.** Where the approved revision comes back `unreadable`, the worker's own step 3 stops the issue for a human before anything is claimed, whichever worker runs it, so there is nothing to choose. A failed read of the config or the tracker is not a verdict: the issue is left as it is and the drain stops as on any hard error.
+
+```sh
+# implement-worker:begin
+# $resolved comes from the resolver; $text is the revision the issue's label approved. Prints one
+# JSON verdict: {"start":"today"}, {"start":"run"|"hard","worker":…} or {"hold":…}. A failed
+# read exits non-zero and prints nothing.
+implement_worker() {
+  entry=$(printf '%s' "$resolved" | jq -c '.agents["work-implement"] // null') || return 1
+  [ "$entry" != null ] || { echo '{"start":"today"}'; return 0; }
+  asked=$(printf '%s\n' "$text" | tr -d '\r' | awk '
+    /^[`][`][`]/ { fence = !fence; next }
+    fence { next }
+    /^Decided \(.*agent-decided\):[[:space:]]*$/ { block = 1; next }
+    block && /^[^-[:space:]]/ { block = 0 }
+    block && /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
+    END { print n + 0 }') || return 1
+  printf '%s' "$entry" | jq -c --argjson n "$asked" '
+    if $n > 1 then {hold: "the approved brief carries \($n) Implement: hard entries"}
+    elif $n == 0 then {start: "run", worker: .run}
+    elif .hard then {start: "hard", worker: .hard}
+    else {hold: "the approved brief carries Implement: hard and agents.work-implement names no hard worker"}
+    end'
+}
+implement_worker
+# implement-worker:end
+```
+
+**A direct run picks nothing.** A human starting `work-implement` already chose the session it runs in; the line is the queue's to act on.
 
 ### Under `hc`: run, wait, read
 

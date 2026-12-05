@@ -1742,3 +1742,127 @@ describe('work-implement reads its conflict and diagnosis skills by presence', (
     assert.equal(done.stdout, '');
   });
 });
+
+describe('the implement queue starts the worker the approved brief asks for', () => {
+  const pick = recipe(
+    'skills/work/work-implement/REFERENCE.md',
+    'implement-worker'
+  );
+
+  /** Run the printed pick over a resolved config and an approved revision. */
+  function worker(config: unknown, text: string) {
+    return spawnSync('bash', ['-c', pick], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        resolved: typeof config === 'string' ? config : JSON.stringify(config),
+        text
+      }
+    });
+  }
+
+  /** The verdict the pick printed, its exit status checked. */
+  function verdict(config: unknown, text: string): Record<string, string> {
+    const done = worker(config, text);
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  }
+
+  const hard = 'claude:claude-fable-5-2@high';
+  const run = 'claude:opus@high';
+  const both = { agents: { 'work-implement': { run, hard } } };
+  const runOnly = { agents: { 'work-implement': { run } } };
+  const block = (entries: string[], header = 'autonomous refine-issue pass') =>
+    [`Decided (${header}, 2026-12-03, agent-decided):`, '', ...entries].join(
+      '\n'
+    );
+  const asked =
+    '- **agent-decided: Implement: hard.** The change spans the lock and the reconcile.';
+  const brief = (...blocks: string[]) =>
+    ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
+
+  it('no entry starts the worker as today, whatever the brief says', () => {
+    for (const config of [{}, { agents: { 'work-review': { run } } }]) {
+      assert.deepEqual(verdict(config, brief(block([asked]))), {
+        start: 'today'
+      });
+    }
+  });
+
+  it('a brief without the entry gets the run worker', () => {
+    const text = brief(
+      block(['- **agent-decided: Writes go through the store.** A rule.'])
+    );
+    assert.deepEqual(verdict(both, text), { start: 'run', worker: run });
+    assert.deepEqual(verdict(runOnly, text), { start: 'run', worker: run });
+  });
+
+  it('the entry in an agent-decided block gets the hard worker', () => {
+    assert.deepEqual(verdict(both, brief(block([asked]))), {
+      start: 'hard',
+      worker: hard
+    });
+    assert.deepEqual(
+      verdict(both, brief(block([asked], 'consensus refine-issue pass'))),
+      { start: 'hard', worker: hard }
+    );
+  });
+
+  it('the entry with no hard worker configured holds the issue', () => {
+    const got = verdict(runOnly, brief(block([asked])));
+    assert.ok(got.hold, JSON.stringify(got));
+    assert.equal(got.start, undefined);
+  });
+
+  it('more than one entry holds the issue, a hard worker configured or not', () => {
+    for (const text of [
+      brief(block([asked, asked])),
+      brief(block([asked]), block([asked], 'consensus refine-issue pass'))
+    ]) {
+      const got = verdict(both, text);
+      assert.ok(got.hold, JSON.stringify(got));
+      assert.equal(got.start, undefined);
+    }
+  });
+
+  it('the line counts only inside an agent-decided block', () => {
+    const human = [
+      'Decided (maintainer, 2026-12-04):',
+      '',
+      '- **agent-decided: Implement: hard.** Pasted by hand.'
+    ].join('\n');
+    const after = [
+      block(['- **agent-decided: Writes go through the store.** A rule.']),
+      '',
+      'Open questions (autonomous refine-issue pass, 2026-12-03):',
+      '',
+      asked
+    ].join('\n');
+    const fenced = ['```markdown', block([asked]), '```'].join('\n');
+    const indented = block([`  ${asked}`]);
+    for (const text of [
+      brief(human),
+      brief(after),
+      brief(fenced),
+      brief(indented),
+      brief(asked)
+    ]) {
+      assert.deepEqual(
+        verdict(both, text),
+        { start: 'run', worker: run },
+        text
+      );
+    }
+  });
+
+  it('a body with CRLF line ends reads the same', () => {
+    const text = brief(block([asked])).replaceAll('\n', '\r\n');
+    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
+  });
+
+  it('a config it cannot read is a failed read, never a worker', () => {
+    const done = worker('{not json', brief(block([asked])));
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
+  });
+});
