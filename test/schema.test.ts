@@ -1913,8 +1913,13 @@ describe('preview — where a client reaches the app', () => {
       'http://[::ffff:127.0.0.1]:8080',
       'https://[2001:db8::1]',
       'http://localhost:1',
-      'http://localhost:65535'
+      'http://localhost:65535',
+      'http://192.168.1.255:3000',
+      'http://10.0.0.1',
+      'https://123.example.com',
+      'https://3com.example'
     ]) {
+      assert.ok(URL.canParse(origin), `${origin} is a URL`);
       accepts({ preview: { origin, reachability: 'local' } }, origin);
       accepts(
         {
@@ -1930,7 +1935,12 @@ describe('preview — where a client reaches the app', () => {
       'http://[1:2]:3000',
       'http://[::1:3000',
       'http://::1:3000',
-      'http://[::g]'
+      'http://[::g]',
+      'http://192.168.1.256:3000',
+      'http://1.2.3.4.5',
+      'http://999.1.1.1',
+      'http://preview.123',
+      'http://preview.0x1f:3000'
     ]) {
       rejects({ preview: { origin, reachability: 'local' } }, origin);
       rejects(
