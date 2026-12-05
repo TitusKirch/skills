@@ -418,21 +418,33 @@ stop() { echo "$1: nothing was probed" >&2; exit 3; }
 conf=$(COMPOSE_PROJECT_NAME=$project devcontainer read-configuration --workspace-folder . \
   --config "$config" --id-label "$label" --include-merged-configuration) &&
   cfg=$(printf '%s' "$conf" | jq -ec .configuration) || stop 'the configuration cannot be read'
-# Docker reads a mount string as CSV, so a quoted field can hold a comma and hide the source.
-# Only plain key=value fields (and a bare ro/readonly) are read; anything else is {unread}.
+# Docker reads a mount string as CSV, so a quoted field can hold a comma and hide the source,
+# and it reads option names in any case. Only plain key=value fields (and a bare ro/readonly)
+# with a name below are read, lower-cased first; anything else is {unread}.
 mount='def mount:
   if type == "string" then
     . as $raw | split(",") as $f
-    | [$f[] | capture("^(?<k>[^=\"]+)(=(?<v>[^\"]*))?$")] as $p
+    | [$f[] | capture("^(?<k>[^=\"]+)(=(?<v>[^\"]*))?$")
+        | .k |= (ascii_downcase
+          | {src: "source", dst: "target", destination: "target", ro: "readonly"}[.] // .)] as $p
     | if ($p | length) != ($f | length)
-        or any($p[]; .v == null and (.k | IN("ro", "readonly") | not)) then {unread: $raw}
+        or any($p[]; (.k | IN("type", "source", "target", "readonly", "consistency", "external",
+            "tmpfs-size", "tmpfs-mode", "volume-driver", "volume-opt") | not)
+          or (.v == null and .k != "readonly")) then {unread: $raw}
       else
         reduce $p[] as $q ({};
-          ({src: "source", dst: "target", destination: "target", ro: "readonly"}[$q.k] // $q.k) as $k
-          | if $k | startswith("volume-") then .opts = true else .[$k] = ($q.v // "true") end)
+          if $q.k | startswith("volume-") then .opts = true
+          elif $q.k == "readonly" then
+            .read_only = ($q.v // "true" | ascii_downcase
+              | if IN("1", "t", "true") then true elif IN("0", "f", "false") then false
+                else "unread" end)
+          elif $q.k == "type" then .type = ($q.v | ascii_downcase)
+          else .[$q.k] = $q.v end)
         | .type //= "volume"
+        | if .read_only == "unread" then {unread: $raw} else . end
       end
-  else . end;'
+  elif type == "object" and (keys - ["type", "source", "target", "external"]) == [] then .
+  else {unread: tojson} end;'
 model='{}'
 if printf '%s' "$cfg" | jq -e 'has("dockerComposeFile")' > /dev/null; then
   files=$(printf '%s' "$cfg" | jq -r '.dockerComposeFile | if type == "string" then [.] else . end | .[]')
@@ -451,6 +463,8 @@ EOF
     [(.mergedConfiguration.mounts // [])[] | mount] as $x
     | ($x | map(select(.unread)) | first) as $u
     | if $u then error("a mount it cannot read: \($u.unread)") else . end
+    | ($x | map(select(.opts)) | first) as $o
+    | if $o then error("a mount with driver or storage options at \($o.target)") else . end
     | {services: {(.configuration.service): {volumes: [$x[]
         | if (.source // "") == "" then .target else "\(.source):\(.target)" end]}},
        volumes: ([$x[] | select(.type == "volume" and (.source // "") != "")
@@ -465,41 +479,44 @@ EOF
   rm -f "$over"
   [ -n "$model" ] || stop 'the Compose model cannot be rendered'
 fi
-# A writable mount of anything that starts is the probe's own, the workspace, or a client login
-# volume shared on purpose; anything else may be the developer's data. One line per mount that
-# needs a look: `shared …` stops the probe, `volume <name>` is a named volume that passed here.
+# Every mount of anything that starts is a tmpfs, a read-only bind, or a volume on the plain
+# `local` driver with no driver or storage options; the workspace is the one writable bind. A
+# writable named volume is also the probe's own or a client login volume shared on purpose.
+# Anything else may be the developer's data. One line per mount that needs a look: `shared …`
+# stops the probe, `volume <name>` is a named volume that passed here.
 found=$(printf '%s' "$conf" | jq -r --argjson m "$model" --arg project "$project" \
   --arg ws "$(pwd -P)" \
   --argjson logins '{"claude":"/home/node/.claude","codex":"/home/node/.codex","opencode":"/home/node/.local/share/opencode"}' "$mount"'
-  def shared($where; $v):   # $v: what backs a volume
+  def shared($where; $v; $login):   # $v: what backs a volume; $login: a scaffold login volume
     if .unread then "shared \($where): a mount it cannot read: \(.unread)"
-    elif .read_only == true or .type == "tmpfs" then empty
-    elif .type == "volume" and (.source // "") == "" then empty
-    elif .type == "bind" and .source == $ws then empty
-    elif .type == "volume" and ($v.name // "" | startswith($project + "_"))
-      and ($v.driver // "local") == "local" and ($v.driver_opts // {}) == {}
-      and $v.external != true then "volume \($v.name)"
-    else "shared \($where): \(.type) \($v.name // .source // "with no source") at \(.target)" end;
+    elif .type == "tmpfs" then empty
+    elif .type == "bind" and (.read_only == true or .source == $ws) then empty
+    elif .type == "volume" and .opts != true
+      and ($v.driver // "local") == "local" and ($v.driver_opts // {}) == {} then
+      if (.source // "") == "" then empty
+      elif .read_only == true or $login
+        or (($v.name // "" | startswith($project + "_")) and $v.external != true)
+      then "volume \($v.name // .source)"
+      else "shared \($where): volume \($v.name // .source) at \(.target)" end
+    else "shared \($where): \(.type) \($v.name // .source // "with no source") at \(.target)\(
+      if .opts or ($v.driver // "local") != "local" or ($v.driver_opts // {}) != {}
+      then " with driver or storage options" else "" end)" end;
   .configuration as $cfg
   | if $cfg | has("dockerComposeFile") then
       ([$cfg.service] + ($cfg.runServices // []) | unique | .[] | select($m.services[.] == null)
         | "shared \(.): not in the rendered model"),
       ($m.services | to_entries[] | .key as $s | .value
-        | ((.volumes // [])[] | shared($s; $m.volumes[.source // ""] // {})),
+        | ((.volumes // [])[] | shared($s; $m.volumes[.source // ""] // {}; false)),
           ((.pre_start // [])[] | (.volumes // [])[]
-            | shared("\($s) pre_start"; $m.volumes[.source // ""] // {})),
+            | shared("\($s) pre_start"; $m.volumes[.source // ""] // {}; false)),
           ([.volumes_from // [], ((.pre_start // [])[] | .volumes_from // [])] | add | .[]
             | select(startswith("container:") and (endswith(":ro") | not))
             | "shared \($s): volumes_from \(.)"))
     else
       (((.mergedConfiguration.mounts // []) + [.workspace.workspaceMount // empty])[] | mount
         | . as $mt
-        | if .unread then shared("container"; {})
-          elif (.readonly | IN("true", "1")) then empty
-          elif .type == "volume" and .opts != true and ($cfg.name // "") != ""
-            and any($logins | to_entries[]; .value == $mt.target and "\($cfg.name)-\(.key)" == $mt.source)
-          then "volume \(.source)"
-          else shared("container"; {name: .source}) end),
+        | shared("container"; {name: .source}; ($cfg.name // "") != ""
+            and any($logins | to_entries[]; .value == $mt.target and "\($cfg.name)-\(.key)" == $mt.source))),
       (($cfg.runArgs // []) as $a | $a | to_entries[]
         | select(.value | test("^(-v|--volume|--mount|--volumes-from)(=|$)|^-v."))
         | "shared container: runArgs \($a[.key:.key + 2] | join(" "))")
@@ -554,13 +571,13 @@ cleanup
 
 **Fresh, and bound to that instance.** A plain `devcontainer up` starts a container it already has for the workspace and skips the build, so after a reconcile or a confirmed runtime change it would probe the previous image or the previous options. For an image or Dockerfile configuration the new label gives `up` nothing to reuse. A **Compose** configuration is looked up by its Compose project and service instead, and a running service is returned as it is — so the probe runs `up` under a project of its own, `COMPOSE_PROJECT_NAME`, which the CLI takes before a `.env` file or the Compose file's `name`. The developer's service keeps its container, its id and its state; the probe never runs in it and never removes it. A `container_name` or a published port the probe's project would share with it makes creation fail, which is the stop below, not a reason to touch the service.
 
-**Shared storage is found before anything starts.** A project of its own isolates containers, not data: a volume with a fixed `name`, marked `external` or backed by `driver_opts` (a named bind), and a host bind, resolve to the same storage under any project, so a service the probe starts — a database running its migrations — would write the developer's live data. Before `up`, the probe reads every writable mount of what `up` would start and stops unless it can show that mount is its own:
+**Shared storage is found before anything starts.** A project of its own isolates containers, not data: a volume with a fixed `name`, marked `external` or backed by `driver_opts` (a named bind), and a host bind, resolve to the same storage under any project, so a service the probe starts — a database running its migrations — would write the developer's live data. Before `up`, the probe reads every mount of what `up` would start and stops unless each is on its allowlist:
 
 - **What starts.** A Compose model is rendered under the probe's project for exactly the services `up` names — the `runServices` and `service`, or none where that list is absent or empty, which starts every service of the active profiles — so a profiled service the list targets, and every dependency, is in it. A named service missing from the render stops the probe.
 - **Every mount it gets.** Each service's `volumes`, the `volumes` of its `pre_start` steps, and a writable `volumes_from` of a container outside the model (one from a service lends that service's mounts, which are read there). The configuration's merged `mounts` — its own, its Features' and its image metadata's — enter the render the way the CLI adds them: on `service`, as `source:target` without read-only, a named volume merged with the model's declaration of the same name. An image or Dockerfile configuration has no model: its merged `mounts` and `workspaceMount` are read as written, and a mount in `runArgs`, which the probe does not parse, stops it. The configuration is read under the probe's project, the environment `up` runs in, so a mount source built from `${localEnv:COMPOSE_PROJECT_NAME}` resolves to the path `up` will mount.
-- **What a mount string says.** Docker reads a `mounts` string as CSV: a quoted field can hold a comma, so splitting on commas can lose a source and make a host bind look anonymous. The probe reads a string only where every field is a plain `key=value` or a bare `ro`/`readonly` with no quote; any other string is a mount it cannot read, and stops it.
-- **What passes.** A read-only mount, a `tmpfs`, a bind of the workspace folder, an anonymous volume — a `volume` with no source, from a mount the probe could read; a bind with no source is not one — and a volume named under the probe's project on the plain `local` driver with no `driver_opts` and not `external`. In an image or Dockerfile configuration, a client's login volume also passes — the clients' login state, which every instance of the configuration shares on purpose — but only as the scaffold writes it: named `<name>-claude`, `<name>-codex` or `<name>-opencode` after the configuration's `name`, at that client's login directory, with no `volume-*` options.
-- **What backs a volume that passed.** The mount says nothing about a volume the engine already holds: one created with the `local` driver's `device` option, or by another driver, is a host directory under any name. So every named volume that passed is looked up before `up`: one the engine does not hold is created by `up` on the plain `local` driver; an existing login volume passes only on the `local` driver with no options; and a probe-project volume that already exists is not the probe's.
+- **What a mount string says.** Docker reads a `mounts` string as CSV, and its option names in any case: a quoted field can hold a comma, so splitting on commas can lose a source and make a host bind look anonymous, and `Source=data` names a volume as surely as `source=data`. The probe lower-cases each option name, and its `type` and read-only value, before it classifies anything, and reads a string only where every field is a plain `key=value` or a bare `ro`/`readonly` with no quote and a name it knows: `type`, `source`/`src`, `target`/`dst`/`destination`, `readonly`/`ro`, `consistency`, `external`, `tmpfs-size`, `tmpfs-mode`, and `volume-driver` and `volume-opt`, which it reads only to stop on them. Any other string, an object mount with a key beyond `type`, `source`, `target` and `external`, or a read-only value that is not a boolean is a mount it cannot read, and stops it.
+- **What passes — an allowlist.** Every mount must be a `tmpfs`, a **read-only bind**, or a **volume on the plain `local` driver with no driver or storage options** — no `volume-driver` or `volume-opt` on the mount, no `driver` or `driver_opts` on its Compose declaration. An anonymous volume — a `volume` with no source — passes only on those terms, because the engine still applies the driver and options a nameless mount requests. The one writable bind that passes is the workspace folder, which the configuration mounts for the gate to run on. A writable named volume must also be the probe's own — named under its project and not `external` — or, in an image or Dockerfile configuration, a client's login volume, the clients' login state that every instance of the configuration shares on purpose, and only as the scaffold writes it: named `<name>-claude`, `<name>-codex` or `<name>-opencode` after the configuration's `name`, at that client's login directory. A read-only mount is not exempt: a read-only volume with driver or storage options stops the probe like a writable one.
+- **What backs a volume that passed.** The mount says nothing about a volume the engine already holds: one created with the `local` driver's `device` option, or by another driver, is a host directory under any name. So every named volume that passed is looked up before `up`: one the engine does not hold is created by `up` on the plain `local` driver; an existing one passes only on the `local` driver with no options; and a probe-project volume that already exists is not the probe's.
 
 Anything else **stops the probe there** — nothing is started, the gate is unavailable, and the report names each service and mount. A configuration the probe cannot render this way — one whose Compose files come only from `COMPOSE_FILE` — stops the same way.
 
