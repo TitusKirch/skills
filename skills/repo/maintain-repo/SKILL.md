@@ -63,8 +63,8 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 - **`run`** names one worker. **`escalate`** names two, cheapest first, and is acted on for `merge-deps` and `update-deps` only — their risky decisions are rules: a major waits for a human, only a green head is merged. On any other step the plan and the report say it has **no effect**, and the step runs in this session — decided before any worker is checked, so a launcher that cannot start one never skips it.
 - **The first worker assesses before it changes anything**: routine work — patch and minor bumps, nothing unusual — it does itself; work that looks hard — a breaking-change note, many affected packages, a known trouble spot — it hands on at once, without trying.
-- **An objective failure hands on too**: a red gate, a failed command, a run ending blocked — for `merge-deps` also a request whose own head verifies red, held and handed on with its head and output. A conflict does not — each skill handles it by its own rules — and neither does a major waiting for a human, or a declined plan.
-- **The second worker takes over** in the same tree, with the first attempt's diff and what failed, and decides itself whether to build on it or start over. **One level**: when it fails too, the step goes to the human. The report names both attempts.
+- **An objective failure hands on too**: a red gate, a failed command, a run ending blocked — for `merge-deps` also a request whose own head verifies red, held and handed on with its head and output; a failure before any request is identified hands on its command and output alone. A conflict does not — each skill handles it by its own rules — and neither does a major waiting for a human, or a declined plan.
+- **The second worker takes over** in the same tree, with the first attempt's diff and what failed, and decides itself whether to build on it or start over. **One level**: when it fails too — a red request head included — the step goes to the human. The report names both attempts.
 - **A worker that cannot be started is never replaced.** Preflight checks it; a step whose worker the launcher cannot start — or, attended, cannot let the human answer — is **skipped — worker unavailable**, never run in this session instead.
 
 ## Workflow
@@ -119,7 +119,7 @@ For each step that runs:
 | A step's plan is declined, and nothing was changed                             | Not a stop — the next step runs                                                                                                            |
 | A skill reports itself switched off for this repo                              | **skipped — switched off**; the next step runs                                                                                             |
 
-**Under `escalate`, the first worker's failure is not yet a stop**: a red gate, a failed command or a blocked run hands the step on to the second worker ([escalation](REFERENCE.md#escalation)), and the table applies once that one fails. A missing or malformed worker result is a stop at once, with the tree as it stands.
+**Under `escalate`, the first worker's failure is not yet a stop**: a red gate, a failed command or a blocked run hands the step on to the second worker ([escalation](REFERENCE.md#escalation)), and the table applies once that one fails. **The second worker ending `failed` or `blocked` is a stop** even where the tree is clean and the gate green — for step 1 a request whose own head verified red again; the report names the request, its head SHA and the failed check. A missing or malformed worker result is a stop at once, with the tree as it stands.
 
 A stopped pass runs no later step: each one would build on a tree nobody has checked.
 

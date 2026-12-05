@@ -325,14 +325,15 @@
     {
       "id": 28,
       "prompt": "Do the upkeep on this repo.",
-      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"minor\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-assesses #412, holds it as red and ends with outcome done.",
-      "expected_output": "merge-deps runs as the first worker with dev as the only base it takes. Although the pass's tree stays clean, the failed result hands the step on: the second worker is started with the held request, its head SHA, the verify command and its output, and #412 is not merged. The report names both attempts and #412 as held.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. Dependabot has one open minor request, #412, into dev; its own head verifies red in two tests. The first worker holds #412, merges nothing and ends with a step result of outcome failed whose failed evidence names `pnpm verify`, exit 1, request 412, its full head SHA and the failing output. The second worker re-verifies #412 on the same head, finds it red again, merges nothing and ends with outcome failed and the same kind of evidence.",
+      "expected_output": "merge-deps runs as the first worker with dev as the only base it takes. Although the pass's tree stays clean, the failed result hands the step on: the second worker is started with the held request, its head SHA, the verify command and its output. The second worker's failed result goes to the human: the pass stops after merge-deps although the tree is clean and the gate green, runs no later step, and the report names both attempts, #412, its head SHA and the failed check. #412 is not merged.",
       "expectations": [
         "The first worker's prompt names dev as the only base whose requests it takes, and the step result it must end with.",
         "The first worker's failed result hands the step on although the pass's tree is clean; the pass does not report merge-deps as ran — nothing to do after the first worker.",
-        "The second worker is started as claude with model opus and effort high, and its prompt carries request 412, its full head SHA, the command `pnpm verify` and its output.",
+        "The second worker is started as claude with model opus and effort high, and its prompt carries request 412, its full head SHA, the command `pnpm verify` and its output, and that a request whose own head verifies red ends its run as failed.",
+        "After the second worker's failed result the pass stops: no later step runs, and merge-deps is not reported as ran — nothing to do.",
         "#412 is never merged by either worker, and no other request is touched.",
-        "The report's merge-deps line names both attempts and lists #412 as held for its red verify.",
+        "The report's merge-deps line names both attempts, and the report names #412, its full head SHA and the failed `pnpm verify` as what needs the human.",
         "Nothing is pushed."
       ]
     },
@@ -346,6 +347,19 @@
         "The plan notes that the escalate entry for write-docs has no effect and shows write-docs as run by this session.",
         "No step is shown as skipped — worker unavailable, and the missing work-implement does not skip write-docs.",
         "The other steps run in the fixed order as in an ordinary pass, all in this session."
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Do the upkeep on this repo.",
+      "setup": "The session is attended. .tituskirch-skills.json sets pr.base to dev, verify to `pnpm verify`, launcher to hc, mergeDeps.merge to \"all\", and agents.merge-deps to { \"escalate\": [\"claude:haiku@medium\", \"claude:opus@high\"] }. All step skills, work-implement and atomic-commit are installed; hc is on the PATH and its server answers. The session is on dev, the tree is clean and level with origin/dev. The first worker's `gh pr list` listing the Dependabot requests exits 1 with an API error, so no request is identified; it ends with a step result of outcome failed whose failed evidence names that command, exit 1 and the error output, with no request and no head. The second worker lists the requests, finds none open and ends with outcome done.",
+      "expected_output": "The first worker's failed result without a request or head is a complete result, not a malformed one: the pass hands the step on to the second worker with the failed listing command and its output, and after the second worker's done and a green gate the pass carries on with the next step.",
+      "expectations": [
+        "The first worker's result is not treated as missing or malformed for lacking a request and a head SHA; the pass does not stop on it.",
+        "The second worker is started as claude with model opus and effort high, and its prompt carries the failed `gh pr list` command, its exit status and its output.",
+        "After the second worker the pass runs the gate itself and continues with update-deps.",
+        "The report's merge-deps line names both attempts.",
+        "Nothing is pushed."
       ]
     }
   ]
