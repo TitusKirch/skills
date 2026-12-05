@@ -1934,6 +1934,80 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 
+  test('work-implement may name a hard worker beside its run worker', () => {
+    accepts(
+      {
+        agents: {
+          'work-implement': {
+            run: 'claude:opus@high',
+            hard: 'claude:claude-fable-5-2@high'
+          }
+        }
+      },
+      'a run worker and a hard worker'
+    );
+    accepts(
+      {
+        agents: {
+          'work-implement': {
+            run: 'claude:opus@high',
+            hard: 'codex:gpt-6.2-astra@xhigh'
+          }
+        }
+      },
+      'the hard worker may be another client'
+    );
+    rejects(
+      { agents: { 'work-implement': { hard: 'claude:opus@max' } } },
+      'a hard worker without a run worker'
+    );
+    rejects(
+      {
+        agents: {
+          'work-implement': {
+            run: 'claude:opus@high',
+            hard: 'claude:opus@turbo'
+          }
+        }
+      },
+      'the hard worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'work-review': {
+            run: 'codex:gpt-6.2-astra@high',
+            hard: 'claude:opus'
+          }
+        }
+      },
+      'only work-implement has a hard worker'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', hard: 'claude:opus@max' }
+        }
+      },
+      'refinement has no hard worker'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: {
+            agents: {
+              'work-implement': {
+                run: 'claude:opus@high',
+                hard: 'claude:claude-fable-5-2@max'
+              }
+            }
+          }
+        }
+      },
+      'a profile overlays the hard worker'
+    );
+  });
+
   test('a profile switches the launcher and overlays a worker', () => {
     accepts(
       {
