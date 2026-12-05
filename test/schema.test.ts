@@ -1907,6 +1907,41 @@ describe('preview — where a client reaches the app', () => {
     }
   });
 
+  test('the origin is one a URL client can open — an IPv6 literal, a port in range', () => {
+    for (const origin of [
+      'http://[::1]:3000',
+      'http://[::ffff:127.0.0.1]:8080',
+      'https://[2001:db8::1]',
+      'http://localhost:1',
+      'http://localhost:65535'
+    ]) {
+      accepts({ preview: { origin, reachability: 'local' } }, origin);
+      accepts(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+    for (const origin of [
+      'http://localhost:65536',
+      'http://localhost:99999',
+      'http://localhost:0',
+      'http://[1:2]:3000',
+      'http://[::1:3000',
+      'http://::1:3000',
+      'http://[::g]'
+    ]) {
+      rejects({ preview: { origin, reachability: 'local' } }, origin);
+      rejects(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+  });
+
   test('reachability is local, private or public — never a tunnel product', () => {
     for (const reachability of ['tailscale', 'cloudflared', 'remote', '']) {
       rejects(
