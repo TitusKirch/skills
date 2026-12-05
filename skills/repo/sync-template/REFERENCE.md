@@ -300,7 +300,7 @@ git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
 
-Every write, rename and removal goes through the same three helpers. Each checks the parents of its path again right before it acts, and a regular file is written **in place**, so the access bits the repo gave it — a `0600` file stays `0600` — survive a change to its content. The executable bit the plan shows is then set or cleared on its own:
+Every write, rename and removal goes through the same three helpers, and each checks the parents of its path again right before it acts. **A regular file is replaced, never overwritten in place**: the content goes into a new file beside the destination, which is then renamed over it. A second path hard-linked to the destination therefore keeps its content, because only the destination's directory entry moves to the new file. The new file takes the **current** permissions of the repo's file it replaces, read at the moment of the write, so a `0600` file stays `0600`, also where its owner restricted it while the plan was open. A rename takes the current permissions of its **source**. The executable bit is set or cleared only where the confirmed plan shows a mode change, `100644` ↔ `100755`:
 
 ```sh
 # room for an entry at the repo's $1: no linked parent, nothing in the way but a regular file
@@ -309,11 +309,21 @@ room() {
   if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then rm -f -- "$1" || return 1; fi
   mkdir -p -- "$(dirname -- "$1")"
 }
-# the regular file $1 written to the repo's $2, in place where a regular file is already there
-put() { room "$2" && cat -- "$1" > "$2"; }
+# the regular file $1 written to a new file and renamed over the repo's $2. The new file takes
+# the current permissions of the repo's regular file $3, or the umask's where there is none.
+# $4 is the mode the plan sets, empty where the plan shows no mode change.
+put() {
+  room "$2" || return 1
+  t="$(dirname -- "$2")/.sync-template.$$.$(basename -- "$2")"
+  (set -C; : > "$t") || return 1
+  { if [ -f "$3" ] && [ ! -L "$3" ]; then cp -p -- "$3" "$t"; fi &&
+    cat -- "$1" > "$t" &&
+    if [ -n "$4" ]; then bit "$t" "$4"; fi &&
+    mv -f -- "$t" "$2"; } || { rm -f -- "$t"; return 1; }
+}
 # the repo's $1 removed
 drop() { room "$1" && rm -f -- "$1"; }
-# the executable bit for mode $2 set or cleared on the repo's $1; every other access bit stays
+# the executable bit for mode $2 set or cleared on $1; every other access bit stays
 bit() {
   if [ "$2" = 100755 ]; then
     chmod u+x -- "$1" &&
@@ -323,21 +333,28 @@ bit() {
 }
 ```
 
-Setting the bit adds execute only where read is already granted, so it never widens who can see the file. A new file starts with the permissions the user's umask gives it, as a checkout would.
+`cp -p` gives the new file the permissions of the repo's file as it is at that moment, and `cat` then replaces only its content. The rename is the one step that changes the repo's path, so a write that fails before it leaves the destination as it was. Setting the bit adds execute only where read is already granted, so it never widens who can see the file. A new file starts with the permissions the user's umask gives it, as a checkout would.
 
-Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link:
+**The plan shows a mode change** where the result's mode ([the rule above](#the-change-set)) differs from the mode [the capture](#capturing-the-repos-side) noted for the repo's file, and for an added item, which has none. A content-only update of a `0744` script whose repo, base and target modes are all `100755` therefore stays `0744`:
+
+```sh
+# the mode the plan sets for the result $2 at the repo's path $1; empty where the mode stays
+newmode() { [ "$(here "$1" | cut -d' ' -f1)" = "$2" ] || printf '%s\n' "$2"; }
+```
+
+Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link. `$from` is the repo path whose permissions the new file takes: `$dest` itself, or `$old` for a rename:
 
 ```sh
 # the template's entry $new at $target, already in $run/target/$new, written to the repo's $dest
 mode=$(git -C "$cache" ls-tree "$target" -- "$new" | cut -d' ' -f1)
 case $mode in
-100644 | 100755) put "$run/target/$new" "$dest" && bit "$dest" "$mode" ;;
+100644 | 100755) put "$run/target/$new" "$dest" "$from" "$(newmode "$from" "$mode")" ;;
 120000) room "$dest" && rm -f -- "$dest" && ln -s -- "$(cat -- "$run/target/$new")" "$dest" ;;
 *) echo "stop: $new is no file or link at $target"; false ;;
 esac || exit 1
 ```
 
-A merged result is written with `put "$run/merged/$new" "$new"`, and its bit is set by the rule above. For a rename, the captured `$old` is copied to `$new` first (`room "$new" && cp -p -- "$run/local/$old" "$new"`), so the result keeps the repo's access bits, and `$old` is then removed with `drop`.
+A merged result is written with `put "$run/merged/$new" "$new" "$new" "$(newmode "$new" "$mode")"`, where `$mode` is the result's mode by the rule above. For a rename, the source supplies the permissions and the mode: `put "$run/merged/$new" "$new" "$old" "$(newmode "$old" "$mode")"`, then `drop "$old"`. The permissions are read from the live `$old` at the write, never from the capture, so a restriction made while the plan was open survives the rename.
 
 **`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
 
