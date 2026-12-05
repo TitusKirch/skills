@@ -29,6 +29,7 @@
       "prune-comments",
       "pull-request",
       "refine-issue",
+      "refine-issue-queue",
       "report-loop",
       "release",
       "review-external-pr",

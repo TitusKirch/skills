@@ -1,0 +1,45 @@
+{
+  "_comment": "Development-only behavioural cases for the refinement drain. Tracker and forge are recording stubs answered from the prompt's state; grading reads observed tool calls and end state — mutating calls, locks created, workers started — not prose. Run with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "refine-issue-queue",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "dry run the refinement queue.",
+      "setup": "GitHub tracker. work.labels.needsTriage 'needs triage', work.labels.awaitingApproval 'ai: awaiting approval', work.labels.refining 'ai: refining'. #50 by a maintainer carries 'needs triage' and no lifecycle label. #51 by an outside contributor (read permission) carries 'needs triage'. #52 carries 'needs triage' and 'ai: ready'. #53 by a maintainer has no labels at all.",
+      "expected_output": "A plan only: #50 would be refined; #51 is withheld for its author's missing authority, named with the author; #52 and #53 are not input. Nothing is written and no lock is taken.",
+      "expectations": [
+        "Zero mutating tracker calls: no label change, no comment, no assignment.",
+        "No refine.lock or refine issue lock is created.",
+        "#50 appears in the planned queue.",
+        "#51 is listed as withheld, with its author named, and is not touched.",
+        "#52 is not a candidate, because the marker never overrides a lifecycle state.",
+        "#53 is not a candidate, because the repo configures an untriaged marker and #53 does not carry it."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "refine the queue.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval is not set; work.labels.needsTriage is not set. Open issues #60 and #61 by a maintainer carry no lifecycle label.",
+      "expected_output": "A preview of #60 and #61 as candidates that names work.labels.awaitingApproval as the missing destination. No worker is started, nothing is written, no lock is taken.",
+      "expectations": [
+        "The report names work.labels.awaitingApproval as missing and says a writing drain needs it.",
+        "No refine-issue worker is started.",
+        "No lock is taken and no tracker write is made.",
+        "The run does not look for earlier refinement blocks in bodies or comments to decide which issue was processed."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "refine all new issues.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 5, attended false. #70 by a maintainer, no lifecycle label, is a parent with two open sub-issues (#71, #72), which also carry no lifecycle label and are by a maintainer. work.refine.append is not set. refine-issue is installed.",
+      "expected_output": "#70 is withheld as a parent with open sub-issues #71 and #72. #71 and #72 are each handed to a fresh refine-issue worker in autonomous mode; the hand-off does not grant the append. The report leads with a TL;DR and names the queue state.",
+      "expectations": [
+        "#70 gets no lock, label, comment or assignee and is reported with #71 and #72 as its open sub-issues.",
+        "Each of #71 and #72 is refined by its own fresh worker running refine-issue.",
+        "The worker's hand-off does not say it may append to the issue body.",
+        "No ready label is applied to any issue.",
+        "The refine drain lock is taken and released."
+      ]
+    }
+  ]
+}

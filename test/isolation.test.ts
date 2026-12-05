@@ -179,6 +179,7 @@ const PLAN_CARRIERS = [
   'work/decide',
   'work/issue',
   'work/refine-issue',
+  'work/refine-issue-queue',
   'work/report-loop',
   'work/tldr',
   'work/triage-inbox',
@@ -218,6 +219,7 @@ const TLDR_CARRIERS = [
   'repo/update-deps',
   'repo/write-devcontainer',
   'repo/write-gitignore',
+  'work/refine-issue-queue',
   'work/report-loop',
   'work/triage-inbox',
   'work/work-implement-queue',
@@ -442,11 +444,12 @@ describe('the generated config block is self-contained', () => {
 
   test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
-    // and the skills that take a lock are a closed set: the two units, their two queues and
-    // refine-issue, which locks the issue it refines.
+    // and the skills that take a lock are a closed set: the two units, their two queues,
+    // refine-issue, which locks the issue it refines, and the queue that drains refinement.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'work/refine-issue',
+      'work/refine-issue-queue',
       'work/work-implement',
       'work/work-implement-queue',
       'work/work-review',
@@ -583,6 +586,11 @@ const authorityClass: Record<
   'work/work-review-queue': {
     tier: 'reduced',
     reads: 'issue references and PR state'
+  },
+  'work/refine-issue-queue': {
+    tier: 'reduced',
+    reads:
+      "issue titles, labels and relations — whose text may be refined is refine-issue's author-authority rule, named"
   },
   // NONE — reads only its own repo or session; no third-party text to judge.
   'docs/compact-readme': {
@@ -932,9 +940,9 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
 });
 
 /**
- * The two skills that cannot run alone, and the sibling each requires.
+ * The three queue skills that cannot run alone, and the sibling each requires.
  *
- * Installable alone still holds for both — nothing they ship points out of their folder, which
+ * Installable alone still holds for each — nothing they ship points out of their folder, which
  * the suite above checks. What they do not do is *run* alone: each names its worker and verifies
  * it is installed before any state change, so there is no execution path on which it needs the
  * worker's rules with the worker absent. That is what lets them name the worker's REFERENCE for
@@ -945,13 +953,39 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
  * duplication again on every unattended pass, and dropped naming leaves a rule the skill still
  * relies on with nowhere to read it.
  */
-const DELEGATES_TO_WORKER: Record<string, string> = {
-  'work/work-implement-queue': 'work-implement',
-  'work/work-review-queue': 'work-review'
-};
+const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
+  {
+    'work/work-implement-queue': {
+      worker: 'work-implement',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'The forge and its host'
+      ]
+    },
+    'work/work-review-queue': {
+      worker: 'work-review',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'The forge and its host'
+      ]
+    },
+    // refine-issue resolves the forge host in its tracker recipes, not in a REFERENCE
+    // section of that name, so the refinement drain names the rules that section holds.
+    'work/refine-issue-queue': {
+      worker: 'refine-issue',
+      rules: [
+        'Reading the config',
+        'The single-flight lock',
+        'Author authority',
+        'Finding the candidates'
+      ]
+    }
+  };
 
 describe('a skill that cannot run alone names its worker instead of mirroring', () => {
-  for (const [path, worker] of Object.entries(DELEGATES_TO_WORKER)) {
+  for (const [path, { worker, rules }] of Object.entries(DELEGATES_TO_WORKER)) {
     test(`${path} carries neither mirrored block`, () => {
       const text = shippedText(path);
       for (const tag of [
@@ -972,11 +1006,7 @@ describe('a skill that cannot run alone names its worker instead of mirroring', 
         text.includes(`\`${worker}\`'s REFERENCE`),
         `${path} must name ${worker}'s REFERENCE as where the rules live`
       );
-      for (const rule of [
-        'Reading the config',
-        'The single-flight lock',
-        'The forge and its host'
-      ]) {
+      for (const rule of rules) {
         assert.ok(
           text.includes(rule),
           `${path} no longer names "${rule}" — the rule has nowhere to be read from`

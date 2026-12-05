@@ -27,6 +27,7 @@
     "./skills/work/handoff",
     "./skills/work/issue",
     "./skills/work/refine-issue",
+    "./skills/work/refine-issue-queue",
     "./skills/work/report-loop",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",

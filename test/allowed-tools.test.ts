@@ -96,6 +96,10 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
   'work/work-review-queue': {
     why: 'unattended',
     detail: 'drains the review queue under `/loop`, with nobody watching'
+  },
+  'work/refine-issue-queue': {
+    why: 'unattended',
+    detail: 'drains the refinement queue under `/loop`, with nobody watching'
   }
 };
 

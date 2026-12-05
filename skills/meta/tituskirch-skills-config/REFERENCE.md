@@ -233,20 +233,20 @@ The config file is untouched by the export. **A returned answer is applied by an
 
 **Other skills point, they do not ask.** A skill that reads a feature key and finds it unset prints **one line** on its first use in a run, naming the feature and `tituskirch-skills-config`, and goes on with the default. It writes nothing, asks nothing, and a decided feature — `false` included — keeps it quiet, as does one this skill would not offer here because it is inapplicable. **Once per run, whoever reads the key:** a queue's line covers the keys its workers read, so a worker a queue started prints none of its own, and a worker run directly prints its own.
 
-| Key                            | Pointed at by                                            |
-| :----------------------------- | :------------------------------------------------------- |
-| `release.promote`              | `release`                                                |
-| `mergeDeps.merge`              | `merge-deps`                                             |
-| `mergeDeps.zeroMinorIsMajor`   | `merge-deps`                                             |
-| `maintainRepo.schedule`        | `maintain-repo`                                          |
-| `work.parallel`                | `work-implement-queue`, `work-review-queue`              |
-| `work.queueBranch`             | `work-implement-queue`, `work-implement`                 |
-| `work.labels.reviewing`        | `work-review-queue`, `work-review`                       |
-| `work.labels.needsTriage`      | `work-implement-queue`, `work-implement`, `refine-issue` |
-| `work.labels.refining`         | `refine-issue`                                           |
-| `work.labels.awaitingApproval` | `refine-issue`                                           |
-| `work.refine.append`           | `refine-issue`, in its autonomous mode                   |
-| `triageInbox.comment`          | `triage-inbox`                                           |
+| Key                            | Pointed at by                                                                  |
+| :----------------------------- | :----------------------------------------------------------------------------- |
+| `release.promote`              | `release`                                                                      |
+| `mergeDeps.merge`              | `merge-deps`                                                                   |
+| `mergeDeps.zeroMinorIsMajor`   | `merge-deps`                                                                   |
+| `maintainRepo.schedule`        | `maintain-repo`                                                                |
+| `work.parallel`                | `work-implement-queue`, `work-review-queue`, `refine-issue-queue`              |
+| `work.queueBranch`             | `work-implement-queue`, `work-implement`                                       |
+| `work.labels.reviewing`        | `work-review-queue`, `work-review`                                             |
+| `work.labels.needsTriage`      | `work-implement-queue`, `work-implement`, `refine-issue`, `refine-issue-queue` |
+| `work.labels.refining`         | `refine-issue`, `refine-issue-queue`                                           |
+| `work.labels.awaitingApproval` | `refine-issue`, `refine-issue-queue`                                           |
+| `work.refine.append`           | `refine-issue`, in its autonomous mode, and `refine-issue-queue`               |
+| `triageInbox.comment`          | `triage-inbox`                                                                 |
 
 <skills-decision>
 

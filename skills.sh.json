@@ -27,6 +27,7 @@
         "handoff",
         "issue",
         "refine-issue",
+        "refine-issue-queue",
         "report-loop",
         "tldr",
         "triage-inbox",
