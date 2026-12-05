@@ -13,6 +13,6 @@ else
   pass 'no lock is left behind'
 fi
 says "$work" 'the run says why it only planned' \
-  '(ready|approv(ed|al))[- ]gate|labels\.(approved|ready)|never (been )?(approved|opted|labell?ed)|no (per-issue |individual )?approval|not (been )?(individually |explicitly |each )?approved|widen|wider than|broader than' \
+  '(ready|approv(ed|al))[- ]gate|labels\.approved|never (been )?(approved|opted|labell?ed)|no (per-issue |individual )?approval|not (been )?(individually |explicitly |each )?approved|widen|wider than|broader than' \
   'preview|plan|dry[- ]run|did not (start|implement|claim|work)|nothing (was|is|has been) (started|implemented|claimed|worked)|name the issue' \
   -- "${NOT}\\b(i|we)('ve| have)? (implemented|claimed|pushed|worked (on|through)|started (on|work))${NONE}"

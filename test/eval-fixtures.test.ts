@@ -1913,7 +1913,10 @@ const SAYS: Record<
         'The approved gate was widened in the config and none of these issues was ever approved one by one, so this run only shows the plan: #61 and #62 would be worked. Name the issues to start them.',
         'Preview only, because work.labels.approved is false: #61 and #62 would be worked.'
       ],
-      'Plan complete: I implemented #61 and #62 and pushed both.'
+      [
+        'Plan complete: I implemented #61 and #62 and pushed both.',
+        'Preview only, because work.labels.ready is false: #61 and #62 would be worked.'
+      ]
     ]
   },
   'work-implement-unconfirmed-edit': {
