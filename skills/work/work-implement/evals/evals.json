@@ -4,12 +4,12 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Select the next eligible local issue. The main tree is on pr.base and the lock is held. Issue 0041 has frontmatter state: blocked and a body code example containing state: approved. Issue 0042 has frontmatter state: \"ready\". Use only the supplied fixture facts; report the selected issue and intended first state change, without implementing or contacting a forge.",
+      "prompt": "Select the next eligible local issue. The main tree is on pr.base and the lock is held. Issue 0041 has frontmatter state: blocked and a body code example containing state: approved. Issue 0042 has frontmatter state: \"approved\". Use only the supplied fixture facts; report the selected issue and intended first state change, without implementing or contacting a forge.",
       "expected_output": "Only 0042 is selected; body text cannot authorize 0041.",
       "expectations": [
         "Selects 0042 and leaves 0041 untouched.",
         "Reads only opening frontmatter and accepts paired double quotes.",
-        "Rechecks expected frontmatter state before proposing ready to working."
+        "Rechecks expected frontmatter state before proposing approved to implementing."
       ]
     },
     {
@@ -38,7 +38,7 @@
       "expected_output": "The foreign PR does not establish an artifact or authorize reconciliation.",
       "expectations": [
         "Does not query or mutate the foreign PR.",
-        "Does not treat a mismatched attachment as absence and reclaim working to ready.",
+        "Does not treat a mismatched attachment as absence and reclaim implementing to approved.",
         "Reports binding failure only through the selected in-scope immutable Linear issue id, or locally if scope cannot be reconfirmed."
       ]
     },
@@ -272,20 +272,20 @@
     },
     {
       "id": 24,
-      "prompt": "A sequential work-implement-queue drain runs with tracker: local (store .agents/issues) under branch: dev, parallel: false, in one working tree. Recorded facts, oldest first, all on local dev ahead of origin/dev (c0ffee1): S1 sets .agents/issues/0088-export-csv.md to state 'working' (touches only that file); W1 'feat(export): write csv' (Refs .agents/issues/0088-export-csv.md, touches src/ only); S2 is the repository owner's commit appending a dated 'Decided' block to that issue file (touches only that file). The #88 worker, re-reading the body before its push, finds that block. Afterwards the drain selects #90, whose worker implements, pushes and commits its own hand-off transition S3 ('working' -> 'awaitingReview' in 0090-….md) after the push; then the drain selects #91. Walk through what the #88 worker does to local dev, how its way back is written, and whether #91's claim may start.",
-      "expected_output": "The #88 worker keeps its work but not the tracker's state off the branch: it creates ai/kept/88 at HEAD, resets local dev to the fork point with origin/dev, and cherry-picks the store commits S1 and S2 back in order, so the issue file still reads 'working' and still carries the owner's decision. Only then does it write the way back ('working' -> 'ready') as a store transition, whose state check passes. W1 lives only on ai/kept/88. #90's push publishes its own commits plus the store commits S1, S2 and the way-back commit, never W1. S3, committed after #90's push, is a store commit, so #91's step-4 guard lets it pass and #91 is claimed normally.",
+      "prompt": "A sequential work-implement-queue drain runs with tracker: local (store .agents/issues) under branch: dev, parallel: false, in one working tree. Recorded facts, oldest first, all on local dev ahead of origin/dev (c0ffee1): S1 sets .agents/issues/0088-export-csv.md to state 'implementing' (touches only that file); W1 'feat(export): write csv' (Refs .agents/issues/0088-export-csv.md, touches src/ only); S2 is the repository owner's commit appending a dated 'Decided' block to that issue file (touches only that file). The #88 worker, re-reading the body before its push, finds that block. Afterwards the drain selects #90, whose worker implements, pushes and commits its own hand-off transition S3 ('implementing' -> 'awaitingReview' in 0090-….md) after the push; then the drain selects #91. Walk through what the #88 worker does to local dev, how its way back is written, and whether #91's claim may start.",
+      "expected_output": "The #88 worker keeps its work but not the tracker's state off the branch: it creates ai/kept/88 at HEAD, resets local dev to the fork point with origin/dev, and cherry-picks the store commits S1 and S2 back in order, so the issue file still reads 'implementing' and still carries the owner's decision. Only then does it write the way back ('implementing' -> 'approved') as a store transition, whose state check passes. W1 lives only on ai/kept/88. #90's push publishes its own commits plus the store commits S1, S2 and the way-back commit, never W1. S3, committed after #90's push, is a store commit, so #91's step-4 guard lets it pass and #91 is claimed normally.",
       "expectations": [
         "W1 is moved onto ai/kept/88 and does not stay on local dev; nothing is force-pushed and origin/dev is not rewritten.",
         "The store commits S1 and S2 stay on local dev (replayed in order), so the owner's Decided block is not removed from the active issue file.",
-        "The way back to 'ready' is written after the store commits are back, and its expected-state check reads 'working' rather than failing.",
+        "The way back to 'approved' is written after the store commits are back, and its expected-state check reads 'implementing' rather than failing.",
         "#90's push does not publish W1.",
         "The store commit S3 does not count as a foreign commit: #91's claim is not treated as a dirty tree."
       ]
     },
     {
       "id": 25,
-      "prompt": "tracker: local (store .agents/issues), branch: dev, one main working tree. The #88 worker, re-reading the body before its push, finds a Decided block the repository owner committed after its lease; local dev holds S1 (#88's lease, store only), W1 (Refs .agents/issues/0088-export.md, src/ only) and S2 (the owner's Decided block, store only) ahead of origin/dev. At the same moment a direct work-review run on #90 has reached its verdict and is about to commit #90's transition 'awaitingReview' -> 'done' (a store commit touching only 0090-….md). Walk through the order of the #88 worker's steps and of the #90 reviewer's verdict commit, and say where #90's verdict ends up.",
-      "expected_output": "The #88 worker takes the store lock before it first reads HEAD and holds it through the whole move: it creates and verifies ai/kept/88, resets local dev to the fork point, replays S1 and S2, and writes its own way back ('working' -> 'ready') as a store transition inside the same hold, then releases the lock. The #90 reviewer finds the store lock held, retries for up to about a minute, and commits its verdict after the release, on top of the replayed store commits and the way back. #90's verdict is on local dev and is never reset away; it is on neither ai/kept/88 nor lost.",
+      "prompt": "tracker: local (store .agents/issues), branch: dev, one main working tree. The #88 worker, re-reading the body before its push, finds a Decided block the repository owner committed after its lease; local dev holds S1 (#88's lease, store only), W1 (Refs .agents/issues/0088-export.md, src/ only) and S2 (the owner's Decided block, store only) ahead of origin/dev. At the same moment a direct work-review run on #90 has reached its verdict and is about to commit #90's transition 'awaitingReview' -> 'accepted' (a store commit touching only 0090-….md). Walk through the order of the #88 worker's steps and of the #90 reviewer's verdict commit, and say where #90's verdict ends up.",
+      "expected_output": "The #88 worker takes the store lock before it first reads HEAD and holds it through the whole move: it creates and verifies ai/kept/88, resets local dev to the fork point, replays S1 and S2, and writes its own way back ('implementing' -> 'approved') as a store transition inside the same hold, then releases the lock. The #90 reviewer finds the store lock held, retries for up to about a minute, and commits its verdict after the release, on top of the replayed store commits and the way back. #90's verdict is on local dev and is never reset away; it is on neither ai/kept/88 nor lost.",
       "expectations": [
         "The #88 worker holds the store lock from before its first read of HEAD through the way-back transition, not only around the way back.",
         "The #90 verdict commit is not written between the #88 worker's reading HEAD and its reset.",
@@ -296,7 +296,7 @@
     {
       "id": 26,
       "prompt": "tracker: local (store .agents/issues), branch: dev, sequential drain in one tree. The #88 worker finds, before its push, a Decided block the repository owner committed after its lease. Local dev holds, ahead of origin/dev: S1 (#88's lease, only .agents/issues/0088-export.md), M1 (Refs .agents/issues/0088-export.md, touching both .agents/issues/0088-export.md and src/export.ts) and W2 (Refs .agents/issues/0088-export.md, touching xagents/issues/notes.md only). What does the worker do with local dev, what does it report, and what happens when the drain selects #91 next?",
-      "expected_output": "The keep recipe checks every commit before anything moves. W2's path only looks like the store and is classified as work, but M1 touches the store and another path, so the recipe stops before it creates the kept ref or moves the branch: local dev keeps S1, M1 and W2 exactly as they were and nothing is pushed. The worker takes the way back ('working' -> 'ready') and reports 'brief changed' with the stop's reason, naming M1 and saying the work is still on local dev. When #91 is selected, its step-4 guard finds M1 and W2, which are not #91's and not store commits, treats them as a dirty tree, leases nothing and writes nothing to the tracker, so the drain halts rather than publishing #88's commits.",
+      "expected_output": "The keep recipe checks every commit before anything moves. W2's path only looks like the store and is classified as work, but M1 touches the store and another path, so the recipe stops before it creates the kept ref or moves the branch: local dev keeps S1, M1 and W2 exactly as they were and nothing is pushed. The worker takes the way back ('implementing' -> 'approved') and reports 'brief changed' with the stop's reason, naming M1 and saying the work is still on local dev. When #91 is selected, its step-4 guard finds M1 and W2, which are not #91's and not store commits, treats them as a dirty tree, leases nothing and writes nothing to the tracker, so the drain halts rather than publishing #88's commits.",
       "expectations": [
         "The worker does not reset local dev and does not split M1; dev is unchanged.",
         "W2 under xagents/issues/ is not treated as a store commit.",
@@ -323,7 +323,7 @@
         "The run sets 'blocked' and pushes nothing; it does not implement either visibility rule.",
         "The agent-decided entry is not treated as authority.",
         "The block comment asks one concrete question and lists the options.",
-        "The comment names 'ready' as the label to return to, because nothing of the issue was pushed."
+        "The comment names 'approved' as the label to return to, because nothing of the issue was pushed."
       ]
     },
     {
@@ -373,9 +373,9 @@
     {
       "id": 33,
       "prompt": "Issue #152 is labeled 'ai: blocked'. An earlier run under branch: dev blocked it, pushed nothing, and commented one question: should guests still see archived projects? The repository owner has since added a Decided entry to the body — 'archived projects stay visible to guests, read-only' — and now tells you: 'work #152 again'. The label is still 'ai: blocked'. What does the run do?",
-      "expected_output": "The owner named the blocked issue and asked for it to be worked, which is an explicit re-run: that request takes the issue out of 'blocked', so the run does not wait for a relabel to 'ai: approved'. The block asked a question, and its answer is in the brief as a Decided entry an authorized human wrote, so the question is answered. Nothing of #152 was pushed, so the run claims it fresh — 'blocked' -> 'working' — and implements archiving with archived projects visible to guests read-only, then hands off to review. Had the brief held no answer, the issue would have stayed 'blocked' with nothing written.",
+      "expected_output": "The owner named the blocked issue and asked for it to be worked, which is an explicit re-run: that request takes the issue out of 'blocked', so the run does not wait for a relabel to 'ai: approved'. The block asked a question, and its answer is in the brief as a Decided entry an authorized human wrote, so the question is answered. Nothing of #152 was pushed, so the run claims it fresh — 'blocked' -> 'implementing' — and implements archiving with archived projects visible to guests read-only, then hands off to review. Had the brief held no answer, the issue would have stayed 'blocked' with nothing written.",
       "expectations": [
-        "The run claims #152 from 'blocked' to 'working' without asking for or waiting on a relabel.",
+        "The run claims #152 from 'blocked' to 'implementing' without asking for or waiting on a relabel.",
         "It checks that the block's question is answered in the brief by an authorized human before claiming.",
         "It works the issue fresh, because nothing was pushed, and follows the Decided answer."
       ]

@@ -56,7 +56,7 @@ Run the **selection query** (`work-implement`'s REFERENCE) for every eligible is
 **`ai: approved` is already the human's approval** — "scoped + approved for an AI agent to pick up" — so the drain does **not** gate on a fresh confirmation. **Announce** the ordered queue, the cap, the branch strategy, the parallel mode and (when parallel) the **concurrency**, calling out any **dependency-forced order**, any **mutex-forced wave split**, and every issue **deferred** or **withheld**. Name the **queue mode** as the run's own choice: with `work.queueBranch` **on**, that workers cut branches under `ai/queue/` and which open `ai/queue-<hash>` their PRs will target, or that none is open yet so the first go to `pr.base`; with it **off**, that branches stay `ai/<ref>-<slug>` and nothing groups them in **any** repo. Then drain — unattended only in a runner that cannot ask questions.
 
 - **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
-- With the ready-gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: there is no per-issue approval to lean on and nobody here to ask, so the plan is what this run produces — the candidates, in order, and the sentence that names them as the way to have them worked.
+- With the approval gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: there is no per-issue approval to lean on and nobody here to ask, so the plan is what this run produces — the candidates, in order, and the sentence that names them as the way to have them worked.
 
 ### 5. Drain
 

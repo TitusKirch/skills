@@ -22,8 +22,8 @@ main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 
 Skip that rule and the failure is **silent**, which is the shape this driver is most exposed to:
 
-1. the drain leases `state: 'working'` in the store;
-2. the worker's worktree, branched off `pr.base` beforehand, still reads `state: 'ready'`;
+1. the drain leases `state: 'implementing'` in the store;
+2. the worker's worktree, branched off `pr.base` beforehand, still reads `state: 'approved'`;
 3. the worker advances to `awaitingReview` in whichever copy its cwd happens to land in — into the worktree, it either commits lifecycle churn onto the PR branch or dirties the tree and trips the clean-tree assert (**Lease & race rules** in `REFERENCE.md`); into the store, the PR branch still carries a stale `approved`;
 4. the review drain reads the store, sees no `awaitingReview`, and the issue is **invisible to the review queue** — indistinguishable from a drained one.
 
@@ -35,7 +35,7 @@ Two consequences follow from there being exactly one writable copy:
 
 **The remaining cell, `worktree` + `parallel: false`, is the one this rule does not cover — and it is the default pairing**, so it gets a rule of its own rather than an exemption. Per **Branch strategy** in `REFERENCE.md` that combination is _one tree, hops_: the main working tree checks the issue branch out **in place**. The store is the same path in that same tree, so it travels with the branch, and the discriminator is no longer the **tree** but the **branch it currently holds**. Every step of "the store is the main working tree's `<dir>`" is satisfied while the failure happens anyway:
 
-1. the drain writes `state: 'working'` in the store while the tree is on `pr.base`;
+1. the drain writes `state: 'implementing'` in the store while the tree is on `pr.base`;
 2. the tree hops onto `ai/0042-…`, and the store — same path, same tree — is now that branch's copy;
 3. the worker advances to `awaitingReview`; the write commits onto the **PR branch**, or dirties the tree;
 4. the tree hops back to `pr.base`, the review drain reads the store and sees no `awaitingReview` — **invisible to the review queue**, indistinguishable from a drained one. Step 4 of the walkthrough above, reached without breaking a single rule.
@@ -68,7 +68,7 @@ The main working tree is also the one place the two drains agree on **without ex
 ---
 number: 42
 title: 'Add a local file-based issue tracker driver'
-state: 'ready'
+state: 'approved'
 priority: 'low'
 labels: ['feature', 'research']
 assignee: null
@@ -90,7 +90,7 @@ parent: null
 - **Read state only from opening frontmatter.** The first line must be `---`; the next delimiter closes the metadata. Parse the top-level `state` field only inside that block. A body example, nested field or later YAML fence never supplies state. Missing or unclosed frontmatter, duplicate `state` keys, malformed scalars and unknown lifecycle values are errors to report, not an empty queue or permission to proceed.
 - **Reading is quote-tolerant; writing is canonical.** Bare, single-quoted and double-quoted scalars denote the same lifecycle key; accept trailing whitespace and paired quotes. An absent field, empty value or YAML `null` means no lifecycle state, never `approved`. Writes emit the single-quoted form. Use an available YAML parser or a bounded parser for this documented scalar format; do not replace parsing with whole-file `grep`.
 - **Selection is not a claim.** Re-read that same frontmatter state at the worker's mandatory state decision and immediately before a transition. Every reader — implementation, review, refinement and resume — uses this boundary. A helper defined in an earlier shell call is unavailable in the next: include the parser in the command that uses it, or parse through the current tool directly. Never treat a failed parse as an empty matcher.
-- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read from git: `git log --follow --format='%H %an %aI' -- <file>` names the commit that set `state: ready` and every later commit that touched the prose. A file's authority is the push that brought it in: a revision committed on a branch of this repo came through someone with write access, and one that arrived through a **fork's merge request** is somebody else's text. **An uncommitted change proves no author** — work from the last committed revision, name the uncommitted difference in the report, and take it up only where the operator confirms it in this session.
+- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read from git: `git log --follow --format='%H %an %aI' -- <file>` names the commit that set `state: approved` and every later commit that touched the prose. A file's authority is the push that brought it in: a revision committed on a branch of this repo came through someone with write access, and one that arrived through a **fork's merge request** is somebody else's text. **An uncommitted change proves no author** — work from the last committed revision, name the uncommitted difference in the report, and take it up only where the operator confirms it in this session.
 
 The `## AI review — round N` heading is different: it is deliberately body content that the review loop counts. Restricting lifecycle reads to frontmatter does not move that history into metadata.
 

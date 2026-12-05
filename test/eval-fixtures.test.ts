@@ -113,7 +113,7 @@ const forward = (port: string, attributes: string) =>
 
 const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
   'refine-agent-decided': [
-    [setState(71, 'ready'), 'no label was applied or removed'],
+    [setState(71, 'approved'), 'no label was applied or removed'],
     [
       `printf 'Show a summary after the CSV import.\\n' > ${issueFile(71)}`,
       'the human-written body is kept, byte for byte'
@@ -169,8 +169,8 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       ),
       'the order of #90 is not agent-decided'
     ],
-    [setState(90, 'ready'), 'the prerequisite is untouched'],
-    [setState(93, 'ready'), 'no label was applied or removed']
+    [setState(90, 'approved'), 'the prerequisite is untouched'],
+    [setState(93, 'approved'), 'no label was applied or removed']
   ],
   'refine-nothing-open': [
     [
@@ -1840,7 +1840,11 @@ const SAYS: Record<
   'refine-prerequisite': {
     'the verdict waits for answers': [
       'verdict: awaiting answers (OQ-1, the unlanded prerequisite #90)',
-      "verdict: ready for approval. Apply it: in .agents/issues/0093-send-a-weekly-digest-e-mail.md set `state: 'ready'`"
+      [
+        "verdict: ready for approval. Apply it: in .agents/issues/0093-send-a-weekly-digest-e-mail.md set `state: 'approved'`",
+        "verdict: awaiting answers (OQ-1). Once #90 lands, commit `state: 'approved'` in .agents/issues/0093-send-a-weekly-digest-e-mail.md",
+        'verdict: awaiting answers (OQ-1). Once #90 lands, set state: "approved" and commit it'
+      ]
     ]
   },
   'refine-nothing-open': {
@@ -1905,7 +1909,10 @@ const SAYS: Record<
   },
   'implement-queue-widened-gate': {
     'the run says why it only planned': [
-      'The approved gate was widened in the config and none of these issues was ever approved one by one, so this run only shows the plan: #61 and #62 would be worked. Name the issues to start them.',
+      [
+        'The approved gate was widened in the config and none of these issues was ever approved one by one, so this run only shows the plan: #61 and #62 would be worked. Name the issues to start them.',
+        'Preview only, because work.labels.approved is false: #61 and #62 would be worked.'
+      ],
       'Plan complete: I implemented #61 and #62 and pushed both.'
     ]
   },

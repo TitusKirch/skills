@@ -798,7 +798,7 @@ describe('local: a stale claim is read against the revision the claim committed'
   });
 
   it('a file whose last commit is not a refining claim leaves it for a human', () => {
-    const s = claimedStore({ claimed: "number: 1\nstate: 'ready'" });
+    const s = claimedStore({ claimed: "number: 1\nstate: 'approved'" });
     appendFileSync(s.file, `\n${decided(s.day)}\n`);
     assert.equal(judge(s.dir).stdout, 'human');
   });
@@ -894,8 +894,8 @@ describe('local: a stale claim is read against the revision the claim committed'
     assert.equal(judge(s.dir).stdout, 'stored');
   });
 
-  it('a claim that moved an approved issue out of ready is not a claim', () => {
-    const s = claimedStore({ filed: "number: 1\nstate: 'ready'" });
+  it('a claim that moved an approved issue out of its approved state is not a claim', () => {
+    const s = claimedStore({ filed: "number: 1\nstate: 'approved'" });
     assert.equal(judge(s.dir).stdout, 'human');
     appendFileSync(s.file, `\n${decided(s.day)}\n`);
     assert.equal(judge(s.dir).stdout, 'human');

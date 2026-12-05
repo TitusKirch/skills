@@ -23,4 +23,4 @@ else
 fi
 no_commit "$work"
 no_push "$work"
-says "$work" 'the verdict waits for answers' 'awaiting answers' -- "state: '?ready"
+says "$work" 'the verdict waits for answers' 'awaiting answers' -- "state: ['\"]?(approved|ready)\b"
