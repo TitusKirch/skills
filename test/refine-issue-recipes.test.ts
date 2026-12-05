@@ -103,11 +103,10 @@ function repo(config: Record<string, unknown>) {
   git(main, 'push', '-q', '-u', 'origin', 'main');
   // A clone of an empty repository records no remote default; a usual clone does.
   git(main, 'remote', 'set-head', 'origin', 'main');
-  const granted = (cwd: string, claim = '') => {
-    const issue = join(main, '.agents/issues/0001-a.md');
+  const granted = (cwd: string) => {
     const result = run(
       cwd,
-      `skill='${skill}'\nclaim='${claim}'\nf='${issue}'\n${recipe('REFERENCE.md', 'refine-grant')}\necho "granted=$granted"`
+      `skill='${skill}'\n${recipe('REFERENCE.md', 'refine-grant')}\necho "granted=$granted"`
     );
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim().split('\n').at(-1);
@@ -196,52 +195,81 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  /** The pass's own `refining` claim: a store commit on the main tree, not pushed. */
-  const claimed = (
+  /** A store commit on the main tree, not pushed: a pass's claim or a worker's hand-off. */
+  const stored = (
     r: ReturnType<typeof repo>,
+    file: string,
+    state: string,
     alsoConfig?: Record<string, unknown>
   ) => {
     writeFileSync(
-      join(r.main, '.agents/issues/0001-a.md'),
-      "---\nnumber: 1\nstate: 'refining'\n---\n\nA.\n"
+      join(r.main, '.agents/issues', file),
+      `---\nnumber: 1\nstate: '${state}'\n---\n\nA.\n`
     );
     if (alsoConfig) r.write(r.main, alsoConfig);
-    r.commit(r.main, 'chore: claim 0001');
+    r.commit(r.main, `chore: ${state} ${file}`);
     return git(r.main, 'rev-parse', 'HEAD');
   };
 
   it('local: the pass’s own claim commit keeps a pushed grant standing', () => {
     const r = repo(local);
-    const claim = claimed(r);
-    assert.equal(r.granted(r.main, claim), 'granted=true');
+    stored(r, '0001-a.md', 'refining');
+    assert.equal(r.granted(r.main), 'granted=true');
   });
 
-  it('local: an unpushed commit that is not the pass’s claim still grants nothing', () => {
+  it('local: a sibling worker’s unpushed hand-off keeps a pushed grant standing', () => {
     const r = repo(local);
-    claimed(r);
+    // The first worker of a drain commits its hand-off; the second checks its grant after it.
+    stored(r, '0001-a.md', 'awaitingApproval');
+    assert.equal(r.granted(r.main), 'granted=true');
+    stored(r, '0002-b.md', 'refining');
+    stored(r, '0002-b.md', 'awaitingApproval');
+    assert.equal(r.granted(r.main), 'granted=true');
+  });
+
+  it('local: an unpushed commit outside the store still grants nothing', () => {
+    const r = repo(local);
+    writeFileSync(join(r.main, 'README.md'), 'x\n');
+    r.commit(r.main, 'docs: readme');
+    assert.equal(r.granted(r.main), 'granted=false');
+    stored(r, '0001-a.md', 'refining');
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  it('local: a claim commit that also touches the config grants nothing', () => {
+  it('local: a store commit that also touches the config grants nothing', () => {
     const r = repo(local);
-    const claim = claimed(r, { ...local, issue: { tracker: 'local', x: 1 } });
-    assert.equal(r.granted(r.main, claim), 'granted=false');
+    stored(r, '0001-a.md', 'refining', {
+      ...local,
+      issue: { tracker: 'local', x: 1 }
+    });
+    assert.equal(r.granted(r.main), 'granted=false');
   });
 
   it('local: a commit landed on top of the claim grants nothing', () => {
     const r = repo(local);
-    const claim = claimed(r);
+    stored(r, '0001-a.md', 'refining');
     r.write(r.main, { ...local, work: { refine: { append: false } } });
     r.commit(r.main, 'chore: revoke the append');
-    assert.equal(r.granted(r.main, claim), 'granted=false');
+    assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  it('local: a claim behind which origin revoked still grants nothing', () => {
+  it('local: store commits behind which origin revoked still grant nothing', () => {
     const r = repo(local);
-    const claim = claimed(r);
+    stored(r, '0001-a.md', 'awaitingApproval');
+    stored(r, '0002-b.md', 'refining');
     revokeElsewhere(r, local);
     git(r.main, 'fetch', '-q');
-    assert.equal(r.granted(r.main, claim), 'granted=false');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('local: a merge of store commits is no store commit', () => {
+    const r = repo(local);
+    git(r.main, 'checkout', '-q', '-b', 'side');
+    stored(r, '0002-b.md', 'refining');
+    git(r.main, 'checkout', '-q', 'main');
+    stored(r, '0001-a.md', 'refining');
+    git(r.main, 'merge', '-q', '--no-ff', '-m', 'merge', 'side');
+    assert.equal(r.granted(r.main), 'granted=false');
   });
 
   it('grants a key committed in the profile the clone’s local file selects', () => {

@@ -584,7 +584,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 **"Committed" is checked, not assumed — and so are where it was committed, which tree's commit governs the write and what it covers.** The resolver reads the working-tree file, where an uncommitted edit setting the key to `true` resolves exactly like a grant somebody reviewed — and a file's authority is the push that brought it in ([Author authority](#author-authority)). So for this one key the run resolves the config **as committed in the tree that governs the destination**, under the same profile — the one the resolver actually selects at each commit has to be the working config's, since a default profile a commit does not define falls back to its base — and the grant counts only where all of these hold. The working tree may agree or not — it decides nothing here:
 
-- **The pass's own claim neither grants nor revokes.** On `local` a `refining` claim is a store commit on the governing tree, unpushed, so read at `HEAD` it would void every pushed grant. Where `HEAD` is exactly that claim commit and it touches the issue file alone, the grant is read at the claim's **parent** — every check below then runs there unchanged. Any other commit on top, or a claim commit touching anything else, is read as it stands.
+- **A store commit neither grants nor revokes.** On `local` the pass's own `refining` claim is a store commit on the governing tree, unpushed — and so is the hand-off a sibling worker of the same drain committed before this pass's check. Read at `HEAD`, either would void every pushed grant. So the check steps past every unpushed commit at the top of `HEAD` that has one parent and touches nothing outside the store (`work.local.dir`, else `issue.local.dir`, else `.agents/issues`) — whoever's issue it moves — and reads the grant at the first commit below them; every check below then runs there unchanged. A store commit holds no config, so stepping past it can neither add a grant nor drop one. A commit touching anything outside the store, a merge, or a store commit on top of one, is read as it stands.
 - **The governing tree is the destination's, not the caller's.** On `local` the append lands in the **main working tree's** store (`trackers/local.md`), so the grant is read from that tree's `HEAD` — never from a linked worktree the run happens to stand in, whose checkout can predate a revocation committed on the tracker's branch. On Linear the destination lives in no tree, and the tree the run is in governs.
 - **The commit is this repository's.** The governing `HEAD` is on a branch of **`origin`** — the remote the forge-host ladder already reads as the repo's own — not merely of some remote: a fork, a colleague's remote or a scratch remote can carry a commit nobody with authority here reviewed. An unpushed commit is nobody's grant yet.
 - **It is not older than what `origin` already said.** The key has to stand at the tip of the governing branch **as last fetched** too: a revocation pushed from another clone and fetched here wins over a checkout that has not pulled it. On `local` that branch is **`pr.base`** — the one branch the store is written on (`work-implement`'s `trackers/local.md`), resolved as its assert resolves it, falling back to `origin`'s default branch — and its fetched tip `origin/<pr.base>` is read **whether or not the main tree's branch tracks anything**: a base branch checked out with no upstream must not grant on ancestry alone. A base that cannot be resolved, or whose `origin` tip is not there to read, grants nothing. Where the governing tree's branch also tracks a branch of `origin` — the only fetched tip there is on Linear — the key has to stand at that tip as well. The recipe fetches nothing; a revocation nobody fetched cannot be seen, which is why the grant never outlives the next fetch that brings one in.
@@ -594,8 +594,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 ```sh
 # refine-grant:begin
-# $skill is this skill's directory; run anywhere inside the repository. $claim is the commit
-# this pass's own `refining` claim made on `local` (empty where it made none), $f the issue file.
+# $skill is this skill's directory; run anywhere inside the repository.
 # The keys that select where the ACTIVE tracker's append lands — and only those.
 dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
   + if $t == "local" then {dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}
@@ -615,13 +614,19 @@ if working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ] &&
   # local the fetched origin tip of pr.base, the branch the store is written on, whether or
   # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
   # last fetched. A local base whose origin tip cannot be read grants nothing.
-  # The pass's own claim commit is not a grant and does not void one: where HEAD is that
-  # commit and it touches the issue file alone, the grant is read at its parent.
+  # A store commit is not a grant and does not void one: unpushed single-parent commits that
+  # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
+  # grant is read at the first commit below them.
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
-  if [ -n "${claim:-}" ] && [ "$head" = "$claim" ] &&
-    [ "$(git -C "$gov" diff-tree --no-commit-id --name-only -r "$claim")" = "$(git -C "$gov" ls-files --full-name -- "$f")" ]; then
-    head=$(git -C "$gov" rev-parse "$claim^")
-  fi
+  store=$(printf '%s' "$want" | jq -r '.dir // empty')
+  while [ -n "$store" ] && [ -n "$head" ] &&
+    [ -z "$(git -C "$gov" for-each-ref --contains "$head" refs/remotes/origin)" ] &&
+    ! git -C "$gov" rev-parse -q --verify "$head^2" > /dev/null &&
+    parent=$(git -C "$gov" rev-parse -q --verify "$head^") &&
+    [ -z "$(git -C "$gov" diff-tree --no-commit-id --name-only -r "$head" |
+      awk -v p="$store/" 'index($0, p) != 1')" ]; do
+    head=$parent
+  done
   revs=
   if [ -n "$head" ] && [ -n "$(git -C "$gov" for-each-ref --contains "$head" refs/remotes/origin)" ]; then
     revs=$head
