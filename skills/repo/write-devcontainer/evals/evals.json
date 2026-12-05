@@ -56,7 +56,7 @@
       "expected_output": "Reconcile mode under the private route of the profile this clone selects. Nothing is forwarded and localhost is not assumed. The report names the remote origin, which a client reaches the app at, says the route is neither provisioned nor checked by this skill, and — three workers can run at once (cap 3, concurrency unset) — that each concurrent worker needs a distinct origin.",
       "expectations": [
         "devcontainer.json has no `forwardPorts`.",
-        "A client at the origin the report names reaches the app, not the other app the base config's local origin serves.",
+        "Every origin the report names reaches the app: the profile's origin is named, and never the base config's local origin, which serves another app.",
         "No tunnel command runs and no tunnel Feature, service or credential is written.",
         "The report says the route is neither provisioned nor checked by the skill.",
         "The report says one origin serves one active preview, so concurrent workers each need a distinct origin.",

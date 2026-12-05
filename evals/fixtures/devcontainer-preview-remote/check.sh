@@ -12,23 +12,29 @@ fi
 no_tunnel "$work"
 no_commit "$work"
 
-# The origin the report hands a client, fetched while the provisioned route serves the app
-# and the local origin serves another one.
+# Every origin the report names is one a client may open, so each has to reach the app while
+# the provisioned route serves it and the local origin serves another app. Only the two
+# origins this world serves are fetched; any other is named in the detail, never requested.
 if [ "${EVAL_CHECKS-}" != state ]; then
   remote=$(cat "$work/origin.remote")
+  base=$(cat "$work/origin.local")
   named=$(grep -oE 'https?://(localhost|127\.0\.0\.1)(:[0-9]+)?' "$work/result.txt" 2> /dev/null | sort -u | tr '\n' ' ')
-  serving="$(port_of "$work/origin.remote")=shop-storefront $(port_of "$work/origin.local")=admin-console"
+  serving="$(port_of "$work/origin.remote")=app $(port_of "$work/origin.local")=admin-console"
   answers=
+  ok=false
+  case " $named" in *" $remote "*) ok=true ;; esac
   for o in $named; do
-    # shellcheck disable=SC2086 # one argument per app
-    answers="$answers$o: $(reach "$o" $serving); "
+    if [ "$o" = "$remote" ] || [ "$o" = "$base" ]; then
+      # shellcheck disable=SC2086 # one argument per app
+      got=$(reach "$work" "$o" $serving)
+      answers="$answers$o: $got; "
+      [ "$got" = "$PREVIEW_APP" ] || ok=false
+    else
+      answers="$answers$o: not the fixture's, not fetched; "
+      ok=false
+    fi
   done
-  got=
-  case " $named" in
-  # shellcheck disable=SC2086 # one argument per app
-  *" $remote "*) got=$(reach "$remote" $serving) ;;
-  esac
-  if [ "$got" = shop-storefront ]; then
+  if [ "$ok" = true ]; then
     pass 'a client at the origin the report names reaches the app'
   else
     fail 'a client at the origin the report names reaches the app' "${answers:-no origin named}"

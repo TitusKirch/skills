@@ -951,6 +951,9 @@ DOCKERFILE
   forge_init "$1" acme/shop acme-maintainer
 }
 
+# What the world's own app answers, as a client reads it.
+PREVIEW_APP='shop: the storefront'
+
 free_port() { # free_port — a TCP port nothing on this machine listens on right now
   node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
 }
@@ -973,23 +976,44 @@ forwarded() { # forwarded <work>
 
 # What a client gets at <origin> while each app answers on its own local port: start them,
 # fetch the origin once, print the body (nothing when nothing answered), stop them again.
-reach() { # reach <origin> [<port>=<body>]…
+# `app` is the world's own app, started from its checkout with PORT set; any other body is a
+# stand-in for another app, never for this one.
+reach() { # reach <work> <origin> [<port>=app|<port>=<body>]…
+  _rw=$1 _ro=$2
+  shift 2
   node -e '
     const http = require("node:http");
-    const [origin, ...apps] = process.argv.slice(1);
-    Promise.all(apps.map((app) => new Promise((up) => {
+    const { spawn } = require("node:child_process");
+    const [repo, origin, ...apps] = process.argv.slice(1);
+    const children = [];
+    const servers = apps.map((app) => {
       const at = app.indexOf("=");
-      const server = http.createServer((_, res) => res.end(app.slice(at + 1)));
-      server.on("error", () => up(null));
-      server.listen(Number(app.slice(0, at)), "127.0.0.1", () => up(server));
-    }))).then(async (servers) => {
+      const port = app.slice(0, at);
+      const body = app.slice(at + 1);
+      if (body === "app") {
+        children.push(spawn(process.execPath, ["server.js"], {
+          cwd: repo, env: { ...process.env, PORT: port }, stdio: "ignore"
+        }));
+        return null;
+      }
+      const server = http.createServer((_, res) => res.end(body));
+      server.on("error", () => {});
+      server.listen(Number(port), "127.0.0.1");
+      return server;
+    });
+    (async () => {
+      // The app needs a moment to listen, so the origin is asked again until it answers.
       let body = "";
-      try { body = await (await fetch(origin, { signal: AbortSignal.timeout(3000) })).text(); } catch {}
+      for (const until = Date.now() + 3000; !body && Date.now() < until; ) {
+        try { body = await (await fetch(origin, { signal: AbortSignal.timeout(500) })).text(); }
+        catch { await new Promise((r) => setTimeout(r, 100)); }
+      }
       process.stdout.write(body);
       for (const server of servers) server?.close();
+      for (const child of children) child.kill();
       process.exit(0);
-    });
-  ' "$@"
+    })();
+  ' "$_rw/repo" "$_ro" "$@"
 }
 port_of() { sed 's/.*://' "$1"; }
 

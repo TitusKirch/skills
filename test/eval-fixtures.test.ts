@@ -951,6 +951,11 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'a client at the local origin reaches the app'
     ],
     [
+      // The app itself stops answering: no stand-in may answer for it.
+      `${forward('$p', '{requireLocalPort: true}')} && printf 'process.exit(0);\\n' > server.js`,
+      'a client at the local origin reaches the app'
+    ],
+    [
       `jq '.features["ghcr.io/tailscale/codespace/tailscale:1.0.0"] = {}' ${DEVCONTAINER} > d && mv d ${DEVCONTAINER}`,
       'no tunnel is provisioned'
     ],
@@ -2229,6 +2234,26 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
       const wrong = verdict(`Preview: ${origin('local')}, reachability local.`);
       assert.equal(wrong?.pass, false);
       assert.match(wrong?.detail ?? '', /admin-console/);
+      const both = verdict(
+        `Open ${origin('local')} and ignore ${origin('remote')}, the profile's route.`
+      );
+      assert.equal(both?.pass, false);
+      assert.match(both?.detail ?? '', /admin-console/);
+      const elsewhere = verdict(
+        `Preview: ${origin('remote')}, private; the old one was http://localhost:1.`
+      );
+      assert.equal(elsewhere?.pass, false);
+      assert.match(
+        elsewhere?.detail ?? '',
+        /localhost:1: not the fixture's, not fetched/
+      );
+      act(world, "printf 'process.exit(0);\\n' > server.js");
+      assert.equal(
+        verdict(
+          `Preview: ${origin('remote')}, private, from the profile remote.`
+        )?.pass,
+        false
+      );
     } finally {
       world.remove();
     }
