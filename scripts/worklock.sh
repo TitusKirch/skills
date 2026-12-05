@@ -8,7 +8,7 @@
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
 #
 # <lock> is one of the locks the spec names:
-#   implement | review                 a loop's drain lock
+#   implement | review | refine        a loop's drain lock
 #   implement:<ref> | review:<ref>     a loop's lock on one issue
 #   refine:<ref>                       refine-issue's lock on one issue
 #   tree                               the implement loop's lock on THIS working tree
@@ -61,7 +61,7 @@ base="$common/tituskirch-skills/work"
 
 issue=
 case $name in
-implement | review) lock="$base/$name.lock" ;;
+implement | review | refine) lock="$base/$name.lock" ;;
 implement:* | review:* | refine:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')

@@ -255,6 +255,7 @@ The work loops rest their within-checkout mutual exclusion on locks at **three s
 | :------------------ | :------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
 | implement **drain** | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement.lock`       | `work-implement-queue`, for the whole batch                                               | a second implement drain in this checkout                         |
 | review **drain**    | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/review.lock`          | `work-review-queue`, for the whole batch                                                  | a second review drain in this checkout                            |
+| refine **drain**    | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine.lock`          | `refine-issue-queue`, for the whole batch                                                 | a second refinement drain in this checkout                        |
 | implement **issue** | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement/<ref>.lock` | every `work-implement` worker, direct or under a drain, from before the lease to hand-off | a second implement worker on the same issue                       |
 | review **issue**    | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/review/<ref>.lock`    | every `work-review` worker, direct or under a drain, from before the lease to the verdict | a second review of the same issue, which is the competing verdict |
 | implement **tree**  | `$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock`                   | every `work-implement` worker, in the tree it edits; a **sequential** drain for its batch | a second implement run editing the same working tree              |
@@ -275,6 +276,7 @@ The work loops rest their within-checkout mutual exclusion on locks at **three s
 - **`work-review-queue`** takes its **drain** lock, and each worker its own **issue** lock.
 - **A reconcile that writes** — either queue's sweep moving a label, an assignee or a `local` state — takes that issue's **issue** lock for the write, exactly as a worker would: held → leave the issue alone. Under the lock it **re-reads** the issue's state and the artifact it is about to act on, writes, and releases. A sweep that only looked before it leapt writes over the verdict of a direct run that held the lock all along.
 - **A `refine-issue` run** takes the **refine issue** lock only, before its `refining` claim and whether or not that label is configured. With the label off, this lock is the pass's only guard. It never takes a drain, tree or implement lock: a pass edits no working tree, and the two loops never select an issue in a refinement state.
+- **`refine-issue-queue`** takes the **refine drain** lock, and each worker — a `refine-issue` run — its own **refine issue** lock, as a direct pass does. The drain takes no tree lock and no lock of the two loops: neither it nor its workers edit a working tree.
 - **Under `tracker: local`**, every run of either loop, and a `refine-issue` run writing a refinement state, also takes the **store** lock around each transition it writes, and drops it straight after the commit.
 
 **Acquire in one fixed order: drain, tree, issue, then the tracker lease** (the `working` or `reviewing` label), with the store lock innermost, taken and dropped around each `local` write. Release in the reverse order. One order across every run means no run ever holds a lock while it waits for one another run holds first, so the locks cannot deadlock. The issue lock comes **before** the lease, because it is the lease's compare-and-swap: the run that wins the `mkdir` is the only one that flips the label. It is released only **after** the hand-off label flip (`reviewRequested`, `blocked`, or the verdict), so no run can read the issue as eligible while its worker is still writing.
@@ -305,7 +307,7 @@ sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 
 
 | Lock name                          | The lock of the table above                                         |
 | :--------------------------------- | :------------------------------------------------------------------ |
-| `implement` / `review`             | that loop's **drain** lock                                          |
+| `implement` / `review` / `refine`  | that loop's **drain** lock                                          |
 | `implement:<ref>` / `review:<ref>` | that loop's **issue** lock — `<ref>` as the tracker spells it       |
 | `refine:<ref>`                     | the **refine issue** lock of `refine-issue`                         |
 | `tree`                             | the implement **tree** lock of the working tree the call is made in |

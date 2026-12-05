@@ -337,6 +337,29 @@ describe('a lock is named, and the name decides where it lives', () => {
     });
   });
 
+  it('the refinement drain has a lock of its own, apart from its issue locks and the two loops', () => {
+    repo((dir) => {
+      assert.equal(
+        lock(dir, ['acquire', 'refine', 'run-a']).verdict,
+        'acquired'
+      );
+      assert.ok(existsSync(lockDir(dir, 'refine.lock')));
+      assert.equal(lock(dir, ['acquire', 'refine', 'run-b']).status, 10);
+      for (const other of ['refine:42', 'implement', 'review'])
+        assert.equal(
+          lock(dir, ['acquire', other, 'run-b']).verdict,
+          'acquired',
+          other
+        );
+      assert.equal(
+        lock(dir, ['release', 'refine', 'run-a']).verdict,
+        'released'
+      );
+      assert.equal(lock(dir, ['judge', 'refine']).verdict, 'free');
+      assert.equal(lock(dir, ['judge', 'refine:42']).status, 10);
+    });
+  });
+
   it('a ref is made path-safe, so it can never climb out of its directory', () => {
     repo((dir) => {
       assert.equal(
