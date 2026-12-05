@@ -95,7 +95,7 @@ rm -rf "$tmp"
 # local-unclaim:end
 ```
 
-**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, and each block has to be dated no earlier than the claim. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `ready` or wrote another file too: write nothing, release the lock and leave the claim for a human, naming what was found.
+**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, and each block has to be dated no earlier than the claim. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace — and a question carries exactly one `(recommended)` option, or none where it is a [consensus question](../REFERENCE.md#the-consensus-blocks), `(disputed)` or `(open on both sides)`, the latter closing with its `Found:` line. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `ready` or wrote another file too: write nothing, release the lock and leave the claim for a human, naming what was found.
 
 ```sh
 # local-stale-brief:begin
@@ -119,9 +119,11 @@ nostate='NR == 1 && /^---\r?$/ { fm = 1; print; next }
   fm && /^state:/ { next }
   { print }'
 # Whole blocks only: a dated header, a blank line, entries; a question `- **OQ-<n>** — …` with
-# options `  - **<letter>** — …`, one of them `(recommended)` after its letter, at least two;
-# blocks apart by one blank line; the last line ends the file. CRLF lines read as LF.
-whole='function done() { return !q || (o >= 2 && r == 1) }
+# options `  - **<letter>** — …`, at least two, one of them `(recommended)` after its letter —
+# none in a consensus question, which ends `(disputed)`, or `(open on both sides)` and then
+# closes with one `  - Found: …` line; blocks apart by one blank line; the last line ends the
+# file. CRLF lines read as LF.
+whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : r == 1)) }
   { sub(/\r$/, "") }
   NR == 1 { if ($0 != "") bad = 1; s = 1; next }
   s == 1 { if (match($0, /^(Decided|Open questions) \(.*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*\):$/) &&
@@ -133,8 +135,10 @@ whole='function done() { return !q || (o >= 2 && r == 1) }
   $0 == "" { if (!n || !done()) bad = 1; s = 1; next }
   /^- / { if (n && !done()) bad = 1; if (q && $0 !~ /^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/) bad = 1
     if ($0 !~ /^- .*[^ \t]/) bad = 1
-    n++; o = 0; r = 0; next }
-  /^  - / { if (!n) bad = 1; if (q && $0 !~ /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/) bad = 1
+    n++; o = 0; r = 0; f = 0
+    c = !q ? 0 : $0 ~ / \(disputed\)$/ ? 1 : $0 ~ / \(open on both sides\)$/ ? 2 : 0; next }
+  /^  - Found: / { if (!n || c != 2 || f || $0 !~ /^  - Found: .*[^ \t]/) bad = 1; f = 1; next }
+  /^  - / { if (!n || f) bad = 1; if (q && $0 !~ /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/) bad = 1
     if ($0 !~ /^  - .*[^ \t]/) bad = 1
     o++; if ($0 ~ /^  - \*\*[a-z]\*\* \(recommended\)/) r++; next }
   { bad = 1 }

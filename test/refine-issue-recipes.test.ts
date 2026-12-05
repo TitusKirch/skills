@@ -483,6 +483,12 @@ const decided = (day: string) =>
 const questions = (day: string) =>
   `Open questions (autonomous refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file?\n  - **a** (recommended) — skip the row\n  - **b** — reject the file`;
 
+/** The two blocks a consensus pass appends, dated `day`. */
+const consensusDecided = (day: string) =>
+  `Decided (consensus refine-issue pass, ${day}, agent-decided):\n\n- **agent-decided: Writes go through \`ContactStore\`.** Settled by the repo rule; both workers agree.`;
+const consensusQuestions = (day: string) =>
+  `Open questions (consensus refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n- **OQ-2** — Which encodings does the import accept? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.`;
+
 describe('local: taking the claim back after the append commits the state alone', () => {
   const unclaim = (
     dir: string,
@@ -696,6 +702,42 @@ describe('local: a stale claim is read against the revision the claim committed'
     const s = claimedStore();
     appendFileSync(s.file, `\n${decided(s.day)}\n\n${questions(s.day)}\n`);
     assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a consensus pass’s whole blocks: the crashed pass stored its brief', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\n${consensusDecided(s.day)}\n\n${consensusQuestions(s.day)}\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a consensus question cut off after its first option is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an open-on-both-sides question without its Found line is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Which encodings? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('a consensus question that recommends an option is not a whole block', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
   });
 
   it('a question cut off before its recommended option is not a whole block', () => {
