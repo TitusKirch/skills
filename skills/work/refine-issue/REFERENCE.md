@@ -211,16 +211,22 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 Only used when the user names no issue. A **candidate** is an open issue carrying **no** lifecycle label — nobody has approved it and no loop holds it:
 
 ```bash
+# refine-candidates:begin
 # GitHub — every open issue on every page, minus everything already in the lifecycle.
-# The issues endpoint lists pull requests too; they carry a `pull_request` key.
-gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
+# The issues endpoint lists pull requests too; they carry a `pull_request` key. A page that
+# fails after the first has already printed the ones before it, so the status is checked
+# before any row is used.
+issues=$(gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
   --jq '.[] | select(.pull_request == null)
-        | {number, title, labels: [.labels[].name], createdAt: .created_at}' |
+        | {number, title, labels: [.labels[].name], createdAt: .created_at}') ||
+  { echo "stop: the open issues could not be read to the last page" >&2; exit 1; }
+printf '%s\n' "$issues" |
   jq -sc --argjson lifecycle '["ai: ready","ai: working","ai: review requested","ai: reviewing","ai: changes requested","ai: needs human","ai: done","ai: blocked"]' \
     'map(select(any(.labels[]; IN($lifecycle[])) | not))'
+# refine-candidates:end
 ```
 
-Build `$lifecycle` from the **resolved** `work.labels.*` strings, skipping any that resolve to `false` — the two refinement states with them where they are configured, since an issue claimed by a pass or waiting for its approval is not waiting on refinement. **Every page is read before anything is judged.** A list that stops at its first page — `gh issue list` at its `--limit`, one `glab issue list` response — drops whatever lies beyond it without a word: an older urgent issue never reaches the ordering, and a page of issues that are withheld or excluded reads as an empty queue. So the exclusion is applied locally over the full list, on every tracker. On **GitLab** the same, over `glab api --paginate` — the recipe is in `trackers/gitlab.md`. On **Linear**, `list_issues` filtered by team plus `work.labels.repo`, with the same lifecycle labels excluded, following its `cursor` for as long as `hasNextPage` is true. On **local** the lifecycle is a frontmatter field rather than a label, so the same negation runs over the store's `state` line of every file — the recipe is in `trackers/local.md`.
+Build `$lifecycle` from the **resolved** `work.labels.*` strings, skipping any that resolve to `false` — the two refinement states with them where they are configured, since an issue claimed by a pass or waiting for its approval is not waiting on refinement. **Every page is read before anything is judged, and a read that failed on any page is an error, never a shorter list.** A list that stops at its first page — `gh issue list` at its `--limit`, one `glab issue list` response — drops whatever lies beyond it without a word: an older urgent issue never reaches the ordering, and a page of issues that are withheld or excluded reads as an empty queue. So the exclusion is applied locally over the full list, on every tracker. On **GitLab** the same, over `glab api --paginate` — the recipe is in `trackers/gitlab.md`. On **Linear**, `list_issues` filtered by team plus `work.labels.repo`, with the same lifecycle labels excluded, following its `cursor` for as long as `hasNextPage` is true. On **local** the lifecycle is a frontmatter field rather than a label, so the same negation runs over the store's `state` line of every file — the recipe is in `trackers/local.md`.
 
 **Present the list and ask.** The candidates are shown newest-first with their priority label, and the run works exactly the one the human picks. An empty list is reported as what it is — nothing is waiting on refinement — never as an error.
 
@@ -619,15 +625,17 @@ if working=$(sh "$skill/templates/resolve-config.sh") && [ -n "$working" ] &&
   # last fetched. A local base whose origin tip cannot be read grants nothing.
   # A store commit is not a grant and does not void one: unpushed single-parent commits that
   # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
-  # grant is read at the first commit below them.
+  # grant is read at the first commit below them. Git matches the store as a pathspec, so
+  # `./x/` is `x` and a name Git would quote is matched as it is stored.
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
+  store=${store#./}; store=${store%/}
   while [ -n "$store" ] && [ -n "$head" ] &&
     [ -z "$(git -C "$gov" for-each-ref --contains "$head" refs/remotes/origin)" ] &&
     ! git -C "$gov" rev-parse -q --verify "$head^2" > /dev/null &&
     parent=$(git -C "$gov" rev-parse -q --verify "$head^") &&
-    [ -z "$(git -C "$gov" diff-tree --no-commit-id --name-only -r "$head" |
-      awk -v p="$store/" 'index($0, p) != 1')" ]; do
+    git -C "$gov" diff-tree --quiet --no-commit-id -r "$head" -- \
+      ":(top)" ":(top,exclude,literal)$store/" > /dev/null; do
     head=$parent
   done
   revs=

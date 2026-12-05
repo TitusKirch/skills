@@ -200,10 +200,12 @@ describe('the grant is read from the config that governs the destination', () =>
     r: ReturnType<typeof repo>,
     file: string,
     state: string,
-    alsoConfig?: Record<string, unknown>
+    alsoConfig?: Record<string, unknown>,
+    store = '.agents/issues'
   ) => {
+    mkdirSync(join(r.main, store), { recursive: true });
     writeFileSync(
-      join(r.main, '.agents/issues', file),
+      join(r.main, store, file),
       `---\nnumber: 1\nstate: '${state}'\n---\n\nA.\n`
     );
     if (alsoConfig) r.write(r.main, alsoConfig);
@@ -226,6 +228,29 @@ describe('the grant is read from the config that governs the destination', () =>
     stored(r, '0002-b.md', 'awaitingApproval');
     assert.equal(r.granted(r.main), 'granted=true');
   });
+
+  // The store is matched by Git's path semantics, not by the spelling of the configured key.
+  for (const [dir, store] of [
+    ['./.agents/issues/', '.agents/issues'],
+    ['Vorgänge', 'Vorgänge']
+  ] as const) {
+    const spelled = { ...local, work: { ...local.work, local: { dir } } };
+
+    it(`local: a sibling’s hand-off keeps the grant under the store spelled ${dir}`, () => {
+      const r = repo(spelled);
+      stored(r, '0001-a.md', 'awaitingApproval', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=true');
+      stored(r, '0002-b.md', 'refining', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=true');
+    });
+
+    it(`local: a commit beside the store spelled ${dir} still grants nothing`, () => {
+      const r = repo(spelled);
+      writeFileSync(join(r.main, 'README.md'), 'x\n');
+      stored(r, '0001-a.md', 'refining', undefined, store);
+      assert.equal(r.granted(r.main), 'granted=false');
+    });
+  }
 
   it('local: an unpushed commit outside the store still grants nothing', () => {
     const r = repo(local);
@@ -849,5 +874,62 @@ describe('local: a stale claim is read against the revision the claim committed'
       `\nOpen questions (autonomous refine-issue pass, ${s.day}):\n\n- **OQ-1** — \t\n  - **a** (recommended) — skip the row\n  - **b** — reject the file\n`
     );
     assert.equal(judge(s.dir).stdout, 'human');
+  });
+});
+
+describe('the GitHub candidate list is the whole list or none', () => {
+  /** A `gh` that answers the issues endpoint page by page, then exits with `status`. */
+  const candidates = (pages: unknown[][], status: number) => {
+    const dir = mkdtempSync(join(tmpdir(), 'refine-candidates-'));
+    dirs.push(dir);
+    pages.forEach((page, i) =>
+      writeFileSync(join(dir, `page-${i}.json`), JSON.stringify(page))
+    );
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+for f in "${dir}"/page-*.json; do [ -e "$f" ] && jq -c "$q" "$f"; done
+exit ${status}
+`
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+    return spawnSync(
+      'bash',
+      ['-c', recipe('REFERENCE.md', 'refine-candidates')],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+      }
+    );
+  };
+  const issue = (number: number, labels: string[] = [], pr = false) => ({
+    number,
+    title: `#${number}`,
+    labels: labels.map((name) => ({ name })),
+    created_at: '2026-12-01T00:00:00Z',
+    ...(pr ? { pull_request: {} } : {})
+  });
+
+  it('reads every page and drops pull requests and the lifecycle', () => {
+    const out = candidates(
+      [
+        [issue(1), issue(2, ['ai: ready'])],
+        [issue(3, [], true), issue(4)]
+      ],
+      0
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(
+      JSON.parse(out.stdout).map((i: { number: number }) => i.number),
+      [1, 4]
+    );
+  });
+
+  it('a page that failed after the first yields no list', () => {
+    const out = candidates([[issue(1)]], 1);
+    assert.notEqual(out.status, 0);
+    assert.equal(out.stdout, '');
   });
 });
