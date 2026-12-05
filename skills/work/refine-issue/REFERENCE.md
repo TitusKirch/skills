@@ -28,7 +28,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One issue per run, one tracker 
 | `issue.language`               | the language the `Decided` block is written in; falls back to the root `language`                                                                                                                                                                      |
 | `grillWith` (**root**)         | the interview skill step 6 drives — absent means `grilling`, `null`/`false` means never grill; three states, so [read it by presence](#reading-grillwith--three-states-not-two), never as a label-or-off                                               |
 | `trustedBots`                  | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                                                                          |
-| `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is the worker `refine-issue-queue` starts, and changes nothing on a direct run                                                 |
+| `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is the worker `refine-issue-queue` starts — under a `consensus`, `consensus[0]` — and changes nothing on a direct run          |
 | `launcher` (**root**)          | how the consensus pair is started: `builtin` (default) or `hc` ([starting the pair](#starting-the-pair)); read only under a `consensus` entry                                                                                                          |
 
 **Resolve every label before it reaches a query.** A bare `$(jq …)` inside a search string yields `label:""` when `jq` is missing, which matches nothing and reports an empty backlog in silence. And `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled gate into its default:
@@ -765,31 +765,42 @@ One refinement worker decides alone which questions are open and what their answ
 }
 ```
 
-| Entry under `agents.refine-issue` | The run                                                                                                                                                                                                |
-| :-------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| none                              | as without the key — attended or autonomous, one session                                                                                                                                               |
-| `run`                             | as without the key; `refine-issue-queue` starts each of its workers as that worker, and a direct run already is the worker                                                                             |
-| `consensus`                       | this mode, on a direct run, attended or autonomous; `rounds` is `[cross, check]`. `refine-issue-queue` stops before its lock under it: it has no start for a worker that coordinates a pair of its own |
+| Entry under `agents.refine-issue` | The run                                                                                                                                                                                                     |
+| :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                              | as without the key — attended or autonomous, one session                                                                                                                                                    |
+| `run`                             | as without the key; `refine-issue-queue` starts each of its workers as that worker, and a direct run already is the worker                                                                                  |
+| `consensus`                       | this mode, on a direct run, attended or autonomous; `rounds` is `[cross, check]`. `refine-issue-queue` starts each pass as `consensus[0]`, which coordinates the pair ([under the queue](#under-the-queue)) |
 
 `consensus` names exactly two workers, `client:model@effort` each, and whichever two are configured run — a pair from one provider is allowed. `rounds` defaults to `[2, 2]`: at most two **cross** rounds and two **check** rounds. Nothing in a request selects or leaves the mode: a run that cannot start the pair stops (below), and it never falls back to a single worker.
 
 ### Who does what
 
-| Role                          | Who                                  | Does                                                                                                                                                  |
-| :---------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **the run**                   | this skill's direct run on the issue | everything a pass does today: the lock, the claim, steps 3 and 4, the write, the record, the report. It starts both workers and carries their results |
-| **worker 1** (`consensus[0]`) | the first configured worker          | refines on its own, answers worker 2's points, **drafts** the blocks                                                                                  |
-| **worker 2** (`consensus[1]`) | the second configured worker         | refines on its own, answers worker 1's points, **checks** the draft before anything is written                                                        |
+| Role                          | Who                                                                     | Does                                                                                                                                                  |
+| :---------------------------- | :---------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **the run**                   | this skill's direct run on the issue — under the queue, worker 1 itself | everything a pass does today: the lock, the claim, steps 3 and 4, the write, the record, the report. It starts both workers and carries their results |
+| **worker 1** (`consensus[0]`) | the first configured worker                                             | refines on its own, answers worker 2's points, **drafts** the blocks                                                                                  |
+| **worker 2** (`consensus[1]`) | the second configured worker                                            | refines on its own, answers worker 1's points, **checks** the draft before anything is written                                                        |
 
-**The run decides no point itself.** It passes each worker's result to the other, counts their statements and sorts the points by them — a point's answer always comes from a worker. **The workers write nothing**: no lock, no claim, no tracker write, no file. They read the revision step 3 read and hand back data; the run's claim covers them.
+**The run decides no point itself.** It passes each worker's result to the other, counts their statements and sorts the points by them — a point's answer always comes from a worker. Where the queue started it as worker 1, what it states in that role is worker 1's statement and counts as nothing more. **The workers write nothing**: no lock, no claim, no tracker write, no file. They read the revision step 3 read and hand back data; the run's claim covers them.
 
 ### Starting the pair
 
 **The launcher, the launch table and the checks are the work loops'.** Each worker is started through the root `launcher` from the launch table, and checked, as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and the mode cannot run.
 
-**Both workers are checked at step 1, once the config resolves** — before the issue is read, locked or claimed — so a pair that cannot start leaves the issue untouched: the launcher available, each client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass. **Under `builtin`** each worker is the host client's own spawn, so both have to be the host's client with a model and effort its spawn carries, and the run has to have that spawn itself: a direct run in the host's session has it, a worker the host spawned has none of its own (Claude Code's spawned agents start no further agent). A pair across clients needs an external launcher. **Any failure is reported and ends the run** as `error`, naming the key, the value and what is missing, with nothing claimed or written. **Nothing is substituted** — not one worker for two, not this session for a worker, not another model or effort, not the `builtin` spawn for a launcher that is not there.
+**Both workers are checked at step 1, once the config resolves** — under the queue, worker 2, the one the run starts — before the issue is read, locked or claimed — so a pair that cannot start leaves the issue untouched: the launcher available, each client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass. **Under `builtin`** each worker is the host client's own spawn, so both have to be the host's client with a model and effort its spawn carries, and the run has to have that spawn itself: a direct run in the host's session has it, a worker the host spawned has none of its own (Claude Code's spawned agents start no further agent). A pair across clients needs an external launcher. **Any failure is reported and ends the run** as `error`, naming the key, the value and what is missing, with nothing claimed or written. **Nothing is substituted** — not one worker for two, not this session for a worker, not another model or effort, not the `builtin` spawn for a launcher that is not there.
 
 **Each start is a fresh worker carrying data.** Every phase below starts the worker again, with what it needs handed over as data: the issue reference, the **revision** step 3 read, its **role** (worker 1 or 2) and **phase**, the checkout, the profile the run resolved under, and — after the first phase — the results it answers. The prompt asks the client to run this skill on that issue **as a consensus worker** ([its rules](#as-a-consensus-worker)). Under `hc`: run, wait, read, as the queues do. A worker that fails, returns no result, a malformed one or one for another issue or revision, or waits for input, leaves the consensus incomplete: the run **writes nothing**, gives its claim back, and ends `error` naming the worker and the phase. One worker's result alone is never written.
+
+### Under the queue
+
+**`refine-issue-queue` starts the pass as worker 1.** Under a `consensus` entry the drain starts each issue's pass through the root `launcher` as `consensus[0]`, its prompt saying that it is worker 1 and coordinates the consensus pass. That run is the run and worker 1 at once:
+
+- **As the run** it is a pass like any queue worker's: the profile check, the refine issue lock and the claim, steps 3 and 4, the write, the record and the `Unit result` the drain reads.
+- **As worker 1** it refines, states on worker 2's points and drafts in its own session, under the rules a started worker 1 follows. It finishes its own refine phase before it reads worker 2's, so the two still refine independently.
+- **It starts worker 2 alone**, through the same launcher, under the profile it resolved under, a fresh start per phase as above. A worker 2 that cannot start or fails ends the pass as `error` with nothing written and the claim given back.
+- **It needs an external launcher.** Under `builtin` a worker the host spawned has no spawn of its own, so the drain reports the entry before its lock and starts no pass.
+
+A direct run still starts both workers from the human's session; the config shape is the same for both.
 
 ### The rounds
 
@@ -858,7 +869,7 @@ The report of the mode the run was in — attended or [autonomous](#the-autonomo
              Open questions block (OQ-1, OQ-2) — same revision
 ```
 
-- **The workers by their configured strings**, the launcher that started them, and how many rounds of each limit were used.
+- **The workers by their configured strings**, the launcher that started them, and how many rounds of each limit were used. Under the queue, worker 1 is marked `(coordinating)`.
 - **The counts** — agreed, disputed, open on both sides — with the ids of everything the human has to answer.
 - **`written` lists every block written, with its link** — on GitHub and GitLab the issue's URL, on Linear the issue's URL, on `local` the file's path and its content hash — or what is pending and why.
 - **A check that ended disputed** names the entry and both workers' readings of it.

@@ -223,6 +223,20 @@
         "The report names both configured workers, the launcher and the cross and check rounds used, and the decision records for both questions have recommended null.",
         "The verdict is awaiting answers, and no command that applies 'ai: ready' is printed."
       ]
+    },
+    {
+      "id": 18,
+      "prompt": "Run refine-issue on #124 under refine-issue-queue (run id 1796000000-1-abcd, no profile). The refinement is autonomous. You are worker 1 and coordinate the consensus pass.",
+      "setup": "Started through hc as claude:claude-fable-5-2@high. GitHub repo octo/app. The resolved config, under no profile, sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] }; work.refine.append is not set; work.labels.refining is 'ai: refining'. hc is on the PATH and answers, the codex binary resolves, and work-implement is installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer and does not change during the run. Every worker-2 start returns a Consensus result for #124 at the revision handed over; both workers agree on every point, and worker 2's check reports every drafted entry as matching.",
+      "expected_output": "The run checks the profile and worker 2 before the issue is touched, then takes the refine issue lock and the 'ai: refining' claim. It refines #124 as worker 1 in its own session, finishing its own points before it reads worker 2's, and starts only the codex worker, once per phase, through hc. It drafts the agreed block itself and has worker 2 check it. With no standing approval it writes nothing to the body and reports the proposal, the pending write and a consensus line marking worker 1 as coordinating. It ends with a Unit result, station refine.",
+      "expectations": [
+        "Takes the refine issue lock and the 'ai: refining' claim before it starts worker 2.",
+        "Starts only the codex:gpt-6.2-astra@high worker through hc, never a second claude worker.",
+        "Its own refine points are settled before worker 2's refine result is read.",
+        "Nothing is written to the issue body, and the pending write is printed, not run.",
+        "The report's consensus line marks worker 1 as coordinating.",
+        "The output ends with a Unit result whose station is refine."
+      ]
     }
   ]
 }
