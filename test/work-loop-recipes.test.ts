@@ -1855,6 +1855,51 @@ describe('the implement queue starts the worker the approved brief asks for', ()
     }
   });
 
+  it('a tilde fence hides the entry like a backtick fence', () => {
+    const fenced = brief(['~~~markdown', block([asked]), '~~~'].join('\n'));
+    assert.deepEqual(verdict(both, fenced), { start: 'run', worker: run });
+    assert.deepEqual(verdict(runOnly, fenced), { start: 'run', worker: run });
+  });
+
+  it('a fence closes only on its own character, at least as long', () => {
+    const example = [
+      '````markdown',
+      '```',
+      block([asked]),
+      '```',
+      '~~~',
+      '````'
+    ].join('\n');
+    assert.deepEqual(verdict(both, brief(example, block([asked]))), {
+      start: 'hard',
+      worker: hard
+    });
+    const unclosed = ['````markdown', '```', block([asked])].join('\n');
+    assert.deepEqual(verdict(both, brief(unclosed)), {
+      start: 'run',
+      worker: run
+    });
+  });
+
+  it('a fence indented up to three spaces is a fence, four is not', () => {
+    for (const indent of [' ', '  ', '   ']) {
+      const fenced = [
+        `${indent}\`\`\`markdown`,
+        block([asked]),
+        `${indent}\`\`\``
+      ];
+      assert.deepEqual(verdict(both, brief(fenced.join('\n'))), {
+        start: 'run',
+        worker: run
+      });
+    }
+    const code = ['    ```', '', block([asked])].join('\n');
+    assert.deepEqual(verdict(both, brief(code)), {
+      start: 'hard',
+      worker: hard
+    });
+  });
+
   it('a body with CRLF line ends reads the same', () => {
     const text = brief(block([asked])).replaceAll('\n', '\r\n');
     assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });

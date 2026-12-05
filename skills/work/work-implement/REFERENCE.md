@@ -836,8 +836,22 @@ implement_worker() {
   entry=$(printf '%s' "$resolved" | jq -c '.agents["work-implement"] // null') || return 1
   [ "$entry" != null ] || { echo '{"start":"today"}'; return 0; }
   asked=$(printf '%s\n' "$text" | tr -d '\r' | awk '
-    /^[`][`][`]/ { fence = !fence; next }
-    fence { next }
+    # A fence opens on 3+ backticks or tildes after at most three spaces, and closes only on
+    # the same character, at least as long, with nothing after it but blanks.
+    function fence_at(s,   i) {
+      i = 1
+      while (i <= 4 && substr(s, i, 1) == " ") i++
+      ch = substr(s, i, 1); len = 0
+      if (i > 4 || (ch != "`" && ch != "~")) return 0
+      while (substr(s, i + len, 1) == ch) len++
+      rest = substr(s, i + len)
+      return len >= 3
+    }
+    fence {
+      if (fence_at($0) && ch == fch && len >= flen && rest ~ /^[ \t]*$/) fence = 0
+      next
+    }
+    fence_at($0) && !(ch == "`" && index(rest, "`")) { fence = 1; fch = ch; flen = len; next }
     /^Decided \(.*agent-decided\):[[:space:]]*$/ { block = 1; next }
     block && /^[^-[:space:]]/ { block = 0 }
     block && /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
