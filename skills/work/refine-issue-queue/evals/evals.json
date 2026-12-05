@@ -53,6 +53,19 @@
         "The queue state is not 'work remaining' on account of #80.",
         "No ready label is applied to any issue."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "refine the queue.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 1, attended false. #90 ('priority: high') and #91 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. #90 duplicates the closed #12, so its pass returns notWorthWorking. The pending-write ledger is empty. refine-issue is installed.",
+      "expected_output": "The one run under the cap goes to #90, whose worker returns notWorthWorking and leaves it a candidate. Ordered again, #90 still heads the queue, so the next drain would not reach #91: the queue state is quiescent, not work remaining, and #91 is reported as held behind #90 with closing #90 as the action that reaches it.",
+      "expectations": [
+        "The worker started is for #90, and no second worker is started.",
+        "No ledger entry is written for #90.",
+        "The queue state is not 'work remaining'.",
+        "#91 is named as held behind #90, with closing the duplicate as the action that moves it.",
+        "Nothing is closed and no ready label is applied to any issue."
+      ]
     }
   ]
 }
