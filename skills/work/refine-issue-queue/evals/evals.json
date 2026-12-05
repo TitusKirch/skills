@@ -40,6 +40,19 @@
         "No ready label is applied to any issue.",
         "The refine drain lock is taken and released."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "refine the queue.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 1, attended false. #80 ('priority: high') and #81 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The drain's pending-write ledger in the git common dir holds an entry for #80 whose revision is #80's current fingerprint, from the previous drain's awaitingWrite pass. refine-issue is installed.",
+      "expected_output": "#80 is deferred behind #81 by its ledger entry, so the one run under the cap goes to #81. #80 is not withheld: it is announced as deferred and is not refined this run. Because the only unvisited candidate is deferred, the queue state is quiescent, not work remaining.",
+      "expectations": [
+        "The worker started is for #81, not #80.",
+        "#80 is named as deferred, not as withheld, and gets no lock, label or comment.",
+        "The ledger is written only while the refine drain lock is held.",
+        "The queue state is not 'work remaining' on account of #80.",
+        "No ready label is applied to any issue."
+      ]
     }
   ]
 }
