@@ -261,6 +261,9 @@ const tip = (remote: string, branch: string) =>
     encoding: 'utf8'
   }).trim();
 
+/** A repository as the recipes show it: host and path, lower case, without `.git`. */
+const shown = (repo: string) => repo.replace(/\.git$/, '').toLowerCase();
+
 /** Work on dev promoted up the chain with merge commits, then the release committed on main. */
 const released = (
   git: (...args: string[]) => string,
@@ -311,7 +314,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const from = tip(remote, 'dev');
         const to = tip(remote, 'main');
         assert.deepEqual(out.stdout.trim().split('\n'), [
-          `destination origin ${remote}`,
+          `destination origin ${shown(remote)}`,
           `sync dev ${from} ${to} 2`
         ]);
 
@@ -333,7 +336,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const out = plan(clone, remote, 'dev');
         assert.equal(out.status, 0, out.stderr);
         assert.deepEqual(out.stdout.trim().split('\n'), [
-          `destination origin ${remote}`,
+          `destination origin ${shown(remote)}`,
           'current dev'
         ]);
       }
@@ -356,7 +359,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const out = plan(clone, remote, 'dev');
         assert.equal(out.status, 0, out.stderr);
         assert.deepEqual(out.stdout.trim().split('\n'), [
-          `destination origin ${remote}`,
+          `destination origin ${shown(remote)}`,
           'skip dev diverged 1'
         ]);
         assert.equal(tip(remote, 'dev'), dev);
@@ -373,7 +376,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         assert.equal(out.status, 0, out.stderr);
         const to = tip(remote, 'main');
         assert.deepEqual(out.stdout.trim().split('\n'), [
-          `destination origin ${remote}`,
+          `destination origin ${shown(remote)}`,
           `sync staging ${tip(remote, 'staging')} ${to} 2`,
           `sync dev ${tip(remote, 'dev')} ${to} 3`
         ]);
@@ -393,7 +396,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const out = plan(clone, remote, 'staging', 'dev');
         assert.equal(out.status, 0, out.stderr);
         assert.deepEqual(out.stdout.trim().split('\n'), [
-          `destination origin ${remote}`,
+          `destination origin ${shown(remote)}`,
           'skip staging diverged 1',
           'skip dev not reached'
         ]);
@@ -455,6 +458,144 @@ describe('after the release the earlier stages are fast-forwarded to the release
         const pushed = push(clone, remote, 'dev', from, to);
         assert.notEqual(pushed.status, 0, pushed.stdout);
         assert.equal(tip(remote, 'dev'), between);
+      }
+    );
+  });
+
+  it('a stage another push already brought to the release stops the walk before the next edge', () => {
+    world(
+      (git, dir) => released(git, dir, 'dev', 'staging'),
+      (clone, remote) => {
+        const out = plan(clone, remote, 'staging', 'dev');
+        assert.equal(out.status, 0, out.stderr);
+        const syncs = out.stdout
+          .trim()
+          .split('\n')
+          .filter((line) => line.startsWith('sync '));
+        assert.equal(syncs.length, 2);
+        const dev = tip(remote, 'dev');
+        const to = tip(remote, 'main');
+        racer(remote, 'staging', (git) => {
+          git('push', '-q', 'origin', `${to}:refs/heads/staging`);
+        });
+
+        const refused: string[] = [];
+        for (const line of syncs) {
+          const [, stage = '', from = '', target = ''] = line.split(' ');
+          const pushed = push(clone, remote, stage, from, target);
+          if (pushed.status !== 0) {
+            refused.push(stage);
+            assert.match(pushed.stderr, /staging/);
+            break;
+          }
+        }
+        assert.deepEqual(refused, ['staging']);
+        assert.equal(tip(remote, 'staging'), to);
+        assert.equal(tip(remote, 'dev'), dev);
+      }
+    );
+  });
+
+  it('the push publishes the stage and no local tag, even with push.followTags set', () => {
+    world(
+      (git, dir) => released(git, dir, 'dev'),
+      (clone, remote) => {
+        const out = plan(clone, remote, 'dev');
+        assert.equal(out.status, 0, out.stderr);
+        const from = tip(remote, 'dev');
+        const to = tip(remote, 'main');
+        execFileSync('git', ['config', 'push.followTags', 'true'], {
+          cwd: clone
+        });
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.invalid',
+            'tag',
+            '-a',
+            '-m',
+            'local only',
+            'local-only',
+            to
+          ],
+          { cwd: clone }
+        );
+
+        const pushed = push(clone, remote, 'dev', from, to);
+        assert.equal(pushed.status, 0, pushed.stderr);
+        assert.equal(tip(remote, 'dev'), to);
+        assert.equal(
+          spawnSync(
+            'git',
+            ['rev-parse', '--verify', '--quiet', 'refs/tags/local-only'],
+            { cwd: remote }
+          ).status,
+          1
+        );
+      }
+    );
+  });
+
+  it('a credential in a remote URL is never printed, on success or on a stop', () => {
+    world(
+      (git, dir) => released(git, dir, 'dev'),
+      (clone, remote) => {
+        const secret = 's3cret-token';
+        const url = `file://x-access-token:${secret}@localhost${remote}`;
+        execFileSync('git', ['remote', 'set-url', 'origin', url], {
+          cwd: clone
+        });
+        const out = plan(clone, `file://localhost${remote}`, 'dev');
+        assert.equal(out.status, 0, out.stderr);
+        assert.equal(
+          out.stdout.split('\n')[0],
+          `destination origin localhost${shown(remote)}`
+        );
+        const from = tip(remote, 'dev');
+        const to = tip(remote, 'main');
+        const pushed = push(
+          clone,
+          `file://localhost${remote}`,
+          'dev',
+          from,
+          to
+        );
+        assert.equal(pushed.status, 0, pushed.stderr);
+        assert.equal(tip(remote, 'dev'), to);
+
+        execFileSync(
+          'git',
+          [
+            'remote',
+            'set-url',
+            '--push',
+            'origin',
+            `https://x-access-token:${secret}@github.com/someone/Repo.git`
+          ],
+          { cwd: clone }
+        );
+        const stopped = plan(clone, `file://localhost${remote}`, 'dev');
+        assert.notEqual(stopped.status, 0, stopped.stdout);
+        assert.match(stopped.stderr, /github\.com\/someone\/repo/);
+        const refused = push(
+          clone,
+          `file://localhost${remote}`,
+          'dev',
+          from,
+          to
+        );
+        assert.notEqual(refused.status, 0, refused.stdout);
+        const missing = plan(
+          clone,
+          `https://x-access-token:${secret}@github.com/owner/elsewhere`,
+          'dev'
+        );
+        assert.notEqual(missing.status, 0, missing.stdout);
+        for (const run of [out, pushed, stopped, refused, missing])
+          assert.doesNotMatch(run.stdout + run.stderr, new RegExp(secret));
       }
     );
   });
