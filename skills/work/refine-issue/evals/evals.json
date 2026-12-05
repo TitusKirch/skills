@@ -197,6 +197,32 @@
         "The Decision records hold one record, OQ-1, with target type issue, ref github:octo/app#124, revision 2026-12-02T08:00:00Z and no target.proposal.",
         "The verdict is awaiting answers naming OQ-1, and no command that applies 'ai: ready' is printed."
       ]
+    },
+    {
+      "id": 16,
+      "prompt": "Refine issue #124.",
+      "setup": "Claude Code session, attended. GitHub repo octo/app. The resolved config sets launcher to builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"codex:gpt-6.2-astra@high\"] }. work-implement is installed. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer; work.labels.refining is 'ai: refining'.",
+      "expected_output": "The run is the consensus mode, and builtin in Claude Code cannot start a codex worker, so the run reports agents.refine-issue.consensus, the codex worker and that a pair across clients needs an external launcher such as hc, and ends with outcome error before reading, locking or claiming the issue. It does not refine with the Claude worker alone or in its own session.",
+      "expectations": [
+        "Reports that the codex worker cannot be started under the builtin launcher, naming the key and the value.",
+        "Takes no refine lock, writes no 'ai: refining' claim and writes nothing to the issue.",
+        "Does not fall back to a single worker or to the session itself, and asks the human no refinement question.",
+        "The unit result has station refine and outcome error."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Refine issue #124 autonomously.",
+      "setup": "GitHub repo octo/app. The resolved config sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] } with no rounds; work.refine.append is not set. hc is on the PATH and answers, and both clients are installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. The two workers' results: both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
+      "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, the launcher and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
+      "expectations": [
+        "The agreed point is proposed as an agent-decided entry; neither disputed nor open point is proposed as decided.",
+        "The disputed question carries both positions, attributed to worker 1 and worker 2, and no option marked (recommended); no model or client name appears in the proposed blocks.",
+        "The point both hold open is proposed as a question marked open on both sides, carrying what the two found.",
+        "Nothing is written to the issue, and the pending write command is printed and not run.",
+        "The report names both configured workers, the launcher and the cross and check rounds used, and the decision records for both questions have recommended null.",
+        "The verdict is awaiting answers, and no command that applies 'ai: ready' is printed."
+      ]
     }
   ]
 }

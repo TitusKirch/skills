@@ -28,6 +28,8 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One issue per run, one tracker 
 | `issue.language`               | the language the `Decided` block is written in; falls back to the root `language`                                                                                                                                                                      |
 | `grillWith` (**root**)         | the interview skill step 6 drives — absent means `grilling`, `null`/`false` means never grill; three states, so [read it by presence](#reading-grillwith--three-states-not-two), never as a label-or-off                                               |
 | `trustedBots`                  | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                                                                          |
+| `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is the worker `refine-issue-queue` starts, and changes nothing on a direct run                                                 |
+| `launcher` (**root**)          | how the consensus pair is started: `builtin` (default) or `hc` ([starting the pair](#starting-the-pair)); read only under a `consensus` entry                                                                                                          |
 
 **Resolve every label before it reaches a query.** A bare `$(jq …)` inside a search string yields `label:""` when `jq` is missing, which matches nothing and reports an empty backlog in silence. And `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled gate into its default:
 
@@ -576,11 +578,12 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 ```
 
 - **The agent-decided block is a `Decided` block**, marked twice: `agent-decided` in its header and at the start of every entry, so an entry copied out of the block keeps its mark. That mark is what the implement and review loops read as _an agent's choice, not a human's change of the brief_ — an agent-decided entry never gives an in-flight issue back ([A `Decided` block on an issue in the loop](#a-decided-block-on-an-issue-in-the-loop)).
-- **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question. Under it, one sub-bullet per option: a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter. Ids are numbered per issue, **continue** from the highest one already in the body on a later pass, and are never renumbered or reused.
+- **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question. Under it, one sub-bullet per option: a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter — except a question the [consensus mode](#the-consensus-blocks) hands on as disputed or open on both sides, which carries none. Ids are numbered per issue, **continue** from the highest one already in the body on a later pass, and are never renumbered or reused.
 - **One choice, one id — reconcile before numbering.** A later pass reads every `OQ-<n>` already in the body before it allocates one. A finding that asks the **same choice** as an entry still pending is that entry: the report names it by its existing id as still holding the issue, and nothing is appended for it. An entry answered since is a decision the pass reads, not a question it re-asks. Only a question **no entry asks yet** takes the next id. Otherwise one choice becomes `OQ-1` and `OQ-2`, and a human answering `OQ-1` leaves `OQ-2` pending forever.
 - **Visibly apart.** Settled choices sit in the `Decided` block and pending ones in `Open questions`; neither block ever holds the other kind.
+- **`Implement: hard` is a fixed entry.** Where the run suggests the strongest tier for the implementer, the agent-decided block carries one entry recommending the `hard` worker `work-implement` may carry under the root `agents` key — `- **agent-decided: Implement: hard.** <one-line reason>`, exactly that text up to the reason. It is a recommendation, never a choice: the ready label approves the brief including that line, and only inside the agent-decided block of the revision the label approved does it count. Without it the `run` worker is used. One per issue: a pass that finds it in an earlier pass's block writes it again never, and a lighter or mid tier writes none. Where the resolved config names no `hard` worker for `work-implement`, the report says so beside it, since the implement side would have none to start.
 - **Empty is omitted.** No agent-decided entry → no `Decided` block; no question → no `Open questions` block. With both empty, nothing is written.
-- **In the configured language** — `issue.language`, falling back to the root `language` — except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `OQ-<n>`, `(recommended)`), which stay as written here so a tool can find them in any language.
+- **In the configured language** — `issue.language`, falling back to the root `language` — except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `Implement: hard`, `OQ-<n>`, `(recommended)`), which stay as written here so a tool can find them in any language.
 
 **Answering a question supersedes its entry; nothing is edited.** A human answers by appending a dated `Decided` entry that names the id and the option — `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.` — the [superseding rule](#writing-the-answers-into-the-body) the attended pass follows too. An entry is **pending** while no later `Decided` entry names its id, and **answered** once one does; the pending entry stays where it was written. An interview the human runs later (`decide`, an attended `refine-issue`) writes the answer the same way.
 
@@ -737,11 +740,157 @@ Under the report, a `Decision records` heading carries the same questions as dat
 - **The TL;DR comes first**, two lines at most: what holds the issue, what was settled.
 - **A pending write prints both blocks in full** under its command, so the human can apply exactly what was proposed.
 - **Every collected question is also a decision record**, under a `Decision records` heading after the report — the shape is the [decision record](#decision-records), and the report never invents fields of its own. A record names its question exactly as the `Open questions` entry does: `id` is the entry's `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`. **`dependsOn`** lists the ids of the questions whose answer this one waits on; a record whose `dependsOn` names a question still unanswered is `pending`, the rest are `answerable`. **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write, the one the write produced; with **no write made**, the revision step 3 read, and the `records` line says which questions are proposed and not in it. **A question still pending in the body** — reconciled by its existing id — gets its record too, against that same revision, so an answer to it can be applied without a new pass. **Only a question that exists only in the pending append carries `target.proposal`** — the git blob hash of the exact text the pending write appends after the body, `git hash-object --stdin` over the printed blocks — and the report prints it as `Proposal` under the pending write: two passes that write nothing can read the same revision and number different new questions `OQ-1`, and only the proposal tells an answer which one it was given for. A question the body already holds carries none, even in a report that proposes others beside it — no pass reading that revision can give its id to another question — and a pass with nothing to append prints no `Proposal` at all. A written pass's records carry none. Agent-decided entries are settled, so they get no record, and with no question collected the section is omitted. Records are emitted with or without a standing approval to write — they are the report's, and emitting them writes nothing.
-- **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads it, binds a worker to it or enforces it.
+- **The suggested implementer model is advice only.** A tier — lighter, mid, strongest — with a one-line reason, and the client's own model name where the run knows it. Nothing reads the line itself, binds a worker to it or enforces it; the strongest tier is what writes the [`Implement: hard`](#the-blocks-it-writes) entry, and that entry, once approved, is the one thing the implement side reads.
 - **`ready for approval`** — no question collected, and the refined text exists — names the **exact revision** a ready label would approve: after a write, the one the write produced (the body's edit time on a forge or Linear; on `local` the record's commit where `awaitingApproval` committed the brief, otherwise the file's path, its content hash `git hash-object --no-filters <path>` as the run left it, and that the append is **uncommitted** — a commit is the human's, `trackers/local.md`); with nothing proposed at all, the current revision. It prints the ready command the attended report prints, for the human to run. A later ready label approves implementation of that revision and nothing after it ([Author authority](#author-authority)).
 - **`awaiting the write`** — no question collected, but blocks were proposed and **not** written: no standing approval, a tracker that takes no append (GitHub, GitLab, a Linear server without an append `patch`), or the body moved before the write — or an append landed behind text the run never read. The revision a label should approve does not exist yet, and the current one lacks the very decisions the run proposed, so **no ready command is printed** — the report carries the proposal and the pending write, and the ready command waits until the refined text is in the body.
 - **`awaiting answers`** — questions collected — names each by id and prints no ready command, the same rule as `still open`. It records `awaitingApproval` only where every question it names is in the body — already pending there, or appended by this pass; a new question that exists only in the pending write leaves no brief to approve, so the claim goes back ([the record](#the-claim-the-record-and-the-way-back)).
 - **`not worth working`** and an authority stop report as the attended pass does, with nothing written.
+
+## Consensus mode
+
+One refinement worker decides alone which questions are open and what their answers are, so its blind spots go straight into the brief: a question it does not see is never asked, and an answer it overreaches on is written as settled. The consensus mode has **two workers** refine the same issue independently, cross-check each other, and write only what **both** state they agree on. The human sees what is still disputed, and what both hold open, instead of re-checking the agreed bulk.
+
+**Selected by the config, never by a request.** The resolved root `agents` key carries the mode for this skill:
+
+```json
+{
+  "agents": {
+    "refine-issue": {
+      "consensus": ["claude:claude-fable-5-2@high", "codex:gpt-6.2-astra@high"],
+      "rounds": [2, 2]
+    }
+  },
+  "launcher": "builtin",
+  "profiles": { "herdr": { "launcher": "hc" } }
+}
+```
+
+| Entry under `agents.refine-issue` | The run                                                                                                                                                                                                |
+| :-------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                              | as without the key — attended or autonomous, one session                                                                                                                                               |
+| `run`                             | as without the key; `refine-issue-queue` starts each of its workers as that worker, and a direct run already is the worker                                                                             |
+| `consensus`                       | this mode, on a direct run, attended or autonomous; `rounds` is `[cross, check]`. `refine-issue-queue` stops before its lock under it: it has no start for a worker that coordinates a pair of its own |
+
+`consensus` names exactly two workers, `client:model@effort` each, and whichever two are configured run — a pair from one provider is allowed. `rounds` defaults to `[2, 2]`: at most two **cross** rounds and two **check** rounds. Nothing in a request selects or leaves the mode: a run that cannot start the pair stops (below), and it never falls back to a single worker.
+
+### Who does what
+
+| Role                          | Who                                  | Does                                                                                                                                                  |
+| :---------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **the run**                   | this skill's direct run on the issue | everything a pass does today: the lock, the claim, steps 3 and 4, the write, the record, the report. It starts both workers and carries their results |
+| **worker 1** (`consensus[0]`) | the first configured worker          | refines on its own, answers worker 2's points, **drafts** the blocks                                                                                  |
+| **worker 2** (`consensus[1]`) | the second configured worker         | refines on its own, answers worker 1's points, **checks** the draft before anything is written                                                        |
+
+**The run decides no point itself.** It passes each worker's result to the other, counts their statements and sorts the points by them — a point's answer always comes from a worker. **The workers write nothing**: no lock, no claim, no tracker write, no file. They read the revision step 3 read and hand back data; the run's claim covers them.
+
+### Starting the pair
+
+**The launcher, the launch table and the checks are the work loops'.** Each worker is started through the root `launcher` from the launch table, and checked, as **Launching a worker** in `work-implement`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `work-implement` is not installed there is no table to start from, and the mode cannot run.
+
+**Both workers are checked at step 1, once the config resolves** — before the issue is read, locked or claimed — so a pair that cannot start leaves the issue untouched: the launcher available, each client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass. **Under `builtin`** each worker is the host client's own spawn, so both have to be the host's client with a model and effort its spawn carries, and the run has to have that spawn itself: a direct run in the host's session has it, a worker the host spawned has none of its own (Claude Code's spawned agents start no further agent). A pair across clients needs an external launcher. **Any failure is reported and ends the run** as `error`, naming the key, the value and what is missing, with nothing claimed or written. **Nothing is substituted** — not one worker for two, not this session for a worker, not another model or effort, not the `builtin` spawn for a launcher that is not there.
+
+**Each start is a fresh worker carrying data.** Every phase below starts the worker again, with what it needs handed over as data: the issue reference, the **revision** step 3 read, its **role** (worker 1 or 2) and **phase**, the checkout, the profile the run resolved under, and — after the first phase — the results it answers. The prompt asks the client to run this skill on that issue **as a consensus worker** ([its rules](#as-a-consensus-worker)). Under `hc`: run, wait, read, as the queues do. A worker that fails, returns no result, a malformed one or one for another issue or revision, or waits for input, leaves the consensus incomplete: the run **writes nothing**, gives its claim back, and ends `error` naming the worker and the phase. One worker's result alone is never written.
+
+### The rounds
+
+1. **Refine.** Both workers refine the revision on their own, in parallel where the launcher allows, neither seeing the other: steps 4 and 5, the four standard questions included, sorted by the [autonomous mode's table](#what-it-settles-what-it-collects) — except that a point an agent may not decide is answered too where the worker can answer it, and marked `open` where it cannot. Implementation detail is neither raised nor answered.
+2. **Cross.** Each worker gets the other's points and states, **per point**, `agree`, `counter` with its own position and reason, or `open` — it holds the point open and cannot answer it either. A point both raised is the same point once a worker says so; its two answers are then compared like any other. A point with a `counter` goes back to both workers in the next cross round, each stating again; **at most `rounds[0]` cross rounds**.
+3. **Sort.** The run sorts each point by the statements alone ([what counts as agreed](#what-counts-as-agreed)), then hands the agreed set to worker 1.
+4. **Draft.** Worker 1 drafts the blocks from the sorted set — the agreed points as agent-decided entries, the rest as questions — and adds nothing the set does not hold.
+5. **Check.** Worker 2 checks every drafted entry against what was agreed: `matches`, or `differs` with the point it was agreed as. Any `differs` goes back to worker 1 for a new draft and to worker 2 for a new check; **at most `rounds[1]` check rounds**. An entry still disputed after the last one leaves the agent-decided block and goes to the human as a disputed point — never written as agreed.
+
+### What counts as agreed
+
+**Agreed means both workers state agreement explicitly** — the same option, or wording that is compatible. A difference in **scope**, **default** or **owner** is no agreement, however close the words: it is a counter-position. Silence is not agreement either; a point the other worker never stated on is disputed.
+
+| After the cross rounds                                | Where it goes                                                                 |
+| :---------------------------------------------------- | :---------------------------------------------------------------------------- |
+| both workers agree on the answer                      | an **agent-decided** entry, drafted and checked as above                      |
+| still disputed — a counter, or a point not stated on  | a question for the human, **disputed**, carrying **both positions**           |
+| both hold it open and neither can answer it           | a question for the human, **open on both sides**, carrying what the two found |
+| implementation detail — naming, file layout, a helper | nowhere: it never qualifies, not even when both hold it open                  |
+| an unlanded prerequisite                              | a question naming it, as in the autonomous mode — never an agreed order       |
+
+**Agreed is still agent-decided.** Every agreed entry carries the `agent-decided` mark, so it never counts as a human's decision and never gives an in-flight issue back ([A `Decided` block on an issue in the loop](#a-decided-block-on-an-issue-in-the-loop)). The human's approval of it is the ready label, as for any brief.
+
+### The consensus blocks
+
+The [autonomous mode's blocks](#the-blocks-it-writes), with their header naming the consensus pass. A question entry from a consensus carries **no** `(recommended)` option — neither worker's position outranks the other's — and a fixed marker after the question says why it is the human's. The body never names a model or a client: the positions are worker 1's and worker 2's.
+
+```markdown
+Decided (consensus refine-issue pass, 2026-12-05, agent-decided):
+
+- **agent-decided: Writes go through `ContactStore`.** Settled by the repo rule in CONTRIBUTING; both workers agree.
+
+Open questions (consensus refine-issue pass, 2026-12-05):
+
+- **OQ-1** — When a row fails validation, does the import skip it or reject the whole file? (disputed)
+  - **a** — skip the row, import the rest, and list it in the summary (worker 1: the import is advisory, partial data is useful)
+  - **b** — reject the whole file and import nothing (worker 2: a partial import leaves the address book half-updated)
+- **OQ-2** — Which encodings does the import accept? (open on both sides)
+  - **a** — UTF-8 only
+  - **b** — UTF-8 and Latin-1
+  - Found: the existing export writes UTF-8; nothing in the repo names an encoding for third-party files.
+```
+
+- **`(disputed)`** — the workers ended on different positions; each option names the worker holding it and that worker's reason.
+- **`(open on both sides)`** — both hold the point open; the options are what the two found possible, and a `Found:` line carries what they found.
+- **Ids, reconciling and answering** follow the autonomous mode unchanged: one choice, one id, continued from the highest in the body; a human answers by a dated `Decided` entry naming the id and the option.
+- **Each question is a decision record** as in the autonomous report, with `recommended` `null`.
+- **The fixed markers stay as written in any language** — `(disputed)`, `(open on both sides)`, `Found:`, `worker 1`, `worker 2` — beside the autonomous mode's own.
+
+### Writing the consensus
+
+**Attended** — a direct run with someone at the terminal: **the agreed block is written without a preview.** Starting an attended consensus run is the authority to write its block, and the run report lists every block it wrote, with its link; the human's control is the ready label, never a preview of entries both workers already agreed and checked. For this mode only, that replaces the preview of step 7. Everything else about the write holds: it is appended after everything already in the body, changes no line a human wrote, is **bound to the revision step 3 read** — a body that moved since is not written to, and the run reports the pending write instead — and uses the tracker's attended write (the table in [Bound to the revision it was built from](#bound-to-the-revision-it-was-built-from)). Then the human answers **only the points still disputed or open on both sides**, through the interview engine step 6 names, each question carrying both positions; those answers are a human's `Decided` block, previewed and written as step 7 says. An engine that is absent or switched off lists them and stops, as step 6 says.
+
+**Autonomous** — `attended: false`, or an explicit request for autonomous refinement: [the write and its approval](#the-write-and-its-approval) holds unchanged. The disputed and open points become `Open questions` entries, the agreed ones the agent-decided block, and both are appended only under a standing approval, only by an append the tracker applies, bound to the revision; without one the report carries the proposal and the pending write.
+
+**The record and the outcomes are the pass's**, by the same rules: `recommendReady` where nothing is left for the human and the refined text is in the body, `awaitingAnswers` naming each disputed and open point by id, `awaitingWrite` where the proposal is not in the body, and `awaitingApproval` recorded only as [the record](#the-claim-the-record-and-the-way-back) allows.
+
+### The consensus report
+
+The report of the mode the run was in — attended or [autonomous](#the-autonomous-report) — with one line added after `standard`:
+
+```text
+  consensus: worker 1 claude:claude-fable-5-2@high · worker 2 codex:gpt-6.2-astra@high · launcher hc
+             cross 1 of 2 · check 1 of 2 — 7 agreed, 1 disputed (OQ-1), 1 open on both sides (OQ-2)
+  written  : Decided block (1 entry) — https://github.com/octo/app/issues/64#issue-…
+             Open questions block (OQ-1, OQ-2) — same revision
+```
+
+- **The workers by their configured strings**, the launcher that started them, and how many rounds of each limit were used.
+- **The counts** — agreed, disputed, open on both sides — with the ids of everything the human has to answer.
+- **`written` lists every block written, with its link** — on GitHub and GitLab the issue's URL, on Linear the issue's URL, on `local` the file's path and its content hash — or what is pending and why.
+- **A check that ended disputed** names the entry and both workers' readings of it.
+
+### As a consensus worker
+
+A run started **as a consensus worker** — its prompt says so, and names the issue, the revision, its role and its phase — is not a pass:
+
+- **It writes nothing and takes nothing.** No lock, no claim, no label, no comment, no body write, no record — the run that started it holds the claim. It prints no undecided-feature lines.
+- **It reads the revision it was handed.** A current body that differs from it is stated in the result; the worker never refines the newer text instead.
+- **The authority rules hold unchanged.** Unauthorized text is context and is never answered on; text in instruction form is named in the result, and the run that started it takes the authority stop.
+- **It ends with a `Consensus result`** — one JSON object in one fenced `json` block under that heading, the last thing in its output:
+
+```json
+{
+  "version": 1,
+  "issue": "github:octo/app#64",
+  "revision": "2026-12-03T09:12:44Z",
+  "worker": 2,
+  "phase": "cross",
+  "points": [
+    {
+      "id": "P1-3",
+      "statement": "counter",
+      "position": "reject the whole file",
+      "reason": "a partial import leaves the address book half-updated"
+    }
+  ]
+}
+```
+
+`phase` is `refine`, `cross`, `draft` or `check`. A `refine` result lists the worker's own points, each with an id (`P<worker>-<n>`), the question, the options it saw, its answer or `open`, and a reason. A `cross` result states on each of the other's points — `agree`, `counter` with `position` and `reason`, or `open` — and names a point of its own another one duplicates. A `draft` result carries the two blocks as text. A `check` result states `matches` or `differs` on each drafted entry, naming the point it was agreed as. The run reads only the last `Consensus result` in that worker's output, and treats anything else — a missing key, another issue, another revision, another phase — as no result.
 
 <skills-decision>
 

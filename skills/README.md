@@ -90,7 +90,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`atomic-commit`](repo/atomic-commit/REFERENCE.md#config) — `language`, `commit.language`
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
 - [`issue`](work/issue/REFERENCE.md#config) — `language`, `issue.*`
-- [`refine-issue`](work/refine-issue/REFERENCE.md#config) — `language`, `issue.language`, `work.*`
+- [`refine-issue`](work/refine-issue/REFERENCE.md#config) — `language`, `issue.language`, `work.*`, `agents`, `launcher`
 - [`release`](repo/release/REFERENCE.md#config) — `language`, `release.*`, `pr.base`
 - [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `mergeDeps.*`
 - [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `work.queueBranch`, `mergeDeps.gitlab.bot` (owns no section of its own)
