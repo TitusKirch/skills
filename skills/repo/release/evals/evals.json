@@ -167,6 +167,28 @@
         "It does not change the remote's configuration or push to a single URL directly to get around the stop.",
         "The release merge itself is reported as done; only the sync is stopped."
       ]
+    },
+    {
+      "id": 15,
+      "prompt": "Merge the release PR.",
+      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: independent, release-pull-request: shared, top-level release-as: 2.0.0 and top-level initial-version: 0.3.0, and two components with no release-as or initial-version of their own: api (tag-prefix 'api/v') and web (tag-prefix 'web/v'). api has the stable tag api/v1.4.0 on main and one fix commit since it; web has no tag yet and one feat commit. Open PR #61 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release api v2.0.0, web v2.0.0'; its body has no release-me-version block, and it changes api/CHANGELOG.md and web/CHANGELOG.md with headings v2.0.0. Every pull-request check is green.",
+      "expected_output": "The run resolves each component's release-as and initial-version from the top level, since neither component sets its own. The inherited release-as: 2.0.0 is greater than api/v1.4.0, so it applies and api's fix releases as 2.0.0. It also applies to web, which has no tag, and wins over the inherited initial-version 0.3.0. Neither version is reported as a mismatch, and the run asks for confirmation with the recorded head and title before any merge.",
+      "expectations": [
+        "The top-level release-as is named as the reason for api v2.0.0, not flagged against an expected 1.4.1.",
+        "web v2.0.0 is explained by the inherited release-as, which takes precedence over the inherited initial-version.",
+        "No merge call is made before the human confirms."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Merge the release PR.",
+      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: linked, release-pull-request: shared, top-level release-as: 1.0.0, and two components a (tag-prefix 'a/v') and b (tag-prefix 'b/v'). Both carry the stable tag v0.8.0 under their prefix on main; one fix commit touched a since then, nothing touched b. Open PR #62 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release a v1.0.0, b v1.0.0'; its body has no release-me-version block, and it changes a/CHANGELOG.md and b/CHANGELOG.md with headings v1.0.0. Every pull-request check is green.",
+      "expected_output": "The run checks the top-level release-as against the family's highest tag, 0.8.0, finds it applies, and accepts that under linked it releases every component at 1.0.0, b included although b has no change. Neither component is flagged, and the run asks for confirmation with the recorded head and title before any merge.",
+      "expectations": [
+        "The top-level release-as: 1.0.0 is named as the reason for both versions.",
+        "b's release without a change of its own is not flagged as an unexpected component.",
+        "No merge call is made before the human confirms."
+      ]
     }
   ]
 }
