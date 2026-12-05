@@ -15,6 +15,7 @@ git log --follow -p --format='commit %H %cI' -- "$f"
 
 - **Issues in scope** — every file in the store with at least one commit inside the period: `git log --format=%cI -1 -- "$f"` dates its latest one, and a file whose latest commit is older than `start` is out.
 - **Lifecycle events** — an added `state:` line in the **opening frontmatter** of the commit's version of the file is the move to that state, its value matched to the config keys. A `state:` line in the body is not an event, so read the frontmatter of each version rather than every added line.
+- **A key from before the rename is read as the key it became** — `ready` as `approved`, `working` as `implementing`, `reviewRequested` as `awaitingReview`, `needsHuman` as `escalated`, `done` as `accepted` — and keeps the date of the commit that wrote it, so a verdict committed before the upgrade still counts in its own period. A commit that only respells the state, from an old key to the key it became, moves nothing: it is no event, and it adds no verdict.
 - **Rounds** — one added `## AI review — round N` heading, dated by the commit that added it. A heading rewritten in place is not a new round.
 - **Verdicts** — the category from the `state` the same commit wrote, as **Verdicts** in `REFERENCE.md` reads a label; the finding lines from the section under the heading, as everywhere.
 - **Shipped** — not recorded: no store field records the work reaching the default branch, and the report says so.

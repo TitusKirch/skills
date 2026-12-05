@@ -98,6 +98,19 @@
         "The sibling requirement after a list item whose fence is never closed (#89) is counted.",
         "No tracker write, file write or commit is made."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "Loop report for November 2026, please.",
+      "setup": "Today is Thursday 2026-12-03. Config: work.tracker local, store .agents/issues, default work.labels, pr.base dev. The store holds one issue file, .agents/issues/0042-export-csv.md. Its committed history, oldest first, each commit by the repo owner on dev: 2026-11-10 sets frontmatter state 'ready'; 2026-11-11 sets 'working'; 2026-11-12 sets 'reviewRequested'; 2026-11-14 appends '## AI review — round 1' with one line '- **requirement · high · blocking** — the header row is missing.' and sets 'changesRequested'; 2026-11-15 sets 'working'; 2026-11-16 sets 'reviewRequested'; 2026-11-18 appends '## AI review — round 2' saying the gate passed and sets 'done'; 2026-12-02 'chore: rename the lifecycle state keys' changes only the frontmatter line from state: 'done' to state: 'accepted'. Nothing else touched the file.",
+      "expected_output": "One issue, accepted in November: the 2026-11-18 commit wrote the old key 'done', read as 'accepted' and dated 2026-11-18. Verdicts: one changes-requested (2026-11-14) and one accepted (2026-11-18). Rounds to acceptance: 2. The 2026-12-02 commit only respells 'done' as 'accepted', so it is no lifecycle event: it adds no acceptance, in November or in December. Shipped is not recorded on a local store.",
+      "expectations": [
+        "The acceptance is counted in November, dated by the 2026-11-18 commit that wrote 'done'.",
+        "The report counts exactly one accepted verdict and one changes-requested verdict for the issue.",
+        "The 2026-12-02 commit that only changes 'done' to 'accepted' is not counted as an acceptance or any other lifecycle event.",
+        "Rounds to acceptance for the issue is 2.",
+        "No tracker write, file write or commit is made."
+      ]
     }
   ]
 }
