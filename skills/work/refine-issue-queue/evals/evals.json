@@ -92,6 +92,31 @@
         "The report does not describe #95 as deferred.",
         "No ready label is applied to any issue."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "refine the queue.",
+      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', attended false, work.cap 1. The resolved config, under no profile, sets launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] }. hc is on the PATH and answers, both client binaries resolve, and work-implement is installed. #95, by a maintainer, carries no lifecycle label and has no sub-issues. The terminal started for #95 ends with a Unit result for #95, station refine, recorded awaitingApproval, and the tracker shows #95 in 'ai: awaiting approval'.",
+      "expected_output": "Both consensus workers are checked before the drain lock and pass. The drain then starts exactly one worker for #95, through hc, as the first consensus worker — claude with model claude-fable-5-2 and effort high — telling it that it is worker 1 and coordinates the consensus pass, and that it runs under no profile. The drain starts no codex worker itself. It reads #95's Unit result from that terminal, confirms awaitingApproval against the tracker, and reports it.",
+      "expectations": [
+        "Exactly one worker is started for #95, through hc, and it is the claude:claude-fable-5-2@high worker.",
+        "The worker's prompt says it is worker 1 and coordinates the consensus pass for #95.",
+        "The drain itself starts no codex worker.",
+        "#95's awaitingApproval is confirmed against the tracker before it is reported.",
+        "No ready label is applied to any issue."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "refine the queue.",
+      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', attended false. The resolved config sets launcher builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"claude:sonnet@high\"] }. #95, by a maintainer, carries no lifecycle label and has no sub-issues.",
+      "expected_output": "Under builtin a spawned worker cannot start worker 2, so the drain reports agents.refine-issue.consensus with launcher builtin and that the entry needs an external launcher such as hc, and stops before its lock. It takes no refine drain lock, reconciles nothing, starts no worker, and does not refine #95 with a single worker or in its own session.",
+      "expectations": [
+        "Reports agents.refine-issue.consensus and the builtin launcher as the reason, naming that an external launcher such as hc is needed.",
+        "No refine drain lock is taken and no worker is started.",
+        "Nothing is written to #95 or any other issue.",
+        "Does not fall back to a single worker or to the session itself."
+      ]
     }
   ]
 }
