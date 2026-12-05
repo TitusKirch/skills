@@ -436,7 +436,7 @@
           "maxItems": 2,
           "items": false,
           "default": [2, 2],
-          "description": "[cross, check], default [2, 2]. A point still disputed after the cross rounds, or a drafted entry the check still disputes after the check rounds, goes to the human."
+          "description": "[cross, check], default [2, 2]. A point still disputed after the cross rounds, or an agreed entry the check still disputes after the check rounds, goes to the human; any other draft the last check does not accept leaves the pass incomplete, with nothing written."
         }
       }
     },
