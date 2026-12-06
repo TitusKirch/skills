@@ -24,7 +24,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ROOT } from './helpers.ts';
 
@@ -430,8 +430,8 @@ describe('the local append compares raw bytes at the read and at the read-back',
 
 /**
  * A store with one issue file, filed with the `filed` frontmatter and then committed in the
- * `refining` claim, and the claim's commit. `store` is the issue directory, `alongside` a file
- * the claim's commit also writes. `attributes` is committed as `.gitattributes`, and the file is
+ * `refining` claim, and the claim's commit. `store` is the issue directory, `sibling` a file
+ * tracked since before the claim, `alongside` a file the claim's commit also writes. `attributes` is committed as `.gitattributes`, and the file is
  * checked out again so it holds the checkout's bytes.
  */
 function claimedStore({
@@ -440,6 +440,7 @@ function claimedStore({
   body = '\nThe brief.\n',
   attributes = '',
   store = '.agents/issues',
+  sibling = '',
   alongside = ''
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'refine-claim-'));
@@ -453,6 +454,10 @@ function claimedStore({
   const rel = `${store}/0001-a.md`;
   const file = join(dir, rel);
   writeFileSync(file, `---\n${filed}\n---\n${body}`);
+  if (sibling) {
+    mkdirSync(dirname(join(dir, sibling)), { recursive: true });
+    writeFileSync(join(dir, sibling), 'Another store.\n');
+  }
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'docs: file 0001');
   writeFileSync(file, `---\n${claimed}\n---\n${body}`);
@@ -684,6 +689,30 @@ describe('local: taking the claim back after the append commits the state alone'
       git(s.dir, 'hash-object', '--no-filters', s.file)
     );
   });
+
+  it('a store path holding pathspec characters releases its own issue, not the one it globs', () => {
+    const s = claimedStore({
+      store: 'issues[1]',
+      sibling: 'issues1/0001-a.md'
+    });
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(s.dir, after, s.file);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      raw(s.dir, 'show', `HEAD:${s.rel}`),
+      '---\nnumber: 1\n---\n\nThe brief.\n'
+    );
+    assert.equal(git(s.dir, 'diff', '--name-only', 'HEAD^', 'HEAD'), s.rel);
+    assert.equal(
+      readFileSync(s.file, 'utf8'),
+      `---\nnumber: 1\n---\n\nThe brief.\n\n${decided(s.day)}\n`
+    );
+    assert.equal(
+      result.stdout,
+      git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
 });
 
 describe('local: a stale claim is read against the revision the claim committed', () => {
@@ -908,6 +937,37 @@ describe('local: a stale claim is read against the revision the claim committed'
     assert.equal(judge(s.dir).stdout, 'human');
   });
 
+  for (const mode of ['100755', '120000']) {
+    it(`a claim commit that also changed the file’s mode to ${mode} is not a claim`, () => {
+      const s = claimedStore();
+      const blob = git(s.dir, 'rev-parse', `HEAD:${s.rel}`);
+      git(s.dir, 'update-index', '--cacheinfo', `${mode},${blob},${s.rel}`);
+      git(s.dir, 'commit', '-q', '--amend', '-m', 'chore: claim 0001');
+      assert.equal(judge(s.dir).stdout, 'human');
+      appendFileSync(s.file, `\n${decided(s.day)}\n`);
+      assert.equal(judge(s.dir).stdout, 'human');
+    });
+  }
+
+  it('an issue file that was executable before the claim is judged like any other', () => {
+    const s = claimedStore();
+    git(s.dir, 'reset', '-q', '--hard', 'HEAD^');
+    chmodSync(s.file, 0o755);
+    git(s.dir, 'commit', '-q', '-am', 'chore: make 0001 executable');
+    writeFileSync(
+      s.file,
+      `---\nnumber: 1\nstate: 'refining'\n---\n\nThe brief.\n`
+    );
+    git(s.dir, 'commit', '-q', '-am', 'chore: claim 0001');
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
+  it('a working copy whose permissions changed is still the claim’s revision', () => {
+    const s = claimedStore();
+    chmodSync(s.file, 0o755);
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
   it('a second pass claimed out of awaitingApproval is a claim', () => {
     const s = claimedStore({ filed: 'number: 1\nstate: awaitingApproval' });
     assert.equal(judge(s.dir).stdout, 'none');
@@ -922,6 +982,19 @@ describe('local: a stale claim is read against the revision the claim committed'
 
   it('a store whose path git would quote is judged like any other', () => {
     const s = claimedStore({ store: 'Vorgänge' });
+    assert.equal(judge(s.dir, s.file).stdout, 'none');
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    assert.equal(judge(s.dir, s.file).stdout, 'stored');
+  });
+
+  it('a store path holding pathspec characters is judged on its own issue, not the one it globs', () => {
+    const s = claimedStore({
+      store: 'issues[1]',
+      sibling: 'issues1/0001-a.md'
+    });
+    assert.equal(judge(s.dir, s.file).stdout, 'none');
+    writeFileSync(join(s.dir, 'issues1/0001-a.md'), 'Edited since.\n');
+    git(s.dir, 'commit', '-q', '-am', 'docs: edit the other store');
     assert.equal(judge(s.dir, s.file).stdout, 'none');
     appendFileSync(s.file, `\n${decided(s.day)}\n`);
     assert.equal(judge(s.dir, s.file).stdout, 'stored');
@@ -961,6 +1034,103 @@ describe('local: a stale claim is read against the revision the claim committed'
       `\nOpen questions (consensus refine-issue pass, ${s.day}):\n\n- **OQ-1** — (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.\n`
     );
     assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  const asked = (id: string, letters = ['a', 'b']) =>
+    `- **${id}** — Skip a bad row or reject the file?\n  - **${letters[0]}** (recommended) — skip the row\n  - **${letters[1]}** — reject the file`;
+  const open = (day: string, ...entries: string[]) =>
+    `Open questions (autonomous refine-issue pass, ${day}):\n\n${entries.join('\n')}`;
+
+  it('two appended questions with one id leave the claim for a human', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'), asked('OQ-1'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('one id in two appended blocks leaves the claim for a human', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\n${open(s.day, asked('OQ-1'))}\n\n${open(s.day, asked('OQ-1'))}\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('two options of one question with one letter leave the claim for a human', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1', ['a', 'a']))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('one letter under two questions is no reuse', () => {
+    const s = claimedStore();
+    appendFileSync(
+      s.file,
+      `\n${open(s.day, asked('OQ-1'), asked('OQ-2'), asked('OQ-12'))}\n`
+    );
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('an appended question reusing an id of the claimed body leaves the claim for a human', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n${open('2001-01-01', asked('OQ-1'))}\n`
+    });
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an appended question continuing the claimed body’s ids is stored', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n${open('2001-01-01', asked('OQ-1'))}\n`
+    });
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-2'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('an id the claimed body already reused leaves the claim for a human', () => {
+    for (const entries of [
+      [asked('OQ-1'), asked('OQ-1')],
+      [asked('OQ-1', ['a', 'a'])]
+    ]) {
+      const s = claimedStore({
+        body: `\nThe brief.\n\n${open('2001-01-01', ...entries)}\n`
+      });
+      assert.equal(judge(s.dir).stdout, 'human');
+      appendFileSync(s.file, `\n${decided(s.day)}\n`);
+      assert.equal(judge(s.dir).stdout, 'human');
+    }
+  });
+
+  it('a reused id in a CRLF checkout leaves the claim for a human', () => {
+    const s = claimedStore({
+      attributes: '*.md text eol=crlf\n',
+      body: `\nThe brief.\n\n${open('2001-01-01', asked('OQ-1'))}\n`
+    });
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  it('an answer naming a question’s id is no second question', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n${open('2001-01-01', asked('OQ-1'), asked('OQ-2'))}\n\nDecided (2001-01-02):\n\n- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.\n- **OQ-2** — option a. Supersedes OQ-2.\n`
+    });
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-3'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+  });
+
+  it('a question quoted in a code fence is no entry, and an unclosed fence hides no appended one', () => {
+    const quoted = `\nThe brief.\n\n\`\`\`markdown\n${asked('OQ-1')}\n`;
+    const closed = claimedStore({ body: `${quoted}\`\`\`\n` });
+    appendFileSync(closed.file, `\n${open(closed.day, asked('OQ-1'))}\n`);
+    assert.equal(judge(closed.dir).stdout, 'stored');
+    const unclosed = claimedStore({ body: quoted });
+    appendFileSync(
+      unclosed.file,
+      `\n${open(unclosed.day, asked('OQ-1'), asked('OQ-1'))}\n`
+    );
+    assert.equal(judge(unclosed.dir).stdout, 'human');
   });
 });
 

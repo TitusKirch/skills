@@ -33,7 +33,7 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, th
 - **A way back to no state** removes that line.
 - **An attended record also drops the untriaged marker** — the one change beyond `state` this skill makes to a transition, and only to the record that writes `awaitingApproval`. In the same parsed snapshot and the same commit, the `labels` entry equal to `work.labels.needsTriage` is removed and the field written back in the single-quoted flow form (`labels: ['feature']`, `labels: []` where it was the only entry), every other entry kept in order. An autonomous pass, the claim, the way back, `local-unclaim` and a file whose `labels` carries no such entry leave `labels` byte for byte; so does a `labels` field this parse cannot read — the marker then stays, and the report names it and prints its removal as below.
 - **The record commits the brief with it, where `awaitingApproval` is configured.** It runs after the append, so the file it commits holds the appended block, and the brief and the state it waits in land in **one** commit — the only commit of this skill that carries a brief. The revision the human receives is that commit. Under `refine-issue-queue`, which writes only where `awaitingApproval` is configured, this commit is the worker's own hand-off: with the standing approval for the append, the brief and the state it waits in land together; without it nothing was appended, the proposal stays in the report as uncommitted, and the pass records no transition.
-- **With `awaitingApproval` off the append stays uncommitted** — and so the record that only takes `refining` back commits the state change **alone**, through `local-unclaim` below, never `git commit -- "$f"`, which would commit the whole file, the append with it. The revision the human receives is the file as `local-unclaim` left it: its path and the content hash it prints as `$unclaimed`, never the append's read-back hash, which the frontmatter change made stale. **A maintainer's copy of the file is never written over**: a staged copy of the issue — another blob, another mode or a flagged index entry — or a working copy that moved since the read-back, stops the release before anything is written, and one whose content or mode changes while the commit runs is left as it is, the commit standing. Either way `$unclaimed` stays empty and the report says which copy was kept. The commit changes the state line and nothing else, a missing final newline included. The working copy keeps its permissions, and the recipe's scratch file beside it is one it created itself, so a file of a maintainer's is never the one it removes. Both recipes carry the issue's repo-relative path as git stores it, never git's quoted display of it, so a store such as `Vorgänge/` is found like any other.
+- **With `awaitingApproval` off the append stays uncommitted** — and so the record that only takes `refining` back commits the state change **alone**, through `local-unclaim` below, never `git commit -- "$f"`, which would commit the whole file, the append with it. The revision the human receives is the file as `local-unclaim` left it: its path and the content hash it prints as `$unclaimed`, never the append's read-back hash, which the frontmatter change made stale. **A maintainer's copy of the file is never written over**: a staged copy of the issue — another blob, another mode or a flagged index entry — or a working copy that moved since the read-back, stops the release before anything is written, and one whose content or mode changes while the commit runs is left as it is, the commit standing. Either way `$unclaimed` stays empty and the report says which copy was kept. The commit changes the state line and nothing else, a missing final newline included. The working copy keeps its permissions, and the recipe's scratch file beside it is one it created itself, so a file of a maintainer's is never the one it removes. Both recipes carry the issue's repo-relative path as git stores it, never git's quoted display of it, and hand it to git as a literal path, never as a pattern, so a store such as `Vorgänge/` is found like any other and `issues[1]/` is never read as the `issues1/` beside it.
 
 A claim's age is the commit time of the store commit that wrote `state: 'refining'`. **The claim rewrites the frontmatter**, so the revision every later comparison is made against — `$read` below — is taken **after** the claim's commit, never before it: taken before, the append would read its own claim as a body that moved. **The claim's commit sits unpushed on `HEAD`** of the tree that governs the grant, and so may a sibling worker's committed hand-off: the grant check steps past such store commits and reads the grant below them (`refine-grant` in `REFERENCE.md`).
 
@@ -48,8 +48,9 @@ A claim's age is the commit time of the store commit that wrote `state: 'refinin
 # the release before anything is written, and one that moves while the commit runs is kept.
 unclaimed=
 new=
-# NUL-terminated, so a path git would display quoted (`core.quotePath`) is the path itself.
-rel=$(git -C "$main" ls-files -z --full-name -- "$f" | tr -d '\0')
+# NUL-terminated, so a path git would display quoted (`core.quotePath`) is the path itself; literal,
+# so a store such as `issues[1]/` never matches the `issues1/` beside it.
+rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
 tmp=$(mktemp -d)
 drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
   fm && /^---\r?$/ { fm = 0; print; next }
@@ -62,13 +63,13 @@ unstate() {
     { [ -z "$(tail -c 1 "$1")" ] || { head -c "$(($(wc -c < "$2") - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
 }
 # The whole index entry: mode, blob, stage and the assume-unchanged / skip-worktree tag.
-staged() { git -C "$main" ls-files -z -v -s --full-name -- "$rel" | tr -d '\0'; }
+staged() { git -C "$main" ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0'; }
 # The permission bits as `ls` prints them; the scratch file took them from the working copy.
 perm() { ls -ld "$1" | cut -c 1-10; }
 if [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
   [ "$(git -C "$main" hash-object --no-filters "$tmp/seen")" = "$after" ] &&
   head=$(git -C "$main" rev-parse "HEAD:$rel") &&
-  mode=$(git -C "$main" ls-tree HEAD -- "$rel" | cut -d' ' -f1) &&
+  mode=$(git -C "$main" ls-tree HEAD -- ":(top,literal)$rel" | cut -d' ' -f1) &&
   [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
   git -C "$main" cat-file blob "$head" > "$tmp/head" &&
   unstate "$tmp/head" "$tmp/committed" && unstate "$tmp/seen" "$tmp/working" &&
@@ -96,14 +97,14 @@ rm -rf "$tmp"
 # local-unclaim:end
 ```
 
-**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, and each block has to be dated no earlier than the claim. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace — and the block's header picks a question's grammar: under a [consensus pass's](../REFERENCE.md#the-consensus-blocks) `Open questions` header every question ends `(disputed)` or `(open on both sides)` after text of its own, the latter closing with its `Found:` line, and carries no `(recommended)` option; under any other header a question carries exactly one, whatever its last words. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `approved` or wrote another file too: write nothing, release the lock and leave the claim for a human, naming what was found.
+**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body and not the file's Git mode — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, each block has to be dated no earlier than the claim, and no id may be reused anywhere in the file: one `OQ-<n>` on two question entries, the claimed body's included, or one letter on two options of the same question leaves an answer such as `OQ-1 → a` without a single meaning. The same letter under two questions is no reuse. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace — and the block's header picks a question's grammar: under a [consensus pass's](../REFERENCE.md#the-consensus-blocks) `Open questions` header every question ends `(disputed)` or `(open on both sides)` after text of its own, the latter closing with its `Found:` line, and carries no `(recommended)` option; under any other header a question carries exactly one, whatever its last words. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, a question or option id is reused, even one the body already held twice before the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `approved`, wrote another file too or changed the issue file's mode: write nothing, release the lock and leave the claim for a human, naming what was found.
 
-```sh
+````sh
 # local-stale-brief:begin
 # $main is the tracker's tree, $f the issue file that carries `state: 'refining'`.
 found=human
-rel=$(git -C "$main" ls-files -z --full-name -- "$f" | tr -d '\0')
-claim=$(git -C "$main" log -1 --format=%H -- "$rel")
+rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+claim=$(git -C "$main" log -1 --format=%H -- ":(top,literal)$rel")
 day=$(git -C "$main" log -1 --format=%cs "$claim" 2> /dev/null)
 tmp=$(mktemp -d)
 refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
@@ -147,12 +148,26 @@ whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : 
     o++; if ($0 ~ /^  - \*\*[a-z]\*\* \(recommended\)/) r++; next }
   { bad = 1 }
   END { exit bad || s != 3 || !n || !done() }'
+# One meaning per answer: no `OQ-<n>` on two question entries, no letter on two options of one
+# question, the claimed body's entries counted with the appended ones. A bullet under a `Decided`
+# header answers a question and a fenced one quotes it. Read as two files, so a fence the body left
+# open hides no appended entry.
+unique='FNR == 1 { fence = ""; d = 0; id = "" }
+  { sub(/\r$/, "") }
+  fence != "" { t = $0; sub(/^ ? ? ?/, "", t); if (index(t, fence) == 1 && t ~ /^(`+|~+)[ \t]*$/) fence = ""; next }
+  /^```[^`]*$/ || /^~~~/ { match($0, /^(`+|~+)/); fence = substr($0, 1, RLENGTH); next }
+  /^[^ \t-]/ { d = /^(#+ )?Decided/; id = ""; next }
+  /^- / { id = ""; if (!d && match($0, /^- \*\*OQ-[0-9]+\*\*/)) { id = substr($0, 1, RLENGTH); if (seen[id]++) bad = 1 }; next }
+  id != "" && match($0, /^  - \*\*[a-z]\*\*/) { if (seen[id, substr($0, 1, RLENGTH)]++) bad = 1 }
+  END { exit bad }'
 # The claim is the commit that took the file from a state a claim may replace to refining, touched
-# no other path and changed nothing else; a later commit that kept refining is an edit nobody can
-# attribute. Compared as files, and by the last byte, which awk's own final newline would hide.
+# no other path and changed nothing else, the file's mode included; a later commit that kept
+# refining is an edit nobody can attribute. Compared as files, and by the last byte, which awk's
+# own final newline would hide.
 if [ -n "$rel" ] && [ -n "$day" ] &&
   git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
   printf '%s\0' "$rel" | cmp -s - "$tmp/paths" &&
+  git -C "$main" diff-tree --no-commit-id -r --raw "$claim" | awk '{ exit substr($1, 2) != $2 }' &&
   git -C "$main" cat-file blob "$claim:$rel" > "$tmp/claimed" &&
   git -C "$main" cat-file blob "$claim^:$rel" > "$tmp/before" &&
   awk "$frontmatter" "$tmp/claimed" | grep -Eq "$refining" &&
@@ -160,19 +175,20 @@ if [ -n "$rel" ] && [ -n "$day" ] &&
   awk "$nostate" "$tmp/claimed" > "$tmp/claimed.body" && awk "$nostate" "$tmp/before" > "$tmp/before.body" &&
   cmp -s "$tmp/claimed.body" "$tmp/before.body" &&
   [ "$(tail -c 1 "$tmp/claimed")" = "$(tail -c 1 "$tmp/before")" ] &&
-  git -C "$main" cat-file --filters "$claim:$rel" > "$tmp/checkout"; then
-  size=$(wc -c < "$tmp/checkout")
+  git -C "$main" cat-file --filters "$claim:$rel" > "$tmp/checkout" &&
+  size=$(wc -c < "$tmp/checkout") && tail -c +"$((size + 1))" "$f" > "$tmp/added" &&
+  awk "$unique" "$tmp/checkout" "$tmp/added"; then
   if [ "$(git -C "$main" hash-object --no-filters "$f")" = "$(git -C "$main" hash-object --no-filters "$tmp/checkout")" ]; then
     found=none
   elif [ "$(head -c "$size" "$f" | git -C "$main" hash-object --no-filters --stdin)" = "$(git -C "$main" hash-object --no-filters "$tmp/checkout")" ] &&
     [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" = '\n' ] &&
-    tail -c +"$((size + 1))" "$f" | awk -v day="$day" "$whole"; then
+    awk -v day="$day" "$whole" "$tmp/added"; then
     found=stored
   fi
 fi
 rm -rf "$tmp"
 # local-stale-brief:end
-```
+````
 
 `work.labels.needsTriage` names a **label**, and the only place a label lives in this file is the free-form `labels` array — a different field from `state`. So the pairing **Report output** prints as one command with two flags is here one edit touching **two lines**, and an attended record that drops the marker touches both lines in its one commit. Off by default here as everywhere: unset means no marker to read, none to drop and none to report.
 
