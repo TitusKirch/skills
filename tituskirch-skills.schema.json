@@ -1340,7 +1340,7 @@
               "type": "integer",
               "minimum": 60,
               "default": 14400,
-              "description": "Seconds after its last heartbeat at which a held lock is judged probably orphaned rather than live. A holder re-stamps at every step boundary, so this has to outlast the longest single step — the implementation itself — and it is a number so that two runs judging one lock agree. A lock past it is reported with its owner, age and the removal command, never removed by a run: the window decides what is SAID about a lock, not what is done to it. Deliberately not work.loop.*, which paces a drain between runs. Default: 14400 (four hours).",
+              "description": "Seconds after its last heartbeat at which a held lock is judged probably orphaned rather than live. A holder re-stamps at every step boundary, so this has to outlast the longest single step — the implementation itself — and it is a number so that two runs judging one lock agree. A lock past it is reported with its owner, age and the removal command, never removed by a run: the window decides what is SAID about a lock, not what is done to it. Under work.branch \"branch:<name>\" it is also the longest an implement push waits for the review gates running on that branch; past it the push goes ahead. Deliberately not work.loop.*, which paces a drain between runs. Default: 14400 (four hours).",
               "$comment": "Seconds, like the other waits. The floor of 60 only rejects a typo; a window shorter than a step reports live runs as orphaned."
             }
           }

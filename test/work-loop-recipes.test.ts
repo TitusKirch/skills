@@ -1917,3 +1917,52 @@ describe('the implement queue starts the worker the approved brief asks for', ()
     assert.equal(done.stdout, '');
   });
 });
+
+describe('a run on a shared branch waits its turn in one call', () => {
+  const FILE = 'skills/work/implement-issue/REFERENCE.md';
+  const wait = recipe(FILE, 'branch-turn');
+
+  /** Run the printed wait for a push while a gate holds dev; `nap` stands in for `sleep`. */
+  function waited(nap: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'branch-turn-'));
+    try {
+      const script = `
+        git init -q .
+        lock="$skill/templates/worklock.sh"
+        sh "$lock" acquire gate:dev review 7 >/dev/null
+        naps=0
+        sleep() { naps=$((naps + 1)); ${nap}; }
+        ${wait}
+        echo "status=$? naps=$naps"`;
+      const done = spawnSync('bash', ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          WORKLOCK_STALE_AFTER: '14400',
+          skill: join(ROOT, 'skills/work/implement-issue'),
+          run: 'impl',
+          turn: 'push:dev',
+          ref: '42'
+        }
+      });
+      const lines = done.stdout.trim().split('\n');
+      return [lines[0], lines.at(-1)];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('it ends as soon as the gate is released', () => {
+    assert.deepEqual(
+      waited(
+        '[ "$naps" -lt 2 ] || sh "$lock" release gate:dev review >/dev/null'
+      ),
+      ['acquired', 'status=0 naps=2']
+    );
+  });
+
+  it('it comes back still held before a client cuts the call off', () => {
+    assert.deepEqual(waited(':'), ['held', 'status=10 naps=27']);
+  });
+});

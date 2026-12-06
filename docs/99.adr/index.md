@@ -58,6 +58,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0056](/adr/0056-record-a-declined-feature-as-an-explicit-false)                       | Record a declined feature as an explicit false                         | accepted   | 2026-12-03 |
 | [ADR-0057](/adr/0057-coordinate-the-work-loops-from-one-clone)                             | Coordinate the work loops from one clone                               | accepted   | 2026-12-04 |
 | [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config)     | Let the operator choose a worker's model and effort in the config      | accepted   | 2026-12-04 |
+| [ADR-0059](/adr/0059-hold-pushes-while-a-review-gate-runs)                                 | Hold pushes while a review gate runs                                   | accepted   | 2026-12-06 |
 
 ## Numbers without a record
 

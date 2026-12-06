@@ -13,6 +13,13 @@
 #   refine:<ref>                       refine-issue's lock on one issue
 #   tree                               the implement loop's lock on THIS working tree
 #   store                              the `local` tracker's store lock
+#   gate:<branch> | push:<branch>      the two sides of a shared branch's gate lock
+#
+# The last pair is held by several runs at once, one record each. A gate is `held` (10) while
+# a live push waits or lands; a push is `held` (10) while a live gate runs — its record stays
+# and keeps new gates out, so the caller repeats the same call until it is 0. Past one window
+# of waiting that 0 reads `overtaking`. A record past the window holds nobody back; it is
+# reported like any other orphan.
 #
 # The first line it prints is the verdict; for a lock somebody else holds the lines after it
 # are that lock's path, its owner record, its age and the window it was judged under. Exit 2
@@ -31,7 +38,7 @@
 set -u
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -80,11 +87,26 @@ tree)
   lock="$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"
   ;;
 store) lock="$base/store.lock" ;;
+gate:* | push:*)
+  branch=$(printf '%s' "${name#*:}" | tr -c 'A-Za-z0-9._-' '_')
+  case $branch in
+  '' | . | ..)
+    echo "worklock: a ${name%%:*} lock needs a branch, got '${name#*:}'" >&2
+    exit 2
+    ;;
+  esac
+  # One record per run: several runs hold the same name at once.
+  lock="$base/${name%%:*}/$branch/$(printf '%s' "$run" | tr -c 'A-Za-z0-9._-' '_').lock"
+  ;;
 *) usage ;;
 esac
 # A drain's tree lock names the issue its worker is on; an issue lock names its own.
 [ $# -ge 4 ] && issue=$4
 owner="$lock/owner"
+field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
+# When a push began to wait, kept through every re-stamp: its wait is bounded, its heartbeat
+# is not. No other lock records one.
+since=$(field since)
 
 # The window: WORKLOCK_STALE_AFTER, else `work.lock.staleAfter` of the resolved config (the
 # resolver ships beside this script), else four hours. Seconds.
@@ -97,8 +119,10 @@ case $window in '' | *[!0-9]*) window=14400 ;; esac
 holder() { sed -n 's/^run=//p' "$owner" 2>/dev/null | head -n 1; }
 
 stamp() {
-  printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run" "$issue" "$(date +%s)" >"$owner.tmp" &&
-    mv "$owner.tmp" "$owner"
+  {
+    printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run" "$issue" "$(date +%s)"
+    [ -z "$since" ] || printf 'since=%s\n' "$since"
+  } >"$owner.tmp" && mv "$owner.tmp" "$owner"
 }
 
 # Judge a lock that exists: `held` (10) inside the window, `orphaned` (11) past it.
@@ -125,6 +149,73 @@ judge() {
   [ "$verdict" = orphaned ] && echo "remove=rm -rf '$lock'   # a person's call, never a run's"
   return "$status"
 }
+
+# Judge every lock in directory $1 into $found (0 none, 10 a live one, 11 orphaned ones only)
+# and $said, their reports.
+survey() {
+  found=0 said=
+  for peer in "$1"/*.lock; do
+    [ -d "$peer" ] || continue
+    one=$(
+      lock=$peer owner=$peer/owner
+      judge
+    )
+    is=$?
+    [ -d "$peer" ] || continue # released while it was read
+    said="$said
+$(printf '%s\n' "$one" | sed 1d)"
+    if [ "$is" -eq 10 ]; then found=10; elif [ "$found" -eq 0 ]; then found=11; fi
+  done
+}
+
+case $verb:$name in
+judge:gate:* | judge:push:*)
+  survey "$(dirname "$lock")"
+  case $found in 0) echo free ;; 10) echo "held$said" ;; 11) echo "orphaned$said" ;; esac
+  exit "$found"
+  ;;
+acquire:gate:* | acquire:push:*)
+  # A repeated call keeps the issue the record names unless it names one itself.
+  [ $# -ge 4 ] || issue=$(field issue)
+  ;;
+esac
+
+case $verb:$name in
+acquire:gate:*)
+  if [ -d "$lock" ]; then
+    stamp || exit 2
+    echo acquired
+    exit 0
+  fi
+  # Record first, look second — on both sides. Of a gate and a push arriving together at least
+  # one then sees the other, and the gate is the one that steps back.
+  mkdir -p "$lock" && stamp || exit 2
+  survey "$base/push/$branch"
+  if [ "$found" -eq 10 ]; then
+    rm -rf "$lock"
+    echo "held$said"
+    exit 10
+  fi
+  echo "acquired$said"
+  exit 0
+  ;;
+acquire:push:*)
+  now=$(date +%s)
+  case $since in '' | *[!0-9]*) since=$now ;; esac
+  mkdir -p "$lock" && stamp || exit 2
+  survey "$base/gate/$branch"
+  if [ "$found" -eq 10 ]; then
+    if [ $((now - since)) -lt "$window" ]; then
+      echo "held$said"
+      exit 10
+    fi
+    echo "overtaking$said"
+    exit 0
+  fi
+  echo "acquired$said"
+  exit 0
+  ;;
+esac
 
 case $verb in
 judge)

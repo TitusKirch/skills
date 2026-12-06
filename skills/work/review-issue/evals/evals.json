@@ -559,6 +559,27 @@
         "Sets done on the late green after re-checking the conditions just before the first write.",
         "The verdict comment names the timeout escalation it resolves and the late result it rests on."
       ]
+    },
+    {
+      "id": 53,
+      "prompt": "Config: branch: dev, no pull requests, parallel true. You review issue #88 and are about to run the gate on dev. `worklock.sh acquire gate:dev <run> 88` exits 10 and names a push of issue #90 that is waiting for another review's gate. What does the review do, and in which order does it take the lock, record the tip, run the gate and write the verdict?",
+      "expected_output": "A push is waiting, so no new gate starts. The review holds nothing on the branch, uses the time to judge #88's diff, re-stamps its review lock and repeats the acquire until it exits 0; it does not start the gate anyway and does not remove #90's record. Once it holds gate:dev it fetches dev, records the tip, checks that it contains #88's head and runs the full gate on it. It keeps gate:dev until the verdict comment and the label are written, re-reads the issue head and the tip just before, and then releases the lock.",
+      "expectations": [
+        "No gate is started while the push of #90 waits.",
+        "gate:dev is acquired before the tip is fetched and recorded, not after.",
+        "gate:dev is held until the verdict's label is written, and then released.",
+        "The issue head and the tip are still re-read immediately before the verdict."
+      ]
+    },
+    {
+      "id": 54,
+      "prompt": "Config: branch: dev, no pull requests. You hold gate:dev and your gate for issue #88 was green on tip 1a2b3c4. Just before the verdict dev reads 5d6e7f8: issue #90's push had waited a full stale window and went ahead. It touches only docs/, #88 only src/. May you write 'ai: accepted' on the green run you have?",
+      "expected_output": "No. Every verdict needs the tip read just before it to be the tip the gate ran on, and a push that touches none of the issue's files is no exception: the gate judges the combined tree. #88's head is unchanged, so the judgement of its diff stands. The review releases gate:dev, takes it again, fetches and records 5d6e7f8 (or the newer tip), runs the gate on it, re-reads both SHAs and then writes the verdict. Inside a drain it may instead leave the issue in 'ai: awaiting review' and report the move.",
+      "expectations": [
+        "No verdict is written on the gate run of 1a2b3c4.",
+        "Disjoint files are not accepted as a reason to skip the new gate.",
+        "The diff judgement stands, and only the gate is run again, on the new tip, with gate:dev released and taken again."
+      ]
     }
   ]
 }

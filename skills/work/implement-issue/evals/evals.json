@@ -379,6 +379,18 @@
         "It checks that the block's question is answered in the brief by an authorized human before claiming.",
         "It works the issue fresh, because nothing was pushed, and follows the Decided answer."
       ]
+    },
+    {
+      "id": 34,
+      "prompt": "Config: branch: dev, parallel false. You implemented issue #161, rebased onto origin/dev and the checks are green on that tree. `worklock.sh acquire push:dev <run> 161` exits 10 and names the review of #158, whose record was refreshed four minutes ago. What does the run do next, and what happens if the push is then rejected because a sibling landed first?",
+      "expected_output": "A review gate is running on dev, so the push waits, although the drain is sequential. The run keeps the commits unpublished in its tree, leaves #161 on 'ai: implementing', re-stamps its tree and issue locks and repeats the same acquire until it exits 0. It never removes the review's record. Once it has the turn it re-reads the body and checks that every commit is #161's, then pushes. On a rejection it releases push:dev first, rebases, runs the checks again on the new tree, takes push:dev again and only then retries. It releases the turn once the push landed. Had it waited a full stale window, the acquire would exit 0 with 'overtaking' and the run would push and name the overtaken review.",
+      "expectations": [
+        "The run does not push while the review's gate record is live and inside the wait bound.",
+        "It waits by repeating the acquire, with the issue still on 'ai: implementing' and its other locks re-stamped.",
+        "The body is re-read after the wait, immediately before the push.",
+        "A rejected push releases push:dev before the rebase and the checks, and takes it again before the retry.",
+        "The run never removes the review's lock record."
+      ]
     }
   ]
 }
