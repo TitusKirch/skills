@@ -648,6 +648,45 @@ describe('the Git history a gate needs', () => {
   );
 
   it(
+    'a partial clone is left as it is: what it lacks is not fetched, and there is no verdict',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-partial-'));
+      dirs.push(dir);
+      git(
+        dir,
+        'clone',
+        '-q',
+        '--no-checkout',
+        '--filter=blob:none',
+        `file://${origin}`,
+        '.'
+      );
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'never fetched');
+      const missing = () =>
+        git(dir, 'rev-list', '--objects', '--missing=print', 'HEAD')
+          .split('\n')
+          .filter((line) => line.startsWith('?'));
+      assert.equal(missing().length, 3);
+
+      for (const args of [
+        ['--commit', 'HEAD', '--ref', 'origin/main'],
+        ['--commit', 'HEAD'],
+        ['--commit', head(origin)]
+      ]) {
+        const out = run(dir, [...args, '--', 'echo', 'ran']);
+        assert.equal(out.status, 3, args.join(' '));
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.doesNotMatch(out.stdout, /ran/);
+        assert.equal(missing().length, 3, args.join(' '));
+      }
+    }
+  );
+
+  it(
     '--tree: a submodule is the commit the checkout has it at, without a way back to its repository',
     { skip },
     () => {

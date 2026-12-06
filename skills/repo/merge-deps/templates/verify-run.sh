@@ -135,6 +135,10 @@ bwrap --unshare-all --ro-bind / / true < /dev/null > /dev/null 2>&1 ||
   unavailable 'no OS-enforced runner: bubblewrap cannot create a namespace here'
 boundary="$(bwrap --version 2> /dev/null): no network, system and source read-only, scratch on a tmpfs, empty environment"
 
+# No protocol is allowed to any Git call from here on: in a partial clone, reading an object it
+# lacks would fetch it, with the caller's access.
+export GIT_ALLOW_PROTOCOL=none
+
 top=$(git rev-parse --show-toplevel 2> /dev/null) || unavailable 'not inside a Git repository'
 cd "$top" || unavailable "cannot enter $top"
 
@@ -229,9 +233,8 @@ REFS
   # without following a link, so nothing outside the snapshot is ever removed.
   find -P "$hold/src" -mindepth 2 -name .git -prune -exec rm -rf {} + 2> "$hold/err" || no_history 'a nested repository could not be left out'
   git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
-  # No protocol is allowed: a partial clone would fetch what it lacks, with the caller's access.
   { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
-    GIT_ALLOW_PROTOCOL=none git_quiet pack-objects -q --revs --stdout 2> "$hold/err" |
+    git_quiet pack-objects -q --revs --stdout 2> "$hold/err" |
     git_carried index-pack --stdin > /dev/null 2>&1 || no_history 'its objects could not be copied'
   while read -r at full; do
     git_carried update-ref "$full" "$at" 2> "$hold/err" || no_history "$full could not be written"
