@@ -4,6 +4,7 @@
   "grillWith": "grilling",
   "language": "en",
   "verify": "pnpm verify",
+  "verifyRefs": ["origin/dev", "origin/main"],
   "trustedBots": [
     {
       "id": 287319172,
