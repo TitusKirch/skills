@@ -27,6 +27,11 @@
 #                      read-only at the same place in the snapshot. Repeatable; needs --lock.
 #   --lock <file>      the lockfile those dependencies were installed from. The snapshot's
 #                      copy has to be the working tree's, byte for byte.
+#   --ref <ref>        a ref of this repository the checks read (`origin/main`). Repeatable.
+#                      With one, the snapshot is a Git repository of its own: HEAD is the
+#                      source, each ref is there under its full name with its whole history,
+#                      as last fetched, and nothing else of the checkout's repository is.
+#                      Without one, the snapshot holds no Git metadata.
 #
 # Limits, all finite, all recorded:
 #   --timeout <s>      wall clock            (default 900)
@@ -40,8 +45,8 @@
 #   --record <file>    write the record there instead of as the last line of stdout
 #
 # The record is one line of JSON: the boundary, the source identity (the commit, or the head
-# and a hash of the tree's content), what each expected tool resolved to, the limits, the
-# command, its exit status and the verdict.
+# and a hash of the tree's content), the carried refs with the commit each one named, what
+# each expected tool resolved to, the limits, the command, its exit status and the verdict.
 #
 # Exit status — taken from the command BEFORE anything is cleaned up:
 #   0  green        the command ran in the boundary and exited 0
@@ -53,7 +58,7 @@
 set -u
 
 say() { printf 'verify-run: %s\n' "$*" >&2; }
-usage() { say "$*"; say 'usage: verify-run.sh [--commit <rev> | --tree] [--tool <dir>]… [--expect <tool>=<version>]… [--input <dir>]… [--deps <path> --lock <file>]… [limits] [--record <file>] -- <command> [argument…]'; exit 2; }
+usage() { say "$*"; say 'usage: verify-run.sh [--commit <rev> | --tree] [--tool <dir>]… [--expect <tool>=<version>]… [--input <dir>]… [--deps <path> --lock <file>]… [--ref <ref>]… [limits] [--record <file>] -- <command> [argument…]'; exit 2; }
 
 source_kind=commit
 rev=HEAD
@@ -62,6 +67,7 @@ inputs=
 expects=
 deps=
 lock=
+refs=
 timeout_s=900
 cpu_s=1800
 memory_mb=32768
@@ -80,6 +86,7 @@ while [ $# -gt 0 ]; do
     --expect) [ $# -ge 2 ] || usage '--expect needs <tool>=<version>'; case "$2" in ?*=?*) ;; *) usage "--expect $2: not <tool>=<version>" ;; esac; expects="$expects$2$nl"; shift 2 ;;
     --deps) [ $# -ge 2 ] || usage '--deps needs a path'; deps="$deps$2$nl"; shift 2 ;;
     --lock) [ $# -ge 2 ] || usage '--lock needs a file'; lock=$2; shift 2 ;;
+    --ref) [ -n "${2-}" ] || usage '--ref needs a ref'; refs="$refs$2$nl"; shift 2 ;;
     --timeout | --cpu | --memory | --procs | --filesize)
       [ $# -ge 2 ] || usage "$1 needs a number"
       case "$2" in '' | *[!0-9]*) usage "$1 $2: not a number" ;; esac
@@ -102,11 +109,12 @@ done
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t' '  '; }
 command_line=$*
 identity=
+carried=
 toolchain=
 boundary=
 finish() { # finish <exit status of this script> <verdict> <reason> <exit status of the command | null>
-  line=$(printf '{"runner":"verify-run.sh","verdict":"%s","reason":"%s","boundary":"%s","source":{%s},"toolchain":[%s],"limits":{"wall_s":%s,"cpu_s":%s,"memory_mb":%s,"procs":%s,"filesize_mb":%s},"command":"%s","exit":%s}' \
-    "$2" "$(json "$3")" "$(json "$boundary")" "$identity" "$toolchain" \
+  line=$(printf '{"runner":"verify-run.sh","verdict":"%s","reason":"%s","boundary":"%s","source":{%s},"refs":[%s],"toolchain":[%s],"limits":{"wall_s":%s,"cpu_s":%s,"memory_mb":%s,"procs":%s,"filesize_mb":%s},"command":"%s","exit":%s}' \
+    "$2" "$(json "$3")" "$(json "$boundary")" "$identity" "$carried" "$toolchain" \
     "$timeout_s" "$cpu_s" "$memory_mb" "$procs" "$filesize_mb" "$(json "$command_line")" "$4")
   # On a line of its own, whatever the command left the cursor on.
   if [ -n "$record_to" ]; then printf '%s\n' "$line" > "$record_to"; else printf '\n%s\n' "$line"; fi
@@ -159,6 +167,7 @@ if [ "$source_kind" = commit ]; then
   GIT_INDEX_FILE="$hold/index" git_quiet checkout-index -a --prefix="$hold/src/" 2> "$hold/err" ||
     unavailable "cannot write the snapshot of $sha: $(head -n 1 "$hold/err")"
   identity=$(printf '"kind":"commit","commit":"%s"' "$sha")
+  tip=$sha
 else
   git ls-files --cached --others --exclude-standard > "$hold/files" 2> "$hold/err" || unavailable 'cannot list the working tree'
   if grep -q "$(printf '[\t"\\\\]')" "$hold/files"; then
@@ -176,6 +185,73 @@ else
     printf '%s %s\n' "$(git hash-object --no-filters -- "$file" 2> /dev/null || echo unreadable)" "$file"
   done < "$hold/present" | sha256sum | cut -d' ' -f1)
   identity=$(printf '"kind":"tree","head":"%s","content":"sha256:%s"' "$head" "$content")
+  tip=$head
+fi
+
+# --- the history: a repository of the snapshot's own, with the named refs and nothing else ----
+
+# The name as Git itself resolves it, and only where it is a ref: `HEAD~1`, a hash or a
+# pattern names no ref that could be carried.
+full_ref() {
+  for name in "$1" "refs/$1" "refs/tags/$1" "refs/heads/$1" "refs/remotes/$1" "refs/remotes/$1/HEAD"; do
+    case "$name" in refs/*) ;; *) continue ;; esac
+    if git show-ref --verify -q -- "$name" 2> /dev/null; then printf '%s\n' "$name"; return 0; fi
+  done
+  return 1
+}
+
+# Git on the snapshot's repository alone. A caller started by a hook has the checkout's
+# repository in its environment, and that would win over the directory.
+git_carried() {
+  (
+    # shellcheck disable=SC2046
+    unset $(git rev-parse --local-env-vars)
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exec git -C "$hold/src" -c core.logAllRefUpdates=false "$@"
+  )
+}
+
+if [ -n "$refs" ]; then
+  [ -n "$tip" ] || unavailable 'the checkout has no commit yet: there is no HEAD to carry'
+  : > "$hold/refs"
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    full=$(full_ref "$ref") || unavailable "no such ref: $ref"
+    at=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
+    printf '%s %s\n' "$at" "$full" >> "$hold/refs"
+    carried="$carried${carried:+,}$(printf '{"ref":"%s","commit":"%s"}' "$(json "$full")" "$at")"
+  done << REFS
+$refs
+REFS
+
+  no_history() { unavailable "cannot carry the Git history: $1$(sed -n '1s/^/: /p' "$hold/err")"; }
+  : > "$hold/err"
+  # A submodule's `.git` in the working tree points back into the checkout's repository. Found
+  # without following a link, so nothing outside the snapshot is ever removed.
+  find -P "$hold/src" -mindepth 2 -name .git -prune -exec rm -rf {} + 2> "$hold/err" || no_history 'a nested repository could not be left out'
+  git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
+  # No protocol is allowed: a partial clone would fetch what it lacks, with the caller's access.
+  { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
+    GIT_ALLOW_PROTOCOL=none git_quiet pack-objects -q --revs --stdout 2> "$hold/err" |
+    git_carried index-pack --stdin > /dev/null 2>&1 || no_history 'its objects could not be copied'
+  while read -r at full; do
+    git_carried update-ref "$full" "$at" 2> "$hold/err" || no_history "$full could not be written"
+  done < "$hold/refs"
+  git_carried update-ref --no-deref HEAD "$tip" 2> "$hold/err" || no_history 'HEAD could not be written'
+  git_carried rev-list --quiet HEAD --all 2> "$hold/err" || no_history 'it is incomplete in this checkout'
+  if [ "$source_kind" = commit ]; then
+    git_carried read-tree HEAD 2> "$hold/err"
+  else
+    # A directory in the list is a submodule, which the index holds as the commit it is at.
+    while IFS= read -r file; do
+      if [ -d "$file" ] && [ ! -L "$file" ]; then
+        git --literal-pathspecs ls-files --stage -- "$file" | grep '^160000 ' >> "$hold/submodules"
+      else
+        printf '%s\n' "$file"
+      fi
+    done < "$hold/present" > "$hold/indexed"
+    git_carried update-index --add --stdin < "$hold/indexed" 2> "$hold/err" &&
+      { [ ! -s "$hold/submodules" ] || git_carried update-index --index-info < "$hold/submodules" 2> "$hold/err"; }
+  fi || no_history 'the index could not be written'
 fi
 
 # --- dependencies: only the ones that belong to this source's lockfile -----------------------
@@ -211,6 +287,9 @@ set -u
 mkdir -p /work/src /work/home /work/tmp
 cp -a /source/. /work/src/ 2> /work/tmp/copy.err || { head -n 1 /work/tmp/copy.err >&2; exit 96; }
 cd /work/src || exit 96
+# The copy has other timestamps than the index recorded: without this, every file of a carried
+# repository reads as modified to a check that compares them (`git diff-files`).
+[ ! -d .git ] || git update-index -q --refresh > /dev/null 2>&1 3>&- 4>&-
 for pair in ${VERIFY_RUN_EXPECTS-}; do
   tool=${pair%%=*}
   want=${pair#*=}

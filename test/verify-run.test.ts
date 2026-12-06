@@ -444,6 +444,246 @@ describe('other inputs', () => {
   );
 });
 
+describe('the Git history a gate needs', () => {
+  const git = (dir: string, ...args: string[]) => {
+    const out = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+    return out.stdout.trim();
+  };
+
+  it(
+    'a carried ref resolves inside to the commit it names outside, under its full name, with its history',
+    { skip },
+    () => {
+      const dir = repo();
+      const first = head(dir);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'release');
+      const release = head(dir);
+      git(dir, 'update-ref', 'refs/remotes/origin/main', release);
+      git(dir, 'reset', '-q', '--hard', first);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+
+      const out = run(dir, [
+        '--ref',
+        'origin/main',
+        '--',
+        'sh',
+        '-c',
+        'git rev-parse refs/remotes/origin/main; git merge-base HEAD origin/main; git rev-list --count origin/main'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [release, first, '2']);
+    }
+  );
+
+  it(
+    "--tree: HEAD is the checkout's, and the index lists the files the snapshot took",
+    { skip },
+    () => {
+      const dir = repo({ 'gone.txt': 'x\n' });
+      git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+      writeFileSync(join(dir, 'gate.js'), 'console.log("changed");\n');
+      writeFileSync(join(dir, 'untracked.txt'), 'new\n');
+      writeFileSync(join(dir, 'ignored.txt'), 'no\n');
+      rmSync(join(dir, 'gone.txt'));
+
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'origin/main',
+        '--',
+        'sh',
+        '-c',
+        'git rev-parse HEAD; git ls-files; echo --; git diff-files --name-only; git diff-index --cached --name-status HEAD'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        head(dir),
+        '.gitignore',
+        'gate.js',
+        'pnpm-lock.yaml',
+        'untracked.txt',
+        '--',
+        'M\tgate.js',
+        'D\tgone.txt',
+        'A\tuntracked.txt'
+      ]);
+    }
+  );
+
+  it(
+    'the carried repository stands alone: no hook, no remote, no credential helper, no alternates, no other ref or object',
+    { skip },
+    () => {
+      const origin = repo();
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-clone-'));
+      const template = mkdtempSync(join(tmpdir(), 'verify-run-template-'));
+      dirs.push(dir, template);
+      git(dir, 'clone', '-q', '--shared', origin, '.');
+      git(dir, 'config', 'user.name', 't');
+      git(dir, 'config', 'user.email', 't@example.invalid');
+      git(dir, 'config', 'credential.helper', 'store');
+      mkdirSync(join(template, 'hooks'));
+      for (const hooks of [join(dir, '.git', 'hooks'), join(template, 'hooks')])
+        writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\n', {
+          mode: 0o755
+        });
+      const main = head(dir);
+      git(dir, 'checkout', '-q', '-b', 'private');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'not carried');
+      const unrelated = head(dir);
+      git(dir, 'checkout', '-q', '-');
+      writeFileSync(join(dir, 'gate.js'), 'stashed\n');
+      git(dir, 'stash', 'push', '-q');
+
+      for (const source of [['--commit', 'HEAD'], ['--tree']]) {
+        const out = run(
+          dir,
+          [
+            ...source,
+            '--ref',
+            'origin/main',
+            '--',
+            'sh',
+            '-c',
+            [
+              'git for-each-ref --format="%(refname)"',
+              'git config --local --name-only --list | grep -v "^core\\."',
+              'find .git -path "*hooks*" -o -name alternates -o -name logs -o -type l',
+              `git cat-file -e ${unrelated} 2>/dev/null && echo UNRELATED`,
+              `grep -rlF -e ${dir} -e ${origin} .git`,
+              'git fsck --full --unreachable --no-progress 2>&1',
+              'git rev-parse HEAD'
+            ].join('; ')
+          ],
+          // What a caller started by a Git hook, or with a template of its own, has set.
+          { GIT_DIR: join(dir, '.git'), GIT_TEMPLATE_DIR: template }
+        );
+        assert.equal(out.status, 0, out.stderr);
+        assert.deepEqual(
+          out.stdout.trim().split('\n'),
+          ['refs/remotes/origin/main', main],
+          source.join(' ')
+        );
+      }
+      assert.equal(git(dir, 'config', 'credential.helper'), 'store');
+      assert.equal(head(dir), main);
+    }
+  );
+
+  it(
+    'the record names every carried ref with its commit, and none where none was asked for',
+    { skip },
+    () => {
+      const dir = repo();
+      const main = head(dir);
+      git(dir, 'update-ref', 'refs/remotes/origin/main', main);
+      git(dir, 'tag', '-a', 'v1', '-m', 'release');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+      const out = run(dir, [
+        '--ref',
+        'origin/main',
+        '--ref',
+        'v1',
+        '--',
+        'git',
+        'rev-parse',
+        'v1'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.stdout.trim(), main);
+      assert.deepEqual(out.record.refs, [
+        { ref: 'refs/remotes/origin/main', commit: main },
+        { ref: 'refs/tags/v1', commit: main }
+      ]);
+      assert.deepEqual(out.record.source, {
+        kind: 'commit',
+        commit: head(dir)
+      });
+
+      const without = run(dir, ['--', 'sh', '-c', 'test ! -e .git']);
+      assert.equal(without.status, 0, without.stderr);
+      assert.deepEqual(without.record.refs, []);
+    }
+  );
+
+  it(
+    'a ref that does not resolve is no verdict, and the command never runs without it',
+    { skip },
+    () => {
+      const dir = repo();
+      for (const ref of ['origin/main', 'HEAD~0', head(dir), 'refs/heads/*']) {
+        const out = run(dir, [
+          '--ref',
+          'main',
+          '--ref',
+          ref,
+          '--',
+          'echo',
+          'ran'
+        ]);
+        assert.equal(out.status, 3, ref);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.ok(out.record.reason.includes(ref), out.record.reason);
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+      assert.equal(run(dir, ['--ref']).status, 2);
+      assert.equal(run(dir, ['--ref', '', '--', 'true']).status, 2);
+    }
+  );
+
+  it(
+    'a checkout that does not hold the whole history cannot carry it',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'second');
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-shallow-'));
+      dirs.push(dir);
+      git(dir, 'clone', '-q', '--depth', '1', `file://${origin}`, '.');
+      const out = run(dir, ['--ref', 'origin/main', '--', 'true']);
+      assert.equal(out.status, 3);
+      assert.match(out.record.reason, /cannot carry the Git history/);
+    }
+  );
+
+  it(
+    '--tree: a submodule is the commit the checkout has it at, without a way back to its repository',
+    { skip },
+    () => {
+      const dir = repo();
+      const sub = repo();
+      git(
+        dir,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        '--quiet',
+        'add',
+        sub,
+        'sub'
+      );
+      git(dir, 'commit', '-qm', 'submodule');
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'main',
+        '--',
+        'sh',
+        '-c',
+        'git status --short && git ls-files --stage sub && ls -A sub'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        `160000 ${head(sub)} 0\tsub`,
+        '.gitignore',
+        'gate.js',
+        'pnpm-lock.yaml'
+      ]);
+    }
+  );
+});
+
 describe('the script itself', () => {
   it('parses under the shells a skill may meet', () => {
     for (const shell of ['sh', 'dash', 'bash', 'busybox']) {

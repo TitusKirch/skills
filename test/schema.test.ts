@@ -1525,6 +1525,54 @@ describe('verify tiers — narrower gates the review may size to', () => {
   });
 });
 
+// verifyRefs names the Git refs the repo's checks read, so every gate-running skill
+// carries the same ones into its runner instead of working them out per run. Nothing
+// declared carries nothing, which is what every config without the key means.
+describe('verify refs — the Git history the gate needs', () => {
+  test('a list of ref names sits beside the root verify key', () => {
+    accepts(
+      { verify: 'pnpm verify', verifyRefs: ['origin/dev', 'origin/main'] },
+      'remote-tracking branches'
+    );
+    accepts({ verifyRefs: ['refs/tags/v1.0.0'] }, 'a full ref name');
+  });
+
+  test('absent, null and an empty list all carry nothing', () => {
+    accepts({ verify: 'pnpm verify' }, 'absent');
+    accepts({ verifyRefs: null }, 'null — said out loud');
+    accepts({ verifyRefs: [] }, 'an empty list');
+  });
+
+  test('a profile may set or clear them for its context', () => {
+    accepts(
+      {
+        verifyRefs: ['origin/main'],
+        profiles: { ci: { verifyRefs: null }, fork: { verifyRefs: ['main'] } }
+      },
+      'cleared in one profile, replaced in another'
+    );
+    rejects(
+      { profiles: { ci: { verifyRefs: 'origin/main' } } },
+      'a profile holds a list too'
+    );
+  });
+
+  test('an entry names one ref — not a revision, a pattern or an option', () => {
+    rejects({ verifyRefs: 'origin/main' }, 'a bare string');
+    rejects({ verifyRefs: ['origin/main', 'origin/main'] }, 'named twice');
+    for (const entry of [
+      '',
+      'origin/my branch',
+      'origin/*',
+      'HEAD~1',
+      'main^{commit}',
+      'origin/main:main',
+      '--all'
+    ])
+      rejects({ verifyRefs: [entry] }, `the entry "${entry}"`);
+  });
+});
+
 // The standing approval refine-issue's autonomous mode needs before it appends its
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.

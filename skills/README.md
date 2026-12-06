@@ -85,19 +85,19 @@ Some skills read an optional, committed `.tituskirch-skills.json` at the **consu
 }
 ```
 
-Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Four keys sit at the root because they are facts about the **repo**, not about one skill — `forge`, `forgeHost`, `language` and `verify`; everything else lives under a skill section (`pr.*`, `issue.*`). Each skill documents only the keys it reads, in its own `REFERENCE.md`:
+Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Five keys sit at the root because they are facts about the **repo**, not about one skill — `forge`, `forgeHost`, `language`, `verify` and `verifyRefs`; everything else lives under a skill section (`pr.*`, `issue.*`). Each skill documents only the keys it reads, in its own `REFERENCE.md`:
 
 - [`atomic-commit`](repo/atomic-commit/REFERENCE.md#config) — `language`, `commit.language`
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
 - [`issue`](work/issue/REFERENCE.md#config) — `language`, `issue.*`
 - [`refine-issue`](work/refine-issue/REFERENCE.md#config) — `language`, `issue.language`, `work.*`, `agents`, `launcher`
 - [`release`](repo/release/REFERENCE.md#config) — `language`, `release.*`, `pr.base`
-- [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `mergeDeps.*`
-- [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `work.queueBranch`, `mergeDeps.gitlab.bot` (owns no section of its own)
+- [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `mergeDeps.*`
+- [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `work.queueBranch`, `mergeDeps.gitlab.bot` (owns no section of its own)
 - [`prune-branches`](repo/prune-branches/REFERENCE.md#config) — `language`, `pr.base`, `pruneBranches.*`
-- [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify` (owns no section of its own)
-- [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
-- [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
+- [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs` (owns no section of its own)
+- [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
+- [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
 - [`handoff`](work/handoff/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-contributing`](docs/write-contributing/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
@@ -105,17 +105,17 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs` (owns no section of its own)
 - [`write-gitignore`](repo/write-gitignore/REFERENCE.md#config) — `language` (owns no section of its own)
-- [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `attended` (owns no section of its own)
+- [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
-- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `work.*`, `pr.base`
+- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
-- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyTiers`, `work.*`, `work.review.*`
+- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
 - [`report-loop`](work/report-loop/REFERENCE.md#config) — `language`, `trustedBots`, `work.*` (owns no section of its own)
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
-- [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `trustedBots`, `attended` (owns no section of its own)
+- [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
 
 `configure-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
@@ -127,7 +127,7 @@ Auto-detected data (commit conventions, issue catalogs) is cached separately und
 
 So the config contract is written once in [`scripts/config-block.md`](../scripts/config-block.md) and mirrored by `pnpm skills:sync` into every skill that opts in by carrying a `<skills-config>` element. [`scripts/resolve-config.sh`](../scripts/resolve-config.sh) is copied to `templates/` in every skill that **names** it — every block host does, and so do the two queue skills, which delegate the contract's prose and still have to run the script. `pnpm skills:check` fails the moment a copy drifts, so the duplication is mechanical rather than something to maintain.
 
-**The verification runner ships the same way.** [`scripts/verify-run.sh`](../scripts/verify-run.sh) is copied to `templates/` in every skill that carries the verify block (`scripts/verify-block.md` names it): one command, run against a source snapshot inside a bubblewrap namespace, ending green, red or **unavailable** with a one-line record of what it ran on. The block used to ask each run to build such a boundary itself; one improvised a sandbox that resolved another `node` than the session's, and another reported "not isolated" and pushed. `test/verify-run.test.ts` runs the script for real.
+**The verification runner ships the same way.** [`scripts/verify-run.sh`](../scripts/verify-run.sh) is copied to `templates/` in every skill that carries the verify block (`scripts/verify-block.md` names it): one command, run against a source snapshot inside a bubblewrap namespace, ending green, red or **unavailable** with a one-line record of what it ran on. Where the repo declares `verifyRefs`, the snapshot is a Git repository of its own that holds those refs. The block used to ask each run to build such a boundary itself; one improvised a sandbox that resolved another `node` than the session's, and another reported "not isolated" and pushed. `test/verify-run.test.ts` runs the script for real.
 
 **The work loops' lock ships the same way, as a script.** [`scripts/worklock.sh`](../scripts/worklock.sh) is copied to `templates/` in the four skills that take a lock — the two work-loop units and their queues — and the lock spec (`scripts/worklock-block.md`) names its calls instead of printing a recipe. A lock is three operations that have to be exactly right, and a client that checks every command before it runs refuses them spelled out: the quoting cannot be checked ahead of time, and a write under `.git/` counts as an edit of a sensitive file. One call of one script is a command it can check.
 
