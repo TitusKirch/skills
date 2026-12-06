@@ -164,12 +164,50 @@ git_quiet() {
   )
 }
 
+# The name as Git itself resolves it, and only where it is a ref: `HEAD~1`, a hash or a
+# pattern names no ref that could be carried.
+full_ref() {
+  for name in "$1" "refs/$1" "refs/tags/$1" "refs/heads/$1" "refs/remotes/$1" "refs/remotes/$1/HEAD"; do
+    case "$name" in refs/*) ;; *) continue ;; esac
+    if git show-ref --verify -q -- "$name" 2> /dev/null; then printf '%s\n' "$name"; return 0; fi
+  done
+  return 1
+}
+
+resolve_refs() {
+  : > "$hold/refs"
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    full=$(full_ref "$ref") || unavailable "no such ref: $ref"
+    at=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
+    printf '%s %s\n' "$at" "$full" >> "$hold/refs"
+    carried="$carried${carried:+,}$(printf '{"ref":"%s","commit":"%s"}' "$(json "$full")" "$at")"
+  done << REFS
+$refs
+REFS
+}
+
+# Git's own error names an object. What the caller can fetch is a ref, so each history is walked
+# by itself to find the ones that lack something. The empty shallow file makes Git walk past the
+# cut of a shallow clone instead of ending there as if the history were whole.
+lacking() { # lacking < lines of "<commit> <name>"
+  names=$(while read -r at name; do
+    GIT_SHALLOW_FILE='' git_quiet rev-list --objects "$at" > /dev/null 2>&1 || printf '%s, ' "$name"
+  done)
+  [ -z "$names" ] || printf ' (incomplete in this checkout: %s)' "${names%, }"
+}
+
+no_source() {
+  resolve_refs
+  unavailable "$1$(lacking < "$hold/refs")"
+}
+
 head=$(git rev-parse --verify -q HEAD 2> /dev/null) || head=
 if [ "$source_kind" = commit ]; then
-  sha=$(git rev-parse --verify -q "$rev^{commit}" 2> /dev/null) || unavailable "no such commit: $rev"
-  GIT_INDEX_FILE="$hold/index" git_quiet read-tree "$sha" 2> "$hold/err" || unavailable "cannot read the tree of $sha"
+  sha=$(git rev-parse --verify -q "$rev^{commit}" 2> /dev/null) || no_source "no such commit: $rev"
+  GIT_INDEX_FILE="$hold/index" git_quiet read-tree "$sha" 2> "$hold/err" || no_source "cannot read the tree of $sha"
   GIT_INDEX_FILE="$hold/index" git_quiet checkout-index -a --prefix="$hold/src/" 2> "$hold/err" ||
-    unavailable "cannot write the snapshot of $sha: $(head -n 1 "$hold/err")"
+    no_source "cannot write the snapshot of $sha: $(head -n 1 "$hold/err")"
   identity=$(printf '"kind":"commit","commit":"%s"' "$sha")
   tip=$sha
 else
@@ -194,16 +232,6 @@ fi
 
 # --- the history: a repository of the snapshot's own, with the named refs and nothing else ----
 
-# The name as Git itself resolves it, and only where it is a ref: `HEAD~1`, a hash or a
-# pattern names no ref that could be carried.
-full_ref() {
-  for name in "$1" "refs/$1" "refs/tags/$1" "refs/heads/$1" "refs/remotes/$1" "refs/remotes/$1/HEAD"; do
-    case "$name" in refs/*) ;; *) continue ;; esac
-    if git show-ref --verify -q -- "$name" 2> /dev/null; then printf '%s\n' "$name"; return 0; fi
-  done
-  return 1
-}
-
 # Git on the snapshot's repository alone. A caller started by a hook has the checkout's
 # repository in its environment, and that would win over the directory.
 git_carried() {
@@ -216,28 +244,10 @@ git_carried() {
 
 if [ -n "$refs" ]; then
   [ -n "$tip" ] || unavailable 'the checkout has no commit yet: there is no HEAD to carry'
-  : > "$hold/refs"
-  while IFS= read -r ref; do
-    [ -n "$ref" ] || continue
-    full=$(full_ref "$ref") || unavailable "no such ref: $ref"
-    at=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
-    printf '%s %s\n' "$at" "$full" >> "$hold/refs"
-    carried="$carried${carried:+,}$(printf '{"ref":"%s","commit":"%s"}' "$(json "$full")" "$at")"
-  done << REFS
-$refs
-REFS
+  resolve_refs
 
   no_history() { unavailable "cannot carry the Git history: $1$(sed -n '1s/^/: /p' "$hold/err")"; }
-  # Git's own error names an object. What the caller can fetch is a ref, so each history is
-  # walked by itself to find the ones that lack something.
-  incomplete() { # incomplete <what failed> <command that walks the history of a commit…>
-    failed=$1
-    shift
-    lacking=$({ printf '%s the source commit\n' "$tip"; cat "$hold/refs"; } | while read -r at full; do
-      "$@" "$at" > /dev/null 2>&1 || printf '%s, ' "$full"
-    done)
-    no_history "$failed${lacking:+ (incomplete in this checkout: ${lacking%, })}"
-  }
+  incomplete() { no_history "$1$({ printf '%s the source commit\n' "$tip"; cat "$hold/refs"; } | lacking)"; }
   : > "$hold/err"
   # A submodule's `.git` in the working tree points back into the checkout's repository. Found
   # without following a link, so nothing outside the snapshot is ever removed.
@@ -245,12 +255,12 @@ REFS
   git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
   { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
     git_quiet pack-objects -q --revs --stdout 2> "$hold/err" |
-    git_carried index-pack --stdin > /dev/null 2>&1 || incomplete 'its objects could not be copied' git_quiet rev-list --objects
+    git_carried index-pack --stdin > /dev/null 2>&1 || incomplete 'its objects could not be copied'
   while read -r at full; do
     git_carried update-ref "$full" "$at" 2> "$hold/err" || no_history "$full could not be written"
   done < "$hold/refs"
   git_carried update-ref --no-deref HEAD "$tip" 2> "$hold/err" || no_history 'HEAD could not be written'
-  git_carried rev-list --quiet HEAD --all 2> "$hold/err" || incomplete 'commits are missing' git_carried rev-list
+  git_carried rev-list --quiet HEAD --all 2> "$hold/err" || incomplete 'commits are missing'
   if [ "$source_kind" = commit ]; then
     git_carried read-tree HEAD 2> "$hold/err"
   else

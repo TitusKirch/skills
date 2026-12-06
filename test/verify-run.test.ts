@@ -659,8 +659,17 @@ describe('the Git history a gate needs', () => {
         git(origin, 'commit', '-qam', body);
       }
       git(origin, 'checkout', '-q', 'main');
+      const beforeOld = git(origin, 'rev-parse', 'old~1').trim();
 
-      for (const lacking of ['--depth=1', '--filter=blob:none']) {
+      for (const [lacking, source] of [
+        ['--depth=1', 'HEAD'],
+        ['--filter=blob:none', 'HEAD'],
+        // The source itself lacks an object, so the run ends before anything is carried.
+        ['--filter=blob:none', 'origin/old'],
+        ['--filter=tree:0', 'origin/old'],
+        ['--depth=1', beforeOld]
+      ] as const) {
+        const which = `${lacking} at ${source}`;
         const dir = mkdtempSync(join(tmpdir(), 'verify-run-incomplete-'));
         dirs.push(dir);
         git(
@@ -673,16 +682,20 @@ describe('the Git history a gate needs', () => {
           '.'
         );
         const out = run(dir, [
+          '--commit',
+          source,
           '--ref',
           'origin/main',
           '--ref',
           'origin/old',
           '--',
-          'true'
+          'echo',
+          'ran'
         ]);
-        assert.equal(out.status, 3, lacking);
-        assert.match(out.record.reason, /refs\/remotes\/origin\/old/, lacking);
-        assert.doesNotMatch(out.record.reason, /origin\/main|source/, lacking);
+        assert.equal(out.status, 3, which);
+        assert.match(out.record.reason, /refs\/remotes\/origin\/old/, which);
+        assert.doesNotMatch(out.record.reason, /origin\/main|source/, which);
+        assert.doesNotMatch(out.stdout, /ran/, which);
       }
     }
   );
