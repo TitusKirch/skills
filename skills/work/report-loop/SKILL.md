@@ -37,7 +37,7 @@ A period is a **half-open interval `[start, end)`**, stated in UTC in the report
 Every issue with a **lifecycle event inside the period** is in scope — a lifecycle label added or removed, a verdict written, or a close of a **loop issue**, one whose recorded history shows the loop took part in it before the close ([A close counts only on a loop issue](REFERENCE.md#a-close-counts-only-on-a-loop-issue)) — whatever its state today. For each, read from the tracker recipe:
 
 - **the lifecycle events** — each lifecycle label added or removed, with its time and who made it;
-- **the verdicts** — the review's verdict comments and the finding lines inside them, from the issue **and** its bound pull or merge request alike, since `work.feedback` can change between rounds ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read));
+- **the verdicts** — the review's verdict comments and the findings record inside them, or their finding lines where there is no usable record, from the issue **and** its bound pull or merge request alike, since `work.feedback` can change between rounds ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read));
 - **the close**, where the tracker records the shipped moment ([Touched, accepted, shipped](REFERENCE.md#touched-accepted-shipped));
 - **run records**, where the loop left one that attributes a runtime, a model or a cost to a run.
 
@@ -53,7 +53,7 @@ Count **only what happened inside the period**, by the rules in [Counting](REFER
 - **Rounds** — under the round definition this tracker allows, stated in the report — and their distribution as counts: how many issues took one round, two, and so on.
 - **Verdicts** — normalized to `accepted`, `changes-requested`, `needs-human` and `blocked`, each from a move out of review; the implement loop's own stops are escalations, never verdicts.
 - **Escalations** — every move to `escalated`, by where it came from; a reason is counted by category only where a record names one, and the rest are **unclassified**.
-- **Findings by kind** — counted by kind only from the finding lines the review writes (`kind · severity · blocking|hint`), never from a fenced example. The rest of a verdict is read only for a finding stated in prose, counted **unclassified**; its category alone establishes none, so a confirmation request is no finding and a hint named in prose is one. Where the text cannot settle it, the verdict's coverage is **unknown** and the count by kind a **lower bound**, never a total.
+- **Findings by kind** — counted from the verdict's **findings record**, its complete finding set, and from nothing else of that verdict. A verdict without one, or with an unusable one, is read from its Markdown as best effort — an example inside a nested fence can be miscounted — and the coverage line says how many fell back ([Findings by kind](REFERENCE.md#findings-by-kind)). There, a kind comes only from the finding lines the review writes (`kind · severity · blocking|hint`), never from a fenced example, and the rest of the verdict is read only for a finding stated in prose, counted **unclassified**; its category alone establishes none, so a confirmation request is no finding and a hint named in prose is one. Where the text cannot settle it, the verdict's coverage is **unknown** and the count by kind a **lower bound**, never a total.
 - **Recurring hints** — hint ids reported on **two or more issues** inside the period, as candidates for a lint rule or an `AGENTS.md` line.
 - **Elapsed time** between tracker events — labelled **elapsed**, never as work time.
 - **Runtime and cost per model** — only from run records that attribute them, with a count of the **observed runs** that lack one, and a word where that population could not be established. **Nothing is estimated.**
@@ -108,7 +108,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **Read-only.** No label, comment, body edit, file or commit — the report is the whole output.
-- **Recorded, never estimated.** Every number rests on a tracker event, a verdict line, a git object or a run record. A metric with no record is reported as uncovered, never derived from something else, and time between events is elapsed time.
+- **Recorded, never estimated.** Every number rests on a tracker event, a findings record or a finding line, a git object or a run record. A metric with no record is reported as uncovered, never derived from something else, and time between events is elapsed time.
 - **Kinds come from recorded categories.** Findings and escalation reasons are counted by kind only where a structured record carries the kind; prose is unclassified. A themes section from prose is labelled and never counted.
 - **Aggregates by default.** No per-issue row, link, title, quotation, custom label name, person, repository name or identifying date unless a drill-down was asked for.
 - **The period is stated and half-open.** Counted is what happened inside `[start, end)` — and touched, accepted and shipped stay three numbers.

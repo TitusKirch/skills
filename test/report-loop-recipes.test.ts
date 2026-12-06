@@ -1,0 +1,273 @@
+// The recipe `report-loop` reads one verdict's findings with, run as printed.
+//
+// Reading findings out of Markdown has a limit no line filter removes: a fence nested in an
+// example can make it count the example and drop the real finding. The review therefore
+// records its findings as JSON in the same verdict, and the report counts from that record.
+// This suite holds the two skills to one format: what the review's reference shows is what
+// the report's recipe reads.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const read = (file: string) =>
+  readFileSync(join(ROOT, 'skills/work', file), 'utf8');
+
+interface Finding {
+  kind: string;
+  severity: string;
+  blocking: string;
+  id: string | null;
+}
+
+interface Reading {
+  record: 'used' | 'unusable' | 'none';
+  findings: Finding[];
+  rest: string[];
+}
+
+function readVerdict(body: string): Reading {
+  const text = read('report-loop/REFERENCE.md');
+  const from = text.indexOf('# verdict-findings:begin');
+  const to = text.indexOf('# verdict-findings:end');
+  assert.ok(from !== -1 && to > from, 'the recipe lost its markers');
+  const result = spawnSync('sh', ['-c', text.slice(from, to)], {
+    encoding: 'utf8',
+    env: { ...process.env, body }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+const OPENING = 'AI review — changes requested (commit 3f2a9c1)';
+
+const block = (json: string) =>
+  ['### Findings record', '', '```json', json, '```'].join('\n');
+
+const verdict = (...parts: string[]) => parts.join('\n\n');
+
+const REQUIREMENT = {
+  kind: 'requirement',
+  severity: 'high',
+  blocking: true,
+  id: 'header-row/csv-export'
+};
+
+const record = (...findings: object[]) =>
+  block(JSON.stringify({ version: 1, findings }, null, 2));
+
+// Four spaces make the inner backticks literal code, so the style line is an example and the
+// requirement is the verdict's one finding. A line filter reads it the other way round.
+const NESTED_FENCE = [
+  '```text',
+  '    ```',
+  '- **style · low · hint** `docs/sample` — sample text',
+  '```',
+  '- **requirement · high · blocking** `header-row/csv-export` — the CSV export drops its header.'
+].join('\n');
+
+describe('report-loop counts a verdict from its findings record', () => {
+  it('counts the recorded finding where a nested fence misleads the Markdown reading', () => {
+    assert.deepEqual(
+      readVerdict(verdict(OPENING, record(REQUIREMENT), NESTED_FENCE)),
+      {
+        record: 'used',
+        findings: [
+          {
+            kind: 'requirement',
+            severity: 'high',
+            blocking: 'blocking',
+            id: 'header-row/csv-export'
+          }
+        ],
+        rest: []
+      }
+    );
+  });
+
+  it('reads an empty record as no finding, whatever the prose says', () => {
+    assert.deepEqual(
+      readVerdict(
+        verdict(
+          'AI review — accepted (head 9a8b7c6): the gate passed.',
+          record(),
+          'The re-work fixed the dropped header.'
+        )
+      ),
+      { record: 'used', findings: [], rest: [] }
+    );
+  });
+
+  it('reads the record of a local issue file’s section', () => {
+    const reading = readVerdict(
+      verdict(
+        '## AI review — round 2 · changes requested',
+        record(REQUIREMENT),
+        'The export drops the header.'
+      )
+    );
+    assert.equal(reading.record, 'used');
+    assert.equal(reading.findings.length, 1);
+  });
+
+  it('keeps reading a record that carries fields added within its version', () => {
+    const json = JSON.stringify({
+      version: 1,
+      head: '3f2a9c1',
+      findings: [{ ...REQUIREMENT, path: 'src/export.ts' }]
+    });
+    const reading = readVerdict(verdict(OPENING, block(json)));
+    assert.equal(reading.record, 'used');
+    assert.deepEqual(Object.keys(reading.findings[0]!).sort(), [
+      'blocking',
+      'id',
+      'kind',
+      'severity'
+    ]);
+  });
+});
+
+const LINE =
+  '- **requirement · high · blocking** `header-row/csv-export` — the CSV export drops its header.';
+
+const FROM_LINE = [
+  {
+    kind: 'requirement',
+    severity: 'high',
+    blocking: 'blocking',
+    id: 'header-row/csv-export'
+  }
+];
+
+const SAMPLE = {
+  kind: 'style',
+  severity: 'low',
+  blocking: false,
+  id: 'docs/sample'
+};
+
+describe('report-loop reads a verdict without a record from its Markdown', () => {
+  it('counts the finding lines and keeps the prose', () => {
+    assert.deepEqual(readVerdict(verdict(OPENING, LINE, 'The gate passed.')), {
+      record: 'none',
+      findings: FROM_LINE,
+      rest: ['The gate passed.']
+    });
+  });
+
+  // The inner opener carries an info string, so the one bare fence closes the outer block:
+  // the verdict ends exactly as one ending in a real record would.
+  it('never takes a quoted record for the verdict’s own', () => {
+    const quoted = `\`\`\`markdown\n${record(SAMPLE)}`;
+    for (const body of [
+      verdict(OPENING, LINE, quoted),
+      verdict(OPENING, quoted, LINE),
+      verdict(OPENING, `~~~~markdown\n${record(SAMPLE)}\n~~~~`, LINE)
+    ]) {
+      const reading = readVerdict(body);
+      assert.equal(reading.record, 'none');
+      assert.deepEqual(reading.findings, FROM_LINE);
+    }
+  });
+
+  it('takes no JSON block for a record without the heading', () => {
+    const bare = record(SAMPLE).replace('### Findings record\n\n', '');
+    const reading = readVerdict(verdict(OPENING, bare, LINE));
+    assert.equal(reading.record, 'none');
+    assert.deepEqual(reading.findings, FROM_LINE);
+  });
+});
+
+describe('report-loop falls back to the Markdown where a record is unusable', () => {
+  const entry = (change: object) =>
+    JSON.stringify({ version: 1, findings: [{ ...SAMPLE, ...change }] });
+  const unusable: Record<string, string> = {
+    'does not parse': block('{"version": 1, "findings": ['),
+    'has an unquoted key': block('{\nversion: 1,\n"findings": []\n}'),
+    'is empty': block(''),
+    'is null': block('null'),
+    'is not an object': block('[]'),
+    'has no version': block('{"findings": []}'),
+    'has an unknown version': block('{"version": 2, "findings": []}'),
+    'has no findings': block('{"version": 1}'),
+    'has findings that are no list': block('{"version": 1, "findings": {}}'),
+    'has a finding that is no object': block('{"version": 1, "findings": [1]}'),
+    'has an unknown kind': block(entry({ kind: 'nit' })),
+    'has an unknown severity': block(entry({ severity: 'critical' })),
+    'has a blocking flag that is no boolean': block(
+      entry({ blocking: 'hint' })
+    ),
+    'has an id of another form': block(entry({ id: 'Docs sample' })),
+    'has no id': block(entry({ id: undefined })),
+    'has no fence': '### Findings record',
+    'has a fence that is not json': record(SAMPLE).replace('```json', '```'),
+    'never closes its fence': '### Findings record\n\n```json\n{"version": 1,',
+    'never closes its fence before a later example':
+      '### Findings record\n\n```json\n{"version": 1}\n\n```text\nsample\n```'
+  };
+  for (const [what, broken] of Object.entries(unusable)) {
+    it(`one that ${what}`, () => {
+      assert.deepEqual(
+        readVerdict(verdict(OPENING, broken, LINE, 'The gate passed.')),
+        {
+          record: 'unusable',
+          findings: FROM_LINE,
+          rest: ['The gate passed.']
+        }
+      );
+    });
+  }
+
+  it('keeps prose that follows an unclosed record', () => {
+    assert.deepEqual(
+      readVerdict(
+        verdict(
+          OPENING,
+          '### Findings record\n\n```json\n{"version": 1,',
+          'The export drops its header.',
+          LINE
+        )
+      ),
+      {
+        record: 'unusable',
+        findings: FROM_LINE,
+        rest: ['The export drops its header.']
+      }
+    );
+  });
+});
+
+describe('review-issue writes the record report-loop reads', () => {
+  const example = () => {
+    const section = read('review-issue/REFERENCE.md').split(
+      '\n### The findings record\n'
+    )[1];
+    const body = section?.match(/\n````markdown\n([\s\S]*?)\n````\n/)?.[1];
+    assert.ok(body, 'the reference shows no verdict with a findings record');
+    return body;
+  };
+
+  it('in the position and form the recipe accepts', () => {
+    const reading = readVerdict(example());
+    assert.equal(reading.record, 'used');
+    assert.deepEqual(
+      reading.findings.map((f) => `${f.kind} ${f.blocking} ${f.id}`),
+      [
+        'requirement blocking header-row/csv-export',
+        'hardening hint export/partial-file-on-io-fault'
+      ]
+    );
+  });
+
+  it('with one entry per finding line of the same verdict', () => {
+    const body = example();
+    const lines = readVerdict(
+      body.replace(/### Findings record\n\n```json\n[\s\S]*?\n```\n/, '')
+    );
+    assert.equal(lines.record, 'none');
+    assert.deepEqual(lines.findings, readVerdict(body).findings);
+  });
+});

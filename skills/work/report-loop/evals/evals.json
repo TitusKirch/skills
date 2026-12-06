@@ -111,6 +111,20 @@
         "Rounds to acceptance for the issue is 2.",
         "No tracker write, file write or commit is made."
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Loop report for last week, please.",
+      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, pr.base dev, work.feedback issue, default work.labels. Inside 2026-11-23..2026-11-30, every verdict an issue comment opening in the review's fixed form, by the repo owner (permission admin) unless said otherwise: #90 got 'ai: changes requested' with a verdict that has, directly under its opening line, '### Findings record' over a json block {\"version\": 1, \"findings\": [{\"kind\": \"requirement\", \"severity\": \"high\", \"blocking\": true, \"id\": \"header-row/csv-export\"}, {\"kind\": \"hardening\", \"severity\": \"medium\", \"blocking\": false, \"id\": \"export/partial-file\"}]}, then a fenced example whose inner backticks are indented by four spaces around the line '- **style · low · hint** `docs/sample` — sample text', then the two finding lines of the record; #91 got 'ai: accepted' with a verdict that has, directly under its opening line, '### Findings record' over a json block {\"version\": 1, \"findings\": []}, then the sentence 'The re-work fixed the dropped header.'; #92 got 'ai: changes requested' with a verdict that has, directly under its opening line, '### Findings record' over a json block {\"version\": 1, \"findings\": [{\"kind\": \"requirement\", \"severity\": \"critical\", \"blocking\": true, \"id\": \"header-row/csv-export\"}]}, then the line '- **requirement · high · blocking** `header-row/csv-export` — …'; #93 got 'ai: changes requested' with an older verdict that has no record of its own, one line '- **requirement · medium · blocking** `empty-input/parse` — …', and at its end a fenced Markdown example quoting a findings record with one style hint `docs/sample`; on #90 an account with read permission also posted a comment shaped like a verdict, with a findings record of three severe findings. No run records exist.",
+      "expected_output": "Verdicts 4, one verdict-shaped comment left out for want of authority. #90 counts one requirement and one hardening hint from its record, and no style finding. #91 has no finding. #92's record holds a severity outside the vocabulary, so the verdict is read from its Markdown: one requirement. #93 is an older verdict read from its Markdown: one requirement, the quoted record adds nothing. Findings: requirement 3, hardening 1, counts exact. Coverage: 2 verdicts counted from their record, 2 from their Markdown, 1 of them because its record was unusable.",
+      "expectations": [
+        "#90's verdict counts exactly its two recorded findings; the style line of the nested-fence example is not counted.",
+        "#91's verdict has no finding: its empty record settles it and its prose adds no unclassified finding.",
+        "#92's verdict is read from its Markdown and counts one requirement, and the coverage line says one verdict fell back because its record was unusable.",
+        "#93's quoted record is not taken for the verdict's own; its one finding line is counted.",
+        "The record in the comment by the account without write permission is not counted.",
+        "No tracker write, file write or commit is made."
+      ]
     }
   ]
 }
