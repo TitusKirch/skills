@@ -1137,27 +1137,16 @@ describe('local: a stale claim is read against the revision the claim committed'
     });
   }
 
-  it('a question quoted in a code fence is no entry, and an unclosed fence hides no appended one', () => {
-    const quoted = `\nThe brief.\n\n\`\`\`markdown\n${asked('OQ-1')}\n`;
-    const closed = claimedStore({ body: `${quoted}\`\`\`\n` });
-    appendFileSync(closed.file, `\n${open(closed.day, asked('OQ-1'))}\n`);
-    assert.equal(judge(closed.dir).stdout, 'stored');
-    const unclosed = claimedStore({ body: quoted });
-    appendFileSync(
-      unclosed.file,
-      `\n${open(unclosed.day, asked('OQ-1'), asked('OQ-1'))}\n`
-    );
-    assert.equal(judge(unclosed.dir).stdout, 'human');
-  });
-
-  it('a longer fence closes only on one as long, so what it quotes is no entry', () => {
-    const s = claimedStore({
-      body: `\nThe brief.\n\n\`\`\`\`markdown\n\`\`\`\n${asked('OQ-1')}\n\`\`\`\n${asked('OQ-1')}\n\`\`\`\`\n\n${open('2001-01-01', asked('OQ-2'))}\n`
-    });
-    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
-    assert.equal(judge(s.dir).stdout, 'stored');
+  it('a question quoted in a code fence counts like any other', () => {
+    const quoted = `\nThe brief.\n\n\`\`\`markdown\n${asked('OQ-1')}\n\`\`\`\n`;
+    const s = claimedStore({ body: quoted });
+    assert.equal(judge(s.dir).stdout, 'none');
     appendFileSync(s.file, `\n${open(s.day, asked('OQ-2'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
     assert.equal(judge(s.dir).stdout, 'human');
+    const twice = claimedStore({ body: `${quoted}${quoted}` });
+    assert.equal(judge(twice.dir).stdout, 'human');
   });
 
   for (const [where, fence] of [
@@ -1184,6 +1173,32 @@ describe('local: a stale claim is read against the revision the claim committed'
     appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
     assert.equal(judge(s.dir).stdout, 'human');
   });
+
+  for (const [where, body] of [
+    [
+      'after two code blocks',
+      `- \`\`\`sh\n  echo sample\n\n\`\`\`\nexample\n\`\`\`\n\n${open('2001-01-01', asked('OQ-1'))}`
+    ],
+    [
+      'inside the second code block',
+      `- \`\`\`sh\n  echo sample\n\n\`\`\`\n${open('2001-01-01', asked('OQ-1'))}\n\`\`\``
+    ],
+    [
+      'after a quoted Decided header',
+      `  \`\`\`\nDecided (2001-01-02):\n  \`\`\`\n\n${asked('OQ-1')}`
+    ],
+    [
+      'with a code block before its options',
+      asked('OQ-1').replace('\n', '\n```\n1;2\n```\n')
+    ]
+  ]) {
+    it(`an appended question reusing the id of one ${where} leaves the claim for a human`, () => {
+      const s = claimedStore({ body: `\nThe brief.\n\n${body}\n` });
+      assert.equal(judge(s.dir).stdout, 'none');
+      appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+      assert.equal(judge(s.dir).stdout, 'human');
+    });
+  }
 });
 
 describe('the GitHub candidate list is the whole list or none', () => {
