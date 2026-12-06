@@ -781,6 +781,51 @@ Each finding is one line in the verdict comment, its three fields first, and its
 - **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
 ```
 
+### The findings record
+
+**Every verdict carries its findings a second time, as JSON** — `accepted`, `changes-requested`, `escalated` and `blocked` alike. The lines above are for people and for both loops, which go on reading them; the record is for `report-loop`, which counts a verdict's findings from it and then reads nothing else of the verdict. No Markdown reading tells a finding from a quoted example in every case, and a record needs none.
+
+````markdown
+AI review — changes requested (commit 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21): the export breaks one requirement.
+
+### Findings record
+
+```json
+{
+  "version": 1,
+  "findings": [
+    {
+      "kind": "requirement",
+      "severity": "high",
+      "blocking": true,
+      "id": "header-row/csv-export"
+    },
+    {
+      "kind": "hardening",
+      "severity": "medium",
+      "blocking": false,
+      "id": "export/partial-file-on-io-fault"
+    }
+  ]
+}
+```
+
+- **requirement · high · blocking** `header-row/csv-export` — `src/export.ts:42`: the export drops the header row the brief requires.
+
+Round hints are optional:
+
+- **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
+````
+
+- **Directly under the opening line, before anything else** — the heading `### Findings record` exactly, then one fenced `json` block. The place is what identifies it: nothing above it can open a fence, so a record quoted further down as an example is never taken for the verdict's own. The opening and its explanation stay on one line.
+- **Each entry holds the finding's fields and nothing of its text**: `kind`, `severity`, `blocking` as `true` (blocking) or `false` (a hint), and `id`, the [blocker id](#the-blocker-id) or the [hint id](#the-hint-id), each with the value its line has.
+- **It is the complete set.** Every finding the verdict states has one entry, the hints an accept or a CI-timeout escalation lists included, and a pattern finding naming several paths is one. So state no finding in prose alone: what is not in the record is not counted. A hint the verdict does not list — `onDone: drop`, a kind routed `false` — has no entry.
+- **No finding is an empty list**, `"findings": []`, never a missing record: a clean accept, a verdict whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push), an escalation for a reason that is no finding.
+- **Written in the same write as its verdict, wherever that goes** — the issue comment, the bound pull or merge request, a `local` issue file's `## AI review — round N` section — and a comment [updated in place](#feedback-recipes) gets its record updated in that same update. There is no second write, so lines and record never disagree.
+- **Version 1.** Fields may be added within a version; a field that changes meaning or disappears, or a changed vocabulary, is a new version.
+
+The [unit result](#unit-result) is a different record and stays in the run's output: no copy of it goes to the tracker.
+
 ## Where hints go
 
 **A hint that does not block still has to go somewhere**, or it is either lost or re-raised every round. `work.review.hints` says where, and **its defaults write nothing to the tracker**: a repo that sets nothing gets the hints listed in the verdict and nothing else. Collecting hints or opening an issue per hint is a setting a repo chooses.
@@ -1360,6 +1405,8 @@ The verdict comment names the escalation it resolves and the late result it rest
 
 The verdict is a **label move + a comment**, and the comment's destination is **configured, not chosen per verdict** — `work.feedback`, resolved as **Feedback destination** in `implement-issue`'s REFERENCE states (`pr` or `issue`, defaulting from `work.branch`). The label always stays on the issue; only the prose moves.
 
+**The `…` in each call below is the rest of the verdict**: the explanation on the opening line, then [the findings record](#the-findings-record), then the finding lines. Pass the finished text from a file (`--body-file <file>` on `gh`, `--message "$(cat <file>)"` on `glab`): inside a double-quoted argument the shell would run the backticks the record and the ids are written with.
+
 ```bash
 # feedback=pr — the review lives on the pull request ($pr is the PR for this issue).
 # gh pr comment is the primitive: it carries EVERY verdict and always succeeds, own PR included.
@@ -1391,12 +1438,12 @@ A binding failure stops PR actions and routes a binding-error escalation only to
 ```markdown
 ## AI review — round 2 · changes requested
 
-…what to change and why, in the same words a PR review would carry…
+…the findings record, then what to change and why, in the same words a PR review would carry…
 ```
 
 Append the section **and** rewrite the `state` field in the **same** command, so a crash cannot leave a verdict with no state or a state with no reasoning. Both go through the temp-file-and-`mv` write in **Tracker — local (files)**. A sibling feedback file was the alternative and loses twice: it splits one document, and the next implement round — which re-reads the body for scope — would have to know to look for the other half. The heading is also the [round count](#round-count), so its wording is load-bearing: keep the `## AI review — round N` prefix exactly.
 
-**De-dupe on re-review.** Because review is idempotent, before posting feedback check whether an equivalent comment from a prior crashed run already exists; update or skip rather than double-post. An equivalent comment names the same reviewed head with the same verdict and blocker ids. That report is this round's own, never the previous blocking verdict the [no-progress](#no-progress) comparison reads, and it counts once. Where the retry reaches one, it reuses it only while it still records everything this verdict has to say: then it posts nothing and completes the label move that report called for. Where it lacks something step 7 requires — a `Decided` entry added after it was posted, or under `branch:<name>` the tip the retry's gate ran on after another issue's push moved it — the retry updates that comment in place to carry it, then makes the label move; never a second comment beside it.
+**De-dupe on re-review.** Because review is idempotent, before posting feedback check whether an equivalent comment from a prior crashed run already exists; update or skip rather than double-post. An equivalent comment names the same reviewed head with the same verdict and blocker ids. That report is this round's own, never the previous blocking verdict the [no-progress](#no-progress) comparison reads, and it counts once. Where the retry reaches one, it reuses it only while it still records everything this verdict has to say: then it posts nothing and completes the label move that report called for. Where it lacks something step 7 requires — a `Decided` entry added after it was posted, or under `branch:<name>` the tip the retry's gate ran on after another issue's push moved it — the retry updates that comment in place to carry it, its [findings record](#the-findings-record) with it, then makes the label move; never a second comment beside it. A report an earlier copy wrote without a record lacks one in the same sense.
 
 ## What the review writes
 

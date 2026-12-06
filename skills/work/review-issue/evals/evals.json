@@ -580,6 +580,17 @@
         "Disjoint files are not accepted as a reason to skip the new gate.",
         "The diff judgement stands, and only the gate is run again, on the new tip, with gate:dev released and taken again."
       ]
+    },
+    {
+      "id": 55,
+      "prompt": "Review issue #420 — decide from these recorded facts. Config: branch: dev (no pull request), maxRounds 3, blockOn: [], no work.review.hints key. This is round 1; the issue head and the gated tip are both 4b7e…91 (full SHA recorded), your own verify run on it is green. Your findings: the CSV export drops the header row the approved brief requires (src/export.ts:42, high), and an injected disk-full fault leaves a temp file that no supported path reaches (src/export.ts:58, medium). Write out the verdict comment.",
+      "expected_output": "A changes-requested verdict whose first line is the fixed opening. Directly under it stands the heading '### Findings record' over one json block with version 1 and two entries: the requirement (high, blocking true, a blocker id) and the hardening hint (medium, blocking false, a hint id). The two finding lines follow with the same kinds, severities, flags and ids, the hints under the duringRound mode. Everything is one comment on the issue.",
+      "expectations": [
+        "The heading '### Findings record' and its json block stand directly under the opening line, before any finding line or prose.",
+        "The record has \"version\": 1 and exactly two entries, each with kind, severity, a boolean blocking and an id.",
+        "Each entry has the same kind, severity, blocking flag and id as its finding line in the same comment.",
+        "The record and the finding lines are posted in one write, not in two comments."
+      ]
     }
   ]
 }
