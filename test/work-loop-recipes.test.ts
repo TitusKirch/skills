@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -1964,6 +1965,93 @@ describe('a run on a shared branch waits its turn in one call', () => {
 
   it('it comes back still held before a client cuts the call off', () => {
     assert.deepEqual(waited(':'), ['held', 'status=10 naps=27']);
+  });
+
+  /**
+   * Run the printed wait on a simulated clock, call after call, while the other side of dev
+   * heartbeats and never lets go. Returns the second each call came back in, its verdict and
+   * the seconds it says are left.
+   */
+  function clocked(turn: string, holder: string, window: number, calls = 1) {
+    const dir = mkdtempSync(join(tmpdir(), 'branch-turn-'));
+    try {
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(join(dir, 'clock'), '1000000');
+      writeFileSync(join(dir, 'bin/date'), `#!/bin/sh\ncat '${dir}/clock'\n`, {
+        mode: 0o755
+      });
+      const call = (began: string, setup = '') => {
+        const script = `
+          lock="$skill/templates/worklock.sh"
+          ${setup}
+          sleep() {
+            echo $(($(cat clock) + $1)) >clock
+            sh "$lock" heartbeat ${holder} other >/dev/null
+          }
+          ${wait}`;
+        const done = spawnSync('bash', ['-c', script], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+            WORKLOCK_STALE_AFTER: String(window),
+            skill: join(ROOT, 'skills/work/implement-issue'),
+            run: 'mine',
+            turn,
+            ref: '42',
+            began
+          }
+        });
+        const said = (key: string) =>
+          done.stdout.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1];
+        return {
+          began: said('began') ?? '',
+          came: {
+            at: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1000000,
+            verdict: done.stdout.split('\n')[0],
+            status: done.status,
+            left: said('left')
+          }
+        };
+      };
+      let last = call(
+        '',
+        `git init -q .; sh "$lock" acquire ${holder} other 7 >/dev/null`
+      );
+      const came = [last.came];
+      while (came.length < calls) {
+        last = call(last.began);
+        came.push(last.came);
+      }
+      return came;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('a push goes when its window ends, not at the next full nap', () => {
+    assert.deepEqual(clocked('push:dev', 'gate:dev', 61), [
+      { at: 61, verdict: 'overtaking', status: 0, left: undefined }
+    ]);
+  });
+
+  it('a gate comes back when its window ends, with nothing left to wait', () => {
+    assert.deepEqual(clocked('gate:dev', 'push:dev', 61), [
+      { at: 61, verdict: 'held', status: 10, left: '0' }
+    ]);
+  });
+
+  it('the window runs on from one call to the next, on both sides', () => {
+    const first = { at: 540, verdict: 'held', status: 10, left: '70' };
+    assert.deepEqual(clocked('gate:dev', 'push:dev', 610, 2), [
+      first,
+      { at: 610, verdict: 'held', status: 10, left: '0' }
+    ]);
+    assert.deepEqual(clocked('push:dev', 'gate:dev', 610, 2), [
+      first,
+      { at: 610, verdict: 'overtaking', status: 0, left: undefined }
+    ]);
   });
 });
 

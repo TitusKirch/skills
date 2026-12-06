@@ -376,27 +376,35 @@ Under `branch:<name>` a review's verdict needs the branch tip to be the tip its 
 | `push:<name>`, the implementer | once the commits are rebased onto the fetched tip and the checks are green on them | a review gate is running; this run is **waiting**, and its record keeps new gates out | once the push landed, when it was rejected, and on every other exit |
 
 - **Several gates at once, a push alone against them.** Gates never exclude each other, and neither do pushes: two that land together are settled by the remote as before, push → rebase → retry. **A push goes before a new gate.** Once it waits, no new gate starts, so it waits for the gates already running and no others.
-- **Waiting is repeating the same `acquire`** until it exits `0`. It re-stamps the push's record and keeps the moment the wait began (`since=`). Re-stamp this run's other locks too, before each blocking call; a held-back push stays unpublished in its tree, under its `implementing` lease. One blocking call costs one turn:
+- **Waiting is repeating the same `acquire`** until it exits `0`. It re-stamps the push's record and keeps the moment the wait began (`since=`). Re-stamp this run's other locks too, before each blocking call; a held-back push stays unpublished in its tree, under its `implementing` lease. One blocking call costs one turn, and `began` carries the start of the wait into the next one, as a literal like the run id:
 
   ```sh
   # branch-turn:begin
   # $skill is this skill's directory, $run the run id, $turn gate:<name> or push:<name>, $ref the
-  # issue. About nine minutes at most; call it again while its first line is `held`.
+  # issue. $began is empty on a wait's first call, then the `began=` the call before printed. About
+  # nine minutes at most; call it again while its first line is `held` and `left=` is not 0.
   tries=0
   while
     said=$(sh "$skill/templates/worklock.sh" acquire "$turn" "$run" "$ref")
     got=$?
-    [ "$got" -eq 10 ] && [ "$tries" -lt 27 ]
+    [ "$got" -eq 10 ]
   do
+    now=$(date +%s)
+    began=${began:-$now}
+    window=$(printf '%s\n' "$said" | sed -n 's/^window=//p' | tail -n 1)
+    left=$((began + window - now))
+    [ "$left" -gt 0 ] || left=0
+    if [ "$left" -eq 0 ] || [ "$tries" -eq 27 ]; then break; fi
     tries=$((tries + 1))
-    sleep 20
+    if [ "$left" -lt 20 ]; then sleep "$left"; else sleep 20; fi
   done
   printf '%s\n' "$said"
+  [ "$got" -ne 10 ] || printf 'began=%s\nleft=%s\n' "$began" "$left"
   (exit "$got")
   # branch-turn:end
   ```
 
-- **A push waits one stale window at most.** Past it the `acquire` exits `0` with `overtaking` and names the gates still running: the run pushes anyway and reports them, and the review it overtook finds the tip moved and runs its gate again. A **gate** is never forced past a waiting push. One still held back after a window gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push that held it.
+- **A push waits one stale window at most.** Past it the `acquire` exits `0` with `overtaking` and names the gates still running: the run pushes anyway and reports them, and the review it overtook finds the tip moved and runs its gate again. A **gate** is never forced past a waiting push. One still held back after a window — the wait comes back `held` with `left=0` — gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push that held it.
 - **Only the push itself runs under `push:<name>`.** Every gate on the branch is held off meanwhile, so a rejected push **releases it first**, then rebases and runs the checks again, and takes it anew.
 - **A crashed holder is judged by the stale rule above, and removed by nobody but a human.** Inside the window its record counts as live. Past it the record is **probably orphaned** and holds nobody back: the `acquire` exits `0` and prints the record with its removal command, for the report. This is the one lock where an orphan does not stop a run, because going past it costs at most a gate that runs again, never a second owner of anything.
 - **It cannot deadlock.** A run that holds `gate:<name>` waits for no other run's lock but the store's, which is held for seconds, and a refused gate holds nothing on the branch. The record is written **before** the other side is looked at, on both sides, so of a gate and a push arriving together at least one sees the other, and the gate steps back.
