@@ -88,7 +88,15 @@ tree)
   ;;
 store) lock="$base/store.lock" ;;
 gate:* | push:*)
-  branch=$(printf '%s' "${name#*:}" | tr -c 'A-Za-z0-9._-' '_')
+  # Percent-encoded byte by byte: `release/1.x` and `release_1.x` are two branches, and one
+  # must never wait for the other's gates.
+  branch=$(printf '%s' "${name#*:}" | od -An -v -tu1 | awk '{
+    for (i = 1; i <= NF; i++) {
+      c = $i + 0
+      safe = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95
+      printf(safe ? "%c" : "%%%02X", c)
+    }
+  }')
   case $branch in
   '' | . | ..)
     echo "worklock: a ${name%%:*} lock needs a branch, got '${name#*:}'" >&2

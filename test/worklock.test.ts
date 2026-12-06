@@ -622,6 +622,23 @@ describe('a shared branch paces its pushes around its review gates', () => {
           lock(second, ['acquire', 'push:dev', 'impl']).verdict,
           'acquired'
         );
+        for (const [gated, other] of [
+          ['release/1.x', 'release_1.x'],
+          ['release/2.x', 'release%2F2.x'],
+          ['fix/ä', 'fix/ö']
+        ] as const) {
+          lock(dir, ['acquire', `gate:${gated}`, 'review-b']);
+          assert.equal(
+            lock(second, ['acquire', `push:${other}`, 'impl']).verdict,
+            'acquired',
+            `${gated} held up ${other}`
+          );
+          assert.equal(
+            lock(second, ['acquire', `push:${gated}`, 'impl']).verdict,
+            'held',
+            gated
+          );
+        }
         for (const name of ['gate:', 'push:..']) {
           const refused = lock(dir, ['acquire', name, 'run-a']);
           assert.equal(refused.status, 2, name);
