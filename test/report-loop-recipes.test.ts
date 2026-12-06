@@ -113,6 +113,27 @@ describe('report-loop counts a verdict from its findings record', () => {
     assert.equal(reading.findings.length, 1);
   });
 
+  const json = JSON.stringify({ version: 1, findings: [REQUIREMENT] }, null, 2);
+  const fences: Record<string, [string, string]> = {
+    'a longer closing fence': ['```json', '````'],
+    'an indented closing fence': ['```json', '   ```'],
+    'a longer fence on both sides': ['````json', '````'],
+    'a tilde fence': ['~~~json', '~~~']
+  };
+  for (const [what, [open, close]] of Object.entries(fences)) {
+    it(`reads a record in ${what}`, () => {
+      const fenced = ['### Findings record', '', open, json, close].join('\n');
+      const reading = readVerdict(
+        verdict(OPENING, fenced, 'The export drops the header.')
+      );
+      assert.equal(reading.record, 'used');
+      assert.deepEqual(
+        reading.findings.map((f) => f.id),
+        ['header-row/csv-export']
+      );
+    });
+  }
+
   it('keeps reading a record that carries fields added within its version', () => {
     const json = JSON.stringify({
       version: 1,
@@ -220,6 +241,25 @@ describe('report-loop falls back to the Markdown where a record is unusable', ()
       );
     });
   }
+
+  it('drops a closed record whole, a finding line inside it included', () => {
+    const inside =
+      '- **style · low · hint** `docs/sample` — sample text\nsample prose';
+    for (const broken of [
+      block(`{"version": 1,\n${inside}`),
+      block(`{"version": 1,\n${inside}`).replace(/```$/, '````'),
+      block(`{"version": 1,\n\`\`\`text\n${inside}`)
+    ]) {
+      assert.deepEqual(
+        readVerdict(verdict(OPENING, broken, LINE, 'The gate passed.')),
+        {
+          record: 'unusable',
+          findings: FROM_LINE,
+          rest: ['The gate passed.']
+        }
+      );
+    }
+  });
 
   it('keeps prose that follows an unclosed record', () => {
     assert.deepEqual(

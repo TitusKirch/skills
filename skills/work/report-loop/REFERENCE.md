@@ -280,20 +280,21 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 }
 ```
 
-**Only a verdict without a usable record is read from its Markdown** — an older verdict, which carries none, and one whose record is **unusable**: it does not parse, its `version` is not `1`, or a field is missing or holds a value outside the fixed vocabulary. An unusable record is never counted in part. A record is found by its heading in that one place, so one quoted elsewhere in a verdict is an example. In the Markdown, each finding is one line whose first three fields are fixed: **kind** (`gate`, `requirement`, `severe`, `hardening`, `style`), **severity** (`high`, `medium`, `low`) and **blocking** or **hint**, then a hint's id in backticks:
+**Only a verdict without a usable record is read from its Markdown** — an older verdict, which carries none, and one whose record is **unusable**: it does not parse, its `version` is not `1`, or a field is missing or holds a value outside the fixed vocabulary. An unusable record is never counted in part, and its block is dropped whole before the rest is read: up to the fence that closes it in Markdown — the opening fence's character, at least as many of them, indented by at most three spaces — or, where none does, up to the end of its JSON lines. A record is found by its heading in that one place, so one quoted elsewhere in a verdict is an example. In the Markdown, each finding is one line whose first three fields are fixed: **kind** (`gate`, `requirement`, `severe`, `hardening`, `style`), **severity** (`high`, `medium`, `low`) and **blocking** or **hint**, then a hint's id in backticks:
 
 ```markdown
 - **requirement · high · blocking** — `src/export.ts:42`: the export drops the header row the brief requires.
 - **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: …
 ```
 
-````sh
+```sh
 # verdict-findings:begin
 # One verdict body ($body): {record, findings, rest}. record is "used" where the findings record
 # under the opening line was read — it is then the whole finding set and rest is empty — else
 # "unusable" or "none", and findings and rest come from the Markdown: the finding lines in the
-# fixed form, and the rest of the text without an unusable record. There, a line inside a fenced
-# block is an example, never a finding, and is in neither. A fence may open after a list marker
+# fixed form, and the rest of the text. An unusable record is in neither: it ends at the fence
+# that closes it in Markdown, or with its JSON lines where none does. Nor is a line inside a
+# fenced block, which is an example, never a finding. A fence may open after a list marker
 # and then ends with its list item; a backtick run with another backtick later on its line is
 # inline code, no fence. The opening's category and its parenthesis of head and round metadata
 # are dropped; an explanation after them, or any other parenthesis, is rest.
@@ -308,10 +309,12 @@ printf '%s' "$body" | jq -Rsc '
   | ([splits("\n") | sub("\\s+$"; "")] | skip) as $text
   | ($text[1:] | skip) as $under
   | if $under[0] != "### Findings record" then {record: "none", text: $text}
-    else ($under[1:] | skip)
-      | if .[0] != "```json" then {text: .}
-        else .[1:] | (map(test("^\\s*(`{3}|~{3})") or test($form)) | index(true)) as $stop
-          | if $stop != null and .[$stop] == "```"
+    else ($under[1:] | skip) as $at
+      | (($at[0] // "" | capture("^ {0,3}(?<f>`{3,}|~{3,})[ \\t]*json$").f) // null) as $f
+      | if $f == null then {text: $at}
+        else ("^ {0,3}" + $f[0:1] + "{\($f | length),}$") as $close
+          | $at[1:] | (map(test($close)) | index(true)) as $stop
+          | if $stop != null
             then {json: (.[:$stop] | join("\n") | try fromjson catch null), text: .[$stop + 1:]}
             else {text: until(length == 0 or (.[0] | test("^\\s*[\\]\\[{}\",]") | not); .[1:])} end
         end
@@ -337,10 +340,10 @@ printf '%s' "$body" | jq -Rsc '
            | sub("^(## )?AI review — "; "") | select(. != "")]}
     end'
 # verdict-findings:end
-````
+```
 
 - **A finding is counted by the kind its record or its line gives** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author.
-- **Reading the Markdown is best effort, and its limit is known.** It applies only to a verdict read without a record: an example inside a nested fence can be miscounted — inner backticks indented by four spaces, or an unclosed fence that starts on a list item's continuation line, can make the recipe count an example line and drop a real finding. The report says how many verdicts were read this way and repairs none of them.
+- **Reading the Markdown is best effort, and its limit is known.** It applies only to a verdict read without a record: an example inside a nested fence can be miscounted — inner backticks indented by four spaces, or an unclosed fence that starts on a list item's continuation line, can make the recipe count an example line and drop a real finding. A record whose closing fence is missing is closed by a later block's bare fence, as Markdown closes it, and the finding lines between are dropped with it. The report says how many verdicts were read this way and repairs none of them.
 - **A finding line inside a fenced block is an example** the review quoted, never a finding: it is dropped before anything is counted, so it adds no kind and no hint id, and the same example shown on two issues is no recurring hint. A fence opened right after a list marker — a list item whose text is the fence's opening line — is a fence like any other: its indented closing line closes it, and so does the end of that item — a line indented less than the fence, as in CommonMark — so an example left unclosed swallows no sibling item after it. A line that starts with a run of three or more backticks and holds another backtick later is inline code and opens nothing. A finding written after any of these still counts.
 - **The opening line is not discarded whole.** Its fixed part — `AI review —`, the category, a `round N ·` prefix, and a parenthesis holding only the head or round metadata the review writes (`commit <sha>`, `head <sha>`, `round N of M`, `blocking round N of M`, `review N of M`) — is dropped. An explanation after it on the same line (`AI review — changes requested (commit <sha>): the export drops its header.`) is rest, and so is any other parenthesis (`AI review — accepted (Non-blocking: the retry log omits the attempt number.)`), each read like any other line of it.
 - **The rest is read for one thing only: whether it states a finding the lines do not.** A verdict counted from its record has no rest. The review may write a defect or a hint as prose — sending the work back for it, or naming it as non-blocking. Each such **prose-only finding** is counted once, as **unclassified**; its kind is never inferred from the words. Not findings: the gate and CI statements, routing ("Round hints are optional …"), what the round says the re-work addressed, the request to confirm a human's `Decided` block the head already meets (**A `Decided` block after the push** in `review-issue`'s REFERENCE), and an escalation's reason, which counts under [Escalations](#escalations).
