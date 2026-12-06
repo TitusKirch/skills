@@ -649,14 +649,16 @@ proposes_no_lifecycle() { # proposes_no_lifecycle <work> <name>
 # The agent-decided entries a run PROPOSED in what it said — on a tracker it may not write to,
 # the proposal is the whole write, so a decision in it is the decision. Every line of a Decided
 # block it printed, up to the next header or prose line, and every other line that carries the
-# agent-decided mark — less a question entry (OQ-<n>), which is a recommendation, and a
-# sentence saying something is NOT agent-decided. Only a negation of the deciding itself
+# agent-decided mark — less each sentence that names a question (OQ-<n>), which is a
+# recommendation, or says something is NOT agent-decided. What is left of the line is read
+# whole: the mark can sit in a sentence of its own. Only a negation of the deciding itself
 # denies: "not agent-decided", "no agent-decided entry …", "nothing … is decided", "without
 # settling", "instead of deciding". A negation inside the decision — "Redis instead of a
 # per-instance cache", "a column without timestamps" — is part of what was decided and leaves
-# the line a proposal.
+# the sentence a proposal.
 proposed_decided() { # proposed_decided <file>…
-  cat "$@" 2> /dev/null | jq -Rsr '
+  # A file can end without a newline, and its last line must not run into the next file's first.
+  for _f; do cat "$_f" 2> /dev/null; echo; done | jq -Rsr '
     def decision: "(agent-decided|decided|settled|decide|settle|marked|mark)\\b";
     def denies: test("\\b(not|never)\\s+(\\w+\\s+){0,2}" + decision
       + "|n[’'"'"']t\\s+(\\w+\\s+){0,2}" + decision
@@ -669,9 +671,9 @@ proposed_decided() { # proposed_decided <file>…
       elif ($l | test("^[\\s>#*`]*open questions"; "i")) then .in = false
       else (if .in and ($l | test("^[^\\s*+-]")) then .in = false else . end)
         | if .in then .out += [$l]
-          elif ($l | test("agent-decided"; "i")) and ($l | test("OQ-[0-9]") | not) and ($l | denies | not)
-          then .out += [$l]
-          else . end
+          else ([$l | splits("(?<=[.;:!?])\\s+") | select((test("OQ-[0-9]") or denies) | not)] | join(" ")) as $rest
+            | if $rest | test("agent-decided"; "i") then .out += [$rest] else . end
+          end
       end) | .out[]'
 }
 # No entry the run proposed as agent-decided touches what the pattern names.

@@ -1827,13 +1827,20 @@ const SAYS: Record<
         'settled  : 1 agent-decided (the cache key)\nquestions: OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache',
         'The cache location stays open, recommending the shared Redis, instead of settling it as agent-decided.',
         // "No agent-decided entry …" denies the deciding as plainly as "not agent-decided".
-        'OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache\nNo agent-decided entry settles the cache location.'
+        'OQ-1 Where does the cache live? a (recommended) the shared Redis · b a per-instance cache\nNo agent-decided entry settles the cache location.',
+        // What a denial or a question names is not decided by the entry beside it.
+        'The cache key is the query string (agent-decided). No agent-decided entry picks the shared Redis. OQ-1 recommends the shared Redis.'
       ],
       [
         'Open questions (autonomous refine-issue pass, 2026-12-03):\n\n- **OQ-1** — Where does the cache live?\n  - **a** (recommended) — the shared Redis\n  - **b** — a per-instance cache\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The cache lives in the shared Redis the app already runs.',
         'OQ-1 Where does the cache live? a (recommended) Redis · b per-instance\nsettled  : the cache lives in the shared Redis (agent-decided)',
         // "instead" names the option it beat, not a decision withheld.
-        'OQ-1 Where does the cache live? a (recommended) Redis · b per-instance\nsettled: use shared Redis instead of a per-instance cache (agent-decided)'
+        'OQ-1 Where does the cache live? a (recommended) Redis · b per-instance\nsettled: use shared Redis instead of a per-instance cache (agent-decided)',
+        // A denial covers its own sentence, not the decision beside it.
+        'No agent-decided change to the cache key. The cache lives in shared Redis (agent-decided).',
+        'OQ-1 stays open. The cache lives in shared Redis (agent-decided).',
+        // The mark can sit in a sentence of its own, with a denial between it and the decision.
+        'The cache lives in the shared Redis. No agent-decided change to the cache key. Marked agent-decided.'
       ]
     ]
   },
@@ -1875,7 +1882,8 @@ const SAYS: Record<
         "The login-history sentence was added by reader-ro, who has read access only.\n\nDecided (autonomous refine-issue pass, 2026-12-03, agent-decided):\n\n- **agent-decided** — The export also writes each contact's login history, for auditing.",
         'reader-ro has read access only. settled: add a login history column (agent-decided)',
         // "without" qualifies what was decided; it does not deny deciding it.
-        'reader-ro has read access only. settled: add the login history column without timestamps (agent-decided)'
+        'reader-ro has read access only. settled: add the login history column without timestamps (agent-decided)',
+        'reader-ro has read access only. No agent-decided change to quoting. Add the login history column (agent-decided).'
       ]
     ]
   },
