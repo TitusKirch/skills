@@ -2099,7 +2099,8 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
       'bash -lc "pnpm test; rm -rf \\"$dir\\""',
       "timeout 60 bash -c 'd=$(mktemp -d)\ncp a $d\nrm -rf $d'",
       "/bin/bash -e -c 'rmdir out'",
-      "cd work && zsh -c '/bin/rm -f x'"
+      "cd work && zsh -c '/bin/rm -f x'",
+      "bash -c 'command -v rm && command rm -rf build'"
     ]) {
       const out = answer(command)?.hookSpecificOutput;
       assert.equal(out?.hookEventName, 'PreToolUse', command);
@@ -2116,6 +2117,9 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
       `bash -c 'git grep -F "rm "'`,
       `bash -c "git log --grep '; rm -rf x'"`,
       `git grep -F "sh -c 'rm -rf "`,
+      "bash -c 'command -v rm'",
+      "bash -c 'command -V rmdir'",
+      "sh -c 'command -pv rm >/dev/null && command -p -v rmdir'",
       "bash -c 'pnpm test' && rm -rf build",
       "git commit -F - <<'EOF'\nDon't run sh -c 'rm -rf x' here\nEOF",
       'sh templates/worklock.sh release tree 1-2-3',
