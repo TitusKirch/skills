@@ -1966,3 +1966,69 @@ describe('a run on a shared branch waits its turn in one call', () => {
     assert.deepEqual(waited(':'), ['held', 'status=10 naps=27']);
   });
 });
+
+describe("a Claude Code worker's cleanup never waits at the shell -c prompt", () => {
+  /** The settings block printed under `What a worker needs`. */
+  function settings() {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+      'utf8'
+    );
+    const section = text
+      .split('\n### What a worker needs\n')[1]
+      ?.split('\n## ')[0];
+    const block = section?.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    assert.ok(block, 'no settings block under What a worker needs');
+    return JSON.parse(block);
+  }
+
+  /** What the printed hook answers to one Bash call: its decision, or null for none. */
+  function answer(command: string) {
+    const [entry] = settings().hooks.PreToolUse;
+    assert.equal(entry.matcher, 'Bash');
+    const [hook] = entry.hooks;
+    const done = spawnSync(hook.command, hook.args, {
+      encoding: 'utf8',
+      input: JSON.stringify({
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command }
+      })
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return done.stdout === '' ? null : JSON.parse(done.stdout);
+  }
+
+  it('refuses a shell -c script that deletes, and says what to run instead', () => {
+    for (const command of [
+      "sh -c 'rm -rf build'",
+      'bash -lc "pnpm test; rm -rf \\"$dir\\""',
+      "timeout 60 bash -c 'd=$(mktemp -d)\ncp a $d\nrm -rf $d'",
+      "/bin/bash -e -c 'rmdir out'",
+      "cd work && zsh -c '/bin/rm -f x'"
+    ]) {
+      const out = answer(command)?.hookSpecificOutput;
+      assert.equal(out?.hookEventName, 'PreToolUse', command);
+      assert.equal(out.permissionDecision, 'deny', command);
+      assert.match(out.permissionDecisionReason, /literal path/, command);
+    }
+  });
+
+  it('leaves every other command to the permission flow', () => {
+    for (const command of [
+      'rm -rf build',
+      'rm -rf /srv/elsewhere',
+      "bash -c 'pnpm test'",
+      "sh -c 'pnpm run confirm '",
+      'sh templates/worklock.sh release tree 1-2-3',
+      'bash scripts/clean.sh && rm -rf build',
+      'git rm -r --cached dist'
+    ]) {
+      assert.equal(answer(command), null, command);
+    }
+  });
+
+  it("keeps the client's built-in deny rules beside its own", () => {
+    assert.ok(settings().autoMode.hard_deny.includes('$defaults'));
+  });
+});

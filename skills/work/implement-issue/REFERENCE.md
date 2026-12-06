@@ -894,6 +894,42 @@ The tracker is authoritative; the result only says what to check. **The drain's 
 | `implement` | network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab), the repo's gate |
 | `review`    | read access to the repo, the forge CLI, the repo's gate                                       |
 
+**A Claude Code worker cleans up without a prompt only where its settings steer it there.** In auto mode a plain `rm` on a literal path inside the checkout, or inside the session's own scratchpad directory, runs unprompted. A deletion inside a shell `-c` script that the client cannot read through stops at "This shell -c script runs rm and could not be checked", and no allow rule, hook `allow` or sandbox auto-allow approves that one. Unattended, it is denied after two minutes with the cleanup undone. So the settings refuse every `-c` script that runs `rm` or `rmdir`, readable or not, at once, and name the form that runs:
+
+```json
+{
+  "autoMode": {
+    "hard_deny": [
+      "$defaults",
+      "Deleting files directly, with rm, rmdir, find -delete or an inline script, outside the session's working directory and its own scratchpad directory. The shared system temp directory (/tmp, $TMPDIR) is outside, apart from that scratchpad."
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq",
+            "args": [
+              "-c",
+              "select(.tool_input.command | test(\"(^|[^[:alnum:]_.-])(ba|da|k|z)?sh[[:space:]]+([-+][^[:space:]]+[[:space:]]+([[:alnum:]]+[[:space:]]+)?)*-[[:alpha:]]*c[[:space:]].*[^[:alnum:]_.-]rm(dir)?[[:space:]]\"; \"p\")) | {hookSpecificOutput: {hookEventName: \"PreToolUse\", permissionDecision: \"deny\", permissionDecisionReason: \"Do not delete inside a shell -c script. Run rm as a command of its own, on a literal path inside the working directory or this session's scratchpad directory.\"}}"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- **They go into the worker's user settings** (`~/.claude/settings.json`), which every session of that user reads. Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. The launch table passes neither.
+- **Deletion elsewhere keeps stopping.** The hook only ever refuses, so every check of the client still runs, and `hard_deny` has the auto-mode classifier refuse a deletion outside the two directories. Shared temp counts as outside because parallel workers keep their files there. `$defaults` keeps the built-in rules.
+- **Never lift the check instead.** `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` removes the prompt for paths outside the checkout too, and a bypass mode removes far more.
+
+Checked on Claude Code 2.1.337: the unprompted `rm` in a live auto-mode session, the prompt and the settings keys against the client and its [permission modes](https://code.claude.com/docs/en/permission-modes), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks) pages. Like a launch-table row, it is re-checked when the client changes.
+
 A worker that stops for an approval it was not granted waits for input; `hc` reports it so, and the queue treats it as indeterminate, as above.
 
 ## Catalog cache
