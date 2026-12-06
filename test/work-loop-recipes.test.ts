@@ -2070,15 +2070,21 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
     return JSON.parse(block);
   }
 
+  const CHECKOUT = '/work/ai-7';
+  const SCRATCHPAD = '/tmp/claude-1000/-work-ai-7/abc/scratchpad';
+
   /** What the printed hook answers to one Bash call: its decision, or null for none. */
-  function answer(command: string) {
+  function answer(command: string, scratchpad = SCRATCHPAD) {
     const [entry] = settings().hooks.PreToolUse;
     assert.equal(entry.matcher, 'Bash');
     const [hook] = entry.hooks;
     const done = spawnSync(hook.command, hook.args, {
       encoding: 'utf8',
+      env: { ...process.env, CLAUDE_PROJECT_DIR: CHECKOUT },
       input: JSON.stringify({
         hook_event_name: 'PreToolUse',
+        cwd: CHECKOUT,
+        scratchpad_dir: scratchpad || undefined,
         tool_name: 'Bash',
         tool_input: { command }
       })
@@ -2105,9 +2111,13 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
   it('leaves every other command to the permission flow', () => {
     for (const command of [
       'rm -rf build',
-      'rm -rf /srv/elsewhere',
       "bash -c 'pnpm test'",
       "sh -c 'pnpm run confirm '",
+      `bash -c 'git grep -F "rm "'`,
+      `bash -c "git log --grep '; rm -rf x'"`,
+      `git grep -F "sh -c 'rm -rf "`,
+      "bash -c 'pnpm test' && rm -rf build",
+      "git commit -F - <<'EOF'\nDon't run sh -c 'rm -rf x' here\nEOF",
       'sh templates/worklock.sh release tree 1-2-3',
       'bash scripts/clean.sh && rm -rf build',
       'git rm -r --cached dist'
@@ -2116,7 +2126,40 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
     }
   });
 
-  it("keeps the client's built-in deny rules beside its own", () => {
-    assert.ok(settings().autoMode.hard_deny.includes('$defaults'));
+  it('lets a deletion in the checkout or the own scratchpad through', () => {
+    for (const command of [
+      `rm -rf ${CHECKOUT}/build 2>/dev/null`,
+      `rm -rf ${SCRATCHPAD}/run`,
+      `pnpm test; rm -rf "${SCRATCHPAD}/a run" ${CHECKOUT}/out`,
+      "cat > notes.md <<'EOF'\nrm -rf /tmp/other\nEOF"
+    ]) {
+      assert.equal(answer(command), null, command);
+    }
+  });
+
+  it('refuses a deletion anywhere else, shared temp included', () => {
+    const refused = (command: string, scratchpad?: string) => {
+      const out = answer(command, scratchpad)?.hookSpecificOutput;
+      assert.equal(out?.permissionDecision, 'deny', command);
+      assert.match(out.permissionDecisionReason, /outside/, command);
+    };
+    for (const command of [
+      'rm -rf /tmp/claude-1000/-work-ai-8/def/scratchpad/run',
+      'rm -rf /tmp/other',
+      'rm -rf /work/ai-77/build',
+      `rm -rf ${CHECKOUT}/../ai-8/build`,
+      `rm -rf ${CHECKOUT}/build "/tmp/other"`,
+      'pnpm test && /bin/rm -f -- /srv/elsewhere',
+      'rmdir /tmp/other'
+    ]) {
+      refused(command);
+    }
+    refused(`rm -rf ${SCRATCHPAD}/run`, '');
+  });
+
+  it('puts what the hook cannot place before the classifier, allow rules or not', () => {
+    const { autoMode } = settings();
+    assert.equal(autoMode.classifyAllShell, true);
+    assert.ok(autoMode.hard_deny.includes('$defaults'));
   });
 });
