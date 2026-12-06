@@ -103,6 +103,12 @@ gate:* | push:*)
     exit 2
     ;;
   esac
+  # Encoding triples a byte, so a name Git accepts can outgrow the 255 a path component may
+  # have. Its hash stands in then; no encoded name starts with `%long-`.
+  if [ "${#branch}" -gt 255 ]; then
+    branch=$(printf '%s' "${name#*:}" | git hash-object --stdin) || exit 2
+    branch="%long-$branch"
+  fi
   # One record per run: several runs hold the same name at once.
   lock="$base/${name%%:*}/$branch/$(printf '%s' "$run" | tr -c 'A-Za-z0-9._-' '_').lock"
   ;;

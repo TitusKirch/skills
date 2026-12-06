@@ -650,6 +650,35 @@ describe('a shared branch paces its pushes around its review gates', () => {
     });
   });
 
+  it('paces every branch Git can create, however long its encoded name', () => {
+    repo((dir) => {
+      const gated =
+        '機能/共有ブランチのレビュー中は実装ワーカーからのプッシュを待機する';
+      const other = gated.replace(/する$/, 'した');
+      for (const branch of [gated, other])
+        execFileSync('git', ['branch', branch], { cwd: dir, stdio: 'pipe' });
+
+      const gate = lock(dir, ['acquire', `gate:${gated}`, 'review']);
+      assert.deepEqual([gate.status, gate.verdict], [0, 'acquired'], gate.err);
+      assert.equal(
+        lock(dir, ['acquire', `push:${gated}`, 'impl']).verdict,
+        'held'
+      );
+      assert.equal(
+        lock(dir, ['acquire', `push:${other}`, 'impl']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['release', `gate:${gated}`, 'review']).verdict,
+        'released'
+      );
+      assert.equal(
+        lock(dir, ['acquire', `push:${gated}`, 'impl']).verdict,
+        'acquired'
+      );
+    });
+  });
+
   it('a gate and a push that arrive together never both go', async () => {
     const dir = makeRepo();
     const go = (name: string, run: string) =>
