@@ -1120,6 +1120,23 @@ describe('local: a stale claim is read against the revision the claim committed'
     assert.equal(judge(s.dir).stdout, 'stored');
   });
 
+  for (const mention of [
+    '- **OQ-1** was reserved for the format question.',
+    '- **OQ-1** — the format question, dropped before it was asked.',
+    '- **OQ-1** was reserved, with two drafts:\n  - **a** — skip the row\n  - **a** — skip it and log'
+  ]) {
+    it(`a bullet that only mentions an id is no question: ${mention.split('\n')[0]}`, () => {
+      const s = claimedStore({
+        body: `\nThe brief.\n\n## History\n\n${mention}\n`
+      });
+      assert.equal(judge(s.dir).stdout, 'none');
+      appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+      assert.equal(judge(s.dir).stdout, 'stored');
+      appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+      assert.equal(judge(s.dir).stdout, 'human');
+    });
+  }
+
   it('a question quoted in a code fence is no entry, and an unclosed fence hides no appended one', () => {
     const quoted = `\nThe brief.\n\n\`\`\`markdown\n${asked('OQ-1')}\n`;
     const closed = claimedStore({ body: `${quoted}\`\`\`\n` });
@@ -1131,6 +1148,41 @@ describe('local: a stale claim is read against the revision the claim committed'
       `\n${open(unclosed.day, asked('OQ-1'), asked('OQ-1'))}\n`
     );
     assert.equal(judge(unclosed.dir).stdout, 'human');
+  });
+
+  it('a longer fence closes only on one as long, so what it quotes is no entry', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n\`\`\`\`markdown\n\`\`\`\n${asked('OQ-1')}\n\`\`\`\n${asked('OQ-1')}\n\`\`\`\`\n\n${open('2001-01-01', asked('OQ-2'))}\n`
+    });
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'stored');
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-2'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
+
+  for (const [where, fence] of [
+    ['opened on a bullet', '- ```sh\n  run\n  ```'],
+    ['opened on a numbered item', '10. ```sh\n    run\n    ```'],
+    ['under a bullet', '- Run:\n\n  ```sh\n  run\n  ```'],
+    ['left open under a bullet', '- Run:\n\n  ```sh\n  run']
+  ]) {
+    it(`a list item’s fence ${where} hides no question after it`, () => {
+      const s = claimedStore({
+        body: `\nThe brief.\n\n${fence}\n\n${open('2001-01-01', asked('OQ-1'))}\n`
+      });
+      assert.equal(judge(s.dir).stdout, 'none');
+      appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+      assert.equal(judge(s.dir).stdout, 'human');
+    });
+  }
+
+  it('an indented fence with an unindented closer hides no question after it', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n  \`\`\`\nexample\n\`\`\`\n\n${open('2001-01-01', asked('OQ-1'))}\n`
+    });
+    assert.equal(judge(s.dir).stdout, 'none');
+    appendFileSync(s.file, `\n${open(s.day, asked('OQ-1'))}\n`);
+    assert.equal(judge(s.dir).stdout, 'human');
   });
 });
 

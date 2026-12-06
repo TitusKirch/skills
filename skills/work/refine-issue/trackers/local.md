@@ -97,7 +97,7 @@ rm -rf "$tmp"
 # local-unclaim:end
 ```
 
-**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body and not the file's Git mode — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, each block has to be dated no earlier than the claim, and no id may be reused anywhere in the file: one `OQ-<n>` on two question entries, the claimed body's included, or one letter on two options of the same question leaves an answer such as `OQ-1 → a` without a single meaning. The same letter under two questions is no reuse. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace — and the block's header picks a question's grammar: under a [consensus pass's](../REFERENCE.md#the-consensus-blocks) `Open questions` header every question ends `(disputed)` or `(open on both sides)` after text of its own, the latter closing with its `Found:` line, and carries no `(recommended)` option; under any other header a question carries exactly one, whatever its last words. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, a question or option id is reused, even one the body already held twice before the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `approved`, wrote another file too or changed the issue file's mode: write nothing, release the lock and leave the claim for a human, naming what was found.
+**A stale claim is read against the revision the claim committed**, not against the block's date. A pass that crashed after the append and before its record leaves the block on disk and in no commit, and a block's date is a day, so two passes on one day cannot be told apart by it. So the third step of **A stale `refining` claim** (`REFERENCE.md`) is, on this tracker, `local-stale-brief`: the file's last commit has to be the claim — the commit that moved `state` to `refining` from a state a claim may replace (none, or `awaitingApproval` on a second pass), touched no other path and changed nothing else, not one byte of the body and not the file's Git mode — the file on disk has to be that committed revision **unchanged**, compared in the checkout's own bytes, with only whole blocks after it, each block has to be dated no earlier than the claim, and no id may be reused anywhere in the file: one `OQ-<n>` on two question entries, the claimed body's included, or one letter on two options of the same question leaves an answer such as `OQ-1 → a` without a single meaning. The same letter under two questions is no reuse. A question entry is the line `- **OQ-<n>** — …` with at least one lettered option under it, so a bullet that only mentions an id, an answer under a `Decided` header and a question quoted in a code fence are none. A whole block is this skill's shape: a decision carries its text, a question its `OQ-<n>` and its text, each option its letter and its text — text being more than whitespace — and the block's header picks a question's grammar: under a [consensus pass's](../REFERENCE.md#the-consensus-blocks) `Open questions` header every question ends `(disputed)` or `(open on both sides)` after text of its own, the latter closing with its `Found:` line, and carries no `(recommended)` option; under any other header a question carries exactly one, whatever its last words. `none` → no brief was stored: carry on as a pass of its own. `stored` → write the record the crashed pass never wrote (with `awaitingApproval` off, `local-unclaim`). `human` → the evidence cannot say which pass wrote what — a line above the claim revision changed, a block is cut off or not this skill's shape, a block is older than the claim, a question or option id is reused, even one the body already held twice before the claim, or the file's last commit is not the claim, as when an edit was committed behind it or the commit moved the issue out of `approved`, wrote another file too or changed the issue file's mode: write nothing, release the lock and leave the claim for a human, naming what was found.
 
 ````sh
 # local-stale-brief:begin
@@ -149,16 +149,22 @@ whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : 
   { bad = 1 }
   END { exit bad || s != 3 || !n || !done() }'
 # One meaning per answer: no `OQ-<n>` on two question entries, no letter on two options of one
-# question, the claimed body's entries counted with the appended ones. A bullet under a `Decided`
-# header answers a question and a fenced one quotes it. Read as two files, so a fence the body left
-# open hides no appended entry.
-unique='FNR == 1 { fence = ""; d = 0; id = "" }
-  { sub(/\r$/, "") }
-  fence != "" { t = $0; sub(/^ ? ? ?/, "", t); if (index(t, fence) == 1 && t ~ /^(`+|~+)[ \t]*$/) fence = ""; next }
-  /^```[^`]*$/ || /^~~~/ { match($0, /^(`+|~+)/); fence = substr($0, 1, RLENGTH); next }
+# question, the claimed body's entries counted with the appended ones. An entry is the question
+# line with an option under it, so a bullet that only mentions an id is none; a bullet under a
+# `Decided` header answers a question and a fenced one quotes it. Fences are read as Markdown
+# reads them: indented up to three spaces past the list item they stand in (`item`), closed by a
+# run at least as long, or where that item ends. Read as two files, so a fence the body left open
+# hides no appended entry.
+unique='FNR == 1 { fence = ""; item = 0; d = 0; id = "" }
+  { sub(/\r$/, ""); t = $0; match(t, /^ */); pad = RLENGTH; sub(/^ */, "", t) }
+  fence != "" && pad <= item + 3 && index(t, fence) == 1 && t ~ /^(`+|~+)[ \t]*$/ { fence = ""; next }
+  t ~ /^[ \t]*$/ || (fence != "" && (pad >= item || t ~ /^\t/)) { next }
+  { fence = ""; if (pad < item) item = 0
+    while (match(t, /^([-*+]|[0-9]+[.)]) +/)) { pad += RLENGTH; item = pad; t = substr(t, RLENGTH + 1) } }
+  pad <= item + 3 && (t ~ /^```+[^`]*$/ || t ~ /^~~~/) { match(t, /^(`+|~+)/); fence = substr(t, 1, RLENGTH); if (/^- /) id = ""; next }
   /^[^ \t-]/ { d = /^(#+ )?Decided/; id = ""; next }
-  /^- / { id = ""; if (!d && match($0, /^- \*\*OQ-[0-9]+\*\*/)) { id = substr($0, 1, RLENGTH); if (seen[id]++) bad = 1 }; next }
-  id != "" && match($0, /^  - \*\*[a-z]\*\*/) { if (seen[id, substr($0, 1, RLENGTH)]++) bad = 1 }
+  /^- / { id = ""; o = 0; if (!d && /^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/ && match($0, /^- \*\*OQ-[0-9]+\*\*/)) id = substr($0, 1, RLENGTH); next }
+  id != "" && /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/ { if (!o++ && seen[id]++) bad = 1; if (seen[id, substr($0, 7, 1)]++) bad = 1 }
   END { exit bad }'
 # The claim is the commit that took the file from a state a claim may replace to refining, touched
 # no other path and changed nothing else, the file's mode included; a later commit that kept
