@@ -648,6 +648,46 @@ describe('the Git history a gate needs', () => {
   );
 
   it(
+    'an incomplete history is named by the ref it belongs to, not by the ones that are whole',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'checkout', '-q', '-b', 'old');
+      for (const body of ['one', 'two']) {
+        writeFileSync(join(origin, 'gate.js'), `${body}\n`);
+        git(origin, 'commit', '-qam', body);
+      }
+      git(origin, 'checkout', '-q', 'main');
+
+      for (const lacking of ['--depth=1', '--filter=blob:none']) {
+        const dir = mkdtempSync(join(tmpdir(), 'verify-run-incomplete-'));
+        dirs.push(dir);
+        git(
+          dir,
+          'clone',
+          '-q',
+          '--no-single-branch',
+          lacking,
+          `file://${origin}`,
+          '.'
+        );
+        const out = run(dir, [
+          '--ref',
+          'origin/main',
+          '--ref',
+          'origin/old',
+          '--',
+          'true'
+        ]);
+        assert.equal(out.status, 3, lacking);
+        assert.match(out.record.reason, /refs\/remotes\/origin\/old/, lacking);
+        assert.doesNotMatch(out.record.reason, /origin\/main|source/, lacking);
+      }
+    }
+  );
+
+  it(
     'a partial clone is left as it is: what it lacks is not fetched, and there is no verdict',
     { skip },
     () => {

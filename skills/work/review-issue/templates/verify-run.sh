@@ -228,6 +228,16 @@ $refs
 REFS
 
   no_history() { unavailable "cannot carry the Git history: $1$(sed -n '1s/^/: /p' "$hold/err")"; }
+  # Git's own error names an object. What the caller can fetch is a ref, so each history is
+  # walked by itself to find the ones that lack something.
+  incomplete() { # incomplete <what failed> <command that walks the history of a commit…>
+    failed=$1
+    shift
+    lacking=$({ printf '%s the source commit\n' "$tip"; cat "$hold/refs"; } | while read -r at full; do
+      "$@" "$at" > /dev/null 2>&1 || printf '%s, ' "$full"
+    done)
+    no_history "$failed${lacking:+ (incomplete in this checkout: ${lacking%, })}"
+  }
   : > "$hold/err"
   # A submodule's `.git` in the working tree points back into the checkout's repository. Found
   # without following a link, so nothing outside the snapshot is ever removed.
@@ -235,12 +245,12 @@ REFS
   git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
   { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
     git_quiet pack-objects -q --revs --stdout 2> "$hold/err" |
-    git_carried index-pack --stdin > /dev/null 2>&1 || no_history 'its objects could not be copied'
+    git_carried index-pack --stdin > /dev/null 2>&1 || incomplete 'its objects could not be copied' git_quiet rev-list --objects
   while read -r at full; do
     git_carried update-ref "$full" "$at" 2> "$hold/err" || no_history "$full could not be written"
   done < "$hold/refs"
   git_carried update-ref --no-deref HEAD "$tip" 2> "$hold/err" || no_history 'HEAD could not be written'
-  git_carried rev-list --quiet HEAD --all 2> "$hold/err" || no_history 'it is incomplete in this checkout'
+  git_carried rev-list --quiet HEAD --all 2> "$hold/err" || incomplete 'commits are missing' git_carried rev-list
   if [ "$source_kind" = commit ]; then
     git_carried read-tree HEAD 2> "$hold/err"
   else
