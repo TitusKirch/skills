@@ -721,6 +721,36 @@ describe('the Git history a gate needs', () => {
       ]);
     }
   );
+
+  it(
+    '--tree: the files of an untracked nested repository are in the index, as they are in the snapshot',
+    { skip },
+    () => {
+      const dir = repo();
+      const nested = join(dir, 'nested');
+      mkdirSync(join(nested, 'deep'), { recursive: true });
+      writeFileSync(join(nested, 'sample'), 'x\n');
+      writeFileSync(join(nested, 'deep', 'ünï "q"'), 'x\n');
+      symlinkSync('sample', join(nested, 'link'));
+      git(nested, 'init', '-q');
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'main',
+        '--',
+        'sh',
+        '-c',
+        'git -c core.quotePath=false ls-files -z nested | tr "\\0" "\\n"; echo --; git ls-files --others; git diff-files --name-only'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        'nested/deep/ünï "q"',
+        'nested/link',
+        'nested/sample',
+        '--'
+      ]);
+    }
+  );
 });
 
 describe('the script itself', () => {

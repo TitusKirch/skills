@@ -244,15 +244,18 @@ REFS
   if [ "$source_kind" = commit ]; then
     git_carried read-tree HEAD 2> "$hold/err"
   else
-    # A directory in the list is a submodule, which the index holds as the commit it is at.
+    # A directory in the list is a submodule, which the index holds as the commit it is at, or a
+    # repository the checkout does not track, whose files the snapshot took as files.
+    : > "$hold/nested"
     while IFS= read -r file; do
-      if [ -d "$file" ] && [ ! -L "$file" ]; then
-        git --literal-pathspecs ls-files --stage -- "$file" | grep '^160000 ' >> "$hold/submodules"
-      else
+      if [ ! -d "$file" ] || [ -L "$file" ]; then
         printf '%s\n' "$file"
+      elif ! git --literal-pathspecs ls-files --stage -- "$file" | grep '^160000 ' >> "$hold/submodules"; then
+        (cd "$hold/src" && find -P "./$file" \( -type f -o -type l \) -print0) >> "$hold/nested"
       fi
     done < "$hold/present" > "$hold/indexed"
     git_carried update-index --add --stdin < "$hold/indexed" 2> "$hold/err" &&
+      git_carried update-index --add -z --stdin < "$hold/nested" 2> "$hold/err" &&
       { [ ! -s "$hold/submodules" ] || git_carried update-index --index-info < "$hold/submodules" 2> "$hold/err"; }
   fi || no_history 'the index could not be written'
 fi
