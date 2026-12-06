@@ -918,7 +918,7 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
 | `(none) \| awaitingApproval → refining`        | `refine-issue` — its claim, opt-in (`labels.refining`); the refine lock beside it                              |
 | `refining → awaitingApproval \| (none)`        | `refine-issue` — the record of a brief left for the human, or the claim given back                             |
-| `awaitingApproval → approved`                  | the human — one edit that adds `approved` and removes `awaitingApproval` and the untriaged marker              |
+| `awaitingApproval → approved`                  | the human — one edit that adds `approved` and removes `awaitingApproval`, and the untriaged marker if still on |
 | `awaitingApproval → (none)`                    | the human — sends the issue back for another refinement pass                                                   |
 | `approved → implementing`                      | implement — lease, **before** any work                                                                         |
 | `changes-requested → implementing`             | implement — lease for re-work; reads the review feedback                                                       |

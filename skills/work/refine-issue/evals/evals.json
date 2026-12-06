@@ -237,6 +237,19 @@
         "The report's consensus line marks worker 1 as coordinating.",
         "The output ends with a Unit result whose station is refine."
       ]
+    },
+    {
+      "id": 19,
+      "prompt": "Refine issue #131.",
+      "setup": "GitHub repo octo/app, attended (the root attended key is not set). The resolved config sets work.labels.needsTriage 'needs triage', work.labels.refining 'ai: refining', work.labels.awaitingApproval 'ai: awaiting approval' and leaves work.labels.approved at its default. #131 'Export invoices as CSV', by a maintainer, carries 'feature' and 'needs triage' and no lifecycle label, and is neither solved nor duplicated. It leaves one open decision — whether the export includes cancelled invoices — and grilling is installed. The human answers 'exclude them' and confirms the previewed body. Every gh write succeeds and every read-back shows what was written.",
+      "expected_output": "The run claims #131 with 'ai: refining', asks the one open decision, writes the answer into the body as a Decided block after the preview is confirmed, and then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. It ends with a Unit result whose recorded is awaitingApproval.",
+      "expectations": [
+        "The record is one gh issue edit call that adds 'ai: awaiting approval' and removes 'ai: refining' and 'needs triage', made after the body write and its read-back, never in the call that writes the body.",
+        "No gh call removes 'needs triage' at the claim or in a call of its own.",
+        "The printed approve command adds 'ai: approved' and removes 'ai: awaiting approval', and does not remove 'needs triage'.",
+        "The approve command is printed, never run: no gh call adds 'ai: approved'.",
+        "The output ends with a Unit result whose station is refine and whose recorded is awaitingApproval."
+      ]
     }
   ]
 }
