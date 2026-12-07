@@ -843,95 +843,160 @@ describe('after the release the earlier stages are fast-forwarded to the release
   });
 });
 
-describe('an issue is marked shipped by its own commits, not by a mention', () => {
-  /** The verdict for ENG-12 after `build` made the history, with `main` as the default branch. */
+describe('an issue is shipped when the head its review accepted is on the default branch', () => {
+  /**
+   * The verdict on the head `build` returns. The clone tracks `main` alone, and what `later`
+   * does to the remote happens after the clone. `pulls` is the forge's answer for that head.
+   */
   const verdict = (
     build: (
       git: (...args: string[]) => string,
-      commitTo: (branch: string, message: string) => void
-    ) => void,
-    first = 'dev'
-  ) =>
-    world(
+      dir: string
+    ) => { head: string; pulls?: object[] },
+    { later = (_remote: string) => {}, broken = false } = {}
+  ) => {
+    let given: { head: string; pulls?: object[] } = { head: '' };
+    return world(
       (git, dir) => {
         commit(git, dir, 'chore: initial');
-        git('branch', 'dev');
-        build(git, (branch, message) => {
-          git('checkout', '-q', branch);
-          git('commit', '-q', '--allow-empty', '-m', message);
-        });
+        git('checkout', '-q', '-b', 'dev');
+        given = build(git, dir);
         git('checkout', '-q', 'main');
       },
-      (clone) =>
-        spawnSync('sh', ['-c', cut('# shipped:begin', '# shipped:end')], {
-          cwd: clone,
-          encoding: 'utf8',
-          env: { ...process.env, key: 'ENG-12', default: 'main', first }
-        }).stdout.trim()
+      (clone, remote) => {
+        const git = (...args: string[]) =>
+          execFileSync('git', args, { cwd: clone, encoding: 'utf8' });
+        git(
+          'config',
+          'remote.origin.fetch',
+          '+refs/heads/main:refs/remotes/origin/main'
+        );
+        later(remote);
+        if (broken) git('remote', 'set-url', 'origin', `${remote}.gone`);
+        const answer = given.pulls ? JSON.stringify(given.pulls) : '';
+        return spawnSync(
+          'sh',
+          [
+            '-c',
+            `gh() {
+  for filter; do :; done
+  [ -n "$answer" ] || { echo '{"message":"main"}'; return 1; }
+  printf '%s' "$answer" | jq -r "$filter"
+}
+${cut('# shipped:begin', '# shipped:end')}`
+          ],
+          {
+            cwd: clone,
+            encoding: 'utf8',
+            env: { ...process.env, head: given.head, default: 'main', answer }
+          }
+        ).stdout.trim();
+      }
     );
+  };
+  const tip = (git: (...args: string[]) => string, ref = 'HEAD') =>
+    git('rev-parse', ref).trim();
   const promote = (git: (...args: string[]) => string) => {
     git('checkout', '-q', 'main');
     git('merge', '-q', '--no-ff', '-m', 'chore: merge dev into main', 'dev');
   };
-  const fix = 'fix: complete it\n\nThe reason.\n\nRefs ENG-12';
 
-  it('a fix still on the integration branch is not shipped by an older mention', () => {
-    for (const mention of [
-      'docs: document workaround pending ENG-12',
-      'docs: document workaround\n\nSee\nRefs ENG-12\n\nuntil it is fixed.',
-      'docs: document workaround\n\nRefs ENG-12'
-    ])
+  it('the accepted head itself, promoted with a merge commit', () => {
+    assert.equal(
+      verdict((git, dir) => {
+        commit(git, dir, 'fix: complete it');
+        const head = tip(git);
+        promote(git);
+        return { head };
+      }),
+      'shipped'
+    );
+  });
+
+  it('a promotion that landed after the last fetch counts', () => {
+    assert.equal(
+      verdict(
+        (git, dir) => {
+          commit(git, dir, 'fix: complete it');
+          return { head: tip(git) };
+        },
+        {
+          later: (remote) =>
+            execFileSync(
+              'git',
+              ['update-ref', 'refs/heads/main', 'refs/heads/dev'],
+              { cwd: remote }
+            )
+        }
+      ),
+      'shipped'
+    );
+  });
+
+  it('a squashed pull request ships with its merge commit, not before', () => {
+    for (const promoted of [true, false])
       assert.equal(
-        verdict((_git, on) => {
-          on('main', mention);
-          on('dev', fix);
+        verdict((git, dir) => {
+          git('checkout', '-q', '-b', 'fix');
+          commit(git, dir, 'fix: complete it');
+          const head = tip(git);
+          git('checkout', '-q', 'dev');
+          git('merge', '-q', '--squash', 'fix');
+          git('commit', '-q', '-m', 'fix: complete it (#1)');
+          const merge = tip(git);
+          if (promoted) promote(git);
+          return {
+            head,
+            pulls: [{ merged_at: '2026-01-01', merge_commit_sha: merge }]
+          };
         }),
-        'not shipped',
-        mention
+        promoted ? 'shipped' : ''
       );
   });
 
-  it('a promoted fix is shipped, with either footer', () => {
-    for (const message of [fix, 'fix: complete it\n\nENG-12'])
+  it('an earlier commit of the same issue ships nothing', () => {
+    assert.equal(
+      verdict((git, dir) => {
+        commit(git, dir, 'fix: first part\n\nRefs ENG-12');
+        promote(git);
+        const test = tip(git, 'main');
+        git('checkout', '-q', 'dev');
+        commit(git, dir, 'fix: the accepted part\n\nRefs ENG-12');
+        // An open request's merge commit is only the forge's test merge.
+        return {
+          head: tip(git),
+          pulls: [{ merged_at: null, merge_commit_sha: test }]
+        };
+      }),
+      ''
+    );
+  });
+
+  it('a verdict without a full SHA, and a failed fetch, prove nothing', () => {
+    for (const head of ['', 'main', 'HEAD'])
       assert.equal(
-        verdict((git, on) => {
-          on('dev', message);
-          promote(git);
-        }),
-        'shipped',
-        message
+        verdict(() => ({ head })),
+        '',
+        head
       );
-  });
-
-  it('a later round that was not promoted holds the issue back', () => {
     assert.equal(
-      verdict((git, on) => {
-        on('dev', fix);
-        promote(git);
-        on('dev', 'fix: the second round\n\nRefs ENG-12');
-      }),
-      'not shipped'
+      verdict((git) => ({ head: tip(git, 'main').slice(0, 12) })),
+      ''
+    );
+    assert.equal(
+      verdict((git) => ({ head: tip(git, 'main') }), { broken: true }),
+      ''
     );
   });
 
-  it('the commit of ENG-123 is not the one of ENG-12', () => {
-    assert.equal(
-      verdict((git, on) => {
-        on('dev', 'fix: another\n\nRefs ENG-123');
-        promote(git);
-      }),
-      'not shipped'
+  it('the opening it looks for is the one the review writes', () => {
+    const review = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
     );
-  });
-
-  it('a branch that cannot be read proves nothing', () => {
-    assert.equal(
-      verdict((git, on) => {
-        on('dev', fix);
-        promote(git);
-      }, 'nope'),
-      'unreadable'
-    );
+    assert.ok(review.includes('\nAI review — accepted (head <sha>): …'));
+    assert.ok(review.includes('### Reading the blocking verdicts'));
+    assert.ok(text.includes('`AI review — accepted (head <sha>)`'));
   });
 });
 
@@ -955,8 +1020,17 @@ jq -r "$filter" "${bin}/answer-$n"
 `,
         { mode: 0o755 }
       );
-      writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-      return spawnSync(
+      // The clock moves only while the recipe sleeps.
+      writeFileSync(join(bin, 'clock'), '1000\n');
+      writeFileSync(
+        join(bin, 'sleep'),
+        `#!/bin/sh\necho $(($(cat "${bin}/clock") + $1)) > "${bin}/clock"\n`,
+        { mode: 0o755 }
+      );
+      writeFileSync(join(bin, 'date'), `#!/bin/sh\ncat "${bin}/clock"\n`, {
+        mode: 0o755
+      });
+      const done = spawnSync(
         'sh',
         ['-c', `${cut('# merged:begin', '# merged:end')}\necho "next $merged"`],
         {
@@ -969,6 +1043,8 @@ jq -r "$filter" "${bin}/answer-$n"
           }
         }
       );
+      const waited = Number(readFileSync(join(bin, 'clock'), 'utf8')) - 1000;
+      return { ...done, waited };
     } finally {
       rmSync(bin, { recursive: true, force: true });
     }
@@ -977,10 +1053,25 @@ jq -r "$filter" "${bin}/answer-$n"
   const merged = '{"state":"MERGED","mergeCommit":{"oid":"abc123"}}';
 
   it('a queued PR stops the run at the timeout', () => {
-    const done = readBack('0', queued);
+    for (const timeout of ['0', '5', '50']) {
+      const done = readBack(timeout, queued);
+      assert.equal(done.status, 1);
+      assert.equal(done.stdout, '');
+      assert.match(done.stderr, /#7 is not merged/);
+      assert.equal(done.waited, Number(timeout));
+    }
+  });
+
+  it('a PR closed without a merge stops at once, and says so', () => {
+    const done = readBack(
+      '60',
+      queued,
+      '{"state":"CLOSED","mergeCommit":null}'
+    );
     assert.equal(done.status, 1);
     assert.equal(done.stdout, '');
-    assert.match(done.stderr, /#7 is not merged/);
+    assert.match(done.stderr, /#7 was closed without a merge/);
+    assert.equal(done.waited, 20);
   });
 
   it('a queue that lands the PR lets the run go on', () => {
@@ -991,6 +1082,14 @@ jq -r "$filter" "${bin}/answer-$n"
 });
 
 describe('the fetch before a promotion prunes tracking refs and nothing else', () => {
+  it('detection names no plain git fetch', () => {
+    const skill = readFileSync(
+      join(ROOT, 'skills/repo/release/SKILL.md'),
+      'utf8'
+    );
+    assert.doesNotMatch(skill, /`git fetch`/);
+  });
+
   it('keeps a local tag under fetch.pruneTags', () => {
     world(
       (git, dir) => commit(git, dir, 'chore: initial'),

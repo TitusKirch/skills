@@ -422,39 +422,30 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 
 **Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them instead from the promoted commit range would be the obvious route and is the wrong one: the range is `origin/$base..origin/$head`, which the merge itself empties, so it has to be captured **before** the merge and is lost outright if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
 
-**A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its commits are on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
+**A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 
-**Then ask git whether each one actually shipped.** The work loop binds every commit to its issue by a footer line, so the branches are the record — a mention anywhere else is not:
+**Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of a pull request that carried it, is on the default branch:
 
 ```sh
 default=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
-git fetch origin "$default" "$first"
 ```
 
 ```sh
 # shipped:begin
-# $key is the issue's tracker key (ENG-123), $first the chain's first stage, where the work lands.
-# A commit is the issue's where the last paragraph of its message has the line `Refs ENG-123`,
-# or the bare key earlier commits carry.
-bound() {
-  commits=$(git rev-list -F --grep="$key" "$1") || return 1
-  printf '%s\n' "$commits" | while IFS= read -r c; do
-    [ -n "$c" ] && git show -s --format=%B "$c" | awk -v RS= -v key="$key" '
-      { n = split($0, line, "\n") }
-      END { for (i = 1; i <= n; i++) if (NR > 1 && (line[i] == "Refs " key || line[i] == key)) exit 0; exit 1 }' &&
-      echo "$c"
-  done
-  return 0
-}
-if on=$(bound "origin/$default") && left=$(bound "origin/$default..origin/$first"); then
-  if [ -n "$on" ] && [ -z "$left" ]; then echo shipped; else echo "not shipped"; fi
-else
-  echo unreadable
-fi
+# $head is the SHA from the verdict. Full, or nothing: a branch name would resolve too.
+printf '%s\n' "$head" | grep -Eqx '[0-9a-f]{40}' || exit 1
+git fetch origin "+refs/heads/$default:refs/remotes/origin/$default" || exit 1
+{
+  echo "$head"
+  gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
+    --jq '.[] | select(.merged_at != null) | .merge_commit_sha'
+} | grep -Ex '[0-9a-f]{40}' | while read -r c; do
+  if git merge-base --is-ancestor "$c" "refs/remotes/origin/$default"; then echo shipped; break; fi
+done
 # shipped:end
 ```
 
-`shipped` — the issue has commits on the default branch and none still waiting on the first stage → `save_issue` with the issue's `id` and `states.done`. Anything else → leave it alone: accepted work that has not shipped yet is the state's whole point, and a squash that dropped the footer leaves no evidence to write from. **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
+`shipped` → `save_issue` with the issue's `id` and `states.done`. **Anything else, an unreadable verdict or a failed fetch included, leaves the issue in accepted and lists it in the report.** **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
 
 **Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — **because `states.accepted` is the filter**. The genuine gap is a repo that never runs this skill — promoting by hand, or having no release tool for it to drive. There the board rests at accepted with no writer, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked.
 
@@ -595,12 +586,15 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 # $timeout is release.timeout.
 end=$(($(date +%s) + timeout))
 while :; do
-  merged=$(gh pr view "$n" --json state,mergeCommit \
-    --jq 'select(.state == "MERGED") | .mergeCommit.oid // empty') || merged=
-  [ -z "$merged" ] && [ "$(date +%s)" -lt "$end" ] || break
-  sleep 20
+  now=$(gh pr view "$n" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"') || now=
+  case $now in
+  "MERGED "?*) merged=${now#MERGED }; break ;;
+  CLOSED*) echo "#$n was closed without a merge, nothing after the merge runs" >&2; exit 1 ;;
+  esac
+  left=$((end - $(date +%s)))
+  [ "$left" -gt 0 ] || { echo "#$n is not merged: queued or pending, nothing after the merge runs" >&2; exit 1; }
+  sleep $((left < 20 ? left : 20))
 done
-[ -n "$merged" ] || { echo "#$n is not merged: queued or pending, nothing after the merge runs" >&2; exit 1; }
 # merged:end
 ```
 
