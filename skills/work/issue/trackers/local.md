@@ -4,9 +4,9 @@ The **local files** branch of `issue` — reached when `issue.tracker` resolves 
 
 The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`, `<dir>` being `issue.local.dir` (default `.agents/issues`), a sibling of `.agents/handoffs/` and committed for the same reason: an issue nobody can review or share is not worth filing. No service, no auth, no network. The layout, the frontmatter fields and how the work loop transitions them: `implement-issue`'s `trackers/local.md`; this section is the create/update/search half.
 
-- **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. There is nothing to authenticate and nothing to be unreachable, which is the point of the tracker. Resolve it to the absolute `$store` below before touching it — never use the repo-relative value as a path.
+- **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. Resolve it to the absolute `$store` below before touching it — never use the repo-relative value as a path.
 - **Catalogs** — none. There is no label, milestone or project catalog to cache or resolve against, so `issue.labels.exclude` has nothing to exclude and a plan never lists unresolved catalog items. Labels are free text in the file's `labels` field and carry no lifecycle meaning.
-- **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature — the same argument the Linear section makes — so the body is composed from the chosen template exactly as it would be for a forge, and only where it lands differs.
+- **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature — so the body is composed from the chosen template exactly as it would be for a forge, and only where it lands differs.
 - **Update** — rewrite the file. Frontmatter fields are one line each; the body is prose. Never touch `state` or `assignee` here: those are the work loop's, and writing them from this skill hands an issue to a queue behind the queue's back.
 - **Close** — there is no close. `state: 'accepted'` (or `'blocked'`) is the terminal marker and the file stays where it is; deleting or moving it is the repo's own housekeeping, never this skill's.
 - **Search/list** — `grep -rl` over `$store`, or a title match on the filenames. A plain-text store is the one place where searching the **body** is trivial and needs no query language. Field filters parse only the opening YAML frontmatter, never body matches. Bare, single-quoted and double-quoted scalar values are equivalent. Missing/unclosed frontmatter, duplicate field keys or malformed values are errors to report. A full-text body search remains separate from a field filter.
@@ -19,7 +19,8 @@ The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`
 ```sh
 # local-create:begin
 # The first record is the main working tree, or a bare repository, which has none.
-main=$(git worktree list --porcelain | awk 'NR == 1 { tree = substr($0, 10) } NR == 2 && $0 != "bare" { print tree }')
+trees=$(git worktree list --porcelain) || exit 1   # outside a repository
+main=$(printf '%s\n' "$trees" | awk 'NR == 1 { tree = substr($0, 10) } NR == 2 && $0 != "bare" { print tree }')
 dir=$(printf '%s' "$resolved" | jq -er '.issue.local.dir // empty' 2>/dev/null) || dir=
 [ -n "$dir" ] || dir=.agents/issues
 case "$dir" in

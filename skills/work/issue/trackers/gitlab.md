@@ -17,9 +17,9 @@ The body, in the same call as the command that sends it:
 
 ```sh
 # glab-description:begin
-# $f is the file with the body. The x keeps the last newlines, which `$(…)` drops, and a file
-# that cannot be read stops here instead of sending an empty description.
-body=$(cat "$f" && printf x) || { echo "cannot read $f, nothing sent" >&2; exit 1; }
+# $f is the file with the body. The x keeps the last newlines, which `$(…)` drops. An unreadable
+# or empty file stops here: glab drops an empty description, so this cannot clear one.
+body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or empty, nothing sent" >&2; exit 1; }
 # glab-description:end
 glab issue create --title "$title" --description "${body%x}"   # or: glab issue update "$n" …
 ```

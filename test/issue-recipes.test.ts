@@ -3,8 +3,8 @@
 //
 // In a bare clone with linked worktrees the first worktree record is the bare repository, and
 // the local create filed its issue inside it, where no checkout sees it. The GitLab drivers
-// passed a description as `"$(cat file)"`, which drops the last newlines and sends an empty
-// text for a file that cannot be read.
+// passed a description as `"$(cat file)"`, which drops the last newlines and is empty for a
+// file that cannot be read; glab leaves an empty one out and reports success.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -101,37 +101,63 @@ describe('a local issue is filed where a checkout sees it', () => {
     assert.equal(done.status, 0, done.stderr);
     assert.ok(existsSync(join(store, '0001-example.md')));
   });
+
+  it('outside a repository an absolute store gets no issue either', () => {
+    const { root } = world();
+    const store = join(root, 'store');
+    const done = file(
+      root,
+      '.',
+      JSON.stringify({ issue: { local: { dir: store } } })
+    );
+    assert.notEqual(done.status, 0);
+    assert.ok(!existsSync(store));
+  });
 });
 
 describe('a GitLab description is sent as it was written', () => {
-  for (const path of [
-    'skills/work/issue/trackers/gitlab.md',
-    'skills/repo/pull-request/REFERENCE.md'
-  ]) {
-    const send = (f: string) =>
+  for (const [path, sends] of [
+    ['skills/work/issue/trackers/gitlab.md', 1],
+    ['skills/repo/pull-request/REFERENCE.md', 2]
+  ] as const) {
+    // The argument of every printed call, placeholders (`<d>`, `…`) left out.
+    const args = [...read(path).matchAll(/--description ("[^"\n]*")/g)].map(
+      (match) => match[1] ?? ''
+    );
+    const send = (arg: string, f: string) =>
       spawnSync(
         'sh',
         [
           '-c',
-          `glab() { for last; do :; done; printf 'sent:%s' "$last"; }\n${cut(path, 'glab-description')}\nglab --description "\${body%x}"`
+          `glab() { for last; do :; done; printf 'sent:%s' "$last"; }\n${cut(path, 'glab-description')}\nglab --description ${arg}`
         ],
         { encoding: 'utf8', env: { ...process.env, f } }
       );
 
-    it(`${path}: the last newlines arrive, an unreadable file sends nothing`, () => {
+    it(`${path}: every printed call sends the file with its last newlines`, () => {
+      assert.equal(args.length, sends);
       const f = join(scratch(), 'body.md');
       const body = '## Problem\n\n```\ncode\n```\n\n';
       writeFileSync(f, body);
-      assert.equal(send(f).stdout, `sent:${body}`);
-      const missing = send(`${f}.missing`);
-      assert.equal(missing.status, 1);
-      assert.equal(missing.stdout, '');
+      for (const arg of args) assert.equal(send(arg, f).stdout, `sent:${body}`);
     });
 
-    it(`${path}: every printed --description uses it`, () => {
-      const text = read(path);
-      assert.match(text, /--description "\$\{body%x\}"/);
-      assert.doesNotMatch(text, /--description "\$\(/);
+    it(`${path}: an unreadable and an empty file send nothing`, () => {
+      const f = join(scratch(), 'body.md');
+      writeFileSync(f, '');
+      for (const file of [f, `${f}.missing`]) {
+        const done = send(args[0] ?? '', file);
+        assert.equal(done.status, 1, file);
+        assert.equal(done.stdout, '');
+        assert.match(done.stderr, /nothing sent/);
+      }
     });
   }
+
+  it('no glab list is given a --state, which it does not know', () => {
+    assert.doesNotMatch(
+      read('skills/repo/pull-request/REFERENCE.md'),
+      /glab mr list[^`\n]*--state/
+    );
+  });
 });
