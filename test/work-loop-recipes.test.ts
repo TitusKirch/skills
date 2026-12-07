@@ -2137,8 +2137,13 @@ cat "$label-$page"
 });
 
 describe('a printed helper command runs from the repository being worked on', () => {
-  const work = join(ROOT, 'skills/work');
-  const HELPER = /\bsh [^\s`]*templates\/(?:work-loop|worklock)\.sh/;
+  const skills = join(ROOT, 'skills');
+  const CALL = /\bsh +["']?([^\s`"']*)templates\/([a-z-]+)\.sh/g;
+  /** The other scripts need a boundary, a schedule or a migration: their own suites run them. */
+  const RUN = ['resolve-config', 'work-loop', 'worklock'];
+  /** What a run has set before it, beside `$skill`. */
+  const VARS =
+    "run=r1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {
     '<iid>': '7',
@@ -2154,12 +2159,12 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<work.loop.maxWait>': '1'
   };
 
-  /** Every fenced block and inline command of a skill that calls one of the two scripts. */
+  /** Every fenced block and inline command of a skill that calls a script it ships. */
   const printed = (skill: string) =>
-    readdirSync(join(work, skill), { encoding: 'utf8', recursive: true })
+    readdirSync(join(skills, skill), { encoding: 'utf8', recursive: true })
       .filter((file) => file.endsWith('.md') && !file.startsWith('evals'))
       .flatMap((file) => {
-        const text = readFileSync(join(work, skill, file), 'utf8');
+        const text = readFileSync(join(skills, skill, file), 'utf8');
         const fence = /^ *```(?:sh|bash)\n([\s\S]*?)^ *```$/gm;
         return [
           ...[...text.matchAll(fence)].map((m) => m[1] ?? ''),
@@ -2169,18 +2174,36 @@ describe('a printed helper command runs from the repository being worked on', ()
               .matchAll(/`([^`\n]+)`/g)
           ].map((m) => m[1] ?? '')
         ]
-          .filter((command) => HELPER.test(command))
-          .map((command) => ({ file, command }));
+          .map((command) => ({
+            file,
+            command,
+            calls: [...command.matchAll(CALL)]
+          }))
+          .filter(({ calls }) => calls.length > 0);
       });
 
-  for (const skill of [
-    'implement-issue',
-    'implement-issue-queue',
-    'review-issue',
-    'review-issue-queue',
-    'refine-issue',
-    'refine-issue-queue'
-  ])
+  const printing = readdirSync(skills, { withFileTypes: true })
+    .filter((category) => category.isDirectory())
+    .flatMap(({ name }) =>
+      readdirSync(join(skills, name), { withFileTypes: true })
+        .filter((skill) => skill.isDirectory())
+        .map((skill) => `${name}/${skill.name}`)
+    )
+    .filter((skill) => printed(skill).length > 0);
+
+  it('every one names the directory of its skill, in every skill', () => {
+    assert.ok(printing.includes('meta/configure-tituskirch-skills'));
+    for (const skill of printing)
+      for (const { file, command, calls } of printed(skill))
+        for (const [call, path] of calls)
+          assert.match(
+            path ?? '',
+            /^\$(?:skill|1)\/$/,
+            `${skill}/${file}: ${call} in\n${command}`
+          );
+  });
+
+  for (const skill of printing)
     it(`${skill}: every one, with only its blanks filled in`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'consumer-'));
       try {
@@ -2202,17 +2225,23 @@ describe('a printed helper command runs from the repository being worked on', ()
             "#!/bin/sh\ncase $* in */timeline*) ;; *) echo '[]' ;; esac\n",
             { mode: 0o755 }
           );
-        const commands = printed(skill);
+        const commands = printed(skill).filter(
+          ({ command, calls }) =>
+            // It pushes: supervise-repo's suite gives it the remote it needs.
+            !command.includes('# upkeep-push:begin') &&
+            calls.every(([, , script]) => RUN.includes(script ?? ''))
+        );
         assert.ok(commands.length > 0, 'no printed command found');
         for (const { file, command } of commands) {
           const filled = command
+            .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
           const done = spawnSync(
             'sh',
             [
               '-c',
-              `skill='${join(work, skill)}' run=r1 text=brief\nset -e -- ready\n${filled}`
+              `skill='${join(skills, skill)}' ${VARS}\nset -e -- ready\n${filled}`
             ],
             {
               cwd: dir,
