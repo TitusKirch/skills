@@ -387,6 +387,28 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       );
   });
 
+  it('covers only the Linear workspace it was committed with, wherever the key stands', () => {
+    const linear = (work: object, issue: object = {}) => ({
+      pr: { base: 'dev' },
+      superviseRepo: { closeAccepted: true },
+      issue: { linear: issue },
+      work: {
+        tracker: 'linear',
+        labels: { repo: 'app' },
+        linear: { team: 'ENG', states: { done: 'Done' }, ...work }
+      }
+    });
+    const alpha = linear({ workspace: 'alpha' });
+    assert.equal(approval(alpha, alpha), 'true');
+    assert.equal(approval(alpha, linear({}, { workspace: 'alpha' })), 'true');
+    for (const moved of [
+      linear({ workspace: 'beta' }),
+      linear({}, { workspace: 'beta' }),
+      linear({})
+    ])
+      assert.equal(approval(alpha, moved), 'false', JSON.stringify(moved));
+  });
+
   it('reads the committed file under the profile this run selected', () => {
     const night = {
       ...base,

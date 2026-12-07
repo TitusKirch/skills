@@ -36,7 +36,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 }
 ```
 
-That is every key at its default, so a repo writes only what differs.
+Every key is at its default here.
 
 <skills-config>
 
@@ -205,9 +205,9 @@ echo "pushed $head"
 
 ## Closing accepted issues
 
-Off by default. With closing approved, look at **the issues this run's review drains accepted**, after the loops are quiet, and close each one that passes all of it. An issue accepted before this run is not looked at.
+Off by default. With closing approved, look at **the issues this run's review drains accepted**, after the loops are quiet, and close each one that passes all of it.
 
-**1. The approval is the committed switch**, not the file on disk: the config as committed at `HEAD`, under the profile this run selected, for the same tracker, host and base. An uncommitted edit can take it away and never give it.
+**1. The approval is the committed switch**, not the file on disk: the config as committed at `HEAD`, under the profile this run selected, for the same tracker, host, Linear workspace and base. An uncommitted edit can take it away and never give it.
 
 ```sh
 # close-approval:begin
@@ -226,7 +226,8 @@ close_approval() {
     printf '%s' "$committed" | jq -e --argjson run "$resolved" '
       def closes: .superviseRepo | type == "object" and .closeAccepted == true;
       def target: [.work.tracker? // .issue.tracker?, .forgeHost?, .pr.base?,
-        .work.linear.team? // .issue.linear.team?, .work.labels.repo?, .work.linear.states.done?];
+        .work.linear.workspace? // .issue.linear.workspace?, .work.linear.team? // .issue.linear.team?,
+        .work.labels.repo?, .work.linear.states.done?];
       closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1
   got=$?
   rm -f "$tmp"
