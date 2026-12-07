@@ -112,7 +112,6 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
       branch: 'branch:dev',
       base: 'dev',
       made: made.join('\n'),
-      dir: '',
       ...vars
     });
 
@@ -154,42 +153,34 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
     }
   });
 
-  it('publishes no commit the pass did not make', () => {
+  it('pushes nothing where a commit the pass did not make would go along', () => {
     const c = checkout();
     const before = c.remote();
-    const foreign = c.commit('theirs.md');
-    const mine = c.commit('a.md');
-    staysLocal(c, push(c, [mine]), new RegExp(`^local: .*${foreign}`, 'm'));
+    const theirs = c.commit('theirs.md');
+    const first = c.commit('a.md');
+    const store = c.commit('.agents/issues/0001-x.md');
+    const mine = c.commit('b.md');
+    const r = push(c, [first, mine]);
+    staysLocal(c, r, new RegExp(`^local: .*${store}.*${theirs}`, 'm'));
     assert.equal(c.remote(), before);
   });
 
-  it('carries a local tracker’s store commits along, but not one that touches more', () => {
+  it('makes no exception for a local tracker’s store commit', () => {
     const c = checkout();
-    const dir = '.agents/issues';
-    c.commit(`${dir}/0001-x.md`);
-    const mine = c.commit('a.md');
-    assert.equal(push(c, [mine], { dir }).status, 0);
-    assert.equal(c.remote(), mine);
-
     const before = c.remote();
-    mkdirSync(join(c.dir, 'src'));
-    writeFileSync(join(c.dir, 'src/x.ts'), 'x\n');
-    c.commit(`${dir}/0002-y.md`);
-    staysLocal(c, push(c, [c.commit('b.md')], { dir }), /^local: /m);
+    const store = c.commit('.agents/issues/0001-x.md');
+    const r = push(c, [c.commit('a.md')]);
+    staysLocal(c, r, new RegExp(`^local: .*${store}`, 'm'));
     assert.equal(c.remote(), before);
   });
 
   it('publishes the last upkeep commit, never a commit that came after its gate', () => {
     const c = checkout();
-    const dir = '.agents/issues';
-    c.commit(`${dir}/0001-x.md`);
-    const first = c.commit('a.md');
-    c.commit(`${dir}/0002-y.md`);
-    const mine = c.commit('b.md');
-    const later = c.commit(`${dir}/0003-z.md`);
-    const r = push(c, [first, mine], { dir });
+    const made = [c.commit('a.md'), c.commit('b.md')];
+    const later = c.commit('.agents/issues/0001-x.md');
+    const r = push(c, made);
     assert.equal(r.status, 0, r.out + r.err);
-    assert.equal(c.remote(), mine);
+    assert.equal(c.remote(), made[1]);
     assert.equal(c.git('rev-parse', 'dev'), later);
   });
 

@@ -201,12 +201,12 @@ printf '%s\n' "$said"
 # upkeep-push:begin
 # Run as ONE command, and again while it exits 10. $skill is this skill's directory, $run the run
 # id (worklock.sh id, taken once), $branch work.branch, $base pr.base, $made the commits the pass
-# made, one per line, $dir the store's repo-relative directory under tracker: local, else empty.
+# made, one per line.
 # 0 pushed, or nothing to push · 10 waiting behind a review's gate · 1 the commits stay local.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {
   lock release "push:$base" "$run" >/dev/null 2>&1    # a place an earlier call kept
-  echo "local: $1"
+  echo "local: $*"
   exit 1
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
@@ -217,17 +217,8 @@ ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$base")
 head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 [ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
 ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "$head could not be read"
-dir=${dir#./}; dir=${dir%/}
-for c in $ahead; do
-  printf '%s\n' "$own" | grep -qxF "$c" && continue
-  # A store commit touches the store and nothing outside it: the tracker's state, not work.
-  if [ -n "$dir" ] &&
-    ! git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null &&
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null; then
-    continue
-  fi
-  stay "$c is ahead of origin/$base and not a commit of this pass"
-done
+foreign=$(printf '%s\n' "$ahead" | grep -vxF "$own")
+[ -z "$foreign" ] || stay "not commits of this pass:" $foreign
 tries=0
 while
   said=$(lock acquire "push:$base" "$run" upkeep)
@@ -250,7 +241,7 @@ echo "pushed $head"
 
 - **Exit 10** → a review's gate is running on the branch. Call it again: its place in the line is kept, no new gate starts meanwhile, and after one `work.lock.staleAfter` the push goes ahead and the output names the gates it overtook, for the report.
 - **Exit 1** → the commits stay on the local branch. Report the reason, the commits, and that pushing them is the user's. **Nothing is rebased, merged or forced to get them out**: a rebase would make a tree the gate never saw.
-- **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep included. Only a `local` tracker's store commits **before** the newest upkeep commit go along; later ones wait for the next push.
+- **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep and a `local` tracker's store commits included. One before the newest upkeep commit keeps the whole push local; the report names it too.
 - **A run that ends while waiting gives its place back**: `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
 ## Closing accepted issues
