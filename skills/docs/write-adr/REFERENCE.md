@@ -47,6 +47,12 @@ elif [ -f "$log/migration.tsv" ] &&
   pending=yes
 fi
 
+# A shallow clone hides ids retired before it.
+if [ -z "$pending" ] && [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+  echo "no id: the clone is shallow — run 'git fetch --unshallow' first" >&2
+  exit 1
+fi
+
 since= # the latest commit that added `renumber` rows to the protocol; empty when there is none
 for c in $(git log --all --format=%H -G '^renumber' -- "$log/migration.tsv"); do
   git show "$c" -- "$log/migration.tsv" | grep -q '^+renumber' && {
@@ -154,7 +160,7 @@ Two sections attract borrowed material in particular:
 
 **The number sits at the strict end of what the practice recommends.** Nygard, who introduced the format, wrote that "the whole document should be one or two pages long". Zimmermann asks for "the bare minimum of essential information" — sometimes a slide with a few sentences, up to a few pages for a complex decision — and names the overgrown forms as anti-patterns: the **Mega-ADR**, the **Novel**, the **Blueprint in disguise**. One page is about 500 words, so the ceiling is one page and the aim well under it.
 
-**The budget exists because append-only makes length permanent.** A record that ran long can never be trimmed, and a log of long records is one nobody reads to the end, so the decisions that carry the system's shape drown among the ones that do not. An earlier version of this contract set no number in either direction, on the reasoning that content rules alone bound a record. In practice they did not: records grew into feature specifications, with parameters, endpoints and rollout steps a page should have held.
+**The budget exists because append-only makes length permanent.** A record that ran long can never be trimmed, and a log of long records is one nobody reads to the end, so the decisions that carry the system's shape drown among the ones that do not. Content rules alone did not bound it.
 
 **Over budget, move material before cutting reasoning.** In order:
 
