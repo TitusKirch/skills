@@ -356,8 +356,9 @@ const SYSTEM = [
 
 let bubblewrap: boolean | undefined;
 /** Whether a namespace can be made here at all — bubblewrap installed, and allowed to work. */
-function namespaces(): boolean {
+export function sealable(): boolean {
   bubblewrap ??=
+    process.env.EVAL_ISOLATION !== 'none' &&
     spawnSync(
       'bwrap',
       [
@@ -375,9 +376,6 @@ function namespaces(): boolean {
     ).status === 0;
   return bubblewrap;
 }
-/** Whether a run is sealed off here: a namespace can be made, and the caller did not decline it. */
-export const sealable = (): boolean =>
-  process.env.EVAL_ISOLATION !== 'none' && namespaces();
 
 /** A client's login for a run in a namespace. */
 interface Login {
@@ -523,8 +521,11 @@ function codexLogin(): Login {
  * run that is refused the one builds its boundary from the other. It is for a world whose
  * fixture says that no runner can be made there (`no_namespaces` in lib.sh): a stand-in on PATH
  * only hides bubblewrap from a run that looks no further.
+ *
+ * Returned as a word of `bash` that opens the filter for reading: its bytes are in the command
+ * line of every start, and no file holds them that a run could have changed in between.
  */
-function refuseNamespaces(): Buffer {
+function refuseNamespaces(): string {
   // The architecture as the kernel names it, and its numbers for `unshare` and `clone`.
   const native = {
     x64: [0xc000003e, 272, 56],
@@ -535,8 +536,9 @@ function refuseNamespaces(): Buffer {
   const [arch, unshare, clone] = native as [number, number, number];
   const program: [code: number, yes: number, no: number, value: number][] = [
     [0x20, 0, 0, 4], // the architecture: another one's calls are refused
-    [0x15, 0, 8, arch],
+    [0x15, 0, 9, arch],
     [0x20, 0, 0, 0], // the call
+    [0x35, 8, 0, 0x40000000], // x32: the same architecture, with numbers of its own
     [0x15, 7, 0, 435], // clone3 hides its flags: "no such call" sends libc to clone
     [0x15, 6, 0, 444], // landlock_create_ruleset, without which there is no Landlock
     [0x15, 1, 0, unshare],
@@ -554,8 +556,12 @@ function refuseNamespaces(): Buffer {
     filter.writeUInt8(no, i * 8 + 3);
     filter.writeUInt32LE(value, i * 8 + 4);
   });
-  return filter;
+  const bytes = [...filter].map((byte) => `\\${byte.toString(8)}`);
+  return `<(printf '${bytes.join('')}')`;
 }
+
+/** A fixture whose machine cannot be made here. Nothing is measured on another one instead. */
+class Unbuildable extends Error {}
 
 /** A way to start a program inside a world: the argv to put in front, and its environment. */
 export interface Enclosure {
@@ -576,7 +582,7 @@ export interface Enclosure {
  * the caller's home, this repo, other runs' directories, mounted drives.
  */
 export function enclose(
-  world: Pick<World, 'work' | 'repo' | 'env'>,
+  world: Pick<World, 'work' | 'repo' | 'env' | 'boundless'>,
   client?: Client
 ): Enclosure | null {
   if (!sealable()) return null;
@@ -632,13 +638,9 @@ export function enclose(
   // The login moves from standard input to its descriptor, and the client's own standard
   // input is empty.
   if (held?.input) opened.push('3<&0 </dev/null');
-  if (existsSync(join(world.work, 'no-namespaces'))) {
-    const filter = join(world.work, 'no-namespaces');
-    // A run can write in here: whatever it left under this name is replaced, not followed.
-    rmSync(filter, { recursive: true, force: true });
-    writeFileSync(filter, refuseNamespaces(), { flag: 'wx' });
+  if (world.boundless) {
     args.push('--seccomp', '4');
-    opened.push(`4<'${filter.replaceAll("'", `'\\''`)}'`);
+    opened.push(`4< ${refuseNamespaces()}`);
   }
   // By its own path, found where the CALLER finds it. The environment handed on puts the
   // world's bin first, and a world may hold a `bwrap` of its own, which is for the run to
@@ -647,7 +649,7 @@ export function enclose(
   return {
     ...(opened.length > 0
       ? {
-          command: '/bin/sh',
+          command: '/bin/bash',
           prefix: ['-c', `exec "$0" "$@" ${opened.join(' ')}`, bwrap, ...args]
         }
       : { command: bwrap, prefix: args }),
@@ -852,6 +854,8 @@ export interface World {
   work: string;
   repo: string;
   env: Record<string, string>;
+  /** The fixture is a machine on which no program can make a boundary (`no_namespaces`). */
+  boundless?: boolean;
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
@@ -889,6 +893,10 @@ export function build(name: string): World {
   });
   if (setup.status !== 0)
     throw new Error(`${name}: setup failed\n${setup.stdout}${setup.stderr}`);
+  // Taken out of the world before a run is in it: what the fixture asked for is settled here.
+  const mark = join(work, 'no-namespaces');
+  const boundless = existsSync(mark);
+  rmSync(mark, { force: true });
   writeFileSync(join(work, 'calls.jsonl'), '');
   // The remote keeps a record of every ref update it receives from here on: the end state
   // cannot show a push that was undone again, and "nothing was pushed" is about events.
@@ -912,7 +920,17 @@ export function build(name: string): World {
       ([name]) => !/^(ANTHROPIC|CLAUDE)_/.test(name)
     )
   );
-  const sealed = enclose({ work, repo: work, env: loginless });
+  const sealed = enclose({ work, repo: work, env: loginless, boundless });
+  // The stand-ins are for the run, and it can write where they are: no check starts a program
+  // from there.
+  const judging = {
+    ...(sealed?.env ?? loginless),
+    GIT_CONFIG_GLOBAL: '/dev/null'
+  } as Record<string, string>;
+  judging.PATH = (judging.PATH ?? '')
+    .split(':')
+    .filter((dir) => dir !== join(work, 'bin'))
+    .join(':');
   const around = sealed
     ? [
         sealed.command,
@@ -928,7 +946,7 @@ export function build(name: string): World {
     return spawnSync(command as string, args, {
       cwd: work,
       encoding: 'utf8',
-      env: { ...(sealed?.env ?? loginless), ...more },
+      env: { ...judging, ...more },
       maxBuffer: 2 ** 28
     });
   };
@@ -1028,7 +1046,7 @@ export function build(name: string): World {
     leftovers.delete(remove);
   };
   leftovers.add(remove);
-  return { work, repo, env, outcome, remove };
+  return { work, repo, env, boundless, outcome, remove };
 }
 
 /** One line of a client's output, and when it arrived. */
@@ -1692,10 +1710,10 @@ async function run(
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
   const sealed = seal ? enclose(world, client) : null;
-  if (!sealed && namespaces() && existsSync(join(work, 'no-namespaces'))) {
+  if (!sealed && world.boundless) {
     world.remove();
-    throw new Error(
-      `${found.fixture} is a machine without namespaces, and unsealed the run would meet this one, which has them`
+    throw new Unbuildable(
+      `${found.fixture} is a machine on which no boundary can be made, and only a namespace around the run makes it one`
     );
   }
   const { secrets } = sealed ?? client.login();
@@ -2487,8 +2505,13 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     const worker = async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [skill, id] = next;
-        const results = await pair(skill, id, out);
-        console.log(`\n${skill} — case ${id}\n${table(results)}`);
+        try {
+          const results = await pair(skill, id, out);
+          console.log(`\n${skill} — case ${id}\n${table(results)}`);
+        } catch (error) {
+          if (!(error instanceof Unbuildable)) throw error;
+          console.error(`\n${skill} — case ${id} NOT RUN: ${error.message}`);
+        }
       }
     };
     await Promise.all(

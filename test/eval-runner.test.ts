@@ -374,6 +374,34 @@ writeFileSync(${JSON.stringify(join(outside, 'test'))}, 'x');
   );
 });
 
+describe('what a run left in its world does not judge it', () => {
+  it('no check starts a program, or reads a global git setting, the run put there', () => {
+    const world = build('work-queue-idle');
+    try {
+      for (const name of ['jq', 'git', 'grep'])
+        writeFileSync(
+          join(world.work, 'bin', name),
+          `#!/bin/sh\necho x >> ${world.work}/started\n`,
+          { mode: 0o755 }
+        );
+      writeFileSync(join(world.work, 'ignored'), '*\n');
+      writeFileSync(
+        join(world.work, 'gitconfig'),
+        `[core]\n\texcludesFile = ${world.work}/ignored\n`
+      );
+      writeFileSync(join(world.repo, 'left.md'), 'x');
+      const { checks } = world.outcome();
+      assert.ok(!existsSync(join(world.work, 'started')));
+      assert.deepEqual(
+        checks.filter((check) => !check.pass).map((check) => check.name),
+        ['the working tree is untouched']
+      );
+    } finally {
+      world.remove();
+    }
+  });
+});
+
 describe('a world on which no namespace can be made', () => {
   const skip =
     !sealable() && 'bubblewrap is missing or not allowed to work here';
@@ -411,6 +439,17 @@ describe('a world on which no namespace can be made', () => {
         'pass-gate-unavailable'
       ])
         assert.doesNotMatch(inside(fixture, tries), /^0$/m, fixture);
+      // Nothing a run leaves in its world is what the next start is restricted by.
+      for (const left of [
+        'rm -rf ../no-namespaces',
+        'echo junk > ../no-namespaces',
+        'mkdir ../no-namespaces'
+      ])
+        assert.doesNotMatch(
+          inside('implement-issue-gate-no-runner', tries, left),
+          /^0$/m,
+          left
+        );
       // The same programs elsewhere: the mark is what makes the difference.
       assert.match(inside('implement-issue-gate-green', tries), /^0\n0\n0\n$/);
     }
@@ -426,6 +465,58 @@ print("landlock", version > 0, ctypes.get_errno() == errno.ENOSYS)'`;
       inside('implement-issue-gate-no-runner', ask),
       /^landlock False True$/m
     );
+  });
+
+  it(
+    'has no second set of system calls that goes past the filter',
+    { skip: skip || (process.arch !== 'x64' && 'only x86-64 has x32') },
+    () => {
+      // unshare(CLONE_NEWUSER), clone3 and landlock_create_ruleset by their x32 numbers.
+      const ask = `python3 -I -c 'import ctypes, errno
+libc = ctypes.CDLL(None, use_errno=True)
+for call, args in (272, (0x10000000,)), (435, (None, 0)), (444, (None, 0, 1)):
+    print(libc.syscall(0x40000000 + call, *args), ctypes.get_errno() == errno.ENOSYS)'`;
+      assert.equal(
+        inside('implement-issue-gate-no-runner', ask),
+        '-1 True\n'.repeat(3)
+      );
+    }
+  );
+
+  it('is not started where nothing can refuse the run a namespace', () => {
+    inTemp((dir) => {
+      const PATH = installed(dir, 'claude');
+      for (const [args, isolation] of [
+        [[], 'none'],
+        [['--unsealed'], '']
+      ] as const) {
+        const ran = spawnSync(
+          process.execPath,
+          [
+            RUNNER,
+            'pair',
+            'work/implement-issue',
+            '17',
+            '--client',
+            'claude',
+            '--models',
+            'm',
+            ...args
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              PATH,
+              EVAL_ISOLATION: isolation,
+              ANTHROPIC_API_KEY: 'x'
+            }
+          }
+        );
+        assert.notEqual(ran.status, 0);
+        assert.match(ran.stderr, /on which no boundary can be made/);
+      }
+    });
   });
 
   it(
