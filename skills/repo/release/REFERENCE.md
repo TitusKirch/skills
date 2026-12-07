@@ -420,11 +420,11 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 | `work.linear.states.done` is mapped                                                 | the repo declined a shipped column — skip, and see the gap below             |
 | `work.linear.states.accepted` is mapped, **and** `work.labels.accepted` is a string | the candidate query has no discriminating filter left — skip, never widen it |
 
-**Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them instead from the promoted commit range would be the obvious route and is the wrong one: the range is `origin/$base..origin/$head`, which the merge itself empties, so it has to be captured **before** the merge and is lost outright if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
+**Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them from the promoted commit range would be wrong: the range is `origin/$base..origin/$head`, which the merge itself empties, so it is lost if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
 
 **A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 
-**Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of a pull request that carried it, is on the default branch:
+**Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
 
 ```sh
 default=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
@@ -435,19 +435,17 @@ default=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
 # $head is the SHA from the verdict. Full, or nothing: a branch name would resolve too.
 printf '%s\n' "$head" | grep -Eqx '[0-9a-f]{40}' || exit 1
 git fetch origin "+refs/heads/$default:refs/remotes/origin/$default" || exit 1
-{
-  echo "$head"
-  gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
-    --jq '.[] | select(.merged_at != null) | .merge_commit_sha'
-} | grep -Ex '[0-9a-f]{40}' | while read -r c; do
-  if git merge-base --is-ancestor "$c" "refs/remotes/origin/$default"; then echo shipped; break; fi
-done
+on_default() { git merge-base --is-ancestor "$1" "refs/remotes/origin/$default"; }
+if on_default "$head"; then echo shipped; exit; fi   # no forge read needed
+gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
+  --jq ".[] | select(.merged_at != null and .head.sha == \"$head\") | .merge_commit_sha" |
+  grep -Ex '[0-9a-f]{40}' | while read -r c; do if on_default "$c"; then echo shipped; break; fi; done
 # shipped:end
 ```
 
 `shipped` → `save_issue` with the issue's `id` and `states.done`. **Anything else, an unreadable verdict or a failed fetch included, leaves the issue in accepted and lists it in the report.** **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
 
-**Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — **because `states.accepted` is the filter**. The genuine gap is a repo that never runs this skill — promoting by hand, or having no release tool for it to drive. There the board rests at accepted with no writer, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked.
+**Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — **because `states.accepted` is the filter**. The gap is a repo that never runs this skill, promoting by hand or without a release tool. There the board rests at accepted, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked.
 
 **On GitHub the distinction cannot be shown, and is not faked.** A GitHub issue has labels and no workflow state, so `ai: accepted` is the whole terminal signal and it already means AI-accepted. Whether the work shipped is answered by the repo's releases and its default branch, not by the tracker. **Do not invent a second `ai: shipped` label to close the gap.**
 

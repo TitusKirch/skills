@@ -947,7 +947,13 @@ ${cut('# shipped:begin', '# shipped:end')}`
           if (promoted) promote(git);
           return {
             head,
-            pulls: [{ merged_at: '2026-01-01', merge_commit_sha: merge }]
+            pulls: [
+              {
+                merged_at: '2026-01-01',
+                merge_commit_sha: merge,
+                head: { sha: head }
+              }
+            ]
           };
         }),
         promoted ? 'shipped' : ''
@@ -965,7 +971,42 @@ ${cut('# shipped:begin', '# shipped:end')}`
         // An open request's merge commit is only the forge's test merge.
         return {
           head: tip(git),
-          pulls: [{ merged_at: null, merge_commit_sha: test }]
+          pulls: [
+            {
+              merged_at: null,
+              merge_commit_sha: test,
+              head: { sha: tip(git) }
+            }
+          ]
+        };
+      }),
+      ''
+    );
+  });
+
+  it('a pull request that merged another head than the accepted one ships nothing', () => {
+    assert.equal(
+      verdict((git, dir) => {
+        git('checkout', '-q', '-b', 'fix');
+        commit(git, dir, 'fix: complete it');
+        const head = tip(git);
+        git('revert', '--no-edit', 'HEAD');
+        commit(git, dir, 'docs: describe it');
+        const last = tip(git);
+        git('checkout', '-q', 'dev');
+        git('merge', '-q', '--squash', 'fix');
+        git('commit', '-q', '-m', 'docs: describe it (#1)');
+        const merge = tip(git);
+        promote(git);
+        return {
+          head,
+          pulls: [
+            {
+              merged_at: '2026-01-01',
+              merge_commit_sha: merge,
+              head: { sha: last }
+            }
+          ]
         };
       }),
       ''
