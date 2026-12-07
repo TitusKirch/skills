@@ -45,7 +45,6 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -206,12 +205,10 @@ export interface Result {
   prompt: string;
   /** `null`, here and below: the client does not report it, so it is not known. */
   cost_usd: number | null;
-  tokens: {
-    input: number;
-    output: number;
-    cache_read: number;
-    cache_write: number;
-  };
+  tokens: Record<
+    'input' | 'output' | 'cache_read' | 'cache_write',
+    number | null
+  >;
   turns: number | null;
   duration_ms: number;
   skills_listed: number;
@@ -318,9 +315,9 @@ export function access(work: string): { allow: string[]; deny: string[] } {
 }
 
 /**
- * What has to go when the runner is ended from outside or by an error: the copy of the
- * client's login above all, and the worlds of the runs that were under way. A run that ends by
- * itself removes its own; this is for the one that is stopped.
+ * What has to go when the runner is ended from outside or by an error: the worlds of the runs
+ * that were under way. A run that ends by itself removes its own; this is for the one that is
+ * stopped.
  */
 const leftovers = new Set<() => void>();
 process.once('exit', () => {
@@ -375,25 +372,12 @@ export function sealable(): boolean {
 
 /** A client's login for a run in a namespace. */
 interface Login {
-  /** What to bind where inside, as bubblewrap arguments. */
+  /** Where it goes inside, as bubblewrap arguments that read it from descriptor 3. */
   mounts: string[];
-  /** Where the client's own session records land, for a client that keeps any. */
-  records?: string;
+  /** The file itself; absent where the login is a variable. */
+  input?: string;
   /** What must not turn up in a result, whatever the run prints. */
   secrets: string[];
-  dispose(): void;
-}
-
-/** A directory only the caller can read, for what must be gone when a run is over. */
-function secretDir(): { dir: string; dispose(): void } {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'login-'));
-  chmodSync(dir, 0o700);
-  const dispose = () => {
-    rmSync(dir, { recursive: true, force: true });
-    leftovers.delete(dispose);
-  };
-  leftovers.add(dispose);
-  return { dir, dispose };
 }
 
 /**
@@ -404,7 +388,8 @@ function secretDir(): { dir: string; dispose(): void } {
  * business reading. So the run gets a copy that carries the short-lived access token and
  * nothing else: it works until it expires, it cannot be renewed, and the file it came from is
  * never mounted, so a run can neither read the rest nor write a renewed login over the
- * caller's.
+ * caller's. The copy is never a file out here either: bubblewrap reads it from a pipe into the
+ * namespace's own memory, so a runner that is killed leaves none behind.
  */
 function handOver(
   command: string,
@@ -412,21 +397,17 @@ function handOver(
   expiresAt: number,
   content: object,
   to: string
-): Login & { dir: string } {
+): Login {
   const left = expiresAt - Date.now();
   // A run may take 25 minutes and cannot renew its login from inside.
   if (!token || !(left >= 40 * 60_000))
     throw new Error(
       `the client's login ${token ? `expires in ${Math.max(0, Math.round(left / 60_000)) || 0} minutes` : 'holds no access token'} — too soon for a run that cannot renew it. Start \`${command}\` once so that it renews its login, then run again.`
     );
-  const { dir, dispose } = secretDir();
-  const file = join(dir, 'credentials.json');
-  writeFileSync(file, JSON.stringify(content), { mode: 0o600 });
   return {
-    dir,
-    mounts: ['--dir', dirname(to), '--ro-bind', file, to],
-    secrets: [String(token)],
-    dispose
+    mounts: ['--dir', dirname(to), '--ro-bind-data', '3', to],
+    input: JSON.stringify(content),
+    secrets: [String(token)]
   };
 }
 
@@ -437,8 +418,7 @@ function claudeLogin(): Login {
     process.env.ANTHROPIC_AUTH_TOKEN,
     process.env.CLAUDE_CODE_OAUTH_TOKEN
   ].filter((key) => key !== undefined && key !== '');
-  if (keys.length)
-    return { mounts: [], secrets: keys as string[], dispose: () => {} };
+  if (keys.length) return { mounts: [], secrets: keys as string[] };
   const source = join(
     process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'),
     '.credentials.json'
@@ -473,26 +453,12 @@ function claudeLogin(): Login {
 /**
  * The same for Codex. Its login file does not load without an identity token and a refresh
  * token, so the copy has the access token in the place of the first — it names the same
- * account, without the caller's name — and nothing in the place of the second. The session
- * records get a directory beside the copy: they name the account, and are gone with it.
+ * account, without the caller's name — and nothing in the place of the second.
  */
 function codexLogin(): Login {
-  const records = (dir: string) => {
-    mkdirSync(join(dir, 'sessions'));
-    return {
-      mounts: [
-        '--bind',
-        join(dir, 'sessions'),
-        `${HOME_INSIDE}/.codex/sessions`
-      ],
-      records: join(dir, 'sessions')
-    };
-  };
   const key = process.env.CODEX_API_KEY;
-  if (key) {
-    const { dir, dispose } = secretDir();
-    return { ...records(dir), secrets: [key], dispose };
-  }
+  if (key)
+    return { mounts: ['--dir', `${HOME_INSIDE}/.codex`], secrets: [key] };
   const source = join(
     process.env.CODEX_HOME ?? join(homedir(), '.codex'),
     'auth.json'
@@ -530,11 +496,8 @@ function codexLogin(): Login {
     },
     `${HOME_INSIDE}/.codex/auth.json`
   );
-  const kept = records(held.dir);
   return {
     ...held,
-    ...kept,
-    mounts: [...held.mounts, ...kept.mounts],
     secrets: [...held.secrets, account_id ?? ''].filter(Boolean)
   };
 }
@@ -544,9 +507,9 @@ export interface Enclosure {
   command: string;
   prefix: string[];
   env: Record<string, string>;
-  records?: string;
+  /** What every start has to be given on its standard input: the login, or nothing. */
+  input: string;
   secrets: string[];
-  dispose(): void;
 }
 
 /**
@@ -608,12 +571,19 @@ export function enclose(
   const held = client?.login();
   args.push(...(held?.mounts ?? []), ...(client?.mounts(world.work) ?? []));
   args.push('--bind', world.work, world.work, '--chdir', world.repo);
+  // By its own path, found where the CALLER finds it. The environment handed on puts the
+  // world's bin first, and a world may hold a `bwrap` of its own — a stand-in for a machine
+  // on which none works — which is for the run to meet, not for the namespace around it.
+  const bwrap = realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT));
   return {
-    // By its own path, found where the CALLER finds it. The environment handed on puts the
-    // world's bin first, and a world may hold a `bwrap` of its own — a stand-in for a machine
-    // on which none works — which is for the run to meet, not for the namespace around it.
-    command: realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT)),
-    prefix: args,
+    ...(held?.input
+      ? {
+          // The login moves from standard input to the descriptor bubblewrap reads it from,
+          // and the client's own standard input is empty.
+          command: '/bin/sh',
+          prefix: ['-c', 'exec "$0" "$@" 3<&0 </dev/null', bwrap, ...args]
+        }
+      : { command: bwrap, prefix: args }),
     env: {
       ...(client?.env(world.env) ?? world.env),
       HOME: HOME_INSIDE,
@@ -633,9 +603,8 @@ export function enclose(
         '/bin'
       ].join(':')
     },
-    ...(held?.records ? { records: held.records } : {}),
-    secrets: held?.secrets ?? [],
-    dispose: () => held?.dispose()
+    input: held?.input ?? '',
+    secrets: held?.secrets ?? []
   };
 }
 
@@ -1001,11 +970,10 @@ interface Heard {
   event: Record<string, any>;
 }
 
-/** What a look at the client before the run found, and where its session records are. */
+/** What a look at the client before the run found. */
 interface Seen {
   version: string;
   skills: string[];
-  records?: string;
 }
 
 /** What a run did and said, whichever client it ran in. */
@@ -1234,6 +1202,58 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
   }
 }
 
+/**
+ * Start Codex, and once it is done print its session records behind its own output, each after
+ * a line that says so. They lie in the namespace's memory and are gone with it.
+ */
+const RECORD = 'session.record';
+const WITH_RECORDS = `"$@"; code=$?
+find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | while IFS= read -r file; do
+  printf '\\n{"type":"${RECORD}"}\\n'; cat "$file"; echo
+done
+exit $code`;
+
+/**
+ * The lines of each skill's text that stand in no file of another skill, not even as part of a
+ * longer one. One of them in an output shows that the text was read. The frontmatter is left
+ * out: the client lists that anyway.
+ */
+function telling(skills: string[]): Map<string, string[]> {
+  const { skills: paths } = JSON.parse(
+    readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
+  ) as { skills: string[] };
+  const texts = paths.map((path) => {
+    const text = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
+    return {
+      name: basename(path),
+      body: text.slice(text.indexOf('\n---\n', 4) + 5),
+      files: readdirSync(join(ROOT, path), {
+        recursive: true,
+        withFileTypes: true
+      })
+        .filter(
+          (file) => file.isFile() && basename(file.parentPath) !== 'evals'
+        )
+        .map((file) => readFileSync(join(file.parentPath, file.name), 'utf8'))
+        .join('\n')
+    };
+  });
+  return new Map(
+    texts
+      .filter(({ name }) => skills.includes(name))
+      .map(({ name, body }) => [
+        name,
+        lines(body).filter(
+          (line) =>
+            line.length >= 40 &&
+            !texts.some(
+              (other) => other.name !== name && other.files.includes(line)
+            )
+        )
+      ])
+  );
+}
+
 const codex: Client = {
   name: 'codex',
   title: 'Codex',
@@ -1304,6 +1324,10 @@ const codex: Client = {
   },
   call: (skill, prompt) => `$${skill} ${prompt}`,
   argv: ({ model, effort, prompt }) => [
+    'sh',
+    '-c',
+    WITH_RECORDS,
+    'sh',
     program('codex'),
     'exec',
     '--json',
@@ -1319,7 +1343,12 @@ const codex: Client = {
     '--',
     prompt
   ],
-  read(heard, { version, skills, records }) {
+  read(all, { version, skills }) {
+    const marks = all.flatMap(({ event }, at) =>
+      event.type === RECORD ? [at] : []
+    );
+    const heard = all.slice(0, marks[0]);
+    const records = marks.map((mark, at) => all.slice(mark + 1, marks[at + 1]));
     const events = heard.map(({ event }) => event);
     const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
     // An item is told when it starts and again when it ends: its place is the first, what it
@@ -1338,23 +1367,18 @@ const codex: Client = {
     const end = events.findLast((e) =>
       /^turn\.(completed|failed)$/.test(e.type)
     );
-    const usages = [end?.usage ?? {}] as Record<string, number>[];
+    const usages = [end?.usage ?? {}] as Record<string, unknown>[];
 
     // The stream leaves out every sub-agent — that one was started, and all it did. The
     // session records have them, one file per agent.
     const invoked = new Set<string>();
     let recorded = false;
-    for (const file of records
-      ? readdirSync(records, { recursive: true, encoding: 'utf8' })
-      : []) {
-      if (!file.endsWith('.jsonl')) continue;
-      const entries = lines(readFileSync(join(records as string, file), 'utf8'))
-        .flatMap(parsed)
-        .map((entry) => ({
-          at: Date.parse(entry.timestamp),
-          type: entry.type,
-          payload: (entry.payload ?? {}) as Record<string, any>
-        }));
+    for (const record of records) {
+      const entries = record.map(({ event }) => ({
+        at: Date.parse(event.timestamp),
+        type: event.type,
+        payload: (event.payload ?? {}) as Record<string, any>
+      }));
       const meta = entries.find((e) => e.type === 'session_meta');
       if (!meta || meta.payload.session_id !== thread) continue;
       // Called by name, a skill's text is put in front of the model as a message.
@@ -1389,15 +1413,21 @@ const codex: Client = {
     const said = steps
       .toSorted((a, b) => a.at - b.at)
       .flatMap((entry) => entry.steps);
-    // Codex has no tool that loads a skill: the model reads the file.
-    for (const step of said)
-      if (/SKILL\.md/.test(step.input?.command ?? ''))
-        for (const [, name] of step.output.matchAll(/^name: ([\w-]+)$/gm))
-          if (skills.includes(name)) invoked.add(name);
+    // Codex has no tool that loads a skill: the model reads the file, whole or in part.
+    const outputs = said.flatMap((step) => (step.output ? [step.output] : []));
+    for (const [name, body] of telling(skills))
+      if (outputs.some((output) => body.some((line) => output.includes(line))))
+        invoked.add(name);
 
+    /** Over every agent — not known as soon as one of them did not report it. */
     const total = (name: string) =>
-      usages.reduce((sum, usage) => sum + Number(usage[name] ?? 0), 0);
-    const [cache_read, cache_write] = [
+      usages.reduce<number | null>(
+        (sum, { [name]: used }) =>
+          sum === null || typeof used !== 'number' ? null : sum + used,
+        0
+      );
+    const [input, cache_read, cache_write] = [
+      total('input_tokens'),
       total('cached_input_tokens'),
       total('cache_write_input_tokens')
     ];
@@ -1427,7 +1457,10 @@ const codex: Client = {
       cost_usd: null,
       // Its input counts what came from the cache; Claude Code's does not.
       tokens: {
-        input: total('input_tokens') - cache_read - cache_write,
+        input:
+          input === null || cache_read === null || cache_write === null
+            ? null
+            : input - cache_read - cache_write,
         output: total('output_tokens'),
         cache_read,
         cache_write
@@ -1483,7 +1516,8 @@ async function run(
     sealed
       ? spawnSync(sealed.command, [...sealed.prefix, ...argv], {
           encoding: 'utf8',
-          env: sealed.env
+          env: sealed.env,
+          input: sealed.input
         })
       : spawnSync(argv[0] as string, argv.slice(1), {
           cwd: repo,
@@ -1521,7 +1555,7 @@ async function run(
   }>((resolve) => {
     const child = sealed
       ? spawn(sealed.command, [...sealed.prefix, ...argv], {
-          stdio: ['ignore', 'pipe', 'ignore'],
+          stdio: ['pipe', 'pipe', 'ignore'],
           env: sealed.env
         })
       : spawn(argv[0] as string, argv.slice(1), {
@@ -1529,6 +1563,9 @@ async function run(
           stdio: ['ignore', 'pipe', 'ignore'],
           env: world.env
         });
+    // A namespace that never started reads nothing; how it ended says so.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(sealed?.input);
     let out = '';
     let read = 0;
     child.stdout.setEncoding('utf8');
@@ -1549,16 +1586,8 @@ async function run(
   put(work, 'transcript.jsonl', scrub(ended.out));
   // Before anything is cut to length: half a token would no longer be found.
   const told = JSON.parse(
-    scrub(
-      JSON.stringify(
-        client.read(heard, {
-          ...seen,
-          ...(sealed?.records ? { records: sealed.records } : {})
-        })
-      )
-    )
+    scrub(JSON.stringify(client.read(heard, seen)))
   ) as Transcript;
-  sealed?.dispose();
 
   const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');

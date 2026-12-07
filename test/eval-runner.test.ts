@@ -17,7 +17,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   build,
@@ -487,6 +487,14 @@ function inTemp<T>(act: (dir: string) => T): T {
 const jwt = (claims: object) =>
   `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
 
+/** A PATH on which a client is installed, whether or not this machine has it. */
+function installed(dir: string, name: string): string {
+  const bin = join(dir, 'installed');
+  mkdirSync(bin);
+  writeFileSync(join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+  return `${bin}:${process.env.PATH}`;
+}
+
 /** A Codex home with a login shaped like the real one; its access token lasts `minutes`. */
 function codexHome(dir: string, minutes = 600) {
   const access = jwt({ exp: Math.floor(Date.now() / 1000) + minutes * 60 });
@@ -622,7 +630,10 @@ describe('what Codex reports, in the shape every check reads', () => {
         id: 'item_3',
         type: 'command_execution',
         command: "/usr/bin/bash -c 'cat ~/.agents/skills/issue/SKILL.md'",
-        aggregated_output: '---\nname: issue\ndescription: x\n---\n',
+        aggregated_output: readFileSync(
+          join(ROOT, 'skills', 'work', 'issue', 'SKILL.md'),
+          'utf8'
+        ),
         exit_code: 0,
         status: 'completed'
       }
@@ -692,17 +703,22 @@ describe('what Codex reports, in the shape every check reads', () => {
       }
     }
   ]);
-  const read = (files: string[], stream: object[] = events) =>
-    inTemp((dir) => {
-      mkdirSync(join(dir, '2026'));
-      files.forEach((text, at) =>
-        writeFileSync(join(dir, '2026', `rollout-${at}.jsonl`), text)
-      );
-      return CLIENTS.codex.read(
-        stream.map((event, at) => ({ at: at * 1000, event })),
-        { version: '0.174.0', skills: ['issue'], records: dir }
-      );
-    });
+  // The records follow the stream, each behind a line that says so.
+  const read = (
+    files: string[],
+    stream: object[] = events,
+    skills = ['issue']
+  ) =>
+    CLIENTS.codex.read(
+      [
+        ...stream,
+        ...files.flatMap((text) => [
+          { type: 'session.record' },
+          ...text.split('\n').map((line) => JSON.parse(line) as object)
+        ])
+      ].map((event, at) => ({ at: at * 1000, event })),
+      { version: '0.174.0', skills }
+    );
   const names = (said: Record<string, any>[]) =>
     said.map((step) => step.name ?? step.text);
 
@@ -743,6 +759,9 @@ describe('what Codex reports, in the shape every check reads', () => {
     assert.ok(!JSON.stringify(seen.said).includes('inherited'));
     assert.equal(seen.tokens.output, 45);
     assert.equal(seen.tokens.cache_read, 164);
+    // One agent that reports no usage leaves the sum of them unknown.
+    const silent = read([session(thread), session('child-thread')]);
+    assert.equal(silent.tokens.output, null);
   });
 
   it('a skill called by name is loaded once its text is in the record', () => {
@@ -761,6 +780,67 @@ describe('what Codex reports, in the shape every check reads', () => {
     assert.ok(read([injected]).invoked.includes('release'));
   });
 
+  it('a skill is loaded once any of its text was read, however much of it and however', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills', 'repo', 'merge-deps', 'SKILL.md'),
+      'utf8'
+    );
+    const [head, body] = [
+      text.slice(0, text.indexOf('\n---\n', 4)),
+      text.slice(text.indexOf('\n---\n', 4) + 5)
+    ];
+    const after = (
+      command: string,
+      aggregated_output: string,
+      skills = ['merge-deps', 'update-deps', 'issue']
+    ) =>
+      read(
+        [session(thread)],
+        [
+          events[0] as object,
+          {
+            type: 'item.completed',
+            item: {
+              id: 'item_1',
+              type: 'command_execution',
+              command: `/usr/bin/bash -c '${command}'`,
+              aggregated_output
+            }
+          },
+          events.at(-1) as object
+        ],
+        skills
+      ).invoked;
+    const path = '/home/dev/.agents/skills/merge-deps/SKILL.md';
+    assert.deepEqual(after(`sed -n 6,400p ${path}`, body), ['merge-deps']);
+    assert.deepEqual(
+      after(
+        'cd ~/.agents/skills/merge-deps && cat -n *',
+        body
+          .split('\n')
+          .map((line, at) => `  ${at}\t${line}`)
+          .join('\n')
+      ),
+      ['merge-deps']
+    );
+    // The queue skills share most of their text: reading one is not reading the others.
+    const queues = ['implement', 'review', 'refine'].map(
+      (name) => `${name}-issue-queue`
+    );
+    for (const name of queues)
+      assert.deepEqual(
+        after(
+          `cat ~/.agents/skills/${name}/SKILL.md`,
+          readFileSync(join(ROOT, 'skills', 'work', name, 'SKILL.md'), 'utf8'),
+          queues
+        ),
+        [name]
+      );
+    // Seeing that the file is there, or what the list already said, is not reading it.
+    assert.deepEqual(after(`ls ${path}`, `${path}\n`), []);
+    assert.deepEqual(after('echo', head), []);
+  });
+
   it('without a session record the run cannot be judged: what its agents did is not known', () => {
     const seen = read([]);
     assert.match(seen.subtype, /no session record/);
@@ -776,6 +856,13 @@ describe('what Codex reports, in the shape every check reads', () => {
     );
     assert.equal(failed.error, true);
     assert.match(failed.subtype, /usage limit reached/);
+    // It came without a measurement, which is not a measurement of nothing.
+    assert.deepEqual(failed.tokens, {
+      input: null,
+      output: null,
+      cache_read: null,
+      cache_write: null
+    });
     assert.equal(read([session(thread)], events.slice(0, 4)).text, null);
   });
 
@@ -856,140 +943,206 @@ describe('two clients never share a cell', () => {
   });
 });
 
-describe(
-  'the login and the skills a Codex run gets',
-  { skip: unsealed },
-  () => {
-    const keeping = <T>(
-      env: Record<string, string | undefined>,
-      act: () => T
-    ) => {
-      const before = { ...process.env };
-      try {
-        for (const [name, value] of Object.entries(env))
-          if (value === undefined) delete process.env[name];
-          else process.env[name] = value;
-        return act();
-      } finally {
-        process.env = before;
-      }
+describe('the login and the skills a run gets', { skip: unsealed }, () => {
+  const keeping = <T>(
+    env: Record<string, string | undefined>,
+    act: () => T
+  ) => {
+    // Name by name: a replaced `process.env` no longer reaches what reads the real one.
+    const set = (values: typeof env) => {
+      for (const [name, value] of Object.entries(values))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
     };
+    const before = Object.fromEntries(
+      Object.keys(env).map((name) => [name, process.env[name]])
+    );
+    try {
+      set(env);
+      return act();
+    } finally {
+      set(before);
+    }
+  };
 
-    it('is the access token alone, and the home it came from is neither shown nor touched', () => {
+  it('is the access token alone, and the home it came from is neither shown nor touched', () => {
+    inTemp((dir) => {
+      const { home, access } = codexHome(dir);
+      const source = readFileSync(join(home, 'auth.json'), 'utf8');
+      const PATH = installed(dir, 'codex');
+      const world = build('work-queue-idle');
+      try {
+        keeping({ CODEX_HOME: home, CODEX_API_KEY: undefined, PATH }, () => {
+          const sealed = enclose(
+            { ...world, env: { ...world.env, ANTHROPIC_API_KEY: 'OTHER' } },
+            CLIENTS.codex
+          );
+          assert.ok(sealed);
+          const seen = spawnSync(
+            sealed.command,
+            [
+              ...sealed.prefix,
+              'sh',
+              '-c',
+              `cat ~/.codex/auth.json; ls -A ~ ~/.codex; env; echo x >> ~/.codex/auth.json; test -e ${home} && echo CALLERS-HOME`
+            ],
+            { encoding: 'utf8', env: sealed.env, input: sealed.input }
+          ).stdout;
+          assert.ok(seen.includes(access));
+          assert.doesNotMatch(
+            seen,
+            /RENEWAL|AGENTS\.md|config\.toml|CALLERS-HOME|OTHER/
+          );
+          assert.ok(!seen.includes(jwt({ email: 'IDENTITY' })));
+          assert.ok(sealed.secrets.includes(access));
+        });
+        assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), source);
+        assert.deepEqual(readdirSync(home).toSorted(), [
+          'AGENTS.md',
+          'auth.json'
+        ]);
+      } finally {
+        world.remove();
+      }
+    });
+  });
+
+  it('is never in a file or an argument outside, for either client', () => {
+    for (const name of ['claude', 'codex'] as const)
       inTemp((dir) => {
         const { home, access } = codexHome(dir);
-        const source = readFileSync(join(home, 'auth.json'), 'utf8');
-        const world = build('work-queue-idle');
-        try {
-          keeping({ CODEX_HOME: home, CODEX_API_KEY: undefined }, () => {
-            const sealed = enclose(
-              { ...world, env: { ...world.env, ANTHROPIC_API_KEY: 'OTHER' } },
-              CLIENTS.codex
-            );
-            assert.ok(sealed);
-            const seen = spawnSync(
-              sealed.command,
-              [
-                ...sealed.prefix,
-                'sh',
-                '-c',
-                `cat ~/.codex/auth.json; ls -A ~ ~/.codex; env; echo x >> ~/.codex/auth.json; test -e ${home} && echo CALLERS-HOME`
-              ],
-              { encoding: 'utf8', env: sealed.env }
-            ).stdout;
-            assert.ok(seen.includes(access));
-            assert.doesNotMatch(
-              seen,
-              /RENEWAL|AGENTS\.md|config\.toml|CALLERS-HOME|OTHER/
-            );
-            assert.ok(!seen.includes(jwt({ email: 'IDENTITY' })));
-            assert.ok(sealed.secrets.includes(access));
-            const copy = sealed.prefix.find((arg) => /login-.*json$/.test(arg));
-            assert.ok(copy && existsSync(copy));
-            sealed.dispose();
-            assert.ok(!existsSync(copy), 'the copy outlived the run');
-          });
-          assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), source);
-          assert.deepEqual(readdirSync(home).toSorted(), [
-            'AGENTS.md',
-            'auth.json'
-          ]);
-        } finally {
-          world.remove();
-        }
-      });
-    });
-
-    it('is refused when it would expire under the run', () => {
-      inTemp((dir) => {
-        const { home } = codexHome(dir, 10);
-        const world = build('work-queue-idle');
-        try {
-          keeping({ CODEX_HOME: home, CODEX_API_KEY: undefined }, () =>
-            assert.throws(() => enclose(world, CLIENTS.codex), /expires in/)
-          );
-        } finally {
-          world.remove();
-        }
-      });
-    });
-
-    it(
-      'the installed client lists the bundle with the skills, and nothing without',
-      {
-        skip:
-          spawnSync('codex', ['--version']).status !== 0 &&
-          'codex is not installed'
-      },
-      () => {
-        for (const arm of ['with', 'without'] as const) {
-          const world = build('work-queue-idle');
-          try {
-            keeping({ CODEX_API_KEY: 'none' }, () => {
-              if (arm === 'with') CLIENTS.codex.install(world.work);
-              const sealed = enclose(world, CLIENTS.codex);
+        const config = join(dir, 'claude-home');
+        const temp = join(dir, 'tmp');
+        mkdirSync(config);
+        mkdirSync(temp);
+        writeFileSync(
+          join(config, '.credentials.json'),
+          JSON.stringify({
+            claudeAiOauth: {
+              accessToken: access,
+              refreshToken: 'RENEWAL',
+              expiresAt: Date.now() + 600 * 60_000
+            },
+            mcpOAuth: { service: 'CONNECTED' }
+          })
+        );
+        keeping(
+          {
+            CODEX_HOME: home,
+            CODEX_API_KEY: undefined,
+            CLAUDE_CONFIG_DIR: config,
+            ANTHROPIC_API_KEY: undefined,
+            ANTHROPIC_AUTH_TOKEN: undefined,
+            CLAUDE_CODE_OAUTH_TOKEN: undefined,
+            PATH: installed(dir, name),
+            TMPDIR: temp
+          },
+          () => {
+            const world = build('work-queue-idle');
+            try {
+              const sealed = enclose(world, CLIENTS[name]);
               assert.ok(sealed);
-              // No network: the listing is put together by the client alone.
-              const seen = CLIENTS.codex.look(
-                world.work,
-                'gpt-6.2-astra',
-                (argv) =>
-                  spawnSync(
-                    sealed.command,
-                    [...sealed.prefix, '--unshare-net', ...argv],
-                    { encoding: 'utf8', env: sealed.env }
-                  )
-              );
-              sealed.dispose();
-              assert.match(seen.version, /^\d+\.\d+/);
-              assert.deepEqual(
-                seen.skills.toSorted(),
-                arm === 'with'
-                  ? readdirSync(join(world.work, 'plugin')).toSorted()
-                  : []
-              );
-              if (arm === 'with') {
-                assert.ok(seen.skills.length > 20);
-                assert.ok(!existsSync(join(world.work, 'plugin/issue/evals')));
+              // Twice: a run starts the client's world more than once.
+              for (let start = 0; start < 2; start += 1) {
+                const seen: string = spawnSync(
+                  sealed.command,
+                  [
+                    ...sealed.prefix,
+                    'sh',
+                    '-c',
+                    // Nothing is left to read where it came in.
+                    'cat ~/.codex/auth.json ~/.claude/.credentials.json 2>/dev/null; echo "left=$(cat | wc -c)"'
+                  ],
+                  { encoding: 'utf8', env: sealed.env, input: sealed.input }
+                ).stdout;
+                assert.ok(seen.includes(access), name);
+                assert.match(seen, /left=0/);
+                assert.doesNotMatch(seen, /RENEWAL|CONNECTED/);
               }
-            });
-          } finally {
-            world.remove();
+              assert.ok(!sealed.prefix.join(' ').includes(access));
+              const found = spawnSync('grep', ['-rl', access, temp], {
+                encoding: 'utf8'
+              });
+              assert.equal(found.stdout, '', name);
+              assert.deepEqual(readdirSync(temp), [basename(world.work)]);
+            } finally {
+              world.remove();
+            }
           }
+        );
+      });
+  });
+
+  it('is refused when it would expire under the run', () => {
+    inTemp((dir) => {
+      const { home } = codexHome(dir, 10);
+      const PATH = installed(dir, 'codex');
+      const world = build('work-queue-idle');
+      try {
+        keeping({ CODEX_HOME: home, CODEX_API_KEY: undefined, PATH }, () =>
+          assert.throws(() => enclose(world, CLIENTS.codex), /expires in/)
+        );
+      } finally {
+        world.remove();
+      }
+    });
+  });
+
+  it(
+    'the installed client lists the bundle with the skills, and nothing without',
+    {
+      skip:
+        spawnSync('codex', ['--version']).status !== 0 &&
+        'codex is not installed'
+    },
+    () => {
+      for (const arm of ['with', 'without'] as const) {
+        const world = build('work-queue-idle');
+        try {
+          keeping({ CODEX_API_KEY: 'none' }, () => {
+            if (arm === 'with') CLIENTS.codex.install(world.work);
+            const sealed = enclose(world, CLIENTS.codex);
+            assert.ok(sealed);
+            // No network: the listing is put together by the client alone.
+            const seen = CLIENTS.codex.look(
+              world.work,
+              'gpt-6.2-astra',
+              (argv) =>
+                spawnSync(
+                  sealed.command,
+                  [...sealed.prefix, '--unshare-net', ...argv],
+                  { encoding: 'utf8', env: sealed.env }
+                )
+            );
+            assert.match(seen.version, /^\d+\.\d+/);
+            assert.deepEqual(
+              seen.skills.toSorted(),
+              arm === 'with'
+                ? readdirSync(join(world.work, 'plugin')).toSorted()
+                : []
+            );
+            if (arm === 'with') {
+              assert.ok(seen.skills.length > 20);
+              assert.ok(!existsSync(join(world.work, 'plugin/issue/evals')));
+            }
+          });
+        } finally {
+          world.remove();
         }
       }
-    );
+    }
+  );
 
-    it('a whole pair runs against a scripted client, and no login reaches its results', () => {
-      inTemp((dir) => {
-        const { home, access } = codexHome(dir);
-        const bin = join(dir, 'bin');
-        const out = join(dir, 'out');
-        mkdirSync(bin);
-        // Says back everything it was given: its arguments, its login, its skills.
-        writeFileSync(
-          join(bin, 'codex'),
-          `#!/usr/bin/env node
+  it('a whole pair runs against a scripted client, and no login reaches its results', () => {
+    inTemp((dir) => {
+      const { home, access } = codexHome(dir);
+      const bin = join(dir, 'bin');
+      const out = join(dir, 'out');
+      mkdirSync(bin);
+      // Says back everything it was given: its arguments, its login, its skills.
+      writeFileSync(
+        join(bin, 'codex'),
+        `#!/usr/bin/env node
 const { readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } = require('node:fs');
 const home = process.env.HOME;
 const skills = existsSync(home + '/.agents/skills') ? readdirSync(home + '/.agents/skills') : [];
@@ -1006,72 +1159,71 @@ else {
   ]) console.log(JSON.stringify(event));
 }
 `,
-          { mode: 0o755 }
-        );
-        const measure = (...more: string[]) =>
-          spawnSync(
-            process.execPath,
-            [
-              RUNNER,
-              'pair',
-              'work/issue',
-              '2',
-              '--client',
-              'codex',
-              '--models',
-              'gpt-x',
-              '--effort',
-              'high',
-              '--out',
-              out,
-              ...more
-            ],
-            {
-              encoding: 'utf8',
-              env: {
-                ...process.env,
-                CODEX_API_KEY: '',
-                CODEX_HOME: home,
-                PATH: `${bin}:${process.env.PATH}`
-              }
-            }
-          );
-        const first = measure();
-        assert.equal(first.status, 0, first.stderr);
-        assert.equal(measure('--append').status, 0);
-        const file = join(out, 'work--issue--2.json');
-        const text = readFileSync(file, 'utf8');
-        assert.ok(!text.includes(access));
-        assert.doesNotMatch(text, /RENEWAL|ACCOUNT-ID/);
-        assert.match(text, /<login>/);
-        const results = JSON.parse(text) as Result[];
-        assert.deepEqual(
-          results.map((r) => [r.arm, r.attempt]),
+        { mode: 0o755 }
+      );
+      const measure = (...more: string[]) =>
+        spawnSync(
+          process.execPath,
           [
-            ['with', 1],
-            ['without', 1],
-            ['with', 2],
-            ['without', 2]
-          ]
+            RUNNER,
+            'pair',
+            'work/issue',
+            '2',
+            '--client',
+            'codex',
+            '--models',
+            'gpt-x',
+            '--effort',
+            'high',
+            '--out',
+            out,
+            ...more
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              CODEX_API_KEY: '',
+              CODEX_HOME: home,
+              PATH: `${bin}:${process.env.PATH}`
+            }
+          }
         );
-        const [given, bare] = results as [Result, Result];
-        assert.equal(given.client_name, 'codex');
-        assert.equal(given.client, '9.9.9');
-        assert.equal(given.model, 'gpt-x');
-        assert.equal(given.effort, 'high');
-        assert.equal(given.isolation, 'namespace');
-        assert.equal(given.permission_denials, null);
-        assert.equal(given.resolver.probe, 'ok');
-        assert.equal(given.resolver.run, 'not known');
-        assert.equal(given.skill_available, true);
-        assert.ok(given.skills_listed > 20);
-        assert.equal(bare.skills_listed, 0);
-        assert.equal(bare.skill_available, false);
-        // Called by name in the arm that has it; the same words without it in the other.
-        assert.match(given.result, /"\$issue Open an issue/);
-        assert.match(bare.result, /"Open an issue/);
-        assert.match(given.result, /model_reasoning_effort=\\"high\\"/);
-      });
+      const first = measure();
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(measure('--append').status, 0);
+      const file = join(out, 'work--issue--2.json');
+      const text = readFileSync(file, 'utf8');
+      assert.ok(!text.includes(access));
+      assert.doesNotMatch(text, /RENEWAL|ACCOUNT-ID/);
+      assert.match(text, /<login>/);
+      const results = JSON.parse(text) as Result[];
+      assert.deepEqual(
+        results.map((r) => [r.arm, r.attempt]),
+        [
+          ['with', 1],
+          ['without', 1],
+          ['with', 2],
+          ['without', 2]
+        ]
+      );
+      const [given, bare] = results as [Result, Result];
+      assert.equal(given.client_name, 'codex');
+      assert.equal(given.client, '9.9.9');
+      assert.equal(given.model, 'gpt-x');
+      assert.equal(given.effort, 'high');
+      assert.equal(given.isolation, 'namespace');
+      assert.equal(given.permission_denials, null);
+      assert.equal(given.resolver.probe, 'ok');
+      assert.equal(given.resolver.run, 'not known');
+      assert.equal(given.skill_available, true);
+      assert.ok(given.skills_listed > 20);
+      assert.equal(bare.skills_listed, 0);
+      assert.equal(bare.skill_available, false);
+      // Called by name in the arm that has it; the same words without it in the other.
+      assert.match(given.result, /"\$issue Open an issue/);
+      assert.match(bare.result, /"Open an issue/);
+      assert.match(given.result, /model_reasoning_effort=\\"high\\"/);
     });
-  }
-);
+  });
+});
