@@ -330,6 +330,35 @@ describe("a commit beside somebody else's staging", () => {
     });
   });
 
+  it('leaves a staged submodule out, whatever the display settings say', () => {
+    for (const [key, value] of [
+      ['submodule.lib.ignore', 'all'],
+      ['diff.submodule', 'log']
+    ] as const) {
+      const w = world('beside-submodule-', [2, 26]);
+      const link = (sha: string) =>
+        w.git('update-index', '--add', '--cacheinfo', `160000,${sha},lib`);
+      const entry = () => w.git('ls-files', '-s', 'lib');
+      const at = w.git('rev-parse', 'HEAD').trim();
+      writeFileSync(
+        join(w.dir, '.gitmodules'),
+        '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n'
+      );
+      w.git('reset', '-q');
+      w.git('add', '.gitmodules');
+      link(at);
+      w.git('commit', '-q', '-m', 'chore: add lib');
+      link('1'.repeat(40));
+      w.git('config', key, value);
+      const staged = entry();
+      writeFileSync(join(w.dir, 'retry.js'), 'export const retry = 3;\n');
+      const done = w.call('git add retry.js');
+      assert.equal(done.status, 0, `${key}: ${done.stderr}`);
+      assert.match(w.git('ls-tree', 'HEAD', 'lib'), new RegExp(at), key);
+      assert.equal(entry(), staged, key);
+    }
+  });
+
   it('refuses hunks that touch the same lines, and puts the index back', () => {
     // The two changes are neighbours: this hunk's context holds the staged line.
     const w = world('beside-adjacent-', [10, 11]);

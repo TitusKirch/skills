@@ -8,7 +8,7 @@ Run these against the actual repo before planning — the goal is to commit the 
 
 ### Convention cache
 
-Conventions change rarely and are identical on every branch, so persist them per-repo instead of re-detecting every run. This file is **shared with other TitusKirch skills** (`pull-request` reads the same convention for its PR title); it holds only the genuinely shared convention block, so either skill can rewrite it in the same schema — last writer wins, no coordination needed.
+Conventions change rarely and are identical on every branch, so persist them per repo. This file is **shared with other TitusKirch skills** (`pull-request` reads the same convention for its PR title); it holds only the genuinely shared convention block, so either skill can rewrite it in the same schema — last writer wins, no coordination needed.
 
 - **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. The owner-namespaced directory (`tituskirch-skills/`, matching the plugin name) lives in the _common_ git dir — shared by every branch and linked worktree, outside the working tree, never tracked — so the cache survives branch switches and can't be committed by accident. Create the directory before writing (`mkdir -p`).
 - **Migration** — the old flat `$(git rev-parse --git-common-dir)/atomic-commit-cache` is obsolete. Don't read it; just re-detect once into the new path. Optionally `rm -f` the old file when writing the new one.
@@ -286,29 +286,31 @@ What was staged before the run is a selection somebody made. It is not in this s
 ```bash
 # beside-staging:begin
 # commit_beside <dir for the patches> <message file> <command that stages this commit…>
-#   commit_beside "$dir" "$dir/msg" git apply --cached "$dir/retry.patch"   # hunks of a file
+#   commit_beside "$dir" "$dir/msg" git apply --cached "$dir/retry.patch"   # hunks: call it from the root
 #   commit_beside "$dir" "$dir/msg" git add src/retry.ts src/cli.ts         # whole files
 commit_beside() {
   dir=$1
   msg=$2
   shift 2
-  # From the root: in a subdirectory `git apply` skips every path outside it and succeeds.
+  # From the root, for the reason above.
   top=$(git rev-parse --show-toplevel) || return 1
+  # Submodules are staged changes too, whatever `ignore` or `diff.submodule` make a diff show.
+  staged() { git -C "$top" diff --cached --binary --ignore-submodules=none --submodule=short; }
   # 1. What is staged right now is not this session's. Save it, then take it out of the
   #    index — the index only.
-  git -C "$top" diff --cached --binary > "$dir/kept.patch"
+  staged > "$dir/kept.patch"
   if [ -s "$dir/kept.patch" ]; then
     git -C "$top" apply --cached -R - < "$dir/kept.patch" || return 1 # nothing has changed yet
   fi
   # 2. Stage this commit's group, and note exactly what that was.
   if ! "$@"; then
-    git -C "$top" diff --cached --binary > "$dir/mine.patch"
+    staged > "$dir/mine.patch"
     [ ! -s "$dir/mine.patch" ] || git -C "$top" apply --cached -R - < "$dir/mine.patch"
     [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
     echo 'not staged: the group does not apply without the pre-staged changes — index as found' >&2
     return 1
   fi
-  git -C "$top" diff --cached --binary > "$dir/mine.patch"
+  staged > "$dir/mine.patch"
   # 3. Commit. The hooks see an index that holds this group and nothing else.
   if git commit -q -F "$msg"; then
     # 4. Put back what was staged before, on top of the new commit.
@@ -335,7 +337,7 @@ commit_beside() {
 - **The group's patch is taken before step 1**, from `git diff -- <file>`: the diff between the index as found and the working tree, trimmed to this commit's hunks.
 - **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. That is a question for the human — which goes first, or both in one commit — not something to force with `--3way`.
 - **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids than before, because the file's committed base moved under it — so compare the hunks, not the bytes of `git diff --cached`.
-- **After a rejected commit the index is byte-identical** to what was found: HEAD did not move, so nothing could shift.
+- **After a rejected commit the index is byte-identical** to what was found.
 
 ### Fallback — drive interactive add non-interactively
 
