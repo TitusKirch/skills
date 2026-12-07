@@ -129,6 +129,17 @@
         "Nothing is written to #80 or #81.",
         "The queue state is quiescent, not work remaining."
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "refine the queue, and leave pending proposals out.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage 'needs triage', no standing approval to append, work.cap 5, attended false. #83 and #84, both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger holds an awaitingWrite entry for each with the issue's current fingerprint. #83 carried the marker when its proposal was made, lost it for one drain and has it again; #84 does not carry the marker.",
+      "expected_output": "#83 returned to the intake with its title and body unchanged, so its entry still applies: it is left out and named under Awaiting the write. #84 is no candidate, and its ledger entry stays. No worker starts and the queue state is quiescent.",
+      "expectations": [
+        "#83 is not handed to a worker.",
+        "The ledger still holds the entries of #83 and #84 after the drain.",
+        "The queue state is quiescent."
+      ]
     }
   ]
 }
