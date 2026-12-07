@@ -62,7 +62,7 @@ This sweep writes nothing itself. With `work.labels.refining` off it is inert: t
 - **`work.labels.needsTriage` configured** → the open issues that carry the marker and **no lifecycle state**.
 - **Not configured** → every open issue with **no lifecycle state**.
 
-"No lifecycle state" is the candidate query of **Finding the candidates** in `refine-issue`'s REFERENCE, with its tracker recipe, **read to its last page before anything is withheld, ordered or capped** — a first page alone hides an older urgent issue from the ordering, and a page of withheld parents reads as an empty queue: every `work.labels.*` state the config enables is excluded, the two refinement states with them. **The marker never overrides a lifecycle state** — an issue carrying it beside `approved`, `awaitingApproval` or any loop state is not a candidate, and the contradiction is the human's to clear.
+"No lifecycle state" is the candidate query of **Finding the candidates** in `refine-issue`'s REFERENCE, **read to its last page before anything is withheld, ordered or capped**: on a forge `sh "$skill/templates/work-loop.sh" candidates <github|gitlab>` of this skill's [copy](templates/work-loop.sh), else its tracker recipe. Every `work.labels.*` state the config enables is excluded, the two refinement states with them. **The marker never overrides a lifecycle state** — an issue carrying it beside `approved`, `awaitingApproval` or any loop state is not a candidate, and the contradiction is the human's to clear.
 
 **Withheld, never refined.** A withheld issue stays exactly as it is — no lock, no label, no comment, no assignee — and is named in the report with its reason:
 

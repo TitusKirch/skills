@@ -1,5 +1,4 @@
-// The recipes `refine-issue`'s autonomous mode runs before and during its one write, run as
-// printed.
+// The commands `refine-issue` runs before and during its writes, run as the skill ships them.
 //
 // The grant check read the calling worktree's `HEAD`, while a `local` append lands in the
 // main worktree's store: a linked worktree cut while the grant stood still granted it after
@@ -29,22 +28,21 @@ import { after, describe, it } from 'node:test';
 import { ROOT } from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
-const recipe = (file: string, name: string) => {
-  const text = readFileSync(join(skill, file), 'utf8');
-  const from = text.indexOf(`# ${name}:begin`);
-  const to = text.indexOf(`# ${name}:end`);
-  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
-  return text.slice(from, to);
-};
-
 const dirs: string[] = [];
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-const run = (cwd: string, script: string, env: Record<string, string> = {}) =>
-  spawnSync('sh', ['-c', script], {
+/** One command of the skill's own copy of `work-loop.sh`, made in `cwd`. */
+const run = (
+  cwd: string,
+  args: string[],
+  input = '',
+  env: Record<string, string> = {}
+) =>
+  spawnSync('sh', [join(skill, 'templates/work-loop.sh'), ...args], {
     cwd,
+    input,
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -103,15 +101,16 @@ function repo(config: Record<string, unknown>) {
   git(main, 'push', '-q', '-u', 'origin', 'main');
   // A clone of an empty repository records no remote default; a usual clone does.
   git(main, 'remote', 'set-head', 'origin', 'main');
+  let why = '';
   const granted = (cwd: string) => {
-    const result = run(
-      cwd,
-      `skill='${skill}'\n${recipe('REFERENCE.md', 'refine-grant')}\necho "granted=$granted"`
-    );
+    const result = run(cwd, ['grant']);
     assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim().split('\n').at(-1);
+    // A refusal says why, and a grant says nothing.
+    assert.equal(result.stderr === '', result.stdout === 'true\n');
+    why = result.stderr;
+    return `granted=${result.stdout.trim()}`;
   };
-  return { base, origin, main, write, commit, granted };
+  return { base, origin, main, write, commit, granted, why: () => why };
 }
 
 const local = {
@@ -327,6 +326,94 @@ describe('the grant is read from the config that governs the destination', () =>
     r.commit(r.main, 'chore: revoke the append');
     assert.equal(r.granted(r.main), 'granted=false');
   });
+
+  it('a grant only the working tree or another remote holds is none', () => {
+    const off = { ...local, work: { refine: { append: false } } };
+    const r = repo(off);
+    r.write(r.main, local);
+    assert.equal(r.granted(r.main), 'granted=false');
+    r.commit(r.main, 'chore: grant the append');
+    git(r.base, 'init', '-q', '--bare', 'fork.git');
+    git(r.main, 'remote', 'add', 'fork', join(r.base, 'fork.git'));
+    git(r.main, 'push', '-q', 'fork', 'main');
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('a config that is absent, broken or off grants nothing', () => {
+    const r = repo(local);
+    const file = join(r.main, '.tituskirch-skills.json');
+    for (const text of [
+      '{',
+      '{"work": false, "issue": {"tracker": "local"}}'
+    ]) {
+      writeFileSync(file, text);
+      assert.equal(r.granted(r.main), 'granted=false', text);
+    }
+    rmSync(file);
+    assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('a refusal names its cause, as the report has to', () => {
+    const off = { ...local, work: { refine: { append: false } } };
+    const why = (
+      change: (r: ReturnType<typeof repo>) => void,
+      config: Record<string, unknown> = local
+    ) => {
+      const r = repo(config);
+      change(r);
+      assert.equal(r.granted(r.main), 'granted=false');
+      return r.why();
+    };
+    const commit =
+      (config: Record<string, unknown>) => (r: ReturnType<typeof repo>) => {
+        r.write(r.main, config);
+        r.commit(r.main, 'chore: config');
+      };
+    const none = () => {};
+    assert.match(
+      why(none, off),
+      /work\.refine\.append is not true at [0-9a-f]/
+    );
+    assert.match(why(commit({ ...local, x: 1 })), /no branch of origin/);
+    assert.match(
+      why((r) => revokeElsewhere(r, local) ?? git(r.main, 'fetch', '-q')),
+      /not true at [0-9a-f]/
+    );
+    assert.match(why(none, { ...local, pr: { base: 'dev' } }), /origin\/dev/);
+    assert.match(
+      why((r) => git(r.main, 'remote', 'set-head', 'origin', '--delete')),
+      /pr\.base/
+    );
+    assert.match(
+      why((r) =>
+        r.write(r.main, {
+          ...local,
+          work: { ...local.work, local: { dir: 'elsewhere' } }
+        })
+      ),
+      /another destination/
+    );
+    assert.match(
+      why((r) => {
+        r.write(r.main, { ...local, profiles: { laptop: {} } });
+        writeFileSync(
+          join(r.main, '.tituskirch-skills.local.json'),
+          JSON.stringify({ defaultProfile: 'laptop' })
+        );
+      }),
+      /profile/
+    );
+    for (const tracker of ['github', 'gitlab'])
+      assert.match(
+        why(none, { ...local, issue: { tracker } }),
+        /takes no append/,
+        tracker
+      );
+    assert.match(
+      why(none, { ...local, issue: { tracker: 'linear' } }),
+      /workspace/
+    );
+  });
 });
 
 describe('only the keys that select the active tracker’s destination are compared', () => {
@@ -395,17 +482,10 @@ describe('the local append compares raw bytes at the read and at the read-back',
     git(dir, 'checkout', '--', '0001-a.md');
     const file = join(dir, '0001-a.md');
     assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the checkout is CRLF');
-    const read = run(
-      dir,
-      `f=0001-a.md\n${recipe('trackers/local.md', 'local-read')}\nprintf '%s' "$read"`
-    );
-    assert.equal(read.status, 0, read.stderr);
-    const append = () =>
-      run(
-        dir,
-        `f=0001-a.md\nread='${read.stdout}'\nblock='Decided (agent-decided):'\n${recipe('trackers/local.md', 'local-append')}`
-      );
-    return { file, append };
+    const read = git(dir, 'hash-object', '--no-filters', '0001-a.md');
+    const append = (block = 'Decided (agent-decided):\n') =>
+      run(dir, ['append', '0001-a.md', read], block);
+    return { dir, file, read, append };
   }
 
   it('a clean append with no other writer reports nothing', () => {
@@ -417,6 +497,45 @@ describe('the local append compares raw bytes at the read and at the read-back',
       readFileSync(w.file, 'utf8'),
       /The brief\.\r\n\nDecided \(agent-decided\):\n$/
     );
+    // The hash `unclaim` and the report name: the bytes on disk after the append.
+    assert.equal(
+      result.stdout.trim(),
+      git(w.dir, 'hash-object', '--no-filters', w.file)
+    );
+  });
+
+  it('a line saved between the comparison and the append is kept and reported', () => {
+    const w = crlf();
+    const bin = join(w.dir, 'bin');
+    mkdirSync(bin);
+    const real = spawnSync('sh', ['-c', 'command -v git'], {
+      encoding: 'utf8'
+    }).stdout.trim();
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh\n"${real}" "$@" || exit\n[ -e "$0.ran" ] || { touch "$0.ran"; printf 'A maintainer’s line.\\n' >> '${w.file}'; }\n`,
+      { mode: 0o755 }
+    );
+    const result = run(
+      w.dir,
+      ['append', '0001-a.md', w.read],
+      'Decided (agent-decided):\n',
+      { PATH: `${bin}:${process.env.PATH}` }
+    );
+    assert.equal(result.status, 3);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /landed beside the block/);
+    assert.match(
+      readFileSync(w.file, 'utf8'),
+      /The brief\.\r\nA maintainer’s line\.\n\nDecided \(agent-decided\):\n$/
+    );
+  });
+
+  it('an empty block is no append', () => {
+    const w = crlf();
+    const before = readFileSync(w.file, 'utf8');
+    assert.equal(w.append('\n').status, 2);
+    assert.equal(readFileSync(w.file, 'utf8'), before);
   });
 
   it('a file that moved since the read is still refused', () => {
@@ -424,7 +543,9 @@ describe('the local append compares raw bytes at the read and at the read-back',
     appendFileSync(w.file, 'A maintainer’s line.\r\n');
     const result = w.append();
     assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
     assert.match(result.stderr, /moved since it was read/);
+    assert.doesNotMatch(readFileSync(w.file, 'utf8'), /Decided/);
   });
 });
 
@@ -499,11 +620,18 @@ describe('local: taking the claim back after the append commits the state alone'
     dir: string,
     after: string,
     file = join(dir, '.agents/issues/0001-a.md')
-  ) =>
-    run(
+  ) => {
+    const done = run(dir, [
+      'unclaim',
       dir,
-      `main='${dir}'\nf='${file}'\nafter='${after}'\nmsg='chore: refine 0001 done'\n${recipe('trackers/local.md', 'local-unclaim')}\nprintf '%s' "$unclaimed"`
-    );
+      file,
+      after,
+      'chore: refine 0001 done'
+    ]);
+    // Released is 0 and the hash; anything else names what a report has to say.
+    assert.equal(done.status === 0, done.stdout !== '', done.stderr);
+    return { ...done, stdout: done.stdout.trimEnd() };
+  };
 
   it('the commit drops the state line, the append stays uncommitted, other staged work stays staged', () => {
     const s = claimedStore();
@@ -716,11 +844,11 @@ describe('local: taking the claim back after the append commits the state alone'
 });
 
 describe('local: a stale claim is read against the revision the claim committed', () => {
-  const judge = (dir: string, file = join(dir, '.agents/issues/0001-a.md')) =>
-    run(
-      dir,
-      `main='${dir}'\nf='${file}'\n${recipe('trackers/local.md', 'local-stale-brief')}\nprintf '%s' "$found"`
-    );
+  const judge = (dir: string, file = join(dir, '.agents/issues/0001-a.md')) => {
+    const done = run(dir, ['stale-brief', dir, file]);
+    assert.equal(done.status, 0, done.stderr);
+    return { ...done, stdout: done.stdout.trimEnd() };
+  };
 
   it('the file as the claim left it: no brief was stored', () => {
     const s = claimedStore();
@@ -1228,32 +1356,39 @@ describe('local: a stale claim is read against the revision the claim committed'
   });
 });
 
-describe('the GitHub candidate list is the whole list or none', () => {
-  /** A `gh` that answers the issues endpoint page by page, then exits with `status`. */
-  const candidates = (pages: unknown[][], status: number) => {
+describe('the candidate list is the whole list or none', () => {
+  /** A forge CLI that answers the issue list page by page, then exits with `status`. */
+  const candidates = (
+    tracker: 'github' | 'gitlab',
+    pages: unknown[][],
+    { status = 0, labels = {} as Record<string, unknown> } = {}
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'refine-candidates-'));
     dirs.push(dir);
+    git(dir, 'init', '-q');
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({ work: { labels } })
+    );
     pages.forEach((page, i) =>
       writeFileSync(join(dir, `page-${i}.json`), JSON.stringify(page))
     );
+    const tool = tracker === 'github' ? 'gh' : 'glab';
     writeFileSync(
-      join(dir, 'gh'),
-      `#!/bin/bash
-q=
-for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+      join(dir, tool),
+      `#!/bin/sh
+echo "$*" >> "${dir}/calls"
+q=.
+while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done
 for f in "${dir}"/page-*.json; do [ -e "$f" ] && jq -c "$q" "$f"; done
 exit ${status}
 `
     );
-    chmodSync(join(dir, 'gh'), 0o755);
-    return spawnSync(
-      'bash',
-      ['-c', recipe('REFERENCE.md', 'refine-candidates')],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
-      }
-    );
+    chmodSync(join(dir, tool), 0o755);
+    const done = run(dir, ['candidates', tracker], '', {
+      PATH: `${dir}:${process.env.PATH}`
+    });
+    return { ...done, calls: readFileSync(join(dir, 'calls'), 'utf8') };
   };
   const issue = (number: number, labels: string[] = [], pr = false) => ({
     number,
@@ -1262,25 +1397,117 @@ exit ${status}
     created_at: '2026-12-01T00:00:00Z',
     ...(pr ? { pull_request: {} } : {})
   });
+  const row = (iid: number, labels: string[] = []) => ({
+    id: 9000 + iid,
+    iid,
+    title: `#${iid}`,
+    labels,
+    created_at: '2026-12-01T00:00:00Z'
+  });
+  const numbers = (out: { status: number | null; stdout: string }) => {
+    assert.equal(out.status, 0);
+    return JSON.parse(out.stdout).map((i: { number: number }) => i.number);
+  };
 
   it('reads every page and drops pull requests and the lifecycle', () => {
-    const out = candidates(
-      [
-        [issue(1), issue(2, ['ai: approved'])],
-        [issue(3, [], true), issue(4)]
-      ],
-      0
-    );
-    assert.equal(out.status, 0, out.stderr);
+    const out = candidates('github', [
+      [issue(1, ['needs triage']), issue(2, ['ai: approved'])],
+      [issue(3, [], true), issue(4)]
+    ]);
+    assert.deepEqual(numbers(out), [1, 4]);
+    assert.match(out.calls, /issues\?state=open&per_page=100 --paginate/);
+    assert.deepEqual(JSON.parse(out.stdout)[0], {
+      number: 1,
+      title: '#1',
+      labels: ['needs triage'],
+      createdAt: '2026-12-01T00:00:00Z'
+    });
+  });
+
+  it('GitLab: the same over its own endpoint, by iid', () => {
+    const out = candidates('gitlab', [
+      [row(1), row(2, ['ai: blocked'])],
+      [row(4, ['bug'])]
+    ]);
+    assert.deepEqual(numbers(out), [1, 4]);
+    assert.match(out.calls, /--paginate .*issues\?state=opened&per_page=100/);
+    assert.deepEqual(JSON.parse(out.stdout)[1], {
+      number: 4,
+      title: '#4',
+      labels: ['bug'],
+      createdAt: '2026-12-01T00:00:00Z'
+    });
+  });
+
+  it('excludes every state the config enables, and none it switched off', () => {
+    const all = {
+      approved: 'ready',
+      implementing: 'working',
+      awaitingReview: 'review',
+      reviewing: 'reviewing',
+      changesRequested: 'back',
+      escalated: 'human',
+      accepted: 'done',
+      blocked: 'stuck',
+      refining: 'refining',
+      awaitingApproval: 'inbox'
+    };
+    const names = Object.values(all);
+    for (const [tracker, make] of [
+      ['github', issue],
+      ['gitlab', row]
+    ] as const) {
+      const pages = [names.map((name, i) => make(i + 1, [name]))];
+      assert.deepEqual(
+        numbers(candidates(tracker, pages, { labels: all })),
+        []
+      );
+      const off = Object.fromEntries(
+        names.map((_, i) => [Object.keys(all)[i], false])
+      );
+      assert.deepEqual(
+        numbers(candidates(tracker, pages, { labels: off })),
+        names.map((_, i) => i + 1)
+      );
+    }
+    // Neither the untriaged marker nor the repo scope is a state.
     assert.deepEqual(
-      JSON.parse(out.stdout).map((i: { number: number }) => i.number),
-      [1, 4]
+      numbers(
+        candidates('github', [[issue(1, ['triage']), issue(2, ['repo: x'])]], {
+          labels: { needsTriage: 'triage', repo: 'repo: x' }
+        })
+      ),
+      [1, 2]
     );
   });
 
+  it('matches a label as its tracker does: GitHub ignores case, GitLab does not', () => {
+    const labels = { blocked: 'ai: Gesperrt É\\E' };
+    const other = 'AI: gesperrt é\\E';
+    assert.deepEqual(
+      numbers(
+        candidates('github', [[issue(1, [other]), issue(2)]], { labels })
+      ),
+      [2]
+    );
+    assert.deepEqual(
+      numbers(candidates('gitlab', [[row(1, [other]), row(2)]], { labels })),
+      [1, 2]
+    );
+  });
+
+  it('an empty backlog is an empty list', () => {
+    assert.deepEqual(numbers(candidates('github', [[]])), []);
+    assert.deepEqual(numbers(candidates('gitlab', [[]])), []);
+  });
+
   it('a page that failed after the first yields no list', () => {
-    const out = candidates([[issue(1)]], 1);
-    assert.notEqual(out.status, 0);
-    assert.equal(out.stdout, '');
+    for (const out of [
+      candidates('github', [[issue(1)]], { status: 1 }),
+      candidates('gitlab', [[row(1)]], { status: 1 })
+    ]) {
+      assert.notEqual(out.status, 0);
+      assert.equal(out.stdout, '');
+    }
   });
 });

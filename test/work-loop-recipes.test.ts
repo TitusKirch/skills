@@ -18,7 +18,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { build, type World } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
@@ -2601,6 +2601,14 @@ describe('a printed helper command runs from the repository being worked on', ()
         for (const [tool, body] of Object.entries(empty))
           writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
         writeFileSync(join(dir, 'hint.txt'), 'style · low — terse\n');
+        // A `local` store whose one issue a refinement pass has claimed.
+        const issue = join(dir, '.agents/issues/0007-a.md');
+        mkdirSync(dirname(issue), { recursive: true });
+        for (const state of ['', "state: 'refining'\n"]) {
+          writeFileSync(issue, `---\nnumber: 7\n${state}---\n\nA.\n`);
+          git('add', '.agents');
+          git('commit', '-q', '-m', 'chore: store');
+        }
         const commands = printed(skill).filter(
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
@@ -2617,7 +2625,9 @@ describe('a printed helper command runs from the repository being worked on', ()
             'sh',
             [
               '-c',
-              `skill='${join(skills, skill)}' ${VARS}\nset -e -- ready\n${filled}`
+              `skill='${join(skills, skill)}' ${VARS}
+main='${dir}' f='${issue}' block=Decided after=$(git hash-object '${issue}')
+set -e -- ready\n${filled}`
             ],
             {
               cwd: dir,
@@ -3167,6 +3177,7 @@ case "$*" in
 *isDraft*) echo false ;;
 *"pr view"*) echo aaa ;;
 */commits/*) echo 2026-11-25T10:00:00Z ;;
+*issues?state=open*) ;;
 *) exit 1 ;;
 esac
 `,
@@ -3196,6 +3207,8 @@ esac
   it('the config reads, the worker choice, the split and the review’s reads run in POSIX sh', () => {
     for (const [args, input] of [
       [['skill', 'diagnoseWith'], ''],
+      [['grant'], ''],
+      [['candidates', 'github'], ''],
       [['feedback'], ''],
       [['worker'], 'the brief'],
       [['partition'], '[]'],
@@ -3217,6 +3230,11 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     [],
     ['merge'],
     ['skill', 'other'],
+    ['candidates', 'linear'],
+    ['grant', 'github'],
+    ['append', '0001-a.md'],
+    ['unclaim', '.', '0001-a.md', 'f'.repeat(40)], // no message
+    ['stale-brief', '.'],
     ['approved', 'github'],
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
@@ -3358,10 +3376,25 @@ describe('implement-issue reads its conflict and diagnosis skills by presence', 
     });
   }
 
+  it('grillWith is read the same way, at the root and never under work', () => {
+    const drives = (config: unknown) => {
+      const done = skill(config, 'grillWith');
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    };
+    for (const config of [undefined, {}, { work: { grillWith: 'other' } }])
+      assert.equal(drives(config), 'grilling');
+    assert.equal(drives({ grillWith: 'batch-grilling' }), 'batch-grilling');
+    for (const grillWith of [null, false])
+      assert.equal(drives({ grillWith }), '', `${String(grillWith)} grills`);
+  });
+
   it('a config it cannot read is a failed read, never the default', () => {
-    const done = skill('{not json', 'diagnoseWith');
-    assert.notEqual(done.status, 0);
-    assert.equal(done.stdout, '');
+    for (const key of ['diagnoseWith', 'grillWith']) {
+      const done = skill('{not json', key);
+      assert.notEqual(done.status, 0);
+      assert.equal(done.stdout, '');
+    }
   });
 });
 

@@ -444,11 +444,13 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to both units and their queues, byte for byte', () => {
+  test('the work-loop script ships to the units and their queues, byte for byte', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
       'work/implement-issue',
       'work/implement-issue-queue',
+      'work/refine-issue',
+      'work/refine-issue-queue',
       'work/review-issue',
       'work/review-issue-queue'
     ]);
