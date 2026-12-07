@@ -40,12 +40,14 @@
 #   --site-url=ORIGIN  an absolute URL origin that maps to the site root (repeatable)
 #   --batch=NAME       the protocol's batch name (default: the map's file name)
 #   --fragments=drop   let a move collapse links with a #fragment onto the page top
-#   --exclude=PATH     leave PATH out of the search (repeatable): a vendored tree, an imported
-#                      log. Nothing under it is rewritten, and nothing under it is checked
+#   --exclude=PATH     leave PATH out (repeatable): a vendored tree, an imported log. Nothing
+#                      under it is rewritten, removed, renamed or checked
 #
 # MAP is tab-separated, one record per line, `#` comments and blank lines ignored:
 #   <id> <TAB> <action> [<TAB> <target> [<TAB> <label>]]
-#   keep | trim       the record stays; no reference changes
+#   keep              the record stays; no reference changes
+#   trim [<pages>]    the same; <pages> (comma-separated repo paths) are the pages its
+#                     sentences moved to, which --reworded checks too
 #   split [<ids>]     the record stays; <ids> (comma-separated) are the records split off it,
 #                     which --reworded checks against the record's committed text
 #   merge  <id>       references move to the surviving record <id>
@@ -53,7 +55,8 @@
 #                     references move to a page: a link becomes <href>, a bare `ADR-NNNN`
 #                     becomes <label>. A relative <href> is a repo path (a docs page, a skill's
 #                     DESIGN.md), written relative to each linking file; an absolute one (a
-#                     site path such as `/concepts/x`) is written as given
+#                     site path such as `/concepts/x`) is written as given. <label> may not
+#                     name an `ADR-NNNN` of this log: nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
@@ -63,8 +66,9 @@
 #
 # Exit: 0 done / clean · 1 a finding: references or dead links remain, a sentence was
 # reworded, or an apply was refused before writing · 2 invalid usage or map, or a run that
-# could not finish its reading: a failed search, an unreadable file, a failed engine, or
-# files an interrupted run left behind. A signal ends the run (129, 130, 143).
+# could not finish its reading: a failed search, a tracked file that is not checked out, an
+# unreadable file, a failed engine, two records with one id, or files an interrupted run left
+# behind. A signal ends the run (129, 130, 143).
 # POSIX sh, sed and awk only; no GNU-only flags. Runs under LC_ALL=C.
 
 set -eu
@@ -145,26 +149,26 @@ trap 'exit 143' TERM
 parked=$(for f in "$log"/*.renumber-tmp "$lp"*/"$logbase"/*.renumber-tmp; do if [ -f "$f" ]; then printf '%s\n' "$f"; fi; done)
 stray=$(git ls-files --others --exclude-standard -- ':(glob)**/*.rewrite-tmp.*' 2> /dev/null || true)
 if [ -n "$parked$stray" ]; then
-  echo "an interrupted run left files behind; restore or remove them, then run again:" >&2
+  echo "an interrupted run left files behind; restore the tree with git, remove these, then run again:" >&2
   [ -z "$parked" ] || printf '%s\n' "$parked" >&2
   [ -z "$stray" ] || printf '%s\n' "$stray" >&2
   [ ! -f "$journal" ] || echo "$journal (what that run was applying)" >&2
   exit 2
 fi
-# A journal and nothing parked: the interrupted run finished its renames and never wrote its
-# protocol rows. Only the command that wrote the journal can finish it — any other would
-# report on a log whose migration is on record nowhere.
-if [ -f "$journal" ]; then
-  was=$(sed -n '1s/^# //p' "$journal")
-  if [ "$was" != "$mode" ]; then
-    echo "an interrupted run left $journal; finish it first by running the same command again:" >&2
-    case $was in
-      renumber-apply) echo "  rewrite-adr-refs.sh --renumber --apply" >&2 ;;
-      *) echo "  rewrite-adr-refs.sh <the same map> --apply" >&2 ;;
-    esac
-    exit 2
-  fi
-fi
+# A journal and nothing parked: the interrupted run may have finished its writes and never
+# written its protocol rows. Only the command that wrote the journal can finish it — any other
+# would report on a log whose migration is on record nowhere.
+restore_hint() { echo "restore the tree with git, remove $journal, then start again" >&2; }
+not_this_run() {
+  echo "an interrupted run left $journal; finish it first by running the same command again:" >&2
+  case $(sed -n '1s/^# //p' "$journal") in
+    renumber-apply) echo "  rewrite-adr-refs.sh --renumber --apply" >&2 ;;
+    *) echo "  rewrite-adr-refs.sh <the same map> --apply" >&2 ;;
+  esac
+  printf 'where that is not possible, ' >&2; restore_hint
+  exit 2
+}
+if [ -f "$journal" ] && [ "$(sed -n '1s/^# //p' "$journal")" != "$mode" ]; then not_this_run; fi
 
 ere_escape() { printf '%s' "$1" | sed 's/[].[\\*^$+?(){}|/]/\\&/g'; }
 
@@ -187,17 +191,34 @@ printf '%s' "$site_urls" | while IFS= read -r u; do
   [ -n "$u" ] && printf 'S\t%s\n' "$(ere_escape "${u%/}")"
 done >> "$work/urls"
 
+# Every file under an --exclude path. A repository inside this one is listed as its directory.
+# Both lists are split on newlines only and without globbing, so a path with a space or a star
+# reaches git as written.
+: > "$work/excluded.z"
+oldifs=$IFS; IFS=$nl; set -f
+for x in $excludes; do
+  git ls-files -z --cached --others -- ":(top)${x%/}" >> "$work/excluded.z" || { echo "--exclude: git cannot read '$x'" >&2; exit 2; }
+done
+set +f; IFS=$oldifs
+tr '\000' '\n' < "$work/excluded.z" > "$work/excluded"
+
 # --- tables: every record in every locale tree, and the anchors each one defines ---------
 tables() {
+  : > "$work/left-out"
   {
     for f in "$log"/*.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
     for f in "$lp"*/"$logbase"/*.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
-  } | awk -v W="$width" -v LOG="$log" '
+  } | awk -v W="$width" -v LOG="$log" -v EXCLUDED="$work/excluded" -v LEFTOUT="$work/left-out" '
+    function excluded(p) { # the path itself, or a directory above it
+      while (1) { if (p in EX) return 1; if (!sub(/\/[^\/]*$/, "", p)) return 0 }
+    }
+    BEGIN { while ((getline l < EXCLUDED) > 0) { sub(/\/$/, "", l); EX[l] = 1 } }
     { n = split($0, p, "/"); b = p[n]; d = substr($0, 1, length($0) - length(b) - 1)
       if (b !~ /^[0-9]+-.+\.md$/) next
       id = substr(b, 1, index(b, "-") - 1); if (length(id) != W) next
       slug = substr(b, length(id) + 2); slug = substr(slug, 1, length(slug) - 3)
       loc = ""; if (d != LOG) { loc = d; sub(/\/[^\/]*$/, "", loc); sub(/^.*\//, "", loc) }
+      if (excluded($0)) { printf "%s\t%s\t%s\n", loc, id, slug > LEFTOUT; next }
       printf "%s\t%s\t%s\t%s\n", $0, id, slug, loc }
   ' > "$work/records" || { echo "could not list the records of $log" >&2; exit 2; }
   cut -f1 "$work/records" > "$work/record-paths"
@@ -230,18 +251,33 @@ isid() { case $1 in *[!0-9]*) return 1 ;; esac; [ ${#1} -eq "$width" ]; }
 # Every text file git does not ignore — tracked, and untracked too, since the pages a batch
 # writes are new when the script runs — except changelogs (released history) and the
 # protocol (it names the old ids on purpose).
-scan() { # $1 = ERE prefilter
-  pattern=$1
-  set -- . ':(glob,exclude)**/CHANGELOG*' ':(glob,exclude)CHANGELOG*' ":(exclude)$protocol" ":(exclude)$protocol.pending"
-  # --exclude paths, one per line. Split on newlines only and without globbing, so a path
-  # with a space or a star reaches git as written.
+scoped() { # git "$@" over the searched paths
+  set -- "$@" -- . ':(glob,exclude)**/CHANGELOG*' ':(glob,exclude)CHANGELOG*' ":(exclude)$protocol" ":(exclude)$protocol.pending"
   oldifs=$IFS; IFS=$nl; set -f
   for x in $excludes; do set -- "$@" ":(exclude)$x"; done
   set +f; IFS=$oldifs
+  git "$@"
+}
+# A tracked file a sparse checkout leaves out is one no search here opens.
+complete() {
+  scoped ls-files -t -z > "$work/index.z" || { echo "could not list the tracked files" >&2; exit 2; }
+  tr '\000' '\n' < "$work/index.z" | sed -n 's/^S //p' | while IFS= read -r f; do
+    [ -e "$f" ] || [ -L "$f" ] || printf '%s\n' "$f"
+  done > "$work/omitted"
+  [ -s "$work/omitted" ] || return 0
+  echo "$(wc -l < "$work/omitted" | tr -d ' ') tracked files are not checked out, so a reference in them would go unseen; check them out (git sparse-checkout disable) or --exclude them. The first:" >&2
+  sed -n 1,5p "$work/omitted" >&2
+  exit 2
+}
+scan() { # $1 = ERE prefilter
+  # Twice: with --untracked git leaves out a tracked file that an ignore rule matches.
   set +e
-  git grep --untracked -z -l -I -E "$pattern" -- "$@" > "$work/files.z" 2> "$work/grep.err"
+  scoped grep -z -l -I -E "$1" > "$work/files.z" 2> "$work/grep.err"
   rc=$?
+  scoped grep --untracked -z -l -I -E "$1" >> "$work/files.z" 2>> "$work/grep.err"
+  rc2=$?
   set -e
+  [ "$rc2" -le 1 ] || rc=$rc2
   # Status 0 and 1 are "found" and "found nothing" — and git answers with either of them
   # while telling stderr about a file it could not open. A file it could not read is a file
   # whose references it did not see, so anything on stderr is a failed scan.
@@ -255,7 +291,7 @@ scan() { # $1 = ERE prefilter
     tr '\n\000' '?\n' < "$work/files.z" | grep "[?$(printf '\t')]" >&2 || true
     exit 2
   fi
-  tr '\000' '\n' < "$work/files.z" > "$work/files"
+  tr '\000' '\n' < "$work/files.z" | awk '!seen[$0]++' > "$work/files"
 }
 # A path written as text — in code, a comment, backticks — when it names the log or its route.
 bracket() { printf '%s' "$1" | sed 's/[.+*?(){}|$]/[&]/g'; }
@@ -305,7 +341,7 @@ function seg(b) { # an id-slug segment: sets CI, CS, SUF
 function resolve_repo(p,   n, d, b, loc) {
   p = normalize(p); n = lastslash(p)
   d = n ? substr(p, 1, n - 1) : "."; b = n ? substr(p, n + 1) : p
-  loc = loglocale(d); if (loc == SUBSEP || !seg(b)) return "none"
+  loc = loglocale(d); if (loc == SUBSEP || !seg(b) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = d "/" CI "-" CS ".md"; return "rec"
 }
 function resolve_route(r,   loc, rest) {
@@ -316,16 +352,22 @@ function resolve_route(r,   loc, rest) {
     if (substr(r, 1, length(ROUTE)) != ROUTE) return "none"
   }
   rest = substr(r, length(ROUTE) + 1)
-  if (index(rest, "/") || !seg(rest)) return "none"
+  if (index(rest, "/") || !seg(rest) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = ""; return "route"
 }
 function classify(path,   i, r) {
   if (BARE) { r = classify_(path); if (r == "none" && substr(path, 1, 1) != "/" && path !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) r = resolve_repo(path); return r }
   return classify_(path)
 }
-function classify_(path,   i, r) {
+function pinned(prefix) { # a repo URL at a full commit id: that commit keeps its file names
+  sub(/\/$/, "", prefix); sub(/^.*\//, "", prefix)
+  return (length(prefix) == 40 || length(prefix) == 64) && prefix !~ /[^0-9A-Fa-f]/
+}
+function classify_(path,   i, r, n) {
   if (path ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) {
-    for (i = 1; i <= NR_; i++) if (match(path, "^(" RU[i] ")")) return resolve_repo(substr(path, RLENGTH + 1))
+    for (i = 1; i <= NR_; i++) if (match(path, "^(" RU[i] ")")) {
+      n = RLENGTH; return pinned(substr(path, 1, n)) ? "none" : resolve_repo(substr(path, n + 1))
+    }
     for (i = 1; i <= NS_; i++) if (match(path, "^(" SU[i] ")")) {
       r = substr(path, RLENGTH + 1); if (substr(r, 1, 1) != "/") r = "/" r
       return resolve_route(r)
@@ -379,6 +421,7 @@ function links(s, re, skip,   out, m, lead, h) { # replace each href the regex f
   while (match(s, re)) {
     m = substr(s, RSTART, RLENGTH); out = out substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
     lead = substr(m, 1, skip); h = substr(m, skip + 1)
+    if (skip == 2 && match(h, /^[ \t]+/)) { lead = lead substr(h, 1, RLENGTH); h = substr(h, RLENGTH + 1) }
     if (substr(h, 1, 1) == "<" && skip == 2) { lead = lead "<"; h = substr(h, 2) }
     out = out lead hold(handle(h))
   }
@@ -391,7 +434,7 @@ function wiki(s,   m, id) { # [[…]] cannot be resolved: only reported
   }
 }
 function own(u,   i) { # an absolute URL into this repo or this site
-  for (i = 1; i <= NR_; i++) if (match(u, "^(" RU[i] ")")) return 1
+  for (i = 1; i <= NR_; i++) if (match(u, "^(" RU[i] ")")) return !pinned(substr(u, 1, RLENGTH))
   for (i = 1; i <= NS_; i++) if (match(u, "^(" SU[i] ")")) return 1
   return 0
 }
@@ -427,15 +470,18 @@ function tokens(s,   out, m, id, prev) {
 function process(line,   s, pre, rest, lead, h) {
   NP = 0; s = line
   wiki(s)
-  if (match(s, /^ ? ? ?\[[^]]+\]:[ \t]*/)) { # a reference definition
+  # A reference definition, in a quote or a list too — or the line a target was left for: the
+  # line before ended in `[label]:` or `](`.
+  if (match(s, WAITING ? "^[ \t>]*" : "^[ \t>]*\\[[^]]+\\]:[ \t]*")) {
     pre = substr(s, 1, RLENGTH); rest = substr(s, RLENGTH + 1)
-    if (match(rest, /^<?[^ \t>]+/)) {
+    if (match(rest, /^<?[^ \t>)]+/)) {
       h = substr(rest, 1, RLENGTH); lead = ""
       if (substr(h, 1, 1) == "<") { lead = "<"; h = substr(h, 2) }
       s = pre lead hold(handle(h)) substr(rest, RLENGTH + 1)
     }
   }
-  s = links(s, "\\]\\(<?[^)> \t]+", 2)
+  WAITING = (line ~ /^[ \t>]*\[[^]]+\]:[ \t]*$/ || line ~ /\]\([ \t]*$/)
+  s = links(s, "\\]\\([ \t]*<?[^)> \t]+", 2)
   s = links(s, "href=\"[^\"]+", 6)
   s = links(s, "<[A-Za-z][A-Za-z0-9+.-]*:[^> \t]+", 1)
   s = foreign(s)
@@ -451,6 +497,7 @@ BEGIN {
   FS = "\t"
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
+  while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1 }
   while ((getline l < IDMAP) > 0) {
     split(l, a, "\t"); ACT[a[1]] = a[2]; NEW[a[1]] = a[3]; NSLUG[a[1]] = a[4]; TGT[a[1]] = a[5]; LABEL[a[1]] = a[6]
     if (a[2] == "merge" || a[2] == "move" || a[2] == "drop") REMOVED[a[1]] = 1
@@ -464,7 +511,7 @@ BEGIN {
     if (FREC in REMOVED) continue
     ISINDEX = (b == "index.md" && loglocale(DIR) != SUBSEP)
     DOC = (tolower(b) ~ /\.(md|mdx|markdown|html?|rst|adoc)$/)
-    LN = 0; CH = 0; buf = ""; first = 1
+    LN = 0; CH = 0; WAITING = 0; buf = ""; first = 1
     while ((got = (getline LINE < f)) > 0) {
       LN++
       # A CRLF file keeps its line endings: the carriage return is set aside for the
@@ -490,7 +537,7 @@ AWK
 engine() { # $1 = rewrite | check | cites; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
-    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v IDMAP="$work/idmap" \
+    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v IDMAP="$work/idmap" \
     -v URLS="$work/urls" -v FILES="$work/files" -v OUT="$work/out" -v MANIFEST="$work/manifest" \
     -v EVENTS="$work/events" -v BAREPATH="$barepath" -f "$work/engine.awk" || {
     # Reported here, not left to `set -e`: the check runs in a condition, where a failed
@@ -510,7 +557,11 @@ report() { # $1 = kind, $2 = heading; prints path:line:text once per line, in sc
 # --- read and validate the map -------------------------------------------------------
 bad=0
 fail() { echo "map: $*" >&2; bad=1; }
+complete
 tables
+# A map names a record by its id alone, so an id two records of one tree share names neither.
+awk -F '\t' '{ k = $4 FS $2; if (k in p) { if (p[k] != "") print p[k]; print $1; p[k] = "" } else p[k] = $1 }' "$work/records" > "$work/twice"
+if [ -s "$work/twice" ]; then echo "records that share an id; give one of them a free id first:" >&2; cat "$work/twice" >&2; exit 2; fi
 : > "$work/entries"; : > "$work/idmap"
 case $mode in renumber | renumber-apply) ;; *)
   awk -F '\t' '/^[ \t]*(#|$)/ { next } { gsub(/\r$/, ""); printf "%s\t%s\t%s\t%s\n", $1, $2, $3, $4 }' "$map" > "$work/entries"
@@ -523,6 +574,11 @@ case $mode in renumber | renumber-apply) ;; *)
     case $action in
     keep | trim | split)
       [ -n "$now" ] || fail "$id: no record $log/$id-*.md"
+      if [ "$action" = trim ]; then
+        oldifs=$IFS; IFS=,; set -f
+        for p in $target; do [ -f "$p" ] || fail "$id: trim page $p does not exist"; done
+        set +f; IFS=$oldifs
+      fi
       if [ "$action" = split ] && [ -n "$target" ]; then
         for s in $(printf '%s' "$target" | tr ',' ' '); do
           isid "$s" || { fail "$id: split-off id '$s' is not $width digits"; continue; }
@@ -538,6 +594,11 @@ case $mode in renumber | renumber-apply) ;; *)
     move)
       [ -n "$target" ] || fail "$id: move needs a target href"
       [ -n "$label" ] || fail "$id: move needs a label"
+      for l in $(printf '%s\n' "$label" | tr -c '0-9A-Z-' '\n' | sed -n 's/^ADR-\([0-9][0-9]*\)$/\1/p'); do
+        if [ -n "$(rec_of "$l")" ] || grep -q "^$log/$l-" "$work/head-records" || cut -f1 "$work/entries" | grep -qx "$l"; then
+          fail "$id: the label's ADR-$l is an id of this log too; mark the new ids (ADR-new-$l) until the import is checked"
+        fi
+      done
       case $target in /*) ;; *) [ -f "$target" ] || fail "$id: move target $target does not exist" ;; esac ;;
     drop) ;;
     *) fail "$id: unknown action '$action'"; continue ;;
@@ -590,7 +651,11 @@ if [ "$mode" = reworded ]; then
   }
   while IFS="$(printf '\t')" read -r id action target label; do
     case $action in
-    trim) pair "$(rec_of "$id")" "$id" ;;
+    trim)
+      pair "$(rec_of "$id")" "$id"
+      oldifs=$IFS; IFS=,; set -f
+      for p in $target; do IFS=$oldifs; pair "$p" "$id"; done
+      set +f; IFS=$oldifs ;;
     split)
       pair "$(rec_of "$id")" "$id"
       for s in $(printf '%s' "$target" | tr ',' ' '); do pair "$(rec_of "$s")" "$id"; done ;;
@@ -817,6 +882,10 @@ fi
 
 # --- dry run / apply -------------------------------------------------------------------
 case $mode in dry | apply)
+  if [ -f "$journal" ]; then # only an apply gets here with one; the base commit may differ
+    grep -v '^#' "$journal" | cut -f1,3- > "$work/was" || true
+    protocol_rows | cut -f1,3- | cmp -s - "$work/was" || not_this_run
+  fi
   if [ -z "$removed_ids" ]; then
     if [ "$mode" = apply ]; then
       # A batch of trims, splits and keeps removes nothing and is a batch all the same: its
@@ -869,11 +938,18 @@ if [ "$mode" = dry ] || [ "$mode" = renumber ]; then
   exit 0
 fi
 
+# A journal, and still something to write: the run that left it stopped halfway. Which files it
+# had reached is on record nowhere, and a file rewritten twice can end up citing another record.
+if [ -f "$journal" ] && { [ -s "$work/manifest" ] || [ -s "$work/moves" ]; }; then
+  echo "an interrupted run left $journal, and its writes are not complete:" >&2
+  restore_hint
+  exit 2
+fi
 [ "$refused" -eq 0 ] || { echo "refused: nothing was written"; exit 1; }
 # Each file is replaced, never truncated and refilled: the new text is written beside the
 # target and renamed over it, so a run that stops in between leaves the old file whole.
 # From here on files change. What is about to be applied goes on record first.
-{ printf '# %s\n' "$mode"; protocol_rows; } > "$journal" || { echo "could not write $journal" >&2; exit 2; }
+[ -f "$journal" ] || { printf '# %s\n' "$mode"; protocol_rows; } > "$journal" || { echo "could not write $journal" >&2; exit 2; }
 
 while IFS="$(printf '\t')" read -r n f; do
   pending="$f.rewrite-tmp.$$"
