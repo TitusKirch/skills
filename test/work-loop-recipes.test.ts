@@ -2568,6 +2568,20 @@ describe('a printed helper command runs from the repository being worked on', ()
           );
   });
 
+  it('none is cut down to the name of its script, which no shell finds', () => {
+    const scripts = /`(?:sh )?[a-z-]+\.sh [^`\n]+`/g;
+    for (const file of readdirSync(skills, {
+      encoding: 'utf8',
+      recursive: true
+    }))
+      if (/^[^/]+\/[^/]+\/(?!evals\/).*\.md$/.test(file))
+        assert.deepEqual(
+          readFileSync(join(skills, file), 'utf8').match(scripts) ?? [],
+          [],
+          file
+        );
+  });
+
   for (const skill of printing)
     it(`${skill}: every one, with only its blanks filled in`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'consumer-'));

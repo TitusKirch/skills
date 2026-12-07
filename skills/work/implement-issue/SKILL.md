@@ -28,7 +28,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 
 - **Start at [REFERENCE.md](REFERENCE.md)'s [reading map](REFERENCE.md#reading-this-file)**, which names the sections this run needs, instead of loading the whole file. Open the one tracker recipe that applies: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).
 - **An undecided feature gets one line, nothing more.** Where `work.labels.needsTriage` or, under `work.branch: worktree`, `work.queueBranch` is **unset**, print once per key: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by a queue, print none.**
-- **Handed a profile by a queue, check it first**: before any lock, `resolve-config.sh --explain` must report the profile the queue named, or none where it named none. Any other, or a config that does not resolve → stop as `error`, having locked and claimed nothing ([launching a worker](REFERENCE.md#launching-a-worker)).
+- **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or a config that does not resolve → stop as `error`, nothing locked or claimed ([launching a worker](REFERENCE.md#launching-a-worker)).
 
 ### 2. Resolve the target issue
 

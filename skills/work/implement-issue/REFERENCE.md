@@ -679,7 +679,7 @@ An entry naming another client, a value the host's spawn does not carry, or any 
 
 **The prompt carries data, not commands.** It asks the client to run the skill by name on one issue and hands over the **issue reference**, the **skill**, the **checkout**, the drain's **run id** and the **profile** the drain's config resolved under (or none), plus that a queue started it, so the worker prints no undecided-feature lines. It is one argv element, never part of a shell string.
 
-**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's login environment, so the start's argv begins `env TITUSKIRCH_SKILLS_PROFILE=<profile>`; a `builtin` worker shares the drain's environment. Before any lock the worker compares the profile its own `resolve-config.sh --explain` reports with the one it was given. A difference, or a config that does not resolve, stops it as `error` with nothing locked, leased or written.
+**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's login environment, so the start's argv begins `env TITUSKIRCH_SKILLS_PROFILE=<profile>`; a `builtin` worker shares the drain's environment. Before any lock the worker compares the profile its own resolver's `--explain` reports with the one it was given. A difference, or a config that does not resolve, stops it as `error` with nothing locked, leased or written.
 
 ### Before any issue is claimed
 

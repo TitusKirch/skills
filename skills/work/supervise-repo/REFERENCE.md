@@ -127,12 +127,12 @@ printf '%s\n' "$said"
 ```
 
 - **Released** → start a round.
-- **Still held** → its holder is alive: call again, however long that takes.
+- **Still held** → its holder is alive: call again, however long it takes.
 - **Orphaned** → nobody re-stamped it for `work.lock.staleAfter`. The loop is left out of this run, and the report carries the lock's path, owner, age and the removal command the script printed. Removing it is a person's call.
 
 ### The upkeep holds the tree lock
 
-`maintain-repo` takes no lock. Before calling it, run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in the checkout it edits:
+`maintain-repo` takes no lock. Take one run id, `run=$(sh "$skill/templates/worklock.sh" id)`. Before calling it, run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in the checkout it edits:
 
 - **`0`** → run the pass. `heartbeat tree "$run" upkeep` before each of its steps; `12` there stops the pass.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
@@ -158,9 +158,9 @@ printf '%s\n' "$said"
 
 ```sh
 # upkeep-push:begin
-# Run as ONE command, and again while it exits 10. $skill is this skill's directory, $run the run
-# id (worklock.sh id, taken once), $branch work.branch, $base pr.base, $made the commits the pass
-# made, one per line.
+# Run as ONE command, and again while it exits 10. $skill is this skill's directory, $run the id
+# the tree lock was taken with, $branch work.branch, $base pr.base, $made the pass's commits, one
+# per line.
 # 0 pushed, or nothing to push · 10 waiting behind a review's gate · 1 the commits stay local.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {
@@ -199,7 +199,7 @@ echo "pushed $head"
 ```
 
 - **Exit 10** → a review's gate is running on the branch. Call it again: its place in the line is kept, no new gate starts meanwhile, and after one `work.lock.staleAfter` the push goes ahead and the output names the gates it overtook, for the report.
-- **Exit 1** → the commits stay on the local branch. Report the reason, the commits, and that pushing them is the user's. **Nothing is rebased, merged or forced to get them out**: a rebase would make a tree the gate never saw.
+- **Exit 1** → the commits stay on the local branch. Report the reason and the commits; pushing them is the user's. **Nothing is rebased, merged or forced to get them out.**
 - **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep and a `local` tracker's store commits included. One before the newest upkeep commit keeps the whole push local; the report names it too.
 - **A run that ends while waiting gives its place back**: `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
