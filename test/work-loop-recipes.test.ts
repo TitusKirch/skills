@@ -3045,6 +3045,8 @@ describe('a printed helper command runs from the repository being worked on', ()
         );
         assert.ok(commands.length > 0, 'no printed command found');
         for (const { file, command } of commands) {
+          // Each starts from the claimed store, not from what the one before it wrote there.
+          git('reset', '-q', '--hard', 'origin/dev');
           const filled = command
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
