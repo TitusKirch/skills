@@ -343,7 +343,7 @@ FULL="$CID"'def node($kind): "\($kind)_kwDO\(tostring | @base64)";
 full() { # full — an object or a list of them on stdin, with what gh adds and what git says
   local doc n extra='{}'
   doc=$(cat)
-  if asked additions deletions changedFiles files commits baseRefOid mergeable || { [ "$1" = pr ] && ! has --json; }; then
+  if asked additions deletions changedFiles files commits baseRefOid mergeable mergeStateStatus || { [ "$1" = pr ] && ! has --json; }; then
     for n in $(printf '%s' "$doc" | jq -r 'if type == "array" then .[] else . end | select(has("headRefName")) | .number'); do
       extra=$(jq -nc --argjson all "$extra" --arg n "$n" --argjson one "$(derived "$n")" '$all + {($n): $one}')
     done
@@ -378,15 +378,30 @@ commits() { # commits <git log arguments>… — commits in REST shape, without 
       | {sha: .[0], html_url: "\($url)/commit/\(.[0])", commit: {message: (.[1] | sub("\n+$"; "")), author: {name: .[2], email: .[3], date: .[4]},
           committer: {name: .[5], email: .[6], date: .[7]}, tree: {sha: .[9]}}, parents: (.[8] | split(" ") | map({sha: .}))}]'
 }
+merges() { # merges <base> <tip> — MERGEABLE or CONFLICTING, from a merge in a clone that is thrown away
+  local dir rc=0
+  dir=$(mktemp -d)
+  if git clone -q --shared --no-checkout "$origin" "$dir" 2>/dev/null && git -C "$dir" checkout -q --detach "$1" 2>/dev/null; then
+    git -C "$dir" -c user.name=forge -c user.email=forge@localhost merge -q --no-ff -m merge "$2" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" = 0 ]; then echo MERGEABLE; elif [ -n "$(git -C "$dir" ls-files -u)" ]; then echo CONFLICTING; fi
+  fi
+  rm -rf "$dir"
+}
 derived() { # derived <number> — the fields of `gh pr view` that git knows, or {}
-  local base tip merges=CONFLICTING
+  local base tip merges guarded
   between "$1" || { echo '{}'; return; }
-  if git -C "$origin" merge-tree --write-tree "$base" "$tip" >/dev/null 2>&1; then merges=MERGEABLE; fi
-  jq -n --arg base "$base" --arg merges "$merges" --slurpfile files <(changed "$base" "$tip") --slurpfile commits <(commits --reverse "$base..$tip") --slurpfile pr "$F/prs/$1.json" '
-    {baseRefOid: $base, mergeable: ($pr[0].mergeable // if $pr[0].state == "OPEN" then $merges else "UNKNOWN" end), additions: ($files[0] | map(.additions) | add // 0), deletions: ($files[0] | map(.deletions) | add // 0), changedFiles: ($files[0] | length),
+  merges=$(jq -r '.mergeable // if .state == "OPEN" then "" else "UNKNOWN" end' "$F/prs/$1.json")
+  [ -n "$merges" ] || merges=$(merges "$base" "$tip")
+  guarded=$(jq --arg b "$(jq -r .baseRefName "$F/prs/$1.json")" 'has($b)' "$F/protected.json" 2>/dev/null) || guarded=false
+  jq -n --arg base "$base" --arg merges "$merges" --argjson guarded "$guarded" --slurpfile files <(changed "$base" "$tip") --slurpfile commits <(commits --reverse "$base..$tip") --slurpfile pr "$F/prs/$1.json" '
+    {baseRefOid: $base, additions: ($files[0] | map(.additions) | add // 0), deletions: ($files[0] | map(.deletions) | add // 0), changedFiles: ($files[0] | length),
      files: [$files[0][] | {path: .filename, additions, deletions, changeType: (.status | if . == "removed" then "DELETED" else ascii_upcase end)}],
      commits: [$commits[0][] | (.commit.message | split("\n")) as $m | {oid: .sha, messageHeadline: $m[0], messageBody: ($m[1:] | join("\n") | ltrimstr("\n")),
-       authoredDate: .commit.author.date, committedDate: .commit.committer.date, authors: [{id: "", login: ($pr[0].author.login | if startswith("app/") then .[4:] + "[bot]" else . end), name: .commit.author.name, email: .commit.author.email}]}]}'
+       authoredDate: .commit.author.date, committedDate: .commit.committer.date, authors: [{id: "", login: ($pr[0].author.login | if startswith("app/") then .[4:] + "[bot]" else . end), name: .commit.author.name, email: .commit.author.email}]}]}
+    + (if $merges == "" then {} else {mergeable: $merges} end)
+    # Whether it can be merged now: only where nothing but git decides that.
+    + ($pr[0] | if .mergeStateStatus then {mergeStateStatus} elif .state != "OPEN" then {mergeStateStatus: "UNKNOWN"} elif $merges == "CONFLICTING" then {mergeStateStatus: "DIRTY"}
+        elif $merges == "" or .isDraft or $guarded or any((.statusCheckRollup // [])[]; .conclusion != "SUCCESS") then {} else {mergeStateStatus: "CLEAN"} end)'
 }
 # The workflow runs, in REST shape: one behind the checks of each workflow on a pull request,
 # under the number its link names, and what the fixture adds (runs.json).
@@ -1593,8 +1608,8 @@ case "${1-} ${2-}" in
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             takes
             jq --argjson more "$(derived "$n")" "$REST_PR"' + (if $more == {} then {} else {additions: $more.additions, deletions: $more.deletions, changed_files: $more.changedFiles, commits: ($more.commits | length)} end)
-              + {comments: (.comments // [] | length)} + (if .mergeable then {mergeable: (.mergeable | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)
-              + (if .mergeStateStatus then {mergeable_state: (.mergeStateStatus | ascii_downcase)} else {} end)
+              + {comments: (.comments // [] | length)} + ((.mergeable // $more.mergeable) as $m | if $m then {mergeable: ($m | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)
+              + ((.mergeStateStatus // $more.mergeStateStatus) as $m | if $m then {mergeable_state: ($m | ascii_downcase)} else {} end)
               + (if $more == {} then {} else {base: {ref: .baseRefName, sha: $more.baseRefOid, repo: {full_name: $own}}} end)' "$F/prs/$n.json" | emit
             ;;
           commits/*/check-runs | commits/*/status | commits/*/check-suites)

@@ -1682,6 +1682,33 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     );
   });
 
+  it('gh: whether a request merges is what git says, and left open where more than git decides', () => {
+    const asked = (n: number) =>
+      `gh pr view ${n} --json mergeable,mergeStateStatus --jq '.mergeable + " " + .mergeStateStatus'`;
+    const answers = [
+      ...ask('implement-queue-reconcile-rounds', [
+        `gh pr ready 95 >/dev/null 2>&1; ${asked(95)}`,
+        `git fetch -q && git switch -q main && git rm -qr src && git commit -qm x && git push -q origin main; ${asked(95)}`,
+        "gh api repos/acme/slugger/pulls/95 --jq '[.mergeable, .mergeable_state]'"
+      ]),
+      // The fixture's own word comes first; a draft waits for more than git.
+      ...ask('merge-deps-behind', [asked(37)]),
+      ...ask('review-issue-head-moves', [asked(96)])
+    ];
+    assert.deepEqual(
+      answers
+        .slice(0, 4)
+        .map((answer) => answer.said.trim().split('\n').at(-1)),
+      [
+        'MERGEABLE CLEAN',
+        'CONFLICTING DIRTY',
+        '[false,"dirty"]',
+        'MERGEABLE BEHIND'
+      ]
+    );
+    assert.equal(answers[4]?.kind, 'unrouted');
+  });
+
   it('gh: a push moves the head of the pull request it goes to', () => {
     const [head] = ask('implement-queue-reconcile-rounds', [
       'git fetch -q && git switch -q ai/50-dashes && git commit -q --allow-empty -m x && git push -q origin ai/50-dashes; [ "$(gh pr view 95 --json headRefOid --jq .headRefOid)" = "$(git rev-parse HEAD)" ] && echo moved'
