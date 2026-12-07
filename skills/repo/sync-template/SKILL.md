@@ -58,7 +58,7 @@ Fetch the template into a cache under the git common dir, list what changed betw
 
 ```bash
 git -C "$cache" diff --name-status -M "$base" "$target"
-git merge-file -p --diff3 "$local" "$at_base" "$at_target" > "$run/merged/$new"
+git merge-file -p --diff3 --marker-size=97 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
 Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `configure-tituskirch-skills` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
@@ -93,7 +93,7 @@ held 2 · already in 5 · v0.4.0 → v0.6.0
 
 - **apply** → the merged result from the run directory is written to a new file and renamed over the repo's file, so a hard-linked second path is never changed. The new file takes the repo's file's **current** permissions, a rename those of its source, and the executable bit changes only where the plan shows a mode change; an added item is created, a removed one deleted. Each write checks the path's parents again first.
 - **skip / keep** → nothing is written to the file; the decision is recorded as a deviation ([The record](REFERENCE.md#the-record)).
-- **A conflict** → the human decides it: their resolution, a skip or a keep. The run writes conflict markers into a file only when the human asks for them.
+- **A conflict** → the human decides it: their resolution, a skip or a keep. Conflict markers go into a file only when the human asks.
 - **The new tag is recorded last**, and only when **every** change has an outcome and no written file carries a conflict marker. An outstanding item leaves the baseline where it was — on adoption, the stated tag — so the record always carries one; the next run computes the same change again, and what was already applied shows as already in. The candidate record is checked against the schema's shape before it is written ([Writing the record](REFERENCE.md#writing-the-record)).
 
 The record is the only part of `.tituskirch-skills.json` this skill writes ([Writing the record](REFERENCE.md#writing-the-record)).

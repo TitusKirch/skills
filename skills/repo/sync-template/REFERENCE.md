@@ -256,7 +256,7 @@ A file's mode is its executable bit, `100644` or `100755`, so the same bytes in 
 The three-way merge itself, for the `merged` rows where all three entries are regular files. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
 
 ```sh
-git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
+git merge-file -p --diff3 --marker-size=97 -L repo -L "$base" -L "$target" \
   "$local" "$run/base/$old" "$run/target/$new" > "$run/merged/$new"
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
@@ -374,21 +374,19 @@ A conflict is presented, not decided: the item, the status that produced it, and
 - **the template's version** — the change applied over the repo's;
 - **skip or keep** — recorded as a deviation, like any other.
 
-The run writes conflict markers into a file **only when the human asks** to resolve it there. Before the tag is recorded, every file the run wrote is checked for a marker left behind. `=======` is also a Markdown underline, so it counts only where the file has more of them than either side had:
+The run writes conflict markers into a file **only when the human asks** to resolve it there. The merge makes them 97 characters long, which no ordinary file has, so a file's own `=======` is never taken for one. Before the tag is recorded, every regular file the run wrote is checked for a marker left behind:
 
 ```sh
 # marker-check:begin
-# $new: a file written this run, $old: its path at the baseline
-seps() { cat -- "$1" 2>/dev/null | tr -d '\r' | grep -c -x '======='; }
-n=$(seps "$new")
-if grep -q -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>) ' -- "$new" ||
-  { [ "$n" -gt "$(seps "$run/local/$old")" ] && [ "$n" -gt "$(seps "$run/target/$new")" ]; }; then
+# $new: a file written this run
+if [ -z "$(parent "$new")" ] && [ -f "$new" ] && [ ! -L "$new" ] &&
+  grep -q -E '^((<{97}|[|]{97}|>{97}) |={97}[[:space:]]*$)' -- "$new"; then
   echo "marker left: $new"
 fi
 # marker-check:end
 ```
 
-Any hit leaves the baseline where it was, and the report names the file. Only the human can say that a counted `=======` is the file's own line.
+Any hit leaves the baseline where it was, and the report names the file.
 
 ## Before anything is written
 

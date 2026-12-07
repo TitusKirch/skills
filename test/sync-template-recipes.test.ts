@@ -2,7 +2,7 @@
 //
 // A failed fetch used to fall through to the cached tags and exit 0, so a stale cache read
 // as the template's current state. The marker check looked for three of the four lines
-// `git merge-file --diff3` writes, so a lone `=======` let the tag advance.
+// `git merge-file --diff3` writes, so a lone separator let the tag advance.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,44 +82,83 @@ describe('fetching the template', () => {
 });
 
 describe('a conflict marker left in a written file', () => {
-  const title = 'Title\n=======\n';
+  const merge = /^git merge-file [^>]*> "\$run\/merged\/\$new"$/m.exec(
+    reference
+  )?.[0];
+  const parent = /^parent\(\) \{[^]*?^\}$/m.exec(reference)?.[0];
+  assert.ok(merge && parent, 'the merge or the parent check is gone');
 
-  /** What the check says about `written`, given the repo's and the template's side. */
-  const check = (written: string, local: string, target: string) => {
-    const dir = mkdtempSync(join(base, 'markers-'));
-    const run = join(dir, 'run');
-    for (const side of ['local', 'target'])
-      mkdirSync(join(run, side), { recursive: true });
-    writeFileSync(join(run, 'local', 'old.md'), local);
-    writeFileSync(join(run, 'target', 'new.md'), target);
-    writeFileSync(join(dir, 'new.md'), written);
-    return sh(dir, recipe('marker-check'), {
+  /** The printed merge of three versions of one file. */
+  const merged = (local: string, old: string, target: string) => {
+    const run = mkdtempSync(join(base, 'merge-'));
+    for (const [side, text] of Object.entries({ local, base: old, target })) {
+      mkdirSync(join(run, side));
+      writeFileSync(join(run, side, 'a.md'), text);
+    }
+    mkdirSync(join(run, 'merged'));
+    const { status } = sh(run, merge, {
       run,
-      old: 'old.md',
-      new: 'new.md'
-    }).stdout;
+      base: 'v1.0.0',
+      target: 'v1.1.0',
+      local: join(run, 'local', 'a.md'),
+      old: 'a.md',
+      new: 'a.md'
+    });
+    return { status, text: readFileSync(join(run, 'merged', 'a.md'), 'utf8') };
+  };
+  const check = (dir: string) =>
+    sh(dir, `${parent}\n${recipe('marker-check')}`, { new: 'a.md' }).stdout;
+  const written = (text: string) => {
+    const dir = mkdtempSync(join(base, 'written-'));
+    writeFileSync(join(dir, 'a.md'), text);
+    return dir;
   };
 
-  for (const line of [
-    '<<<<<<< repo',
-    '||||||| v1.0.0',
-    '=======',
-    '>>>>>>> v1.1.0'
-  ])
-    it(`finds a lone ${line}`, () => {
-      for (const end of ['\n', '\r\n'])
+  for (const [name, end] of [
+    ['LF', '\n'],
+    ['CRLF', '\r\n']
+  ] as const)
+    it(`finds each line of a real conflict on its own, ${name}`, () => {
+      const title = (text: string) => `${text}${end}=======${end}`;
+      const { status, text } = merged(
+        title('Ours'),
+        title('Old'),
+        title('Theirs')
+      );
+      assert.equal(status, 1);
+      const own = /^(Ours|Old|Theirs|=======)?\r?$/;
+      const markers = text.split('\n').filter((line) => !own.test(line));
+      assert.equal(markers.length, 4);
+      // The human kept their own heading and overlooked one line.
+      for (const marker of markers)
         assert.equal(
-          check(
-            `${title}a=3${end}${line}${end}`,
-            `${title}a=2\n`,
-            `${title}a=3\n`
-          ),
-          'marker left: new.md\n'
+          check(written(`${title('Ours')}${marker}\n`)),
+          'marker left: a.md\n',
+          marker.slice(90)
         );
+      assert.equal(check(written(title('Ours'))), '');
     });
 
-  it('leaves a Markdown underline alone, the template’s new one included', () => {
-    assert.equal(check(`${title}a=3\n`, `${title}a=2\n`, `${title}a=3\n`), '');
-    assert.equal(check(`${title}a=3\n`, 'a=2\n', `${title}a=3\n`), '');
+  it('leaves a clean merge alone that keeps an underline of each side', () => {
+    const body = 'a\nb\nc\nd\ne\n';
+    const { status, text } = merged(
+      `Ours\n=======\n${body}`,
+      body,
+      `${body}Theirs\n=======\n`
+    );
+    assert.equal(status, 0);
+    assert.equal(text.match(/^=======$/gm)?.length, 2);
+    assert.equal(check(written(text)), '');
+  });
+
+  it('reads nothing through a link, the file itself or a parent of it', () => {
+    const { text } = merged('a\n', 'b\n', 'c\n');
+    const shared = written(text);
+    const dir = mkdtempSync(join(base, 'linked-'));
+    symlinkSync(join(shared, 'a.md'), join(dir, 'a.md'));
+    symlinkSync(shared, join(dir, 'sub'));
+    assert.equal(check(dir), '');
+    const script = `${parent}\n${recipe('marker-check')}`;
+    assert.equal(sh(dir, script, { new: 'sub/a.md' }).stdout, '');
   });
 });
