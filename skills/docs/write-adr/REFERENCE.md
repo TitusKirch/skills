@@ -37,12 +37,16 @@ ADRs live in **`docs/99.adr/`** — a numbered house section like any other, nev
 log="$(git rev-parse --show-toplevel)/docs/99.adr"
 rel=${log#"$(git rev-parse --show-toplevel)/"}
 
-# A renumbering that is written and not committed yet: its rows are in the tree only, or the
-# migration's journal is still there. Every id in history then predates it — count the tree.
-pending=
+# An interrupted migration: neither the tree nor history says which ids are taken.
 if [ -e "$log/migration.tsv.pending" ]; then
-  pending=yes
-elif [ -f "$log/migration.tsv" ] &&
+  echo "no id: a migration was interrupted — restore the tree with git, remove the new files $rel/migration.tsv.pending names, then that file, and start it again" >&2
+  exit 1
+fi
+
+# A renumbering that is written and not committed yet: its rows are in the tree only. Every id
+# in history then predates it — count the tree.
+pending=
+if [ -f "$log/migration.tsv" ] &&
   [ "$(grep -c '^renumber' "$log/migration.tsv")" != "$(git show "HEAD:$rel/migration.tsv" 2>/dev/null | grep -c '^renumber')" ]; then
   pending=yes
 fi
@@ -152,7 +156,7 @@ Two sections attract borrowed material in particular:
 
 **The delta principle binds hardest here.** The docs tree never transcribes values, versions and option tables out of a file; in an append-only record the copy cannot even be corrected once that file moves on. Name the file and what is surprising about it — never its contents.
 
-**A record never instructs its own continuation.** "Extend this list here when you add one" describes a living page, which is the one thing the lifecycle forbids: the list belongs in `conventions/`, and the record decides only that it exists. An accepted ADR grows nothing at all ([lifecycle](#lifecycle--append-only)).
+**A record never instructs its own continuation.** "Extend this list here when you add one" describes a living page, which is the one thing the lifecycle forbids: the list belongs in `conventions/`, and the record decides only that it exists.
 
 ### Size
 
@@ -176,7 +180,7 @@ What is left past 500 words is a decision with genuinely many forces, or several
 
 - **Overturning or materially revising a decision writes a new ADR.** The old one keeps its prose and only flips `status` to `superseded`, gains a `Superseded by ADR-NNNN` pointer under its H1, and updates `date`. The new ADR points back (`Supersedes ADR-NNNN`).
 - **Overturning part of a decision writes a new ADR too — a partial supersede.** Where one part of a record stops holding and the rest still stands, the new record opens with `Partly supersedes ADR-NNNN:` and one sentence naming what stands and what does not. The old record keeps its prose, its `status` and its `date` — it is still in force — and gains one pointer under its H1, `> **Partly superseded by** ADR-NNNN:` with the same sentence. Both in one change. A later record that only builds on an earlier one, overturning nothing, needs no pointer: a link in its Context is enough.
-- **No amendments.** An accepted record never grows: no `## Amendments` section, no dated addendum, no appended paragraph. An earlier version of this contract allowed a dated amendment where a decision held but a fact it priced had moved. Records then accumulated amendments until a single one ran to thousands of words, which is a living page wearing a record's id. What was learned while the decision still stands goes on the **concept page** that explains the subject today. If it changes the reasoning enough that the record now misleads, that is a supersede.
+- **No amendments.** An accepted record never grows: no `## Amendments` section, no dated addendum, no appended paragraph. Where they were allowed, single records ran to thousands of words. What was learned while the decision still stands goes on the **concept page** that explains the subject today. If it changes the reasoning enough that the record now misleads, that is a supersede.
 - **A record that already carries amendments keeps them** — append-only binds them too, and the log simply gains no new ones. The one exception is a deliberate migration with `prune-adrs`, which may move them to the concept page as part of trimming the record.
 - **Never** rewrite a landed ADR's Context/Decision/Consequences, delete an ADR, or renumber one. Typo and link fixes are the only in-place edits besides the [status transitions](#status-transitions).
 - **A chain of supersedes inside a few days is a smell.** It means records landed while the decision was still being worked out. Say so in the plan, and prefer letting the next decision wait until it has settled.
