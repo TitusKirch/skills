@@ -604,7 +604,7 @@ const WORKLOCK_PATH = 'templates/worklock.sh';
 // …and so does the verification runner: the verify block names it, so every skill that
 // carries the block ships the script the block tells its reader to run.
 const VERIFY_RUN_PATH = 'templates/verify-run.sh';
-// …and the implement loop's fixed procedures, which its unit and its queue both run.
+// …and the work loops' fixed procedures, which the units and their queues run.
 const WORK_LOOP_PATH = 'templates/work-loop.sh';
 // Split one canonical source into ordered sections. All contracts share the same
 // marker validation; only verify composes its base and install sections.

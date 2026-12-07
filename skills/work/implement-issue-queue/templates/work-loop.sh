@@ -1,17 +1,19 @@
 #!/bin/sh
-# The implement loop's fixed procedures, one command each. It reads the config through the
+# The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
 #   work-loop.sh skill <resolveConflictsWith | diagnoseWith>
 #       The skill that call drives; nothing where the repo switched the call off.
 #   work-loop.sh feedback
 #       pr | issue: where the loops write their round-by-round output.
-#   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun>
+#   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
 #       The approval and the revision it covers, as JSON. The last argument is the label the
-#       issue is claimed from, or `rerun` for an explicit re-run of a blocked issue.
+#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue, or `review`.
 #   work-loop.sh select
 #       GitHub: {truncated, withheld, queue}, both lists in working order. Exit 3: the config
 #       leaves the loop no input label.
+#   work-loop.sh select review <github | gitlab>
+#       {truncated, queue}: the issues awaiting review, in working order. Exit 3: the label is off.
 #   work-loop.sh partition
 #       The same, without `truncated`, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh worker
@@ -24,12 +26,30 @@
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> [<store dir>]
 #       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>.
+#   work-loop.sh rounds <github | gitlab> <issue>
+#       How often the issue entered review. Exit 3: the label is off.
+#   work-loop.sh limits
+#       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
+#   work-loop.sh tier <base rev> <head sha>
+#       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
+#   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
+#       Marks a draft ready. `ready`, or exit 1 with `moved [<head>]` or `unreadable`.
+#   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
+#       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
+#       left the seconds until the deadline, null where none could be derived.
+#   work-loop.sh hint-route <hardening | style>
+#       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
+#   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
+#       GitHub: one follow-up issue, the hint's line on stdin. created | linked | duplicate.
+#   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
+#       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
+#       Exit 3: the collection is no open issue.
 #
 # A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
 # "no artifact". Exit 2 is a call it cannot serve.
 
 usage() {
-  sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -51,15 +71,15 @@ label() {
 # with a name on GitHub, which ignores its case, and a bare string on GitLab, which does not.
 partition() {
   jq -sc --argjson c "$resolved" --arg ready "$ready" \
-    --arg working "$working" --arg blocked "$blocked" \
+    --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" '
-    def is($l): if type == "object" then (.name | test("\\A\\Q\($l)\\E\\z"; "i")) else . == $l end;
+    def is($l): if type == "object" then (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")) else . == $l end;
     def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
     (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
       // ["urgent", "high", "medium", "low"]) as $ladder
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
-    | map(select(has([$working, $blocked]) | not))
+    | map(select(has([$working, $blocked, $escalated]) | not))
     | if $ready == "" then map(select(has([$refining, $awaiting]) | not)) else . end
     | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
                (.createdAt // .created_at // ""), (.number // .iid)])
@@ -76,6 +96,19 @@ inputs() {
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
   fi
+}
+
+# The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
+review_label() {
+  review=$(label awaitingReview 'ai: awaiting review') || exit 1
+  [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
+}
+
+# What a hint's entry is found and traced by, checked, and its text from stdin.
+hint_input() {
+  [ -n "$id" ] && [ -n "$n" ] && printf '%s\n' "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
+  text=$(cat)
+  [ -n "$text" ] || usage
 }
 
 verb=${1-}
@@ -118,6 +151,13 @@ approved)
     rerun=$(label changesRequested 'ai: changes requested')
     [ -n "$rerun" ] || rerun=$label
     ;;
+  review)
+    # As on a re-run, the claim took the label off. Without an approval gate there is none to find.
+    label=$(label approved 'ai: approved')
+    rerun=$(label changesRequested 'ai: changes requested')
+    [ -n "$rerun" ] || rerun=$label
+    [ -n "$label" ] || rerun=
+    ;;
   *) usage ;;
   esac
   case $tracker in
@@ -136,7 +176,7 @@ approved_revision() {
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
     jq -sc --arg want "$label" --arg rerun "${rerun-}" '
-      def is($l): $l != "" and (.name | test("\\A\\Q\($l)\\E\\z"; "i")); # GitHub ignores case
+      def is($l): $l != "" and (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")); # GitHub ignores case
       map(select(is($want) or is($rerun)))
       | if $rerun != "" then map(select(.event == "labeled")) else . end
       | sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
@@ -216,6 +256,33 @@ at=$(printf '%s' "$approval" | jq -r '.at // empty')
   ;;
 
 select)
+  if [ "${1-}" = review ]; then
+    case ${2-} in github | gitlab) ;; *) usage ;; esac
+    config
+    review_label
+    # partition reads these: in flight, parked, and nothing to withhold.
+    ready=$review triage= refining= awaiting=
+    working=$(label reviewing) && blocked=$(label blocked 'ai: blocked') &&
+      escalated=$(label escalated 'ai: escalated') || exit 1
+    truncated=false
+    if [ "$2" = github ]; then
+      issues=$(gh issue list --state open --label "$review" --limit 1000 --json number,title,labels,createdAt) || exit 1
+      rows=$(printf '%s' "$issues" | jq length) || exit 1
+      [ "$rows" -lt 1000 ] || truncated=true
+    else
+      issues= page=1
+      while
+        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json) || exit 1
+        issues="$issues $rows"
+        count=$(printf '%s' "$rows" | jq length) || exit 1
+        [ "$count" = 100 ]
+      do page=$((page + 1)); done
+    fi
+    split=$(printf '%s' "$issues" | partition) || exit 1
+    printf '%s' "$split" | jq -c --argjson truncated "$truncated" '{truncated: $truncated, queue}'
+    exit
+  fi
+  [ $# -eq 0 ] || usage
   inputs
   search=
   if [ -n "$ready" ]; then
@@ -371,6 +438,300 @@ for c in $store; do                                  # the tracker's state back 
 done
 echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
 # keep-work:end
+  ;;
+
+rounds)
+  [ -n "${2-}" ] || usage
+  case $1 in github | gitlab) ;; *) usage ;; esac
+  config
+  review_label
+  # Captured first: a failed request prints its error body on stdout, which must not count as 0.
+  if [ "$1" = github ]; then
+    events=$(gh api "repos/{owner}/{repo}/issues/$2/timeline" --paginate) || exit 1
+  else
+    events=$(glab api "projects/:id/issues/$2/resource_label_events" --paginate) || exit 1
+  fi
+  count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
+    if length == 0 or any(type != "array") then error("no event list") else add end
+    | map(select(if $on == "github"
+        then .event == "labeled" and (.label.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"))
+        else .action == "add" and .label.name == $l end)) | length') || exit 1
+  printf '%s\n' "$count"
+  ;;
+
+limits)
+  config
+  limits=$(printf '%s' "$resolved" | jq -r '
+    (if (.work | type) == "object" then .work.review else null end // {})
+    | (.maxRounds // 3) as $max | (.hardCap // ([5, $max] | max)) as $cap
+    | if $cap < $max then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
+      else "\($max) \($cap)" end') || exit 1
+  case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
+  printf '%s\n' "$limits"
+  ;;
+
+tier)
+  base_rev=${1-} head=${2-}
+  [ -n "$base_rev" ] && [ -n "$head" ] || usage
+  config
+  # Every failure falls through to nothing: a gate that could not be sized is the full gate.
+  printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
+    and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
+  base=$(git merge-base "$base_rev" "$head") || exit 0
+  tmp=$(mktemp -d) || exit 0
+  trap 'rm -rf "$tmp"' EXIT
+  # Every changed path in the whole repository, gitlinks included, whatever this checkout's
+  # submodule ignore settings, diff.relative or current directory say.
+  changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
+  changed >"$tmp/all" || exit 0
+  [ -s "$tmp/all" ] || exit 0
+  changed ':(top,literal).tituskirch-skills.json' >"$tmp/cfg" || exit 0
+  [ ! -s "$tmp/cfg" ] || exit 0
+  sort -zu "$tmp/all" >"$tmp/want" || exit 0
+  n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+    # git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
+    specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
+    eval "set -- $specs"
+    [ "$#" -gt 0 ] || exit 0
+    changed "$@" >"$tmp/hit" || exit 0
+    sort -zu "$tmp/hit" >"$tmp/got" || exit 0
+    # Covered means the same set of distinct paths, compared byte for byte — never a count.
+    if cmp -s "$tmp/want" "$tmp/got"; then
+      printf '%s\n' "$tier"
+      exit 0
+    fi
+    i=$((i + 1))
+  done
+  ;;
+
+ready)
+  pr=${1-} pr_repo=${2-} reviewed=${3-}
+  [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
+  # The flip says "this is finished" about the reviewed head and no other.
+  now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) || now=
+  [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
+  draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
+  case $draft in
+  true) gh pr ready "$pr" --repo "$pr_repo" >&2 || { echo unreadable; exit 1; } ;;
+  false) ;;
+  *) echo unreadable; exit 1 ;; # never "already ready"
+  esac
+  echo ready
+  ;;
+
+ci)
+  pr=${1-} pr_repo=${2-}
+  [ -n "$pr" ] && [ -n "$pr_repo" ] || usage
+  shift 2
+  expected=$(printf '%s\n' "$@")
+  config
+  timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
+  host=${pr_repo%%/*} repo=${pr_repo#*/}
+  # The newest un-draft, one candidate per page. Empty: the PR never was a draft.
+  ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
+    --jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
+  [ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
+  # The deadline counts from the later of the un-draft and the head's own commit, so a round
+  # that flips nothing has a base too. It bounds the wait and never decides which rows count.
+  head=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) &&
+    head=$(gh api "repos/$repo/commits/$head" --hostname "$host" --jq '.commit.committer.date // empty') || head=
+  since=$(printf '%s\n%s\n' "$ready" "$head" | grep '^[0-9]' | sort | tail -n 1)
+  # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
+  # gh says on stderr only. Anything else that is no list is a failed read.
+  log=$(mktemp) || exit 1
+  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,startedAt 2>"$log") || :
+  [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
+  rm -f "$log"
+  # Compared as text: jq 1.6 exits 0 on empty input.
+  [ "$(printf '%s' "$checks" | jq -r type 2>/dev/null)" = array ] && [ "$ready" != unreadable ] || checks=
+  ci=unreadable
+  if [ -n "$checks" ]; then
+    ci=$(
+# review-ci:begin
+printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" '
+  ($expected | split("\n") | map(select(length > 0))) as $want
+  # A run for another event on the same commit — a push run, a schedule — is another context
+  # and says nothing about this pull request. A row with no event is a status or an app check.
+  | map(select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")) as $rows
+  # A workflow that reported a skip BEFORE the un-draft is gated on the draft state: whatever
+  # its earlier run passed, it passed over skipped work.
+  | ($rows | map(select(.bucket == "skipping" and $flip != "" and (.startedAt // "") < $flip) | .workflow) | unique) as $gated
+  # `skipping` is a job declining to answer, never an answer.
+  | ($rows | map(select(.bucket != "skipping"))) as $answers
+  | ($answers | map(select(
+        .bucket == "fail"                                   # red is red, whenever it ran
+        or $flip == "" or (.startedAt // "") >= $flip        # this round’s own run
+        or ((.workflow as $w | $gated | index($w)) | not)    # an ungated workflow ran for real on the draft
+    ))) as $counted
+  | if any($counted[]; .bucket == "fail") then "red"
+    elif any($want[]; . as $w | all($counted[]; .workflow != $w)) then "missing"   # expected, not reported yet
+    elif any($counted[]; .bucket == "pending" or .bucket == "cancel") then "pending"
+    elif ($counted | length) == 0 then "none"
+    else "green" end'
+# review-ci:end
+    ) || exit 1
+  fi
+  jq -nc --arg ci "$ci" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
+    left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
+  ;;
+
+hint-route)
+  kind=${1-}
+  case $kind in hardening | style) ;; *) usage ;; esac
+  resolver=$(dirname "$0")/resolve-config.sh
+  config
+# hint-route:begin
+# $resolver is the resolver, $resolved the resolved config, $kind is hardening or style.
+# Prints the route this run may write under for that kind: the effective value where the
+# committed config, resolved under the same profile, carries exactly the same one, else "list".
+# The profile comes from the same environment, and --repo keeps the clone's private layers.
+# A default profile HEAD does not define falls back to its base, so a HEAD that selects
+# another profile than the working config pins nothing.
+committed=$(mktemp) || exit 1
+held='{}'
+top=$(git rev-parse --show-toplevel)
+if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null &&
+  [ "$(sh "$resolver" --explain --repo "$top" "$committed" | jq -c .profile)" = \
+    "$(sh "$resolver" --explain | jq -c .profile)" ]; then
+  held=$(sh "$resolver" --repo "$top" "$committed") || held='{}'
+  [ -n "$held" ] || held='{}'
+fi
+rm -f "$committed"
+# `// "list"` would turn a configured false into "list"; has() keeps false as false.
+route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
+effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
+pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
+if [ "$effective" = "$pinned" ]; then
+  echo "$effective"
+else
+  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
+  echo '"list"'
+fi
+# hint-route:end
+  ;;
+
+hint-issue)
+  id=${1-} n=${2-} sha=${3-} title=${4-}
+  [ -n "$title" ] || usage
+  hint_input
+  config
+  triage=$(label needsTriage) || exit 1
+# hint-followup-issue:begin
+# Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
+# object per line. The REST list pages through all of them (gh issue list stops at its --limit)
+# and carries pull requests too, which are dropped. The id is matched as a whole line of data,
+# never as search text.
+carrying() {
+  raw=$(gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
+    map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+    | sort_by(.number) | .[] | {number}'
+}
+# More than one open issue carrying the id is left exactly as it is: no close, whoever wrote them.
+# The hint is at its destination all the same, so the line names every match for a human to
+# merge and the block exits 0: a duplicate never holds the source issue out of done.
+duplicate() {
+  echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
+  exit 0
+}
+found=$(carrying) || exit 1
+case $(printf '%s\n' "$found" | jq -s length) in
+0) ;;
+1) echo "linked #$(printf '%s\n' "$found" | jq -r .number)"; exit 0 ;;
+*) duplicate ;;
+esac
+url=$(gh issue create --title "$title" \
+  --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
+  ${triage:+--label "$triage"}) || exit 1
+mine=${url##*/}
+# A concurrent review may have created the same id meanwhile. A second look that failed, or that
+# does not show this run's own issue, settles nothing; one that shows a second match is a duplicate.
+found=$(carrying) || exit 1
+# jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
+echo "created #$mine"
+# hint-followup-issue:end
+  ;;
+
+hint-collect)
+  c=${1-} id=${2-} n=${3-} sha=${4-}
+  [ -n "$c" ] || usage
+  hint_input
+  # One entry is one line.
+  [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
+# hint-followup-collect:begin
+# The collection must be an open issue. Exit 3 is "the missing collection" in the review's
+# reference; a read that failed for another reason says nothing about it.
+log=$(mktemp) || exit 1
+state=$(gh api "repos/{owner}/{repo}/issues/$c" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
+  state="unread $(cat "$log")"
+rm -f "$log"
+case $state in
+open) ;;
+unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c unusable: not an issue" >&2; exit 3 ;;
+unread*) echo "collection #$c: $state" >&2; exit 1 ;;
+*) echo "collection #$c unusable: $state" >&2; exit 3 ;;
+esac
+# The entry exactly as Where hints go shows it.
+entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
+# Every ENTRY on the collection carrying this id, one JSON object per line: where it is and
+# whether it is ticked. An entry is a checkbox line, not the place holding it, so a description or
+# a comment with two such lines yields two entries. The description comes first, its entries as
+# "description line <k>", then each comment, oldest first, over every page. Each read's status is
+# checked before its output is used.
+holding() {
+  desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
+  raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+    --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
+    def entries: split("\n") | map(rtrimstr("\r")) | to_entries
+      | map(select(.value as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
+                                  | any(. as $h | $l | startswith($h)))
+            | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
+    ($desc | entries | map({where: "description", line, checked}))
+    + (sort_by(.created_at, .id)
+       | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
+    | .[]'
+}
+# Each entry's place and state: "description line <k>" or "comment <id>" (with "line <k>" where
+# that comment holds more than one), then checked or unchecked.
+places() {
+  printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
+    | (if .where == "description" then "description line \(.line)"
+       else "comment \(.id)" + (if ([$all[] | select(.where == "comment" and .id == $e.id)] | length) > 1
+                                 then " line \(.line)" else "" end) end)
+      + (if .checked then " checked" else " unchecked" end)) | join(", ")'
+}
+# More than one entry carrying the id is left exactly as it is: no comment is deleted and the
+# description is never rewritten, whoever wrote them. The hint is in the collection all the same,
+# so the line names every entry, with its state, for a human to merge, and the block exits 0.
+duplicate() {
+  echo "duplicate #$c: $(places)"
+  exit 0
+}
+found=$(holding) || exit 1
+case $(printf '%s\n' "$found" | jq -s length) in
+0) ;;
+# "checked" is a hint that came back after a human marked it done, which the verdict reports.
+1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
+*) duplicate ;;
+esac
+url=$(gh issue comment "$c" --body "$entry") || exit 1
+mine=${url##*issuecomment-}
+# A concurrent review may have added the same id meanwhile. A second look that failed, or that
+# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
+found=$(holding) || exit 1
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
+echo "added #$c"
+# hint-followup-collect:end
   ;;
 
 *) usage ;;

@@ -1,6 +1,6 @@
 # review-issue / review-issue-queue — Reference
 
-Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (the drain) — the **review half** of the two-loop agent workflow. Shares the config, catalog cache, tracker recipes and [forge/host resolution](#the-forge-and-its-host) with `implement-issue`; this file covers what is review-specific.
+Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (the drain). Shares the config, catalog cache, tracker recipes and [forge/host resolution](#the-forge-and-its-host) with `implement-issue`; this file covers what is review-specific. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
 
@@ -20,41 +20,37 @@ Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (th
 | accepting with hints left            | [Where hints go](#where-hints-go)                                                                          |
 | a drain, not a single issue          | [Selection query](#selection-query)                                                                        |
 
-A section this table does not name is still binding when the review reaches what it governs — the table says where to start, not what may be skipped.
+A section this table does not name is still binding when the review reaches what it governs.
 
 ## Principle
 
-> **The reviewer is independent and read-only.** A different agent than the implementer, with fresh context, judges the pushed work and writes a **verdict** — a label move plus a comment. It never edits, commits, or merges. State lives in the label, so a crashed review just re-runs (idempotent).
+> **The reviewer is independent and read-only.** A different agent than the implementer, with fresh context, judges the pushed work and writes a **verdict** — a label move plus a comment. State lives in the label, so a crashed review just re-runs.
 
-The two loops meet at two hand-off labels: `awaitingReview` (implement → review) and `changes-requested` (review → implement). See the **Lifecycle state machine** in `implement-issue`'s REFERENCE.
+The two loops meet at two hand-off labels: `awaitingReview` (implement → review) and `changesRequested` (review → implement). See the **Lifecycle state machine** in `implement-issue`'s REFERENCE.
 
 ## Config
 
-Reads the shared `work.*` section (schema: **Config** in `implement-issue`'s REFERENCE). Review-specific keys:
+Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-| Key                            | Effect                                                                                                                                                                                                                                                                                                                                                                             |
-| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.review.maxRounds`        | Max **blocking** review rounds — verdicts that carried at least one blocking finding — before escalating to `escalated` instead of `changes-requested`; a blocking round that makes no progress escalates sooner ([round limits](#round-limits)). Default: **3**.                                                                                                                  |
-| `work.review.hardCap`          | The emergency brake: max entries into review, blocking or not, counted by the [round count](#round-count); unresolved work escalates at it. Default: the larger of **5** and `maxRounds`; a value below `maxRounds` is rejected with a diagnostic ([round limits](#round-limits)).                                                                                                 |
-| `work.review.blockOn`          | Finding kinds that send the work back **in addition to** the three that always do — `hardening`, `style`, or both. The floor (a red gate, an unmet approved requirement, a severe reachable defect) cannot be removed. Decides only whether a finding blocks, never escalation ([what blocks](#what-blocks)). Default: **`[]`**.                                                   |
-| `work.review.hints`            | Where the findings that do not block go: what a re-work does with a round's hints (`duringRound`), whether an accept lists them (`onDone`), and per kind whether they become follow-up issues, lines in a collection issue, or stay in the list (`followUp`). A hint never blocks, whatever these say. Defaults write nothing to the tracker ([where hints go](#where-hints-go)).  |
-| `work.review.timeout`          | Seconds bounding the wait for CI after the reviewer marks a draft pull request ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)). Still running when it elapses → `escalated`. Sized per repo because CI duration is: left at the default on a pipeline that outlasts it, every issue escalates. Default: **600**.                                  |
-| `work.feedback`                | Where the verdict's comment is written — `pr` (the pull request's thread) or `issue`. **No fixed default**: it follows `work.branch`, so a PR-opening loop writes to the PR and a shared-branch loop to the issue. Full rule: **Feedback destination** in `implement-issue`'s REFERENCE.                                                                                           |
-| `work.labels.awaitingReview`   | The "awaiting AI review" label — the review queue's **input**. Default `ai: awaiting review`; a repo that labels differently pins its own string under this key.                                                                                                                                                                                                                   |
-| `work.labels.reviewing`        | The review loop's **lease** label — claimed `awaitingReview → reviewing` before reviewing, the tracker-global counterpart of `implementing` — **except on [`local`](#the-reviewing-lease), where it is not tracker-global and is best left off**. **Opt-in: defaults to off**; when off, the review loop uses its lock alone (today's behaviour, no lease).                        |
-| `work.labels.changesRequested` | The "review requested changes" label — hands back to the implement loop.                                                                                                                                                                                                                                                                                                           |
-| `work.labels.escalated`        | The "escalated to a human" label.                                                                                                                                                                                                                                                                                                                                                  |
-| `work.labels.accepted`         | Terminal "accepted" — the AI is finished with this issue, **not** "shipped". On Linear its state is `work.linear.states.accepted`; `states.done` is the shipped state, and the reviewer never writes it ([why](#accepted-is-not-shipped)).                                                                                                                                         |
-| `work.loop.mode`               | How a **backpressure** wait is paced — `fixed`, `adaptive`, or `auto`, which blocks on the implement lock's heartbeat and degrades to `adaptive`. Default: **`auto`**. Full rule: **Queue state** in `implement-issue`'s REFERENCE.                                                                                                                                                |
-| `work.loop.wait`               | Seconds a repeating driver waits before re-checking a review drain that ended in **backpressure** (nothing to review, but the implement loop can still produce input); the **floor** under `adaptive`. Default: **120**.                                                                                                                                                           |
-| `work.loop.maxWait`            | Ceiling on a **single** wait — the backoff's cap, and the cap on one blocking wait — not a budget for the run's total waiting. Default: **600**.                                                                                                                                                                                                                                   |
-| `verify` _(root)_              | The repo's own check command, run here against the **pushed head** — the review establishes green rather than inheriting the implementer's. Reading and detection: [Running the repo's checks](#running-the-repos-checks).                                                                                                                                                         |
-| `verifyRefs` _(root)_          | The Git refs the gate reads, carried into the runner beside the head under review, a tier's run included — [Running the repo's checks](#running-the-repos-checks). Default: none.                                                                                                                                                                                                  |
-| `verifyTiers` _(root)_         | Narrower gates the repo declares beside `verify`, narrowest first, each `{name, paths, verify}`. Under `worktree` the review runs the first tier covering every changed path instead of the full gate; under `branch:<name>`, with none declared, or in any doubt, the full gate. Rule and recipe: [Sizing the gate to the change](#sizing-the-gate-to-the-change). Default: none. |
+| Key                            | Effect                                                                                                                                                                                                                         | Default                         |
+| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ |
+| `work.review.maxRounds`        | max **blocking** verdicts before `escalated` instead of `changes-requested`; a round without progress escalates sooner ([round limits](#round-limits))                                                                         | 3                               |
+| `work.review.hardCap`          | the emergency brake: max entries into review, blocking or not; a value below `maxRounds` is rejected                                                                                                                           | the larger of 5 and `maxRounds` |
+| `work.review.blockOn`          | finding kinds that send work back beside the fixed floor: `hardening`, `style` ([what blocks](#what-blocks))                                                                                                                   | `[]`                            |
+| `work.review.hints`            | where the findings that do not block go ([where hints go](#where-hints-go))                                                                                                                                                    | nothing written to the tracker  |
+| `work.review.timeout`          | seconds bounding the wait for CI after a draft was marked ready; on a pipeline that outlasts it, every issue escalates                                                                                                         | 600                             |
+| `work.feedback`                | where the verdict's comment is written, `pr` or `issue` ([feedback recipes](#feedback-recipes))                                                                                                                                | follows `work.branch`           |
+| `work.labels.awaitingReview`   | the review queue's **input**                                                                                                                                                                                                   | `ai: awaiting review`           |
+| `work.labels.reviewing`        | the review loop's **lease** label; best left off on `local` ([the `reviewing` lease](#the-reviewing-lease))                                                                                                                    | off                             |
+| `work.labels.changesRequested` | hands back to the implement loop                                                                                                                                                                                               | `ai: changes requested`         |
+| `work.labels.escalated`        | escalated to a human                                                                                                                                                                                                           | `ai: escalated`                 |
+| `work.labels.accepted`         | terminal: the AI is finished with the issue, **not** "shipped" ([why](#accepted-is-not-shipped))                                                                                                                               | `ai: accepted`                  |
+| `work.loop.*`                  | how a repeating driver paces a **backpressure** wait between review drains: `mode`, `wait` (the floor), `maxWait` (the ceiling on a **single** wait, no budget for the run) — **Queue state** in `implement-issue`'s REFERENCE | `auto`, 120, 600                |
+| `verify` _(root)_              | the repo's own check command, run here against the **pushed head** ([running the repo's checks](#running-the-repos-checks))                                                                                                    | detected                        |
+| `verifyRefs` _(root)_          | the Git refs the gate reads, carried into every run, a tier's included                                                                                                                                                         | none                            |
+| `verifyTiers` _(root)_         | narrower gates beside `verify`, under `worktree` only ([sizing the gate](#sizing-the-gate-to-the-change))                                                                                                                      | none                            |
 
-Every key, type and default lives once in the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
-
-**Reasoning effort is not among these keys.** Review is judgement over a diff and holds up at a lower effort than implementing does — and both loops take it from the **session** they run in, never from a frontmatter field, unless the operator names a worker under the root `agents` key, which only a queue reads when it starts one (**Launching a worker** in `implement-issue`'s REFERENCE). The recommendation per loop, and why it is stated rather than pinned: **Worker effort** in `implement-issue`'s REFERENCE.
+**Reasoning effort is not among these keys**: it comes from the **session**, or from the worker the operator names under the root `agents` key, which only a queue reads (**Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE).
 
 <skills-config>
 
@@ -488,208 +484,168 @@ missing dependencies requires provisioning the corresponding inputs before verif
 
 Eligible = the issues this loop reviews. Self-select (one) and drain (all, ordered) use the same query.
 
-- **label** — has `work.labels.awaitingReview`; not already `reviewing` (in-flight — being reviewed, the counterpart of skipping `implementing` on the implement side), `escalated` or `blocked`. Skip the `reviewing` exclusion when that label is off.
+- **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
-- **order** — by priority (Linear native; GitHub `work.priorityLabels`), then creation order. **No dependency re-sort** — review order is priority only (unlike the implement loop, review has no accumulation to order for).
+- **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
 
-**Resolve the label before you query with it** — an unresolved substitution reaching `--label` is the failure mode this loop is most exposed to, because `gh` **drops an empty `--label` silently** and returns every open issue instead of none:
+**GitHub, GitLab** — one call:
 
-```bash
-# label-or-off: false is "mechanic off", absent/unreadable is "use the default"
-review=$(printf '%s' "$resolved" | jq -er '.work.labels.awaitingReview | select(. != null) | tostring' 2>/dev/null) || review=
-[ -n "$review" ] || review='ai: awaiting review'
-[ "$review" = 'false' ] && review=
-
-# GitHub — issues awaiting review
-test -n "$review" && { issues=$(gh issue list --state open --label "$review" --limit 1000 \
-  --json number,title,labels,createdAt) || issues=unreadable; }
-[ "$issues" = unreadable ] || [ "$(printf '%s' "$issues" | jq length)" -lt 1000 ] || echo "selection may be truncated"
+```sh
+sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…,"queue":[…]}
 ```
 
-**`--limit 1000`, and a full page is not a complete one.** `gh` stops at **30** rows by default, silently, so without the limit the 31st eligible issue — possibly the only workable or highest-priority one — is never seen and the drain reports an empty or partial queue as if it were whole. Even 1000 is a bigger page, not a guarantee: when the count comes back equal to the limit, say in the plan that the selection may be a prefix, and never report "nothing eligible" from it. A failed read is an unread queue, never an empty one.
+- **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it.
+- **Exit 3** → `labels.awaitingReview` is `false`, and the pull request's existence is the signal: select on that. Never run a label query with an empty value, which `gh` drops silently, returning every open issue.
+- **Any other failure** → an unread queue, never an empty one.
 
-**Never pass `--label "$review"` unguarded.** With `labels.awaitingReview: false` the label mechanic is off and the PR's existence is the signal — select on that instead; do **not** fall through to a label query with an empty value.
+**`local`** — the top-level `state` in the opening YAML frontmatter of each issue file, in the absolute, existence-checked `$store` of the main working tree. A missing store is a setup error, never a drained queue.
 
-**`local`** — read the opening YAML frontmatter of each issue in the absolute, existence-checked `$store` in the main working tree. Select the top-level `state` value `awaitingReview`, never a body match or a lifecycle label string. Bare, single-quoted and double-quoted scalars are equivalent; an absent, empty or null state is not eligible. Missing/unclosed frontmatter, duplicate state keys, malformed scalars and unknown lifecycle keys are errors to report, not an empty queue. When `labels.awaitingReview` is `false`, use the configured alternative signal rather than selecting that disabled state.
-
-At the worker's mandatory state read and lease transition, parse the same frontmatter boundary again. A body example containing `state: awaitingReview` cannot supply readiness. Parse and check the expected state in the same invocation as a transition, using one snapshot and preserving all body bytes; do not carry a parser helper or shell variable across tool calls. The main-tree assertion and lock still apply. Layout, store anchoring and the transition contract are stated in `implement-issue`'s local tracker recipe; this selection does not depend on running a helper from that skill.
-
-A missing store is a setup error, never a drained queue. Check it exists before enumerating files.
+- Select the value `awaitingReview`, the config key: never a body match, never a label string. Bare, single-quoted and double-quoted scalars are equal; an absent, empty or null state is not eligible. With `labels.awaitingReview: false`, use the configured alternative signal.
+- Missing or unclosed frontmatter, duplicate state keys, malformed scalars and unknown lifecycle keys are errors to report, not an empty queue.
+- **The state read and the lease transition parse the same boundary again.** Parse, check the expected state and write in **one invocation** on one snapshot, preserving every body byte; carry no parser helper or shell variable across tool calls. The main-tree assertion and the lock still apply. Layout and transition contract: `implement-issue`'s local tracker recipe, none of whose helpers this selection needs.
 
 ## The `reviewing` lease
 
-`work.labels.reviewing` is the review loop's lease — the tracker-global claim `implementing` is for the implement loop, narrowing the cross-clone race the clone-local review lock cannot see, though not closing it (the lock only proves no live reviewer **in this checkout**; a second clone's reviewer holds its own lock, invisible here). Two clones draining the review queue would otherwise both select the same `awaitingReview` issue and write **competing** verdicts (one `accepted`, one `changes-requested`, last-write-wins).
+**Off by default, and the one `labels.*` key with no default string**: absent means no lease, never `ai: reviewing`. `sh "$skill/templates/resolve-config.sh" --get work.labels.reviewing --default false` prints the label, or `false`. Where it is off, skip the lease and the reclaim entirely.
 
-**It defaults to _off_** — the one `labels.*` key with **no default string**, so an absent `reviewing` means the lease is off (today's behaviour), never `ai: reviewing`. Resolve it as label-or-off and act only on a resolved string:
+Where it is a **string**: flip `awaitingReview → reviewing` **and assign** before reading the diff; the verdict moves the label off `reviewing`. An **orphan**, left by a reviewer that crashed, **always** returns to `awaitingReview`, since a review pushes no artifact. `review-issue-queue`'s reconcile reclaims it, behind the assignee/age guard, so that a live review in another clone is not cut off.
 
-```bash
-# absent OR false → empty → no lease (lock only, today's behaviour); a string → lease before reviewing
-reviewing=$(printf '%s' "$resolved" | jq -er '.work.labels.reviewing | select(. != null) | tostring' 2>/dev/null) || reviewing=
-[ "$reviewing" = 'false' ] && reviewing=
-```
-
-When it resolves to a **string**: flip `awaitingReview → reviewing` **and assign** before reading the diff; the verdict then moves the label off `reviewing` (to `accepted` / `changesRequested` / `escalated` / `blocked`). A **`reviewing` orphan** (a reviewer that crashed mid-judgment) is reclaimed to `awaitingReview` by the review reconcile (`review-issue-queue`) — a review pushes **no artifact**, so there is no crash-before/after-push split: it **always** returns to `awaitingReview`, gated by the assignee/age guard so a live review in another clone is never killed. When `reviewing` is empty, skip the lease and the reclaim entirely.
-
-**On `local` the lease is _not_ tracker-global, and the guarantee this section opens with does not transfer.** What makes `reviewing` reach past the review lock on the other two trackers is that the tracker is **one server both clones write to**; on `local` the store is a directory **inside the checkout**, so a `state: 'reviewing'` field is visible to exactly the clones the lock is already visible to. Its domain **collapses onto the lock's**, and the competing-verdict hazard above is fully reopened: two clones that do not share the filesystem both read `awaitingReview`, both lease, and both write a verdict — precisely as they would with the lease off.
-
-**The reconcile's assignee/age guard is not the mitigation.** That guard keeps a sweep from reclaiming a review another clone is **live** on; nothing in it adjudicates an `accepted` written in one clone against a `changes-requested` written in the other, and no sweep ever sees both. Nor does the `assignee` field help: `implement-issue`'s `trackers/local.md` states it is only as distinct as the runner's own git identity, which forces the weaker age-gated path — and an age gate reading a file the other clone cannot see decides nothing about that clone.
-
-So the honest reading is that **on `local` the lease buys nothing the review lock does not already give — leave `work.labels.reviewing` off**, which is already its default. Setting it breaks nothing: the flip, the verdict and the orphan reclaim all work as written, and the reclaim is still worth having **within** a checkout. It must simply not be mistaken for a cross-clone claim, because on `local` there is no such thing to be had — that limit is the [single-flight lock's boundary](#the-single-flight-lock), and on this tracker the lease sits inside it rather than outside.
+**What it is worth depends on the tracker.** On a server tracker it is the claim another clone can see, so it **narrows** the race of two clones writing competing verdicts, and does not close it. **On `local` it buys nothing the review lock does not already give — leave it off.** The store is a directory inside the checkout, so a second clone sees no lease and writes its own verdict; neither the assignee/age guard nor the `assignee` field, which is only as distinct as the runner's git identity, settles that. Setting it there breaks nothing, and the reclaim still works within the checkout.
 
 ## Round count
 
-The round number is **derived from the tracker's own events**, never a stored counter — one round = one `implementing → awaitingReview` transition = one `awaitingReview` label addition. It counts **every entry into review**, blocking or not, and is what [`hardCap`](#round-limits) compares; `maxRounds` counts the blocking verdicts instead.
+One round = one entry into review = one addition of the `awaitingReview` label, **derived from the tracker's own events**, never a stored counter. It counts **every** entry, blocking or not, and is what [`hardCap`](#round-limits) compares.
 
-```bash
-# GitHub — how many times this issue has entered review ($review resolved as above).
-# gh api has no --arg, so the filter runs in a local jq that does: the label stays data,
-# never filter text. Capture before filtering: gh prints its error body on stdout, and a
-# command left of a pipe loses its exit status. --paginate emits one array per page.
-rounds=
-if [ -n "$review" ]; then
-  timeline=$(gh api "repos/$owner/$repo/issues/$n/timeline" --paginate) || timeline=
-  [ -n "$timeline" ] && rounds=$(printf '%s' "$timeline" | jq -se --arg l "$review" \
-    'if length > 0 and all(type == "array") then [.[][] | select(.event == "labeled" and (.label.name | test("\\A\\Q\($l)\\E\\z"; "i")))] | length else empty end' \
-    2>/dev/null) || rounds=
-fi
-[ -n "$rounds" ] || echo 'round count unreadable — escalate'
+**GitHub, GitLab** — over every page of the issue's history:
+
+```sh
+sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 ```
 
-**Three traps sit in that one request.** `gh api` has **no `--arg` flag** — passing one aborts with `unknown flag: --arg` before the request is ever made — and interpolating the label into a `--jq` string instead turns config data into filter text: a label carrying a `"` breaks the filter or rewrites it. So the filter runs in a **local** `jq`, which has `--arg`, over the raw response. `--paginate` emits **one array per page**; `-s` slurps them so a timeline past page one is counted whole (`gh` itself rejects `--slurp` together with `--jq`, which is why the slurp is local). And a failed request is not silence: `gh` writes its **error body to stdout**, and on the left of a pipe its exit status is discarded (`pipefail` is not POSIX) — so counting straight out of the pipe can read `{"message":"Not Found",…}` as `0`. Hence: capture into a variable so the exit status is visible, refuse an empty capture, and accept only input that is entirely page arrays — anything else yields no number. All three fail **open** — exactly the direction `hardCap` exists to guard.
+**Linear** — read the issue's history and count the changes onto the `awaitingReview` state or label.
 
-`$rounds` is therefore **empty whenever the count could not be read** — an unresolved label (the guard is never entered), or an unreachable timeline (404, 401, rate limit, transient 5xx) — and holds `0` only when the tracker genuinely answered zero. Never read a missing number as zero rounds — that never trips `hardCap`, and the loop keeps returning `changes-requested` instead of escalating; an unreadable count escalates to `escalated` instead. With `labels.awaitingReview: false` the mechanic is deliberately off: count the reviewer's `changes-requested` verdicts on the artifact instead, and escalate to `escalated` when neither signal is countable.
+**`local`** — count the verdicts: `grep -c '^## AI review — round '` on the issue file in the **main working tree's** store; a per-issue worktree's copy is stale. `0` there is a genuine zero. Never derive it from `git log`, which a rebase or a squash rewrites.
 
-**A reclaim can over-count by one.** Flipping a `reviewing` orphan back to `awaitingReview` re-adds an `awaitingReview` label event — as does the implement reconcile's crash-after-push `implementing → awaitingReview` advance. Both inflate the derived count by one. This is left as a documented caveat, **not** de-duplicated: over-counting only escalates to `escalated` **earlier**, the safe direction `hardCap` exists to guarantee.
-
-**GitLab** — the same derivation off the issue's own event log: `glab api --paginate "projects/:id/issues/:iid/resource_label_events"`, captured, then counted by a local `jq -se --arg l "$review"` with the same array guard and `select(.action == "add" and .label.name == $l)`. The three traps are the same three — the label stays a `--arg` value, never filter text; `--paginate` emits one array per page; and an error body on stdout must not be coerced to `0` — so capture, refuse anything but page arrays, and treat an unreadable count as `escalated` rather than as zero.
-
-**Linear** — read the issue's history/activity and count the state/label changes onto the `awaitingReview` state. Before deciding `changes-requested`, compare the count to `work.review.hardCap`: at or above it, escalate to `escalated` instead — with a comment summarising the still-unresolved feedback.
-
-**`local`** — a file has no event log, so the count is read from the **verdicts themselves**: one `## AI review — round N` heading per round, appended by this loop ([Feedback recipes](#feedback-recipes)), counted with `grep -c '^## AI review — round '` against the file in the **main working tree's** store (a per-issue worktree's copy is a stale checkout artifact — `implement-issue`'s `trackers/local.md`). That is why the verdict is appended to the issue rather than carried in a commit — the artifact that makes the count derivable is the same one the next implement round has to read. `grep -c` answers `0` on a file with no verdicts yet, which is a genuine zero; a **missing or unreadable file** is the unreadable case and escalates to `escalated`, exactly as an unreachable timeline does. `git log` on the file would be the tempting second source and is not used: a rebase, a squash or a hand-edit rewrites it, while the headings travel with the content.
+- **The rules the command keeps, for any count read by hand too**: capture the response and check its status before filtering it, since an error body arrives on stdout; filter in a local `jq` with the label as `--arg`, never as filter text; read every page, and accept nothing but page arrays.
+- **A count that could not be read is no zero**: an unresolved label, a failed request, a missing or unreadable file. It escalates to `escalated`.
+- **Exit 3** → `labels.awaitingReview` is `false`: count the reviewer's `changes-requested` verdicts on the artifact instead, and escalate where neither is countable.
+- **A reclaim can over-count by one**: returning a `reviewing` orphan, and the implement reconcile's crash-after-push advance, add the label again. That is left as it is, since it only escalates earlier.
 
 ## Round limits
 
-Two limits, each with its own count, and neither is a stored counter or a state file:
+Two limits, each with its own count, and neither a stored counter:
 
-| Limit       | Counts                                                                                                                             | Default                         |
-| :---------- | :--------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ |
-| `maxRounds` | the issue's **blocking verdicts** — review verdicts that carried at least one blocking finding, the one being written included     | 3                               |
-| `hardCap`   | every **entry into review**, blocking or not — the [round count](#round-count), unchanged, its over-count after a reclaim included | the larger of 5 and `maxRounds` |
+| Limit       | Counts                                                                                                | Default                         |
+| :---------- | :---------------------------------------------------------------------------------------------------- | :------------------------------ |
+| `maxRounds` | the issue's **blocking verdicts** — those with at least one blocking finding, this one included       | 3                               |
+| `hardCap`   | every **entry into review**: the [round count](#round-count), its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**Both counts are read before any verdict is settled, whatever it will be.** A count that cannot be established — an unreadable round count, or a verdict history that cannot be read in full — escalates to `escalated`, a head that passes included: a pass is accepted at a known limit, never at an unknown count.
+**Both counts are read before any verdict is settled.** One that cannot be established — an unreadable round count, a verdict history not read in full — escalates to `escalated`, a head that passes included.
 
-**With both counts known, a limit stops unresolved work, never a pass.** A head with no blocking finding is accepted at either limit, hints or not. A verdict with at least one blocking finding escalates to `escalated` instead of `changes-requested` when any of these holds:
+**With both known, a limit stops unresolved work, never a pass.** A head with no blocking finding is accepted at either limit. A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
 
 1. the blocking verdicts, this one counted, reach `maxRounds`;
-2. the round makes [no progress](#no-progress) against the previous blocking verdict;
+2. the round makes [no progress](#no-progress) — the verdict also names the blockers that persisted;
 3. the round count reaches `hardCap`;
-4. the cap cannot be established — a [rejected `hardCap`](#the-hard-cap).
+4. `hardCap` was [rejected](#the-hard-cap).
 
-The escalating verdict says which limit it reached, and on no progress which blockers persisted.
+An escalation at a limit also sums up the feedback still unresolved.
 
 ### Reading the blocking verdicts
 
-**The durable record is the verdicts themselves**, read wherever this issue's verdicts were ever written: the issue's comments and the bound pull request's thread both, since a round with no pull request yet, or a changed `work.feedback`, put earlier verdicts on the other destination ([feedback recipes](#feedback-recipes)). Under `local` they are the `## AI review — round N` sections of the issue file.
+**The record is the verdicts themselves**, read wherever they were ever written: the issue's comments **and** the bound pull request's thread, since a missing pull request or a changed `work.feedback` put earlier ones on the other side. Under `local` they are the `## AI review — round N` sections of the issue file.
 
-- **A verdict is one only where its author passes [author authority](#author-authority).** A comment that only looks like a verdict is context.
-- **A blocking verdict lists at least one finding marked `blocking`**, each with its [blocker id](#the-blocker-id). Hints count zero, so a verdict of hints alone counts zero, and so does one whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push).
-- **A duplicate report counts once** — the same reviewed head and the same blocker ids, posted to two destinations or posted again by a re-run review.
-- **Missing history is never an empty set.** A destination that cannot be read, or a page of it that did not load, makes the history unreadable, and the verdict escalates; it is never read as "no blocking verdicts".
+- **A verdict is one only where its author passes [author authority](#author-authority).** A comment that only looks like one is context.
+- **It is blocking where it lists at least one finding marked `blocking`**, each with its [blocker id](#the-blocker-id). A verdict of hints alone counts zero, and so does one whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push).
+- **A duplicate report counts once**: the same reviewed head and the same blocker ids, on two destinations or posted again by a re-run.
+- **Missing history is never an empty set.** A destination, or one page of it, that cannot be read makes the history unreadable.
 
 ### The blocker id
 
-**Every blocking finding carries one stable id, tied to what it violates and the behaviour it breaks** — `<requirement>/<behaviour>`, two short kebab-case slugs: the violated requirement, or the defect where the finding is a `gate` or `severe` one, then the affected behaviour. Like [the hint id](#the-hint-id), it has to come out the same each time the same problem is seen:
+**Every blocking finding carries one stable id** — `<requirement>/<behaviour>`, two short kebab-case slugs: the violated requirement, or the defect where the finding is `gate` or `severe`, then the behaviour it breaks.
 
-- **Reused across rounds and retries.** Before naming a blocker, read the ids the issue's earlier verdicts gave; the same requirement or defect breaking the same behaviour takes the same id.
+- **Reused across rounds and retries.** Read the ids of the issue's earlier verdicts first; the same requirement or defect breaking the same behaviour takes the same id.
 - **Wording and location are not identity.** A reworded finding, a moved line or a changed list of paths is the same blocker.
-- **Separate violations keep separate ids.** Two requirements broken are two blockers; one violation shown in several places is one blocker naming each place.
+- **Separate violations keep separate ids**; one violation shown in several places is one blocker naming each place.
 
 ### No progress
 
-Compare this round's blocker ids with those of the **previous blocking verdict** — the newest blocking verdict naming a head other than the one this round reviews (under `branch:<name>` the issue head). A verdict naming this round's head is this round's own report, posted by an earlier attempt that stopped before its label move, never the previous round, even where it is the newest verdict on record. The round made no progress when either holds:
+Compare this round's blocker ids with those of the **previous blocking verdict**: the newest one naming a head **other** than the one this round reviews (under `branch:<name>` the issue head). A verdict naming this round's head is this round's own report, left by an attempt that stopped before its label move, even where it is the newest on record. The round made no progress when either holds:
 
-- **a blocker of the previous round persists or returns** — its id is in this verdict too, even where the total fell;
-- **the total does not drop** — this verdict has at least as many blockers as the previous one.
+- **a blocker of the previous round persists or returns**, even where the total fell;
+- **the total does not drop**.
 
-**Sets are compared only for the same approved scope.** The first blocking verdict sets the baseline and is compared with nothing. Where the approved brief changed since the previous blocking verdict — an authorized `Decided` entry, an authorized edit of the requirements — that verdict is no baseline, and this one sets a new one.
+**Sets are compared only for the same approved scope.** The first blocking verdict sets the baseline and is compared with nothing. Where an authorized `Decided` entry or an authorized edit of the requirements changed the brief since the previous blocking verdict, this one sets a new baseline.
 
 ### The hard cap
 
-```bash
-# $resolved comes from the resolver — see "Reading the config" in this file.
-# Prints "<maxRounds> <hardCap>", or a diagnostic starting with "rejected".
-printf '%s' "$resolved" | jq -r '(.work.review.maxRounds // 3) as $max
-  | (.work.review.hardCap // ([5, $max] | max)) as $cap
-  | if $cap < $max then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-    else "\($max) \($cap)" end'
+```sh
+sh "$skill/templates/work-loop.sh" limits     # <maxRounds> <hardCap>
 ```
 
-**An explicit `hardCap` below `maxRounds` is rejected with a diagnostic.** The review uses neither that value nor the default in its place: it names both values, and the fix — raise `hardCap` or drop it — in the run's report and in any verdict it writes. With no cap established, a verdict with a blocking finding escalates; a head that passes is still accepted. The schema cannot catch the relation, since a profile overlay can set either key alone.
+**Exit 3: an explicit `hardCap` below `maxRounds` is rejected.** Use neither that value nor the default in its place. Name both values and the fix — raise `hardCap` or drop it — in the report and in any verdict written. A verdict with a blocking finding then escalates; a head that passes is still accepted.
 
 ### Earlier verdicts without blocker ids
 
-**An issue whose earlier blocking verdicts carry no blocker ids keeps the all-rounds cap** until its first verdict with blocker ids sets a baseline: `maxRounds` is compared to the [round count](#round-count), as before blocker ids existed, and `hardCap` beside it. That first structured verdict is judged under the all-rounds cap too, since it has no baseline to make progress against. From then on an earlier verdict without ids counts toward `maxRounds` only where it carried a blocker — at least one finding it required the re-work to fix. One whose only reason was a [`Decided` block after the push](#a-decided-block-after-the-push), which older reviews also returned as `changes-requested`, counts zero, as a verdict with ids does; and none is ever a baseline.
+**An issue whose earlier blocking verdicts carry no blocker ids keeps the all-rounds cap**: `maxRounds` is compared to the [round count](#round-count), `hardCap` beside it, up to and including its first verdict with ids, which sets the baseline. From then on a verdict without ids counts toward `maxRounds` only where it carried a blocker, meaning a finding it required the re-work to fix — not one whose only reason was a [`Decided` block after the push](#a-decided-block-after-the-push). It is never a baseline.
 
-**A verdict whose blocking findings cannot be told apart is a verdict without ids, never one with none.** And where even the all-rounds cap cannot be established — the round count is unreadable too — the issue escalates.
+A verdict whose blocking findings cannot be told apart is a verdict **without ids**, never one with none. Where the round count is unreadable too, the issue escalates.
 
 ## What blocks
 
-**A finding sends the work back only when it blocks, and three kinds always do.** Everything else is a **hint**: it is reported, and it never starts a round by itself. Otherwise each imagined fault gets a broad fix, and the fix the next, narrower edge case, round after round.
+**A finding sends the work back only when it blocks.** Everything else is a **hint**: it is reported, and it never starts a round by itself.
 
 ### Every finding carries three things
 
 | Field        | What it says                                                                         | Moves with the repo's policy?                             |
 | :----------- | :----------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| **kind**     | what the finding is: `gate`, `requirement`, `severe`, `hardening` or `style` (below) | no — a stable classification                              |
-| **severity** | how bad the consequence is: `high`, `medium` or `low`                                | no — the impact is the same in every repo                 |
+| **kind**     | what the finding is: `gate`, `severe`, `requirement`, `hardening` or `style` (below) | no                                                        |
+| **severity** | how bad the consequence is: `high`, `medium` or `low`                                | no                                                        |
 | **blocking** | whether it sends the work back                                                       | yes — **derived** from the kind and `work.review.blockOn` |
 
-**Severity is the impact, read from the consequence and not from the kind.** `high` — data is lost or exposed, access is gained, the workflow crashes or produces a wrong result its users rely on. `medium` — a supported use is degraded, misleading or harder than it has to be. `low` — no consequence for supported use: readability, naming, a guard against a condition that does not arise. A `hardening` finding can be `high` (its harm, were the condition to arise, is data loss) and still not block; a `requirement` finding can be `low` and still block.
+**Severity is the impact, read from the consequence and not from the kind**, so a `hardening` finding can be `high` and not block, and a `requirement` finding `low` and block:
+
+- `high` — data is lost or exposed, access is gained, the workflow crashes or produces a wrong result its users rely on.
+- `medium` — a supported use is degraded, misleading or harder than it has to be.
+- `low` — no consequence for supported use: readability, naming, a guard against a condition that does not arise.
 
 ### The kinds
 
 Classify each finding by the **first** kind that applies, in this order:
 
-| Kind          | The finding is …                                                                                                                                                                                                                                                                                      | Blocks                                |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
-| `gate`        | the required gate is red on the head under review — under `branch:<name>` on the gated tip, [attributed](#verifying-the-pushed-head) to this issue before rework is assigned                                                                                                                          | always                                |
-| `severe`      | data loss, privilege escalation, a crash, or demonstrable disclosure of protected data (a committed secret included), **reachable through supported use**                                                                                                                                             | always                                |
-| `requirement` | a requirement of the **approved brief** — the approved revision of the body, its `Decided` entries included — or an **established supported contract**, missing, violated or regressed: on its normal path, in a case the brief names itself, or in an edge case with a **realistic trigger** (below) | always                                |
-| `hardening`   | a defect that needs a condition that is **hypothetical or outside the supported contract** — an injected fault, a future caller or deployment, a use the repo does not support — or an edge case **without a realistic trigger**, where none of the three kinds above applies                         | only when `blockOn` lists `hardening` |
-| `style`       | taste, naming, wording or formatting with no behavioural consequence                                                                                                                                                                                                                                  | only when `blockOn` lists `style`     |
+| Kind          | The finding is …                                                                                                                                                                                                                                                                       | Blocks                                |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
+| `gate`        | the required gate is red on the head under review — under `branch:<name>` on the gated tip, [attributed](#verifying-the-pushed-head) to this issue first                                                                                                                               | always                                |
+| `severe`      | data loss, privilege escalation, a crash, or demonstrable disclosure of protected data (a committed secret included), **reachable through supported use**                                                                                                                              | always                                |
+| `requirement` | a requirement of the **approved brief** — the approved revision of the body, its `Decided` entries included — or an **established supported contract**, missing, violated or regressed: on its normal path, in a case the brief names, or in an edge case with a **realistic trigger** | always                                |
+| `hardening`   | a defect that needs a condition that is **hypothetical or outside the supported contract** — an injected fault, a future caller or deployment, an unsupported use — or an edge case **without a realistic trigger**                                                                    | only when `blockOn` lists `hardening` |
+| `style`       | taste, naming, wording or formatting with no behavioural consequence                                                                                                                                                                                                                   | only when `blockOn` lists `style`     |
 
-- **Severe harm wins over the requirement it also breaks.** Data loss, privilege escalation, a crash or a disclosure reachable through supported use is `severe` even where it violates a requirement too — a kept branch deleted under a brief that asks to keep it — so the finding names the entry point, the trigger and the impact, and names the broken requirement beside them.
-- **A `requirement` finding is not automatically `severe`.** It blocks because it breaks what was approved or is already supported, and is `severe` only where the result is itself one of those harms.
-- **`severe` names its path.** The finding states the **supported entry point**, the **trigger** and the **impact**. "Supported use" is the normal workflow of whatever the repo ships — a published skill run as its `SKILL.md` describes is that workflow. A finding that cannot name a supported entry point and trigger is not `severe`.
-- **Severe harm through supported use blocks whether or not the issue mentioned the trigger.** Two supported concurrent runs losing data is `severe`, not `hardening`, though no issue asked about concurrency.
-- **An edge case needs a realistic trigger to be a `requirement` finding.** The finding names a concrete setup or input that a user of the reviewed repo would have in documented or ordinary use. Being valid under the schema is not enough: a label switched off with `false` in a repo that also has a label named `false` is valid, and nobody has it. No such trigger → `hardening`.
-- **What the brief asks for explicitly needs no trigger**, hardening included: missing, it is a `requirement` finding. Explicit means the brief, `Decided` entries included, names that behaviour or case itself; a general goal does not cover every edge case below it.
-- **A red gate is attributed before it is anyone's rework.** On a shared branch a red the diff does not explain — another issue's commits on the tip — is not this issue's `gate` finding; it escalates as [Escalation to `escalated`](#escalation-to-escalated) says.
+- **`severe` names its path**: the **supported entry point**, the **trigger** and the **impact**, and beside them any requirement it also breaks. "Supported use" is the normal workflow of what the repo ships; a published skill run as its `SKILL.md` describes is that. A finding that cannot name an entry point and a trigger is not `severe`.
+- **It blocks whether or not the issue mentioned the trigger.** Two supported concurrent runs losing data is `severe`, though no issue asked about concurrency.
+- **A broken requirement is `severe` only where the result is itself one of those harms.**
+- **An edge case needs a realistic trigger to be a `requirement` finding**: a concrete setup or input, named in the finding, that a user of the reviewed repo would have in documented or ordinary use. Valid under the schema is not enough: a label switched off with `false` in a repo that also has a label named `false` is valid, and nobody has it.
+- **What the brief asks for explicitly needs no trigger**, hardening included. Explicit means that the brief, `Decided` entries included, names that behaviour or case; a general goal does not cover every edge case below it.
 
 ### `work.review.blockOn` adds to the floor
 
-`gate`, `requirement` and `severe` are a **floor**: every review blocks on them, and `blockOn` cannot list or remove them. It accepts `hardening` and `style`, each making that kind block too; `["hardening", "style"]` restores a review that sends back everything it finds. The default `[]` blocks on the floor alone.
+`gate`, `severe` and `requirement` are a **floor** that `blockOn` can neither list nor remove. It accepts `hardening` and `style`, each making that kind block too.
 
-`blockOn` decides **only** whether a finding sends the work back for changes. The [escalation policy](#escalation-to-escalated) — required owners and reviews, genuine uncertainty, an unavailable gate, the reviewed-head check, size and risk — and the [`Decided` block after the push](#a-decided-block-after-the-push) stay exactly as written.
+It decides **only** whether a finding sends the work back. The [escalation policy](#escalation-to-escalated), the reviewed-head check and the [`Decided` block after the push](#a-decided-block-after-the-push) stay as written.
 
 ### What the verdict does with them
 
-- **At least one blocking finding** → `changes-requested`, or `escalated` at a [round limit](#round-limits). The hints of the round are listed beside the blocking findings, marked non-blocking, and are not part of what the re-work has to change.
-- **No blocking finding** → hints never start a round. A green, sufficiently evidenced change with hints left is **`accepted`** when no escalation applies, the hints going where [`work.review.hints`](#where-hints-go) sends them. The same holds at either [round limit](#round-limits): a limit escalates work that is still failing, and work with hints alone is not.
-- **A pattern finding names every affected path in the same round.** Where one mistake recurs, the finding lists each place it occurs — every file and line the reviewed tree holds it in — so the next round does not find the second instance.
-- **A hint already reported is not repeated.** Read the previous rounds' feedback first; a hint an earlier round gave is not listed again. A blocking finding still unaddressed is repeated, since it is why the work goes back.
-- **A finding a fix caused names the fix as its cause.** Where the previous round's change produced a new finding, say so — the commit and the change that was broader than its finding needed — and ask for the narrower change, not one more fix on top.
+- **At least one blocking finding** → `changes-requested`, or `escalated` at a [round limit](#round-limits). The round's hints are listed beside the blocking findings, marked non-blocking, and are not part of what the re-work has to change.
+- **No blocking finding** → a green, sufficiently evidenced change is **`accepted`** when no escalation applies, its hints going where [`work.review.hints`](#where-hints-go) sends them.
+- **A pattern finding names every affected path in the same round**: every file and line where the reviewed tree repeats the mistake.
+- **A hint an earlier round gave is not repeated**, so read the previous feedback first. A blocking finding still unaddressed is repeated.
+- **A finding a fix caused names the fix as its cause** — the commit, and the change that was broader than its finding needed — and asks for the narrower change, not one more fix on top.
 
-Each finding is one line in the verdict comment, its three fields first, and its id after them — a [blocker id](#the-blocker-id) or a [hint id](#the-hint-id):
-
-```markdown
-- **requirement · high · blocking** `header-row/csv-export` — `src/export.ts:42`: the export drops the header row the brief requires.
-- **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
-```
+Each finding is one line in the verdict comment, its three fields first, then its [blocker id](#the-blocker-id) or [hint id](#the-hint-id), as the example below shows.
 
 ### The findings record
 
-**Every verdict carries its findings a second time, as JSON** — `accepted`, `changes-requested`, `escalated` and `blocked` alike. The lines above are for people and for both loops, which go on reading them; the record is for `report-loop`, which counts a verdict's findings from it and then reads nothing else of the verdict. No Markdown reading tells a finding from a quoted example in every case, and a record needs none.
+**Every verdict carries its findings a second time, as JSON** — `accepted`, `changes-requested`, `escalated` and `blocked` alike. The lines are for people and for both loops; `report-loop` counts from the record and then reads nothing else of the verdict.
 
 ````markdown
 AI review — changes requested (commit 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21): the export breaks one requirement.
@@ -723,18 +679,18 @@ Round hints are optional:
 - **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
 ````
 
-- **Directly under the opening line, before anything else** — the heading `### Findings record` exactly, then one fenced `json` block. The place is what identifies it: nothing above it can open a fence, so a record quoted further down as an example is never taken for the verdict's own. The opening and its explanation stay on one line.
-- **Each entry holds the finding's fields and nothing of its text**: `kind`, `severity`, `blocking` as `true` (blocking) or `false` (a hint), and `id`, the [blocker id](#the-blocker-id) or the [hint id](#the-hint-id), each with the value its line has.
-- **It is the complete set.** Every finding the verdict states has one entry, the hints an accept or a CI-timeout escalation lists included, and a pattern finding naming several paths is one. So state no finding in prose alone: what is not in the record is not counted. A hint the verdict does not list — `onDone: drop`, a kind routed `false` — has no entry.
+- **Directly under the opening line, before anything else**: the heading `### Findings record` exactly, then one fenced `json` block. The place is what identifies it, so the opening and its explanation stay on one line.
+- **Each entry holds the finding's fields and none of its text**: `kind`, `severity`, `blocking` (`true`, or `false` for a hint) and `id`, with the values its line has.
+- **It is the complete set.** Every finding the verdict states has one entry, the hints an accept or a CI-timeout escalation lists included; a pattern finding naming several paths is one. State no finding in prose alone. A hint the verdict does not list — `onDone: drop`, a kind routed `false` — has no entry.
 - **No finding is an empty list**, `"findings": []`, never a missing record: a clean accept, a verdict whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push), an escalation for a reason that is no finding.
-- **Written in the same write as its verdict, wherever that goes** — the issue comment, the bound pull or merge request, a `local` issue file's `## AI review — round N` section — and a comment [updated in place](#feedback-recipes) gets its record updated in that same update. There is no second write, so lines and record never disagree.
+- **Written in the same write as its verdict, wherever that goes.** A comment [updated in place](#feedback-recipes) gets its record updated in that same update.
 - **Version 1.** Fields may be added within a version; a field that changes meaning or disappears, or a changed vocabulary, is a new version.
 
-The [unit result](#unit-result) is a different record and stays in the run's output: no copy of it goes to the tracker.
+The [unit result](#unit-result) is a different record and stays in the run's output.
 
 ## Where hints go
 
-**A hint that does not block still has to go somewhere**, or it is either lost or re-raised every round. `work.review.hints` says where, and **its defaults write nothing to the tracker**: a repo that sets nothing gets the hints listed in the verdict and nothing else. Collecting hints or opening an issue per hint is a setting a repo chooses.
+`work.review.hints` says where a finding that does not block goes, and **its defaults write nothing to the tracker**.
 
 | Key                              | Values                                                           | Default    |
 | :------------------------------- | :--------------------------------------------------------------- | :--------- |
@@ -742,288 +698,205 @@ The [unit result](#unit-result) is a different record and stays in the run's out
 | `work.review.hints.onDone`       | `list`, `drop`                                                   | `list`     |
 | `work.review.hints.followUp.<k>` | `list`, `issue`, `{ "collect": <issue> }`, `collect`, or `false` | `list`     |
 
-`<k>` is a finding kind that can be a hint — `hardening` or `style`. The floor kinds always block, so they are never routed; a kind `blockOn` lists blocks too and is a hint only where it does not.
+`<k>` is `hardening` or `style`, the kinds that can be a hint; one that [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
 
-**A hint never opens a round and never prevents acceptance, whatever these keys say — `required` included.** Once no blocking finding is left the review accepts, and the hints still left go through `onDone` and `followUp`. A repo that wants a kind to block lists it in [`blockOn`](#workreviewblockon-adds-to-the-floor); nothing here is a second way to block.
+**A hint never opens a round and never prevents acceptance, whatever these keys say — `required` included.** `blockOn` is the only way to make a kind block.
 
 ### The hint id
 
-**Every hint carries one stable id per underlying problem and affected component** — `<component>/<problem>`, two short kebab-case slugs, the component named from the repo's own structure (a module, a skill, a file's role; never a line number, which moves). The id is what every destination deduplicates on, so it has to come out the same each time the same problem is seen:
+**Every hint carries one stable id per underlying problem and affected component** — `<component>/<problem>`, two short kebab-case slugs, the component named from the repo's own structure (a module, a skill, a file's role), never a line number. Every destination deduplicates on it:
 
-- **Reused across rounds and retries.** Before naming a hint, read the ids the issue's earlier rounds gave; the same problem in the same component takes the same id, a crashed review's re-run included.
-- **Reused across issues.** Where a follow-up issue or a collection line for the same problem and component already exists, its id is the hint's id, so the destination finds its own entry instead of gaining a second one.
-- **Provenance is not identity.** The source issue and the reviewed SHA are recorded beside the id, never in it — otherwise every round and every issue would mint a new one.
-- **Separate fixes keep separate ids.** Two problems that need two changes are two hints, even in one file; one problem shown in several places is one hint naming each place.
+- **Reused across rounds and retries**: read the ids the issue's earlier rounds gave first.
+- **Reused across issues**: where a follow-up issue or a collection entry for the same problem and component exists, its id is the hint's id.
+- **Provenance is not identity.** The source issue and the reviewed SHA stand beside the id, never in it.
+- **Separate fixes keep separate ids**; one problem shown in several places is one hint naming each place.
 
 ### During a round — `duringRound`
 
-Only a round that a **blocking finding already opened** has hints in it to act on, and this key tells the re-work what to do with them. The review lists the round's hints beside its blocking findings either way, marked non-blocking, and states the mode once above them:
+What the re-work of a round that a **blocking finding** opened does with the round's hints. The review lists them either way, marked non-blocking, and states the mode once above them:
 
-- **`optional`** (default) — the implementer may address a hint, with the smallest change that removes it, or leave it.
-- **`required`** — the implementer addresses every hint the round's feedback lists, by the same smallest-change rule.
+- **`optional`** — the implementer may address a hint, with the smallest change that removes it, or leave it.
+- **`required`** — the implementer addresses every hint the round lists, by the same rule.
 - **`ignore`** — the implementer leaves every hint alone.
 
-**The next review never blocks on a hint the re-work left**, `required` included: once the blocking findings are answered the review accepts, and a hint still there is a hint of the accepted head.
+**The next review never blocks on a hint the re-work left.**
 
 ### On acceptance — `onDone`
 
-At an `accepted` the review reached itself, **the hints still left** are every hint, of any round, that the accepted head still has — each once, by id. A hint an earlier round reported is repeated here, unlike in round feedback, because this is its last stop.
+**The hints still left** are every hint, of any round, that the accepted head still has — each once, by id, an earlier round's repeated here.
 
-- **`list`** (default) — list them in the verdict and, where there is one, in the **bound** pull request's body (**Binding the pushed artifact** in `implement-issue`'s REFERENCE), each with its id, kind, severity and the follow-up it went to — every match, where the destination holds the id more than once ([concurrent reviews](#concurrent-reviews)). Under `branch:<name>` there is no pull request and the verdict carries the list alone.
-- **`drop`** — list none. The follow-ups below are still made, and a [duplicate](#concurrent-reviews) one of them meets is named in the run's report instead of the verdict.
+- **`list`** — in the verdict and, where there is one, in the **bound** pull request's body (**Binding the pushed artifact** in `implement-issue`'s REFERENCE), each with its id, kind, severity and the follow-up it went to.
+- **`drop`** — list none. The follow-ups below are still made.
 
-**There is no nit pass.** On acceptance a hint is listed, sent to a follow-up or dropped; the review never asks for one more commit on the accepted head. A hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head.
+**There is no nit pass**: the review never asks for one more commit on the accepted head. A hint worth fixing becomes a follow-up, with its own implementation and review.
 
-The hints are routed **once the verdict is settled as `accepted` and before the `accepted` label is written** — after the CI wait where a draft was marked ready ([marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)), since a red there turns the verdict into `changes-requested`, whose hints stay in the round. An `escalated` or `blocked` verdict routes nothing, and neither does a human's verdict applied to an `escalated` issue.
+**Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included. `changes-requested`, `escalated`, `blocked` and a human's verdict on an `escalated` issue route none.
 
-**The `accepted` label is the last write, so the routing stays resumable.** Selection skips an issue already labelled `accepted`, so a routing write that came after the label would be lost for good when it failed or the run stopped. The order is therefore: route every hint (the follow-ups, the collection entries, the pull request's hint list), then the verdict comment, which names where each hint went, then the `accepted` label. **A routing write that does not land writes no verdict** — exactly as a `gate unavailable` run: the issue goes back to `awaitingReview` (the lease and its assignee dropped where `reviewing` is on), and the report names the writes that landed and the one that did not. **A destination that already holds the id more than once is not such a write**: the hint is there, so it is routed, and every match is named for a human to merge — in the verdict under `onDone: list`, in the run's report under `drop` ([concurrent reviews](#concurrent-reviews)). The next review routes again under the **same** ids ([the hint id](#the-hint-id)), and every destination deduplicates on them, so what already landed is linked, never written twice. A run that stops without reporting leaves the issue in `awaitingReview`, or in a `reviewing` lease its resume path picks up, never in `accepted`.
+**The `accepted` label is the last write**, because selection skips an issue that has it and nothing would finish the routing. So, after the CI wait: the follow-ups, the collection entries and the pull request's hint list, then the verdict comment, which names where each hint went, then the label.
+
+**A routing write that does not land writes no verdict**: the issue goes back to `awaitingReview` (the lease and its assignee dropped), and the report names the writes that landed and the one that did not. The next review routes again under the **same** ids, and links what is already there.
 
 ### After acceptance — `followUp`
 
 Per kind, where its hints go beyond the verdict's list:
 
-| Value                    | Where the hint goes                                                                                                                                                                                                                                                                                    |
-| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list` (default)         | nowhere beyond the verdict's list — no tracker write                                                                                                                                                                                                                                                   |
-| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead of created. A new one is created untriaged — the repo's `work.labels.needsTriage` where it names one — and with no lifecycle label, so no loop picks it up until a human approves it |
-| `{ "collect": <issue> }` | **one checkbox entry per hint added to that collection issue**, carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id: an entry already there, checked or not, gets no second one, and the verdict links it                                                             |
-| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                                                                    |
-| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                                                                    |
+| Value                    | Where the hint goes                                                                                                                                                                                                                                            |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`                   | nowhere else — no tracker write                                                                                                                                                                                                                                |
+| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead. A new one is untriaged — `work.labels.needsTriage` where the repo names one — and has no lifecycle label, so no loop picks it up unapproved |
+| `{ "collect": <issue> }` | **one checkbox entry per hint in that collection issue**, deduplicated by hint id: an entry already there, checked or not, is linked and gets no second one                                                                                                    |
+| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                            |
+| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                            |
 
-A collection entry, so a human can tick it and the next review can find it — one line: the checkbox, the id, `<kind> · <severity> — <what and where>`, then the source issue and the **full** reviewed SHA as provenance:
+**Each route is its own write, and a run performs only the one its kind's checked value names** ([below](#the-committed-value-is-the-approval)).
+
+A collection entry is one line: the checkbox, the id, `<kind> · <severity> — <what and where>`, then the source issue and the **full** reviewed SHA:
 
 ```markdown
 - [ ] `export/partial-file-on-io-fault` — hardening · medium — a write interrupted by an injected I/O fault leaves a partial file (`src/export.ts:58`) · from #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21
 ```
 
-A follow-up issue carries the hint's own line as its body's opening, then the same provenance — the source issue and the full reviewed SHA — and the id on a line of its own (`Hint id: <id>`) that the deduplication reads. **A checked entry that recurs keeps its one entry** and the verdict says the hint is back, which is a human's signal that the earlier fix did not hold. So the recipe that links an existing entry hands back its state with the destination — `linked #95 checked` against `linked #95 unchecked`, and for a [duplicate](#concurrent-reviews) every entry's place and state (`duplicate #95: description line 3 unchecked, comment 812 checked`) — and the verdict reads it from there, never from a second guess.
+A follow-up issue's body opens with the hint's own line, then the same provenance, then `Hint id: <id>` on a line of its own.
 
-**Each route is its own write, and a run performs only the one its kind's checked value names.** A tracker recipe keeps the `issue` write and the `collect` write apart, so running the one for `collect` can never also create an issue, and the other way round.
+**A ticked entry that recurs keeps its one entry, and the verdict says the hint is back**: a human's signal that the earlier fix did not hold. The state comes from the tracker recipe's answer, never from a second guess.
 
 #### Concurrent reviews
 
-**Reviews of different source issues run at once** — a drain's workers, a direct run beside them, a second clone — and they can route hints to the same destination. Neither write may lose another's or anything a human changed, and a doubled id is reported, never settled by deleting one — nor allowed to hold the source issue out of `accepted`:
+Reviews of different source issues can route to one destination at once. Neither write may lose another's, or anything a human changed:
 
-- **A collection entry is never an edit of a shared text.** On a forge or Linear each entry is **its own comment on the collection issue**: a comment is created whole and never rewritten, so a second review's entry and a human's tick, which edits only the comment it is in, both survive. Rewriting the issue's description instead — read it, append, write it back — loses whatever another review or a human wrote between the read and the write, and no tracker here offers a conditional update to stop that. Under `local` the entry is a line in the collection's file, written under the store lock, which serializes every write to the store.
-- **Nothing a look finds is ever taken back.** Two reviews can both look, find nothing and write, so the same id can land twice. Neither write is then closed or deleted, by this run or a later one, whoever made it. Taking one back is safe only where the tracker can make the close or delete **conditional on the revision the look saw**, and on who wrote it, and none here can: a forge or Linear deletes a comment or closes an issue by its id alone, so a human who ticks the entry, edits it, comments on the issue or assigns it between the look and the write loses that change. Who wrote a match cannot be proven either. A review may run as a maintainer's own account, and a maintainer may follow the recipe's own format, provenance included, so neither the account nor a resolving source issue and SHA marks a match as a review's disposable copy.
-- **More than one match for an id is a duplicate for a human to merge, and it never holds up acceptance.** Every write is followed by a **second look** at the destination: where it shows the run's own write and nothing else, the route is settled. Where it shows another issue or entry carrying the id, or where a **first look** already finds more than one, every match is kept — and the hint is routed all the same, since its destination already holds it. The hint id and **every** match, each entry with its place and whether it is ticked, are named for a human to merge where `onDone` sends the hint list: in the verdict under `list`, in the run's report under `drop`, which keeps them out of the verdict it drops the list from. The source issue goes on to `accepted` either way. A duplicate is no reason to withhold the verdict: no review can settle it, so every retry would meet the same matches and the source issue would wait in `awaitingReview` for a human who has not been asked anything — a hint holding up acceptance, which a hint never does ([where hints go](#where-hints-go)). Each later review that meets the id reports the same matches again, never resolving them itself, until a human has left one. Under `local` the store lock serializes the look and the write, so two reviews cannot both find nothing and no duplicate arises.
-- **Every look reads the whole destination** — every open issue; the collection's description and every comment — over every page. A list that stops at a page or a limit cannot show that the id is absent, and a write on that reading is the duplicate the look exists to prevent. **It counts entries, not the places holding them**: every checkbox line carrying the id is an entry of its own with its own ticked state, so a description or a comment holding two such lines holds two entries — a duplicate — never one whose state is whichever line came first. A collection that already keeps entries in its description, written before entries became comments, keeps them there: such an entry counts as the id's, checked or not, and keeps its state, and the id gets no second entry as a comment.
-- **A failed read is not an empty one.** Each read's own status is checked before its output is used; a list that could not be read shows nothing about the id. A first look that fails writes nothing, and a second look that fails — or that does not show the run's own write — leaves routing pending: these, and a write that did not land, are the only routing outcomes that withhold the verdict ([the `accepted` label is the last write](#on-acceptance--ondone)). The next review's first look then links what landed, or reports the duplicate.
+- **A collection entry is never an edit of a shared text.** On a forge or Linear it is **its own comment on the collection issue**; under `local` a line in the collection's file, written under the store lock.
+- **Nothing is ever taken back.** No run closes an issue or deletes a comment to settle a duplicate, whoever wrote it: no tracker makes that conditional on the revision a look saw, and neither the account nor the provenance proves whose it is.
+- **Every look reads the whole destination** — every open issue; the collection's description and every comment — over every page. It counts **entries**, not the places that hold them: every checkbox line with the id is one, with its own state. An entry an earlier copy wrote into the description, ticked or not, counts, and stays there as it is.
+- **Every write is followed by a second look.** It settles the route where it shows the run's own write and nothing else with the id.
+- **More than one match for an id, on either look, is a duplicate for a human to merge, and the hint counts as routed**: it never holds the source issue out of `accepted`. Name the id and **every** match, each entry with its place and whether it is ticked — in the verdict under `onDone: list`, in the run's report under `drop`. Every later review that meets it reports it again.
+- **A failed read is not an empty one.** A first look that fails writes nothing. A second look that fails, or that does not show the run's own write, leaves the routing pending. These and a write that did not land are the only routing outcomes that withhold the verdict.
 
 #### The committed value is the approval
 
-**The routing key is the standing approval for the tracker writes it names** (**Attended or not**, above). A committed `issue` authorizes creating follow-up issues, and a committed `{ "collect": <issue> }` authorizes adding to exactly that issue — in an unattended run too. Nothing else does: the review writes to no other issue.
+**The routing key is the standing approval for exactly the tracker writes it names** ([attended or not](#attended-or-not)), in an unattended run too: `issue` for creating follow-up issues, `{ "collect": <issue> }` for adding to that one issue.
 
-**Committed means committed, not what the working tree says.** The resolver reads the file on disk, so a local, uncommitted edit of `followUp` would otherwise authorize a write the repo never approved. Before a kind's route is used for a write, resolve the config as committed at `HEAD` under the **same** profile and compare that kind's value with the effective one:
+**Committed at `HEAD`, not what the working tree says.** Before a kind's route is used for a write:
 
 ```sh
-# hint-route:begin
-# $skill as in Reading the config; $resolved the resolved config; $kind is hardening or style.
-# Prints the route this run may write under for that kind: the effective value where the
-# committed config, resolved under the same profile, carries exactly the same one, else "list".
-# The profile comes from the same environment, and --repo keeps the clone's private layers.
-# A default profile HEAD does not define falls back to its base, so a HEAD that selects
-# another profile than the working config pins nothing.
-committed=$(mktemp) || exit 1
-held='{}'
-top=$(git rev-parse --show-toplevel)
-if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null &&
-  [ "$(sh "$skill/templates/resolve-config.sh" --explain --repo "$top" "$committed" | jq -c .profile)" = \
-    "$(sh "$skill/templates/resolve-config.sh" --explain | jq -c .profile)" ]; then
-  held=$(sh "$skill/templates/resolve-config.sh" --repo "$top" "$committed") || held='{}'
-  [ -n "$held" ] || held='{}'
-fi
-rm -f "$committed"
-# `// "list"` would turn a configured false into "list"; has() keeps false as false.
-route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
-effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
-pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
-if [ "$effective" = "$pinned" ]; then
-  echo "$effective"
-else
-  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
-  echo '"list"'
-fi
-# hint-route:end
+sh "$skill/templates/work-loop.sh" hint-route <kind>     # "list" | "issue" | {"collect":95} | "collect" | false
 ```
 
-**A value only the working tree carries authorizes nothing**: that kind falls back to `list` for this run, and the report names the kind, both values and that the working-tree one was not used. So does a `HEAD` with no config, or one that does not resolve under the run's profile or does not define it. `list` writes nothing, so falling back to it can never widen what the repo approved.
+It compares the value with the one committed at `HEAD` under the **same** profile. Where they differ, or `HEAD` has no config, does not resolve or does not define the profile, it prints `"list"` and says both values on stderr; the report then names the kind, both values and that the working tree's was not used.
 
 #### The missing collection
 
-**`collect` without an id, an id that is not an issue, or one that names a closed issue all mean the same thing: there is no collection to write to.** What happens depends on [`attended`](#attended-or-not):
+**`collect` without an id, an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — offer to create the collection issue. On a yes, create it, then print its id and the config line to add (`"followUp": { "<kind>": { "collect": <id> } }`), or hand both to `configure-tituskirch-skills`, and route this run's hints there.
-- **Unattended, or an attended offer declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
+- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line to add (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
+- **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
-**`review-issue` never writes `.tituskirch-skills.json`.** The config is the repo's; the review prints the line or hands it to the skill that owns the file, and a human commits it.
+**`review-issue` never writes `.tituskirch-skills.json`**; a human commits the line.
 
 ### Hints that recur across issues
 
-A hint that keeps coming back on different issues is not a follow-up but a missing rule — a lint rule or an `AGENTS.md` line would stop it at the source. **The run report is where that becomes visible**: `review-issue` names, for every hint it routed, whether its id already had an entry from another issue, and `review-issue-queue` lists every id that more than one issue of the drain reported.
+A hint that keeps coming back on different issues wants a lint rule or an `AGENTS.md` line. `review-issue` reports, for every hint it routed, whether its id already had an entry from another issue, and `review-issue-queue` lists every id that more than one issue of the drain reported.
 
 ## Escalation to `escalated`
 
-The reviewer escalates on **judgment**, guided by existing repo signals rather than a config paths-list:
+The reviewer escalates on **judgment**, guided by the repo's own signals:
 
-- **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS` / repo root / `docs/`). → escalate.
-- **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. → escalate. This is a **policy** stance about the verdict, and it is not the same thing as GitHub **mechanically** refusing `gh pr review --approve`/`--request-changes` on a self-authored PR ([feedback recipes](#feedback-recipes)): that refusal is about the _call_, is routine on a single-identity repo, and is answered by posting the same body as a PR comment — never by escalating a verdict the reviewer was able to reach.
-- **Ambiguous intent** — the diff is plausible but you cannot confirm it matches what the issue actually wants. → escalate, don't guess. **A body disagreeing with a comment is no longer this case**, and does not escalate on its own: the body is the scope and a newer body edit supersedes an older comment, _except_ where that comment explicitly revised a named earlier decision and the body never mentions the revision — then the revision is live and the body is stale text. Read the surviving statement, say in the verdict which one the run followed and why, and escalate only where the pair is genuinely undecidable (each explicitly revising the other) or where the choice changes the work materially and nothing settles which was meant. The rule in full: **Body vs comment precedence** in `implement-issue`'s REFERENCE.
-- **No approval found, or an approved text that cannot be read** — the tracker recipe's **Approved revision** answers `none` or `unreadable`, so there is no brief to judge against. → escalate, saying which; never review against the current text instead. With `labels.approved: false` a `none` is no such signal: the repo runs no approval gate.
-- **Size / risk** — a change too large or consequential to sign off confidently. → escalate.
-- **Red without a clear cause, or a gate that could not be run at all** — → escalate (or `blocked` if clearly broken). A red forge check is [attributed](#attributing-a-red-check) before this applies: inconclusive is this case, infrastructure is the _clearly broken_ one. A red the diff does not explain — a shared branch failing on someone else's commits — escalates too: it is a real finding that this issue cannot fix ([attribution](#verifying-the-pushed-head)).
-- **A [round limit](#round-limits) reached** — a blocking finding left at `maxRounds` blocking verdicts, in a round without progress, or at `hardCap` entries → escalate rather than accept unfinished work, naming the limit and, on no progress, the blockers that persisted.
-- **Explicit marker** — a repo may set a per-issue label (its own name) forcing escalation; the reviewer honours it. Not a config key here — a repo convention.
+- **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
+- **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
+- **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
+- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is the normal answer.
+- **Size / risk** — too large or consequential to sign off confidently.
+- **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
+- **A [round limit](#round-limits) reached** with a blocking finding left.
+- **Explicit marker** — a per-issue label of the repo's own that forces escalation; a repo convention, not a config key.
 
-When none apply and no finding [blocks](#what-blocks) → `accepted`, any hints listed in the verdict. `work.review.blockOn` changes none of the signals above. The default posture on genuine doubt is **`escalated`, never a rubber-stamp `accepted`**.
+When none applies and no finding [blocks](#what-blocks) → `accepted`. On genuine doubt, **`escalated`**.
 
 ## A `Decided` block after the push
 
-A human may settle a question on an issue that is already in the loop by appending a dated `Decided` block to its body, and that block **is the decision** (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). Before the push the implementer acts on it and gives the issue back. **After the push it is this loop's**, and the issue goes back to the implementer:
+A human may settle a question on an issue already in the loop by appending a dated `Decided` block to its body, and that block **is the decision** (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). One that landed after the push sends the issue back to the implementer:
 
-- **What counts.** A block, or a new entry in one, by an author whose edit carries authority ([author authority](#author-authority)), that **the brief record of the head under review does not list** — under `branch:<name>` that is the **issue head**, this issue's own newest commit, never the shared tip a later push of another issue moved ([two SHAs on a shared branch](#two-shas-on-a-shared-branch)); a record looked up by the tip finds none and would fall back on the wrong commit's time. The implementer's hand-off note for that head — the PR body under `worktree`, the issue comment under `branch:<name>`, or a confirmation round's note — names the full head SHA, the body revision it re-read just before the push and every `Decided` entry that revision carried (**The brief record** in `implement-issue`'s REFERENCE). An entry it lists was in the brief the implementer checked, so it is an ordinary requirement, judged like any other line; an entry it does not list reached the body after that check. **Neither the push time nor the `awaitingReview` label event is the cutoff**: a human can write between the push and the label flip, and a [reclaim](#the-reviewing-lease) re-adds the label with no push at all, so either would file a decision the implementer never saw as one it had. **No record for this head** — a hand-off by an earlier copy, or the reconcile's crash-after-push advance, which writes none — counts every authorized entry the body gained after the **issue head's** commit time, the direction that costs one confirmation round and never an `accepted` on the old brief. An entry marked agent-decided, or a block nobody with authority wrote, never counts.
-- **The body is re-read immediately before the verdict**, beside the head SHA (step 7). A block that landed after step 5 read the requirements counts exactly as one that was there at step 5.
-- **Such a block makes the verdict `changes-requested` — whether or not the head already meets it.** The head was built before the decision existed and the implementer has not worked against it; a head that happens to satisfy the block is a coincidence the implementer confirms, not a review's to accept. The feedback names the block and says what the head lacks — or, where it already meets the block, says so and why, so the re-work can confirm it without a new commit ([a confirmation round](#a-confirmation-round)). That holds **at `maxRounds` and on no progress too**: those limits stop a loop that keeps failing the same brief, and this round failed none, so a verdict whose only reason is such a block carries no blocker and counts zero. `hardCap` is the exception — it brakes every entry, and at it the issue escalates like any unresolved work. Shortfalls against the rest of the body are blockers as always, and the [round limits](#round-limits) apply to them as before.
-- **Branch and PR are kept**, and the fix goes forward on top. Nothing on a shared branch is rewound — the same rule as [review-after-land](#review-after-land-branchname).
-- **Never an `accepted` on the old brief**, and never `escalated` merely because the brief moved: the human already decided.
+- **What counts** — a block, or a new entry in one, by an author with [authority](#author-authority), that **the brief record of the head under review does not list**. An entry marked agent-decided, or a block nobody with authority wrote, never counts. Under `branch:<name>` the head is the **issue head**, never the shared tip ([two SHAs](#two-shas-on-a-shared-branch)).
+- **The brief record** is in the implementer's hand-off note for that head — the PR body under `worktree`, the issue comment under `branch:<name>`, or a confirmation's note. It names the full head SHA, the body revision re-read just before the push and every `Decided` entry that revision carried. A listed entry is an ordinary requirement. **Neither the push time nor the `awaitingReview` label event is the cutoff.**
+- **No record for this head** — a hand-off by an earlier copy, or the reconcile's crash-after-push advance → every authorized entry the body gained after the **issue head's** commit time counts.
+- **The body is re-read immediately before the verdict**, beside the head SHA.
+- **The verdict is `changes-requested`, whether or not the head already meets the block.** The feedback names the block and what the head lacks, or why it already meets it, so that the re-work can confirm it without a new commit. That holds at `maxRounds` and on no progress too: a verdict whose only reason is such a block carries no blocker and counts zero. `hardCap` is the exception: at it the issue escalates. Shortfalls against the rest of the body are blockers as always, under the [round limits](#round-limits).
+- **Branch and PR are kept**, and the fix goes forward on top; nothing on a shared branch is rewound.
+- **Never an `accepted` on the old brief**, and never `escalated` merely because the brief moved.
 
-<a id="a-confirmation-round"></a>**A confirmation round reviews the same head again.** The re-work that only has to confirm pushes nothing: it writes a **confirmation** as its hand-off note — the block, the full head SHA the previous verdict named, why the head meets it, and a fresh brief record — and hands back to `awaitingReview`. The next review recognises the round by that note and finishes it:
+<a id="a-confirmation-round"></a>**A confirmation round reviews the same head again.** A re-work that only has to confirm pushes nothing. It writes a **confirmation** as its hand-off note — the block, the full head SHA the previous verdict named, why the head meets it, and a fresh brief record — and hands back to `awaitingReview`. Then:
 
-1. **Bind it.** The confirmation is authorized (its author passes [author authority](#author-authority)), it was written **after** the previous verdict, and it names **exactly** the head the previous verdict named, with nothing of this issue pushed since — under `worktree` the PR head is still that SHA, under `branch:<name>` the issue's own range has no commit newer than it — the `issue-range` recipe ([review-after-land](#review-after-land-branchname)) with `since` set to that head prints nothing — however far the shared tip has moved since: another issue's push is not this issue's, and neither is a store transition it carried. Anything else is no confirmation, and the round is judged as an ordinary one.
-2. **Review that head against the current brief**, not only the block it confirms: the whole body, every `Decided` entry included, the previous feedback answered, and the gate run as on any round — under `branch:<name>` on the current shared tip that contains that head ([two SHAs on a shared branch](#two-shas-on-a-shared-branch)), never on the head alone. Under `branch:<name>` the artifact is the issue's **whole** commit range up to that head — the cut at the previous verdict's head ([review-after-land](#review-after-land-branchname)) would leave nothing, and here nothing is not the absence of work but its confirmation.
-3. **The confirmation's brief record is this round's.** A `Decided` entry it lists is an ordinary requirement now; one it does not list arrived after the confirmation and sends the issue back again, exactly as above.
-4. **Then the verdict, as on any round** — `accepted` included where the head meets the whole brief. The round counts toward `hardCap` like any other entry, and toward `maxRounds` where its verdict carries a blocker.
+1. **Bind it.** Its author has [authority](#author-authority), it was written **after** the previous verdict, it names **exactly** the head that verdict named, and nothing of this issue was pushed since: under `worktree` the PR head is still that SHA, under `branch:<name>` `issue-range` with that head as `<since>` prints nothing, however far other issues moved the tip. Anything else is judged as an ordinary round.
+2. **Review that head against the whole current brief**: the body, every `Decided` entry, the previous feedback answered, and the gate run as on any round, under `branch:<name>` on the current shared tip. There the artifact is the issue's **whole** range up to that head.
+3. **The confirmation's brief record is this round's.** A `Decided` entry it does not list sends the issue back again.
+4. **Then the verdict, as on any round**, `accepted` included. The round counts toward `hardCap`, and toward `maxRounds` where its verdict carries a blocker.
 
 ## Fetching the diff
 
-The artifact under review is the pushed diff, and which command produces it follows the **forge**, not the tracker — a Linear issue's code still lives in a GitHub pull request ([Feedback recipes](#feedback-recipes)). Both spellings run against the resolved host ([The forge and its host](#the-forge-and-its-host)).
+The command follows the **forge**, not the tracker — a Linear issue's code still lives in a GitHub pull request — and runs against the resolved host ([the forge and its host](#the-forge-and-its-host)).
 
 ```bash
-# GitHub — $pr is the bound numeric PR; $pr_repo is bound HOST/OWNER/REPO.
-gh pr diff "$pr" --repo "$pr_repo"
-
-# GitLab — $iid is the merge request's PROJECT-scoped iid, the number a human reads as
-# !42. The global id the API also returns addresses a different merge request entirely.
-glab mr diff "$iid"
+gh pr diff "$pr" --repo "$pr_repo"     # GitHub: the bound number, and HOST/OWNER/REPO
+glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
 ```
 
-**Two spellings of the same number**, exactly as `pull-request`'s REFERENCE states it: read `iid`, write `!42` in anything a human reads, and never pass GitLab's global `id` to `glab mr`.
+**Bind the GitHub target first.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, obtain `$pr` as a number through [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), never from an attachment URL. This one binding covers the diff, feedback, draft/ready and check reads and writes, timeline API paths included, and **a binding failure is not the no-request case** below. Restore the recorded literals in every tool call, and revalidate the association before a mutation.
 
-**Bind the GitHub target before these recipes.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) to obtain `$pr` as a number; never substitute an attachment URL. This binds diff, feedback, draft/ready and check reads/writes, including timeline API paths, and a binding failure is not the no-request case below. Each tool invocation restores the recorded literals; a fresh mutation revalidates the association.
+**Where the number is not at hand, find the request from the branch under review** and bind it before reading anything off it: this repository's request only (a fork can push a branch of the same name), on an allowed base, and exactly one. None is the no-request case, two are an ambiguity to report. On Linear this lookup cannot bypass an invalid attachment.
 
-**Find the request from the branch under review** where the number is not already at hand, and bind it before reading anything off it: this repository's request only (a fork can push a branch of the same name), on an allowed base, and exactly one — none is the no-request case below, two is an ambiguity to report. `gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'`, `glab mr list --source-branch <branch> --output json` — the same lookups the implement loop uses to find the feedback thread. On Linear, branch lookup cannot bypass an invalid attachment or its issue-association and uniqueness checks.
+```bash
+gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'
+glab mr list --source-branch <branch> --output json
+```
 
-**Neither exists** (a `branch:<name>` loop, or a `worktree` run whose request was never opened) → the issue's own commit range, per [review-after-land](#review-after-land-branchname). A plain diff against `pr.base` is **not** the substitute: on a shared branch it carries every issue that landed before this one, and judging those against this issue's body is how a clean diff collects someone else's findings.
+**No request exists** → the issue's own commit range ([review-after-land](#review-after-land-branchname)). A plain diff against `pr.base` is **not** the substitute: on a shared branch it carries every issue that landed before this one.
 
 ## Review-after-land (`branch:<name>`)
 
-On a shared branch (e.g. `branch:dev`) the implementer commits **directly to the branch**, so the code lands **before** review. The issue still is not `accepted` until review passes:
+On a shared branch the implementer commits **directly to the branch**, so the code lands **before** review. `accepted` therefore means **AI-reviewed**, not "landed", and `changes-requested` is fixed **forward** with further commits, never a revert.
 
-- The reviewer diffs the **issue's own commit range** on the branch, not the whole branch: the commits that carry this issue's reference **in its tracker's own format**, and, on a re-review, only those **newer than the head the previous verdict named** — the recipe below, run as printed. A range that is empty after that cut means this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, that is the round's whole point: review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `awaitingReview`.
-- **The reference is the tracker's, the footer binds it, and a store transition is not the work.** A commit is the issue's when a line of its **footer** **is** the reference line the implementer writes — `Refs ` and the reference, the whole line, nothing before or after it. The footer is the message's last paragraph, after the subject, with every line a trailer (`Token: value`, `Token #value`, `BREAKING CHANGE: …`, a `Refs ` line, or a value carried onto an indented next line); a message whose last paragraph is prose or an example has no footer and binds to no issue. On `github` and `gitlab` the reference is the number (`Refs #88`; the whole line is what keeps `Refs #880` out, where a bare `--grep '#30'` also returns #304's). On `linear` it is the key (`Refs ENG-88`), and a footer line that is the bare key alone (`ENG-88`) binds too: earlier copies told the implementer to reference the Linear key that way, and an issue handed off under them must keep its head. On `local` it is the issue file's **path** (`Refs .agents/issues/0088-export.md`, **Referencing the issue from git** in `implement-issue`'s `trackers/local.md`), compared as fixed text: never `#88`, which no commit of a `local` issue carries, and never the bare id `0088-`, which a lifecycle transition's message names too. **A mention anywhere else is prose, not a reference** — in the subject, in the body, and as a whole line in the body too, which is what an example of the reference line is: a sibling's commit that cites #88 in its subject or body ("unlike #88", "after `Refs #88` landed", a fenced `Refs #88` showing the format) and carries `Refs #89` in its footer is #89's, and taken for #88's it would become #88's issue head — the SHA its brief record is looked up by and a [confirmation](#a-confirmation-round) must name — so a valid confirmation would be refused although #88's implementation never changed. Under `tracker: local` the store's own commits sit on the same branch — every lease, hand-off and verdict, whichever issue's push carried them — so a commit that touches **nothing outside the store** is dropped from the range: a hand-off committed after the work is a transition, and taking it for the issue head would look up the brief record by a SHA no hand-off note names and point a [confirmation](#a-confirmation-round) at the wrong commit.
+**The reviewer diffs the issue's own commits**, and on a re-review only those **newer than the head the previous verdict named**:
 
-  ```sh
-  # issue-range:begin
-  # Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
-  # as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
-  # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
-  # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
-  # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
-  # A commit is the issue's when its footer — the message's last paragraph, after the subject,
-  # every line a trailer — has a line that IS the reference: `Refs #42`, `Refs ENG-42` or the
-  # earlier bare `ENG-42`, `Refs <path>`. The reference anywhere in the body is prose.
-  dir=${dir#./}; dir=${dir%/}
-  [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
-  alt=
-  case $tracker in                                   # the issue's reference line, whole
-  github | gitlab) ref="Refs #$n" ;;
-  linear) ref="Refs $n"; alt=$n ;;                   # alt: the bare key earlier hand-offs carry
-  local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
-    ref="Refs $n" ;;
-  *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
-  esac
-  tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-  commits=$(git rev-list --reverse -F --grep="${alt:-$ref}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
-  for c in $commits; do
-    msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
-    printf '%s\n' "$msg" | ref=$ref alt=$alt awk '
-      { sub(/[[:space:]]+$/, "") }
-      $0 == "" { k = 0; next }
-      k == 0 { paras++ }
-      { line[++k] = $0 }
-      END {
-        if (paras < 2) exit 1                        # a subject alone has no footer
-        for (i = 1; i <= k; i++) {
-          l = line[i]
-          if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
-          if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
-          if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
-          exit 1                                     # prose: the last paragraph is body, no footer
-        }
-        exit !hit
-      }'
-    case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
-    if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
-      git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
-      case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
-    fi
-    echo "$c"
-  done
-  # issue-range:end
-  ```
+```sh
+sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<since>] [<store dir>]
+```
 
-  A `stop:` is no range at all — not an empty one — and ends the review of this issue with the reason. `implement-issue`'s reconcile carries the same recipe, so a crash after the push is told apart from one before it by the same commits.
+`<reference>` is what the issue's commits carry: the number on `github` and `gitlab`, the key on `linear`, the issue file's repo-relative **path** on `local`, where `<store dir>` is required too. `<since>` may be `''`. It prints the range oldest first; the last line is the **issue head**.
 
-- **`changes-requested` → fix-forward** — the implement loop adds further commits on the same branch; there is no revert. Transiently-unreviewed code on an integration branch is acceptable because the release review happens at the rollup PR.
-- `accepted` therefore means **"AI-reviewed and accepted"**, not "landed" (it landed at push time).
+- **Only the reference line in a commit's footer binds it** — the message's last paragraph, all trailers: a whole line `Refs #88`, `Refs ENG-88` (or the bare key earlier hand-offs carry), `Refs <path>`. A mention in the subject or the body is prose. Under `local` a commit that touches nothing outside the store is a lifecycle transition and never part of the range.
+- **Empty after the cut** → this round pushed nothing. With a [confirmation](#a-confirmation-round) naming that head, review the issue's full range up to it. Without one there is nothing to review, and the issue should not be in `awaitingReview`.
+- **A `stop:` is no range at all**, not an empty one. It ends the review of this issue with the reason.
 
-<a id="two-shas-on-a-shared-branch"></a>**Two SHAs on a shared branch: the issue's head and the tip the gate ran on.** Under `worktree` the PR head is both the work and what the gate runs on. Under `branch:<name>` other issues push to the same branch, so they part, and each answers different questions:
+<a id="two-shas-on-a-shared-branch"></a>**Two SHAs on a shared branch: the issue's head and the tip the gate ran on.**
 
-| SHA            | What it is                                                                                     | What it answers                                                                                                                                                 |
-| :------------- | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **issue head** | the newest commit of the issue's own range on `origin/<name>` (the `issue-range` recipe above) | which brief record applies and the commit-time fallback, where the diff ends, the head a verdict and a [confirmation](#a-confirmation-round) name               |
-| **gated tip**  | the shared branch's tip when the gate is prepared, which must **contain** the issue head       | what the [gate](#verifying-the-pushed-head) runs on — the combined tree, as a push to `<name>` leaves it — and what the tip is compared with before the verdict |
+| SHA            | What it is                                                                               | What it answers                                                                                                                                   |
+| :------------- | :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **issue head** | the newest commit of the issue's own range on `origin/<name>`                            | which brief record applies and its commit-time fallback, where the diff ends, the head a verdict and a [confirmation](#a-confirmation-round) name |
+| **gated tip**  | the shared branch's tip when the gate is prepared, which must **contain** the issue head | what the [gate](#verifying-the-pushed-head) runs on — the combined tree — and what the tip is compared with before the verdict                    |
 
-- **The gate lock holds the tip still**: take `gate:<name>` before the gated tip is fetched and recorded, and keep it until the verdict is written ([the shared-branch gate lock](#the-shared-branch-gate-lock)). Implement pushes from this checkout wait for it. What still moves the tip is a push that waited its full window, another clone's or a human's — so both re-reads below stay.
-- **Containment is checked, not assumed**: `git merge-base --is-ancestor <issue head> <gated tip>`. A tip that does not contain the issue head means the branch was rewritten under the review — no verdict, report it.
-- **Before the verdict, re-read both** ([step 7](SKILL.md#7-verdict--one-label-move--a-comment)). The **issue head moved** — a newer commit of this issue landed — means unreviewed work: review afresh, or inside a drain leave the issue in `awaitingReview` and report the move. The issue head is **unchanged** and only the **tip moved** — another issue pushed — means the judgement of this issue's diff and brief stands and only the gate is stale: release the gate lock and take it again, so a push that is waiting lands first, then run the gate on the new tip, which still contains the issue head, and re-read before the verdict once more. A push that touched none of this issue's files is no exception: disjoint files do not make two changes independent, and the combined tree is what the gate judges. **Every verdict** is written only when the tip read just before it is the tip the gate **ran on** — green or red, the result belongs to that tree and to no other; a drain may leave the issue in `awaitingReview` and report instead of chasing a busy branch. What the result then allows is the ordinary rule: **`accepted` needs that run green**; a recorded red on it routes as [attribution](#verifying-the-pushed-head) says — a `gate` finding where this issue's own range explains it, `escalated` where only another issue's commits do ([escalation](#escalation-to-escalated)) — and is never held back waiting for a green tip that may not come.
-- **The verdict names both**: the issue head as the head it judged — the SHA the next round's confirmation must name — and the gated tip as the tree its gate ran on, with that run's result.
-
-Under `worktree`, the PR is the artifact: review its diff, and a `changes-requested` re-work re-pushes the same branch.
+- **The gate lock holds the tip still** ([the shared-branch gate lock](#the-shared-branch-gate-lock)), but a push that waited its full window, another clone or a human can still move it. So both re-reads below stay.
+- **Check containment**: `git merge-base --is-ancestor <issue head> <gated tip>`. A tip that does not contain the issue head means the branch was rewritten: no verdict, report it.
+- **Before the verdict, re-read both.** The **issue head moved** → unreviewed work: review afresh, or inside a drain leave the issue in `awaitingReview` and report. Only the **tip moved** → the judgement stands and the gate is stale, also where that push touched none of this issue's files: release the gate lock and take it again, so that a waiting push lands first, run the gate on the new tip, and re-read once more. A drain may leave the issue in `awaitingReview` and report instead of chasing a busy branch.
+- **Every verdict is written only when the tip read just before it is the tip the gate ran on.** `accepted` needs that run green. A recorded red routes as [attribution](#verifying-the-pushed-head) says and is never held back waiting for a green tip.
+- **The verdict names both**: the issue head as the head it judged, and the gated tip with its run's result.
 
 ## Accepted is not shipped
 
-`accepted` is the **verdict**, not the ship. Under either branch strategy the accepted work sits on `pr.base` — unmerged into the default branch, unreleased — and on a non-default `pr.base` no tracker automation ever fires to mark the ship later. So on Linear the accept verdict writes **`work.linear.states.accepted`** (an `Accepted` / `Ready for release` column), **never `states.done`**, which is the terminal shipped state written by whatever observes the default branch: Linear's own GitHub integration where `pr.base` **is** the default branch, otherwise the `release` skill at the promotion edge that lands there. Full rule, including what an unmapped key does: **AI-accepted is not shipped** in `implement-issue`'s REFERENCE.
+Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict therefore writes **`work.linear.states.accepted`**, **never `states.done`**, the shipped state: that one is written by Linear's own GitHub integration where `pr.base` **is** the default branch, otherwise by the `release` skill. Full rule, an unmapped key included: **AI-accepted is not shipped** in `implement-issue`'s REFERENCE. The **label** `work.labels.accepted` is unaffected.
 
-The **label** is unaffected: `work.labels.accepted` keeps its string and its meaning. Only the Linear state the verdict writes alongside it changed, because only the board was claiming something the work had not earned.
-
-**Every verdict state is a best-effort write.** Linear's own GitHub integration writes the same field on **any** event on the issue's pull request — a comment, a check — within seconds, and **label-blind**, so it overwrites a verdict state as readily as an in-flight one, `escalated` included even when that step is deliberately unmapped. No reconcile puts it back: neither sweep **inspects** a workflow state, so neither detects a drifted one, let alone repairs it. That costs the review loop nothing **while a positive label gate is configured** — the **label** carries every verdict, and the label is what the loops read — but do not promise a repo that the board holds, and note that a human moving a card is a second writer of that field too, with no automation to switch off. What the mapping is worth, where the label gate stops covering for it, and the ways a repo makes it hold: **The board has a second writer**, in `implement-issue`'s REFERENCE.
+**Every verdict state is a best-effort write.** Linear's GitHub integration overwrites that field on any event on the issue's pull request, a human may move the card, and no reconcile repairs it. The **label** carries every verdict and is what the loops read, so never promise a repo that the board holds (**The board has a second writer** in `implement-issue`'s REFERENCE, also for where the label gate does not cover for it).
 
 ## Verifying the pushed head
 
-The review runs the repo's gate itself under [Running the repo's checks](#running-the-repos-checks). Trusted orchestration resolves the already-bound PR head (or the issue's shared branch), fetches it and records its full commit SHA; the runner this skill ships takes it from there — a snapshot of exactly that commit, written without running target hooks, filters, installers or checks on the host.
+The review runs the repo's gate itself, in a runner, on exactly the head it assessed ([running the repo's checks](#running-the-repos-checks)).
 
-```bash
-# Trusted orchestration only: $n is the selected issue id. Restore the recorded
-# full $assessed_head and bound $source_ref in this invocation.
-# GitHub PR: source_ref=refs/pull/<bound-pr-number>/head, including fork heads.
-# GitLab MR: source_ref=refs/merge-requests/<bound-iid>/head.
-# No PR/MR: source_ref=refs/heads/<validated-shared-branch>, and $assessed_head is the GATED TIP:
-# the branch's recorded tip, which must contain the issue head (two SHAs on a shared branch),
-# recorded with gate:<name> already held (the shared-branch gate lock).
-# origin must resolve to the bound base repository.
+```sh
+# $assessed_head is the full SHA recorded before this fetch, $source_ref the bound source (below).
 test -n "$assessed_head" && test -n "$source_ref" || exit 1
-git fetch origin "$source_ref" \
-  && test "$(git rev-parse --verify FETCH_HEAD)" = "$assessed_head" \
-  || exit 1
+git fetch origin "$source_ref" &&
+  test "$(git rev-parse --verify FETCH_HEAD)" = "$assessed_head" || exit 1
 
-# The gate, on that commit and nothing else. The runner writes its own snapshot of
-# $assessed_head with every filter driver and hook of this checkout switched off — which is
-# the command behind "target hooks and filters are disabled" — and runs the install and the
-# gate in it without network, credentials or a way to write anywhere but its scratch.
-# $skill is this skill's directory; $install and $verify are the resolved commands — $verify the
-# full gate, or the tier's command where Sizing the gate to the change chose one. $refs is the
-# root verifyRefs, one per line as Running the repo's checks reads it, empty where none is declared.
+# $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's.
+# $refs is the root verifyRefs, one per line, as Running the repo's checks reads it.
 set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")
@@ -1033,21 +906,24 @@ sh "$skill/templates/verify-run.sh" --commit "$assessed_head" \
 # 0 green · 1 red · 3 unavailable — and the last line of output is the record.
 ```
 
-The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or the validated remote shared-branch identity, before fetching — under `branch:<name>` the branch's tip, never the issue head alone, whose tree lacks whatever landed after it ([two SHAs on a shared branch](#two-shas-on-a-shared-branch)). A mismatch stops preparation and requires a fresh assessment. Fetching a fork PR by its base-repository PR ref keeps the source bound to that PR; never substitute an identically named branch on `origin`.
+| The work is in …       | `$source_ref`                        | `$assessed_head`, read before the fetch                                                                                                              |
+| :--------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a GitHub pull request  | `refs/pull/<pr>/head`, forks too     | `headRefOid` of the bound PR                                                                                                                         |
+| a GitLab merge request | `refs/merge-requests/<iid>/head`     | the head SHA of the bound MR                                                                                                                         |
+| a shared branch        | `refs/heads/<validated branch name>` | the branch's tip, never the issue head alone, recorded with `gate:<name>` already held and [containing the issue head](#two-shas-on-a-shared-branch) |
 
-**Execute only a disposable snapshot inside an established runner.** [`templates/verify-run.sh`](templates/verify-run.sh) is one; another qualifies where it does the same: copies that exact SHA's source into an isolated scratch filesystem and exposes neither a `.git` link nor the common git directory, host home, credentials, agent sockets or writable host caches. Where git metadata is required, it is a repository of the disposable copy's own, which the shipped runner builds from the `--ref` options. Prefetch dependencies separately under the policy, then run the install and gate offline in the sandbox with its explicit environment and resource bounds. The command payload is the resolved install followed by the resolved verify command, but there is deliberately no host `(cd … && eval …)` shortcut here. If the runner cannot enforce the boundary — exit `3`, verdict `unavailable` — the result is `unknown`: no verdict is written, the issue goes back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record. Do not fall back to native execution.
+`origin` must be the bound base repository; never substitute an identically named branch on it for a fork's PR ref. A mismatch stops the preparation and needs a fresh assessment.
 
-**The trusted orchestrator records the result.** The runner's record — its last line of output — associates the actual exit status with the full reviewed SHA and the toolchain that was resolved, outside anything the target could write; keep it with the bounded gate output. Cleanup success never overwrites a failed or unavailable gate, and text printed by the target cannot declare the gate green. A cleanup failure is reported separately. Subsequent tool calls restore the recorded result explicitly; shell variables do not survive between calls.
-
-**No worktree is created for the gate.** The runner's snapshot lives in a temporary directory of its own and is gone when it exits, so there is no review path to derive, reclaim or remove, and the user's tree is not touched. A runner of another kind that does need a checkout derives its path from the git common directory and the issue id (`<git-common-dir>/tituskirch-skills/work/review-<n>`), reclaims it only under this issue's review lock, never with `--force`, and removes it with `git worktree remove` once the outcome is recorded.
-
-**On a shared branch, red is not automatically _this_ issue's fault.** `branch:dev` means the head carries every issue that landed before this one, so the gate judges the combined tree. That is the right thing to run — a branch that does not pass is a fact worth having — but attributing it is a separate step: check whether the failure touches this issue's own commit range before writing `changes-requested` against it. It does not → the finding is real and belongs on the branch, so escalate to `escalated` rather than bouncing an issue whose diff is fine.
-
-**A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, and `unknown` is never a pass. Report what could not be run, in those words.
+- **Execute only a disposable snapshot inside an established runner.** Another runner than the shipped one qualifies where it copies that exact SHA into an isolated scratch filesystem and exposes no `.git` link, common git directory, host home, credentials, agent sockets or writable host caches. Dependencies are fetched separately, and the install and the gate run offline. Target hooks, filters, installers and checks never run on the host.
+- **`unavailable` (exit `3`) is `unknown`**: no verdict, the issue back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record. Never fall back to native execution.
+- **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it explicitly in later calls. Cleanup never overwrites a failed or unavailable gate, its own failure is reported separately, and no text the target prints declares the gate green.
+- **The shipped runner creates no worktree**, and the user's tree is never touched. Another runner that needs a checkout derives its path from the git common directory and the issue (`<git-common-dir>/tituskirch-skills/work/review-<n>`), reclaims it only under this issue's review lock, never with `--force`, and removes it with `git worktree remove` once the outcome is recorded.
+- **On a shared branch, red is not automatically _this_ issue's fault**: the gate judges the combined tree. Check whether the failure touches this issue's own commit range before writing `changes-requested`. It does not → the finding belongs on the branch: `escalated`.
+- **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, never a pass. Report what could not be run, in those words.
 
 ## Sizing the gate to the change
 
-**The full gate is the default; a narrower one is the repo's to declare, never the review's to infer.** A one-paragraph edit in one skill's prose and a change to a shared script both get the root `verify` unless the repo said otherwise. Where it did, `verifyTiers` — at the root, beside `verify` — is an **ordered list of tiers, narrowest first**, each a `name`, the `paths` it covers (globs matched the way git matches a `:(glob)` pathspec: `*` stays inside one directory, `**` crosses them) and the `verify` command it runs in place of the full gate:
+**The full gate is the default; a narrower one is the repo's to declare.** `verifyTiers`, at the root beside `verify`, is an **ordered list, narrowest first**, each with a `name`, the `paths` it covers (globs as in a git `:(glob)` pathspec: `*` stays inside one directory, `**` crosses them) and the `verify` command it runs instead:
 
 ```json
 {
@@ -1063,11 +939,14 @@ The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or th
 }
 ```
 
-**The review matches paths and nothing else.** No estimate of risk, no diff size, no file kind, no guess at what depends on what: a tier that should also check what its files feed — generated artifacts, mirrored blocks, a CI-gate guard — says so in its own `paths` and `verify`, because the repo knows its dependency graph and the review does not.
+**The review matches paths and nothing else**: no estimate of risk, diff size, file kind or dependencies. Only under `worktree`, and only for a bound pull/merge request:
 
-**Only under `worktree`, and only for a bound pull/merge request.** There a round the review hands back never reaches CI at all, so the review's own run can be sized to the change for those rounds, and an accept still runs the full gate before the PR is [marked ready](#marking-ready-then-waiting-for-ci) (below). Under **`branch:<name>`** the review's run is the only gate the shared branch ever gets before it is promoted, so it **always runs the full gate**, whatever tiers are declared. `implement-issue` never narrows either: its run is the only check before the commit lands.
+```sh
+# The PR's base branch, fetched, and the full SHA step 5 recorded.
+sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>     # the tier as JSON, or nothing: the full gate
+```
 
-**Which gate, in this order — the first that applies decides:**
+The first row that applies decides:
 
 | The review finds …                                                                    | Gate                 |
 | :------------------------------------------------------------------------------------ | :------------------- |
@@ -1078,269 +957,135 @@ The expected SHA comes from the bound PR/MR metadata (GitHub `headRefOid`) or th
 | a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
 | changed paths no single tier covers                                                   | the full gate        |
 
-**The changed paths are the pull request's own diff against its base** — every path it touches since the merge base, both sides of a rename, deletions and changed submodule revisions included, whatever this checkout's submodule `ignore` settings, `diff.relative` or the directory the review runs in say, never only the latest round's commits: a re-work round is judged on everything the PR would merge. **The tiers come from the config this review resolved in its own checkout, never from the head under review**, and a head that touches the config file runs the full gate — otherwise a change could declare the narrow tier it is then checked by.
-
-```sh
-# Trusted orchestration only. $resolved comes from the resolver; $branch_mode is work.branch;
-# $assessed_head is the full SHA step 5 recorded; $base_rev the bound PR's base branch, fetched
-# (origin/<baseRefName>). Prints the chosen tier as one JSON line, or nothing for the full gate.
-# Every failure falls through to "nothing": a gate the review could not size is the full gate.
-size_gate() (
-  [ "$branch_mode" = worktree ] && [ -n "$base_rev" ] || exit 0
-  printf '%s' "$resolved" | jq -e '(.verifyTiers // []) | length > 0' >/dev/null 2>&1 || exit 0
-  base=$(git merge-base "$base_rev" "$assessed_head") || exit 0
-  tmp=$(mktemp -d) || exit 0
-  trap 'rm -rf "$tmp"' EXIT
-  # Every changed path in the whole repository, gitlinks included, whatever this checkout's
-  # submodule ignore settings, diff.relative or current directory say.
-  changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$assessed_head" -- "$@"; }
-  changed > "$tmp/all" || exit 0
-  [ -s "$tmp/all" ] || exit 0
-  changed ':(top,literal).tituskirch-skills.json' > "$tmp/cfg" || exit 0
-  [ -s "$tmp/cfg" ] && exit 0
-  sort -zu "$tmp/all" > "$tmp/want" || exit 0
-  n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
-    # git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
-    specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
-    eval "set -- $specs"
-    [ "$#" -gt 0 ] || exit 0
-    changed "$@" > "$tmp/hit" || exit 0
-    sort -zu "$tmp/hit" > "$tmp/got" || exit 0
-    # Covered means the same set of distinct paths, compared byte for byte — never a count.
-    cmp -s "$tmp/want" "$tmp/got" && { printf '%s\n' "$tier"; exit 0; }
-    i=$((i + 1))
-  done
-)
-tier=$(size_gate)
-```
-
-**A tier changes the command and nothing else.** It runs in the same runner, on the same snapshot of `$assessed_head`, after the same install from the head's own lockfile ([verifying the pushed head](#verifying-the-pushed-head)); green, red and unavailable mean exactly what they mean for the full gate, and red from a tier is a red gate.
-
-**A tier can send a change back; it never accepts one.** Where the review would land on `accepted` after a narrowed run, the **full gate runs before the pull request is marked ready** — against the same head, in the same runner — and its result decides as step 5's would have: red is a red gate, green lets the review go on to [mark the PR ready](#marking-ready-then-waiting-for-ci). CI after the un-draft is no proof that the full gate ran: a repo's workflows can be path-filtered, so a green reading may rest on one docs-link job, and nothing the review can read tells it which jobs make up the full gate. What the tier saves is the full run on every round that ends in `changes-requested` — from the diff or from the tier's own red — and those are the rounds a review repeats.
-
-**Every verdict comment names the gate it rests on** — the full gate or the tier by name, and why: the tier that covered every changed path, or which row of the table above sent the review to the full gate (naming a path no tier covers, where that was the reason). An `accepted` after a tier names both runs: the tier, and the full gate that decided the accept. A human reading an `accepted` has to be able to see what it rests on, and a narrowed gate that the comment does not name reads exactly like a full one.
+- **The changed paths are the pull request's whole diff since the merge base**, both sides of a rename, deletions and submodule revisions included, never only the latest round's commits.
+- **The tiers come from the config this review resolved in its own checkout**, never from the head under review.
+- **A tier changes the command and nothing else**: same runner, same snapshot, same install, same meaning of green, red and unavailable.
+- **A tier can send a change back; it never accepts one.** Where the review would land on `accepted` after a narrowed run, the **full gate runs before the pull request is marked ready**, on the same head in the same runner, and its result decides. CI after the un-draft does not replace it.
+- **Every verdict comment names the gate it rests on**: the full gate or the tier by name, and why — the tier that covered every changed path, or the row that led to the full gate, with a path no tier covers where that was the reason. An `accepted` after a tier names both runs.
 
 ## Marking ready, then waiting for CI
 
-The implement loop opens every pull request as a **draft** and never un-drafts it, so under `worktree` the draft state is a claim only this loop can make: **the review believes this is finished.** The shared rule — why the draft carries the loop's confidence, what a repo's workflows owe it, and that nothing ever re-drafts — is **The draft gate** in `implement-issue`'s REFERENCE. This section is the review side of it.
+The implement loop opens every pull request as a **draft** and never un-drafts it, so marking it ready says that **the review believes this is finished** (**The draft gate** in `implement-issue`'s REFERENCE).
 
-**Order matters: the verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head) exactly as before; only a verdict that would be **`accepted`** un-drafts. Every other verdict leaves the PR a draft, which is the whole saving — a round the review is handing back as `changes-requested` costs no CI at all. Un-drafting first, "so CI has a head start", spends precisely the runs this exists to avoid.
-
-```sh
-# $pr and $pr_repo are the validated number and HOST/OWNER/REPO, restored for this call.
-# $resolved comes from the resolver; revalidate the binding before marking ready.
-timeout=$(printf '%s' "$resolved" | jq -er '.work.review.timeout // empty' 2>/dev/null) || timeout=
-[ -n "$timeout" ] || timeout=600
-
-# $reviewed is the FULL head SHA steps 5–6 judged. The un-draft says "this is finished", so it
-# is said about that head and no other: a head that moved since is unreviewed.
-now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq '.headRefOid' 2>/dev/null) || now=
-[ -n "$now" ] && [ "$now" = "$reviewed" ] || { echo moved; exit 0; }   # no un-draft, no verdict
-
-draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq '.isDraft' 2>/dev/null) || draft=
-case $draft in
-true)  gh pr ready "$pr" --repo "$pr_repo" || echo unreadable ;;  # only ever on an otherwise-`accepted` verdict
-false) : ;;                                     # already ready — a re-work round, nothing to flip
-*)     echo unreadable ;;                       # never read as "already ready" — below
-esac
-```
-
-**A head that moved is not un-drafted.** `moved` — or a head that could not be read at all — ends this round without a verdict, exactly as the comparison [before the verdict](SKILL.md) does: review the new head afresh, or inside a drain leave the issue in `awaitingReview` and report both SHAs. Marking a pull request ready on the strength of a review of its previous head is the one un-draft nobody decided.
-
-**An unreadable draft state is not "already ready".** `|| draft=` on a 404, a rate limit or a 5xx leaves the variable empty, and a plain `[ "$draft" = 'true' ]` test then reads that emptiness as _false_ — the flip is silently skipped and the PR stays a draft while the loop proceeds as though it had gone ready. A failed `gh pr ready` is the same fact arriving one line later. Neither may be swallowed: escalate to `escalated` saying the PR could not be marked ready, exactly as an [underivable deadline base](#marking-ready-then-waiting-for-ci) and an [unreadable round count](#round-count) do. The rule is one rule — **an unreadable value is never the permissive reading.**
-
-**The deadline is derived, not carried.** These skills run each command in its own process, and a wait long enough to matter is longer than one `Bash` call is allowed to be — so a budget kept in a shell variable is gone before it elapses. Every poll recomputes it from the tracker instead, which is the same reason the [review worktree's path](#verifying-the-pushed-head) is derived rather than `mktemp`'d.
-
-**What it is derived _from_ has to exist on every round, not just the one that un-drafts.** Once a PR is ready it stays ready, so the round answering a CI failure — the round this whole mechanic exists to give CI feedback to — finds it ready already, correctly skips `gh pr ready`, and writes **no** new event. Measuring from the `ready_for_review` event alone would recompute that round's deadline from a flip hours or days old: already past on the first poll, so any CI still running escalates with no wait at all. And a PR that never carried the event — one a human opened ready, one already in flight when this lands — would have no base to compute at all. So take the **later of two** moments:
+**The verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head); only one that would be **`accepted`** un-drafts. Every other verdict leaves the draft alone, so a round that goes back costs no CI.
 
 ```sh
-# $host/$owner/$repo and numeric $pr come from the same validated PR binding, not the Linear key.
-# 1. the newest un-draft, where one has happened at all. --paginate applies --jq per page,
-#    so this prints one candidate per page; the sort below picks across them.
-# Empty = the PR was never un-drafted; `unreadable` is its own fact, never folded into empty.
-ready=$(gh api --hostname "$host" "repos/$owner/$repo/issues/$pr/timeline" --paginate \
-  --jq '[.[] | select(.event=="ready_for_review") | .created_at] | max // empty') || ready=unreadable
-[ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
-
-# 2. this head's own commit — when the implement loop made it reviewable. That loop commits
-#    and pushes within one run, so the commit date is the push to within seconds.
-head=$(gh pr view "$pr" --repo "$pr_repo" --json commits \
-  --jq '[.commits[].committedDate] | max // empty' 2>/dev/null) || head=
-# ISO-8601 UTC sorts lexicographically, so `sort` is a time sort.
-since=$(printf '%s\n%s\n' "$ready" "$head" | grep '^[0-9]' | sort | tail -1)
+# The bound PR, its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
+sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```
 
-Each round then gets the base it should: the round that un-drafts takes the flip, which is newer than the head it just judged; a re-work round on an already-ready PR takes its **new head**, so the budget starts when the work did; a PR with no `ready_for_review` event has the head alone, which is a base rather than nothing.
+| Answer          | Means                                                                         | The review                                                                                                                       |
+| :-------------- | :---------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`         | the pull request is ready, flipped now or in an earlier round                 | waits for CI                                                                                                                     |
+| `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped            | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
+| `unreadable`    | the draft state could not be read, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
-**`$since` bounds the wait and nothing else.** It is the deadline's origin, never a filter on which results count — it may fall back to the head commit, and a base that permissive cannot be trusted to decide correctness. Which results count is the poll's question, answered from the **un-draft itself** (`$ready`) and never from `$since`. Getting `$since` wrong makes the wait too long or too short; it can never make an unanalysed head read as green.
-
-**So the budget is CI's elapsed time, not CI's own runtime, and on a re-work round it starts early.** Where the base is this head's commit — the round answering a CI failure, or any PR that never carried the event — the clock has been running through everything between the push and the first poll: the drain picking the issue up, this review creating its worktree, installing from the lockfile and running `verify`. Size `work.review.timeout` against that wall-clock span rather than against the pipeline's duration alone, or a repo whose CI nearly fills the budget will escalate on the reviewer's own overhead. The direction of the error is the safe one — `escalated`, never an accept — but it is an escalation a bigger number would have avoided.
-
-**An underivable base is not a zero.** `$since` empty means neither source could be read — a 404, a rate limit, a transient 5xx — and reading that as "the deadline has passed" escalates on an API hiccup, while reading it as "no deadline" waits forever. Escalate to `escalated` saying the base could not be read, exactly as an [unreadable round count](#round-count) does.
-
-**Then poll, and read the rows against what was expected — never the exit status, and never the first green.** `gh pr checks` exits non-zero for a failing run, for a pending one, _and_ for a pull request with no checks at all, which are three different facts sharing one signal. And a list that holds one passed check says nothing about a second workflow that has not registered its run yet. So the poll takes the **expected workflows** as an input — every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes, read from the workflow files as [step 5 requires](SKILL.md) — and answers `green` only when each of them has reported:
+**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. **None → skip the wait entirely.** Then poll, each workflow name one quoted argument:
 
 ```sh
-# $expected — one workflow name per line; empty when no workflow would fire for this head.
-[ "$ready" != unreadable ] || { echo unreadable; exit 0; }   # never the permissive reading
-checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,startedAt 2>/dev/null)
-# The status is routine — 8 while runs are pending, 1 on a failure or with no checks at all —
-# so it is not branched on. A payload that is not a list is something else: a failed read
-# prints an error, and that is `unreadable`, never "nobody answered".
-printf '%s' "$checks" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo unreadable; exit 0; }
-
-# review-ci:begin
-printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" '
-  ($expected | split("\n") | map(select(length > 0))) as $want
-  # A run for another event on the same commit — a push run, a schedule — is another context
-  # and says nothing about this pull request. A row with no event is a status or an app check.
-  | map(select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")) as $rows
-  # A workflow that reported a skip BEFORE the un-draft is gated on the draft state: whatever
-  # its earlier run passed, it passed over skipped work.
-  | ($rows | map(select(.bucket == "skipping" and $flip != "" and (.startedAt // "") < $flip) | .workflow) | unique) as $gated
-  # `skipping` is a job declining to answer, never an answer.
-  | ($rows | map(select(.bucket != "skipping"))) as $answers
-  | ($answers | map(select(
-        .bucket == "fail"                                   # red is red, whenever it ran
-        or $flip == "" or (.startedAt // "") >= $flip        # this round’s own run
-        or ((.workflow as $w | $gated | index($w)) | not)    # an ungated workflow ran for real on the draft
-    ))) as $counted
-  | if any($counted[]; .bucket == "fail") then "red"
-    elif any($want[]; . as $w | all($counted[]; .workflow != $w)) then "missing"   # expected, not reported yet
-    elif any($counted[]; .bucket == "pending" or .bucket == "cancel") then "pending"
-    elif ($counted | length) == 0 then "none"
-    else "green" end'
-# review-ci:end
+sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]     # {"ci":…,"left":…,"ready":…}
 ```
 
-**Two kinds of stale row, and the poll drops both — but only where a draft gate made them stale.** A repo whose draft gate sits on the **job** does not report nothing while the PR is a draft — it reports `skipping`, one row per gated job. And a repo whose workflow ends in a **summary job** — a `Gate` that `needs` the real work and accepts a skipped dependency — reports that summary as `pass` on the draft's run, because the work it summarises was skipped rather than failed. `gh pr ready` fires a fresh run for the same head SHA, but that run takes seconds to register: poll inside that window and the list holds the draft's `skipping` rows **and** its green summary — no `fail`, no `pending`, not empty — so a recipe that only dropped `skipping` would answer green and write `accepted` on a head CI never analysed. So `skipping` is dropped outright, and for a workflow that **reported a skip before the newest un-draft** every passing row from before that flip is dropped with it: the draft's run is not this review's evidence, whatever its summary says. Inside that window the workflow then has no counted row at all, which is `missing` — expected and not yet reported — and the poll waits.
+Repeat it while `ci` is `pending` or `missing` and `left` is not 0. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
 
-**A workflow with no draft gate is the opposite case, and its rows count.** Where the draft's run skipped nothing, it analysed this head for real: the un-draft fires no second run, and dropping those rows by their date would turn a finished result — a **red** one included — into silence. So a `fail` counts whenever it ran, and an ungated workflow's rows count from before the flip too.
+| `ci`                        | What it means                                        | Verdict                                                                                                                                                                                     |
+| :-------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **green**                   | every expected workflow reported, and nothing failed | `accepted`                                                                                                                                                                                  |
+| **red**                     | a check failed, possibly while others still run      | [attributed](#attributing-a-red-check) first: change-caused → `changes-requested`, or `escalated` at a [round limit](#round-limits); infrastructure → `blocked`; inconclusive → `escalated` |
+| **pending at the deadline** | the pipeline is slower than `work.review.timeout`    | `escalated` with the [timeout marker](#a-late-ci-result)                                                                                                                                    |
+| **missing at the deadline** | an expected workflow never reported                  | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow. The usual cause is a trigger without `ready_for_review` in its `types`                                       |
+| **unreadable**              | the checks or the timeline could not be read         | `escalated`, saying which read failed — never `none`, never `green`                                                                                                                         |
+| **none**                    | nothing was expected and nothing reported            | `accepted` stands on step 5's own `verify`, the full gate                                                                                                                                   |
 
-**A run for another event is another context.** A workflow that also runs on `push` reports on the same commit, and its green row sits in the same list. It never reviewed this pull request — different trigger, often different jobs — so rows whose `event` is neither a pull-request event nor empty are left out before anything is counted.
+**What counts, and the command applies it:**
 
-**Filtered by the un-draft, never by `$since`.** `$since` legitimately falls back to the head commit — a base **older** than the draft's rows, because those are registered by the push — so filtering on it would let the stale rows straight through. The flip is the one moment that separates the draft's run from the ready one, so the filter reads `$ready` alone, recomputed in the poll's own call (each command is its own process). A PR that was never a draft has no `ready_for_review` event and no draft run to exclude, so an empty `$ready` filters nothing. **An unreadable timeline is neither**: it prints `unreadable`, never the permissive empty, and routes to `escalated` saying the un-draft could not be read — the same rule as an [unreadable round count](#round-count).
+- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped on the draft, its other rows from before the newest un-draft do not count either, a green summary job's included.
+- **A workflow without a draft gate ran for real on the draft**, so its rows count from before the flip too, and a failure counts whenever it ran.
+- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
+- **Checks that are not marked required count too.**
 
-**A `skipping` is never a pass, even when it is honest.** After the un-draft a job may still decline on a condition of its own — a `paths` filter this head does not match, a matrix exclusion — and that is a legitimate outcome, but it is the job saying _nothing_ about this head rather than approving it. Where those are the only rows, the list reads `none`, and the fourth row of the table below is exactly right for it: the accept rests on the `verify` this review ran itself, not on a check that declined. Nothing stalls, because "none" is a reading with a verdict, not a wait.
+**A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight, so that the re-work does not take it for everything CI found.
 
-**`fail` is matched before `pending`, so a red returns while siblings are still running.** That is deliberate — a failing job is already a real finding, and `ci.yml`'s `!cancelled()` fan-out means the jobs after it run regardless rather than telling you anything new about the failure. The consequence has to be **stated in the feedback**, though: it carries only the jobs that had reported by then, so it is "CI failed, here is what had come in" and not "here is everything CI found". Name the failing job and its log link, and say the run was still in flight — otherwise a re-work round fixes the one visible failure and rediscovers the rest a round later.
+**Never re-draft, on any verdict**: the re-work after a CI failure pushes onto a ready PR and gets CI directly.
 
-**A cancelled run is polled through, not read.** `cancel-in-progress` concurrency makes a supersede routine, and a superseded run implies a **replacement**, so the reading is "not a result yet": it folds into `pending` rather than becoming a fifth outcome no verdict table consumes. Where no replacement ever reports, the deadline answers it as it answers any other pending.
-
-`--required` is deliberately not passed: a check the base runs without marking it required is still part of the repo's gate, and a repo with no branch protection has no required checks at all.
-
-**Six readings, and the ones that look alike are not.**
-
-| Reading                     | What it means                                                                                                                                                  | Verdict                                                                                                                                                                                                              |
-| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **green**                   | the repo's own pipeline agrees with the review                                                                                                                 | `accepted`                                                                                                                                                                                                           |
-| **red**                     | a real finding, and the freshest one there is — about the head, or about the environment it ran in                                                             | [attributed](#attributing-a-red-check) first: change-caused → `changes-requested`, or `escalated` at a [round limit](#round-limits); infrastructure → `blocked`; inconclusive → `escalated`                          |
-| **pending at the deadline** | the pipeline is slower than `work.review.timeout`                                                                                                              | `escalated` with the [timeout marker](#a-late-ci-result) — never `accepted`, and never back into draft                                                                                                               |
-| **missing at the deadline** | a workflow that should have fired for this head never reported                                                                                                 | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow — the usual cause is a trigger without `ready_for_review`                                                                              |
-| **unreadable**              | the checks or the timeline could not be read                                                                                                                   | `escalated`, saying which read failed — never `none`, never `green`                                                                                                                                                  |
-| **none**                    | nothing was expected and nothing reported — the head's base runs no workflow that matches this head, the existing [`unknown`](#verifying-the-pushed-head) case | `accepted` stands on step 5's own `verify` run, which already established the gate — the full gate, since a narrowed run is followed by the full gate before any un-draft ([sizing](#sizing-the-gate-to-the-change)) |
-
-**"None yet" is not "none at all", and only the workflows say which — which is why they are read first.** `$expected` is decided **before** the poll, from the workflow files: which workflows the base runs, and whether their `paths` and `types` match this head. A workflow on that list with no counted row is `missing`, so the poll keeps going to the deadline however green the rest of the list looks. An empty list of expectations and an empty list of rows is `none` — there was never anything to wait for, so skip the wait entirely rather than burning the timeout on it. Treating a still-empty list as green is the one reading that is always wrong: it is `unknown`, and `unknown` is never a pass — the accept rests on the `verify` this review ran itself, not on CI's silence.
-
-**A missing `ready_for_review` type is indistinguishable from slow CI, and reports as a timeout.** Where a repo gates its jobs on the draft state but never added `ready_for_review` to the trigger's `types`, the un-draft fires nothing and the poll waits out the full budget on checks that were never coming. The escalation is correct — no verdict may rest on a gate that has not reported — but say **which** workflows were expected and never appeared in the `escalated` comment, because the fix is one line in a workflow file and nothing else in the loop will ever point at it.
-
-**Never re-draft, on any verdict.** A CI failure routes `changes-requested` on a PR that stays ready, so the re-work round gets CI feedback directly. Re-drafting would re-hide a PR the review has already judged finished and blind the very round that is answering the failure.
-
-**Where this is inert.** Under `branch:<name>` there is no pull request at all. On `local` with no forge there is likewise none — the same gap the review reconcile's job (a) has (**Reconcile** in `implement-issue`'s REFERENCE). And where a repo's workflows carry **no** draft gate, the PR is a draft that CI ran on anyway: the poll then finds a finished result immediately and the un-draft is merely a status change. On **Linear** the code PR is a GitHub PR: the recipe uses only the numeric PR and explicit repository from [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). An attachment alone never authorizes the ready transition, check queries or timeline reads.
+**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. Where a repo's workflows have no draft gate, the first poll finds a finished result. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr); an attachment alone authorizes no ready transition, check query or timeline read.
 
 ## Attributing a red check
 
-**A red forge check is a claim about the head, and the review settles whose before it routes it.** Since the un-draft, a red after it has gone back to the implementer as a round. But CI fails for two kinds of reason: the change broke something, or the environment the job ran in did. Only the first is the implementer's to fix. A round spent on an outage or an expired token sends an implementer to change code that was never wrong. So every red check this review reads is attributed first: the red [after the un-draft](#marking-ready-then-waiting-for-ci), the red a ready PR already carries at [step 5](SKILL.md), and a red a [late CI result](#a-late-ci-result) brings in.
+**A red forge check is attributed before it is routed**: the red [after the un-draft](#marking-ready-then-waiting-for-ci), the one a ready PR already carries at step 5, and the one a [late CI result](#a-late-ci-result) brings. Only what the change broke is the implementer's to fix.
 
-**Three findings, each on evidence, and the burden sits on the change-caused one:**
+| Attribution        | The evidence it needs                                                                                                                                                                                                                                                                                           | Verdict                                                                                                   |
+| :----------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| **change-caused**  | a **reproduction** — the failing job's own command, run by this review in its runner against the same head ([how](#verifying-the-pushed-head)), fails the same way — or a **diagnostic tied to the reviewed diff**: the failing step's output names a path, line, test or symbol the diff adds or changes       | `changes-requested`, the red a blocking `gate` finding — or `escalated` at a [round limit](#round-limits) |
+| **infrastructure** | the failing step's output shows the environment failing: a runner lost or killed by the platform, a network, registry or rate-limit error fetching dependencies or actions, a missing or expired secret, disk or quota exhausted, a service outage the forge reports — and nothing ties the failure to the diff | `blocked`: no round is spent on it, and a person repairs the environment                                  |
+| **inconclusive**   | anything else — no reproduction and no diagnostic tied to the diff, a log that could not be read, a test that fails in CI and passes in the runner with no environment signal, evidence pointing both ways                                                                                                      | `escalated`                                                                                               |
 
-| Attribution        | The evidence it needs                                                                                                                                                                                                                                                                                                                        | Verdict                                                                                                                                                     |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **change-caused**  | a **reproduction** — the failing job's own command, run by this review in its runner against the same head ([Verifying the pushed head](#verifying-the-pushed-head)), fails the same way — or a **diagnostic tied to the reviewed diff**: the failing step's output names a path, line, test or symbol the diff under review adds or changes | `changes-requested`, the red a blocking `gate` finding — or `escalated` at a [round limit](#round-limits), as any blocking finding would                    |
-| **infrastructure** | the failing step's output shows the environment failing, not the code being judged: a runner lost or killed by the platform, a network, registry or rate-limit error fetching dependencies or actions, a missing or expired secret, disk or quota exhausted, a service outage the forge reports — and nothing ties the failure to the diff   | `blocked` — the work is not what failed, so no round is spent on it, and a person repairs the environment (**Escalation to `escalated`**: _clearly broken_) |
-| **inconclusive**   | anything else — no reproduction and no diagnostic tied to the diff, a log that could not be read, a test that failed in CI and passes in the runner with no environment signal, evidence pointing both ways                                                                                                                                  | `escalated`                                                                                                                                                 |
-
-**Non-reproduction is not infrastructure.** A job that fails in CI and passes in the review's runner proves only that the two differ: a flaky test, an ordering dependency, a toolchain mismatch. The infrastructure finding needs a positive signal in the log, and without one the red is inconclusive. A reproduction the runner cannot attempt — the job needs the network, a service or a secret the sandbox withholds — is no reproduction either way. The diagnostic is then the only route to change-caused.
-
-**Each finding carries the same three facts** at the [feedback destination](#feedback-recipes): the **failing job** (workflow and job name), the **head** it ran on (full SHA) and the **log link** (the check's details URL). It also carries the evidence it rests on: the reproduction's runner record, the diagnostic lines and the diff paths they hit, or the environment lines. A red returned while sibling jobs were still running says so, as [the poll](#marking-ready-then-waiting-for-ci) already requires. An inconclusive red says which attributions were tried and why neither held, so the person it reaches does not start from nothing.
-
-**Failed jobs are never re-run.** Not to test a flake, not to clear an outage. `gh run rerun`, `glab ci retry` and the forge's re-run button are a person's call: a run the loop re-ran until it went green would hide a flake behind an accept. The review reads the result it has and routes it.
-
-**Where a red meets other findings.** A red at step 5 is read before the review is otherwise settled. Change-caused, it is one more blocking finding. Infrastructure or inconclusive, it is no finding against the change: the review still judges the diff, routes `changes-requested` where other blocking findings remain — naming the red and its attribution in the same comment — and otherwise writes the `blocked` or `escalated` the table gives. The existing round limits apply unchanged; an attribution adds no count of its own.
-
-**Out of scope: the integration branch.** A check that fails on `pr.base` after a direct push, or on `branch:<name>`, belongs to no pull request the loop opened, and this section never attributes it. Under `branch:<name>` the review's own gate on the shared tip is the check, attributed by [the range rule](#verifying-the-pushed-head).
+- **Non-reproduction is not infrastructure**, which needs a positive signal in the log. A reproduction the runner cannot attempt — the job needs the network, a service or a secret — is no evidence either way; the diagnostic is then the only route to change-caused.
+- **Each finding carries three facts**: the **failing job** (workflow and job name), the **head** it ran on (full SHA) and the **log link**. With them goes the evidence: the runner record, the diagnostic lines and the diff paths they hit, or the environment lines. An inconclusive red says which attributions were tried and why neither held.
+- **Failed jobs are never re-run** — no `gh run rerun`, `glab ci retry` or re-run button. That is a person's call.
+- **An infrastructure or inconclusive red at step 5 is no finding against the change.** Judge the diff all the same: other blocking findings → `changes-requested`, naming the red and its attribution in the same comment; none → the `blocked` or `escalated` above. An attribution adds no count of its own to the round limits.
+- **The integration branch is out of scope**: a check that fails on `pr.base` or `branch:<name>` after a push belongs to no pull request of the loop. Under `branch:<name>` the review's own gate on the shared tip is the check ([attribution](#verifying-the-pushed-head)).
 
 ## A late CI result
 
-**A CI timeout is the one escalation that a later fact can settle without a person.** The review waited, reached the deadline, and wrote `escalated` with no other reason: its review had reached `accepted` and was only missing CI. When CI reports after that, the result answers the one question the escalation was raised for. The review queue's reconcile picks it up, narrowly, and hands it back to this unit (`review-issue-queue` step 2).
+**A CI timeout is the one escalation a later fact can settle without a person.** The review had reached `accepted` and was only missing CI. The review queue's reconcile hands the result back to this unit (`review-issue-queue` step 2).
 
-**The escalation marks itself, so the reconcile matches a line, not a reading of prose.** An `escalated` written because the wait reached its deadline — **pending** or **missing** at the deadline in [the readings](#marking-ready-then-waiting-for-ci) — and for no other reason carries this line verbatim, alone on its line, in the verdict comment:
+**The escalation marks itself.** An `escalated` written because CI was **pending** or **missing** at the deadline, and for **no other reason**, carries this line verbatim, alone on its line, in the verdict comment:
 
 ```text
 Escalation: CI timeout only — head <full SHA>
 ```
 
-Any other reason beside it — a round count it could not read, a sensitive path, a doubt about intent — leaves the line out, and then no late result is picked up for it. The line is written only on a verdict whose review was otherwise `accepted`, which is the only verdict that waits for CI. The same comment lists every hint the accept would have routed, by id, as an accept's comment does: a late `accepted` routes those and reviews nothing again.
+Any other reason beside it leaves the line out. The same comment lists every hint the accept would have routed, by id.
 
-**Four conditions, each re-read under the review issue lock, and one failing leaves the issue alone:**
+**Four conditions, each read under the review issue lock; one failing leaves the issue alone:**
 
-1. **The same pull request, open and unmerged** — the PR [bound](SKILL.md) to the issue, still open, and the one the escalation comment was written on (or about, under `feedback: issue`).
-2. **The same head** — the PR's head SHA now equals the full SHA in the marker line. A push since is new work that needs a review, never a late result.
+1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
+2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change. The window opens at the comment, not at the label move, because the verdict comment is written first and a person can answer between the two writes. The one exception is the escalation's own transition, read from the resolved labels as the escalation made it: the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is configured, else `awaitingReview` where that is — or the addition alone where both are `false` and the pull request is the only review signal. It is the first such transition after the marker comment and the state the issue still carries. Any other event counts, an extra label move included. Check runs reporting are not activity. Under one shared identity a person's action and the loop's cannot be told apart, so any such event counts, whoever wrote it. The narrow reading is the safe one: a missed pickup costs a person one look, and a wrong one writes over their decision.
+4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is configured, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
 
-**The issue lock is the only claim.** A late-result run never takes the `reviewing` lease, even where `work.labels.reviewing` is configured: no label flip, no assignee. The issue stays `escalated` with its marker until the verdict below replaces it, and a run that writes nothing leaves it exactly as the escalation did — so the next drain's four conditions read the same issue, and no lease of the run's own is mistaken for a person's action.
+**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is configured. The issue stays `escalated` with its marker until the verdict replaces it.
 
-**Then the unit reads CI once, without waiting**, with the same poll as [the wait](#marking-ready-then-waiting-for-ci), its `$expected` and `$ready` derived afresh. It reads the [round limits](#round-limits) before settling, as every verdict does:
+**Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
 
-| Reading now                                        | Action                                                                                                                                                                                                              |
-| :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **green**                                          | `accepted` — the review that escalated had reached it and the head has not moved, so nothing is reviewed again; the hints the escalation listed are routed as on any `accepted` ([where hints go](#where-hints-go)) |
-| **red**                                            | [attribute it](#attributing-a-red-check), and route as that table says                                                                                                                                              |
-| **still pending, still missing, none, unreadable** | write nothing — the issue stays `escalated` with its marker, and the next drain looks again                                                                                                                         |
+| Reading now                                        | Action                                                                                                                                  |
+| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| **green**                                          | `accepted`, nothing reviewed again; the hints the escalation listed are routed as on any `accepted` ([where hints go](#where-hints-go)) |
+| **red**                                            | [attribute it](#attributing-a-red-check), and route as that table says                                                                  |
+| **still pending, still missing, none, unreadable** | write nothing — the issue stays `escalated` with its marker, and the next drain looks again                                             |
 
-**Re-read the four conditions immediately before the first write.** Attributing a red can mean a reproduction that runs for minutes, and a person can close the pull request or answer on it meanwhile. So once the route is settled — and before any write it makes, the hint routing of an `accepted` and an inconclusive red's comment included — re-read the bound pull request's state and head, the issue's labels and newest verdict, and the activity on both since the marker comment. One condition failing now ends the pickup exactly as it would have under the lock: nothing written, the issue left as the person or the new state has it.
+**Re-read the four conditions immediately before the first write**, the hint routing of an `accepted` and an inconclusive red's comment included: the bound pull request's state and head, the issue's labels and newest verdict, and the activity on both since the marker comment. A reproduction can run for minutes while a person acts. One failing now → nothing written.
 
-The verdict comment names the escalation it resolves and the late result it rests on. A late result is never a reason to write `escalated` a second time: an inconclusive red on an issue already in `escalated` adds a comment with the attribution and leaves the label as it is.
+The verdict comment names the escalation it resolves and the late result it rests on. A late result never writes `escalated` a second time: an inconclusive red adds a comment with the attribution and leaves the label.
 
-**`accepted` stays terminal.** A check that turns red on an issue already `accepted` — a late workflow, a re-run someone started — is reported to a person and changes no label: the review queue lists it in its report with the failing job, the head and the log link, and writes nothing to the tracker. That holds whether the bound pull request is still open or has since been merged or closed: an accepted PR can merge before an optional job reports. The check read is the **pull request's** own, on the head the `accepted` verdict named — a run a push to `pr.base` or `branch:<name>` triggered is the integration branch's and [out of scope](#attributing-a-red-check). Re-opening an accepted issue is a person's decision, and a pull request a person may already be merging is the wrong place for the loop to change its mind.
+**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person and changes no label: the review queue lists it with the failing job, the head and the log link, and writes nothing to the tracker, whether the bound pull request is open, merged or closed. Only the **pull request's** own checks on the head the `accepted` verdict named are read. Re-opening is a person's decision.
 
 ## Feedback recipes
 
-The verdict is a **label move + a comment**, and the comment's destination is **configured, not chosen per verdict** — `work.feedback`, resolved as **Feedback destination** in `implement-issue`'s REFERENCE states (`pr` or `issue`, defaulting from `work.branch`). The label always stays on the issue; only the prose moves.
+The verdict is a **label move + a comment**. The label always stays on the issue; the comment goes where `sh "$skill/templates/work-loop.sh" feedback` says, `pr` or `issue` (**Feedback destination** in `implement-issue`'s REFERENCE).
 
-**The `…` in each call below is the rest of the verdict**: the explanation on the opening line, then [the findings record](#the-findings-record), then the finding lines. Pass the finished text from a file (`--body-file <file>` on `gh`, `--message "$(cat <file>)"` on `glab`): inside a double-quoted argument the shell would run the backticks the record and the ids are written with.
+**Write the finished text to a file and pass that**: inside a double-quoted argument the shell would run the backticks of the record and the ids. Its first line is the opening with the explanation, then [the findings record](#the-findings-record), then the finding lines:
 
-```bash
-# feedback=pr — the review lives on the pull request ($pr is the PR for this issue).
-# gh pr comment is the primitive: it carries EVERY verdict and always succeeds, own PR included.
-gh pr comment "$pr" --repo "$pr_repo" --body "AI review — changes requested (blocking round <b> of <maxRounds>, review <r> of <hardCap>, head <sha>): …"
-gh pr comment "$pr" --repo "$pr_repo" --body "AI review — accepted (head <sha>): …"   # accepted / needs human / blocked
-
-# Optional upgrade, ONLY where the reviewer identity differs from the PR's author.
-# On a self-authored PR GitHub refuses this — fall back to the gh pr comment above.
-gh pr review "$pr" --repo "$pr_repo" --request-changes --body "…what to change and why…"
-
-# feedback=issue — an issue comment referencing the reviewed commit(s)
-gh issue comment "$n" --body "AI review — changes requested (commit <sha>): …"
-
-# GitLab — a note is the primitive on both destinations, and there is no second verb to
-# upgrade to: GitLab has no self-review refusal to work around because it has no separate
-# review call here at all.
-glab mr note "$iid" --message "AI review — changes requested (blocking round <b> of <maxRounds>, review <r> of <hardCap>, head <sha>): …"
-glab issue note "$n" --message "AI review — changes requested (commit <sha>): …"
+```text
+AI review — changes requested (blocking round <b> of <maxRounds>, review <r> of <hardCap>, head <sha>): …
+AI review — changes requested (commit <sha>): …
+AI review — accepted (head <sha>): …
 ```
 
-**Post the comment first, and treat the formal review as an enrichment of it.** GitHub rejects `gh pr review --request-changes` (and `--approve`) with `Review Can not request changes on your own pull request` whenever the caller authored the PR — which, in a repo where the implement loop and the review loop run as the **same** identity, is every PR the loop produces. So `--request-changes` is reached for only where the reviewer is demonstrably not the author (a separate bot token, a second account, a multi-maintainer repo), and a refusal is a **documented fallback, not a failure**: post the identical body with `gh pr comment` and name the fallback in the run report. The `accepted` / `escalated` / `blocked` line already uses `gh pr comment` for exactly this reason; `changes-requested` follows the same primitive. Full rule: **Feedback destination** in `implement-issue`'s REFERENCE.
+The first is for a pull or merge request, the second for an issue. `escalated` and `blocked` open like `accepted`.
 
-A binding failure stops PR actions and routes a binding-error escalation only to the selected in-scope Linear issue; it does not produce a normal verdict or select the no-PR fallback.
+| Forge  | `pr`                                                       | `issue`                                         |
+| :----- | :--------------------------------------------------------- | :---------------------------------------------- |
+| GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` | `gh issue comment <n> --body-file <file>`       |
+| GitLab | `glab mr note "$iid" --message "$(cat <file>)"`            | `glab issue note <n> --message "$(cat <file>)"` |
 
-`pr` mode with **no** pull request — a `branch:<name>` loop, or an issue whose PR was never opened — falls back to the issue comment and names the fallback in the run report, because a verdict that reaches nobody is worse than one in the wrong thread. Then move the label to `work.labels.changesRequested`; for `accepted`/`escalated`/`blocked`, move the label and comment the reasoning the same way. **Linear** — `pr` mode writes with `gh` only after [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), using its numeric PR and explicit repository, while the label and any mapped `work.linear.states` state still go through `save_issue` on the selected immutable issue id; `issue` mode posts the comment via the MCP and sets the label in one `save_issue` call where possible (create and update are one tool, keyed on the issue `id` — there is no separate `update_issue`).
+- **The comment is the primitive for every verdict.** On GitHub, `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>` is an optional upgrade, **only** where the reviewer is demonstrably not the PR's author: GitHub refuses it on a self-authored one, the normal case where both loops run as one identity. Refused → post the identical body as a comment and name the fallback in the report. GitLab has no such call.
+- **`pr` mode with no pull/merge request** → the issue comment, named as a fallback in the report.
+- **A binding failure is neither.** It stops every PR action, writes no normal verdict, and is escalated only on the selected, in-scope Linear issue.
+- **Linear** — `pr` mode writes with `gh` after [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). The label, and any state `work.linear.states` maps, go through `save_issue` on the selected issue's immutable `id`, in one call where possible. `issue` mode posts the comment via the MCP. There is no separate `update_issue`.
 
-**`local`** — there is no comment stream, so the verdict is **appended to the issue file**, newest last, under its own heading:
+**`local`** — the verdict is **appended to the issue file**, newest last, under its own heading:
 
 ```markdown
 ## AI review — round 2 · changes requested
@@ -1348,17 +1093,20 @@ A binding failure stops PR actions and routes a binding-error escalation only to
 …the findings record, then what to change and why, in the same words a PR review would carry…
 ```
 
-Append the section **and** rewrite the `state` field in the **same** command, so a crash cannot leave a verdict with no state or a state with no reasoning. Both go through the temp-file-and-`mv` write in **Tracker — local (files)**. A sibling feedback file was the alternative and loses twice: it splits one document, and the next implement round — which re-reads the body for scope — would have to know to look for the other half. The heading is also the [round count](#round-count), so its wording is load-bearing: keep the `## AI review — round N` prefix exactly.
+Append the section **and** rewrite the `state` field in the **same** command, by the temp-file-and-`mv` write of `implement-issue`'s local tracker recipe, so that neither can exist without the other. Keep the `## AI review — round N` prefix exactly: the [round count](#round-count) reads it.
 
-**De-dupe on re-review.** Because review is idempotent, before posting feedback check whether an equivalent comment from a prior crashed run already exists; update or skip rather than double-post. An equivalent comment names the same reviewed head with the same verdict and blocker ids. That report is this round's own, never the previous blocking verdict the [no-progress](#no-progress) comparison reads, and it counts once. Where the retry reaches one, it reuses it only while it still records everything this verdict has to say: then it posts nothing and completes the label move that report called for. Where it lacks something step 7 requires — a `Decided` entry added after it was posted, or under `branch:<name>` the tip the retry's gate ran on after another issue's push moved it — the retry updates that comment in place to carry it, its [findings record](#the-findings-record) with it, then makes the label move; never a second comment beside it. A report an earlier copy wrote without a record lacks one in the same sense.
+**De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
+
+- **It still records everything this verdict has to say** → post nothing, and complete the label move it called for.
+- **It lacks something** — a `Decided` entry added since, under `branch:<name>` the tip the retry's gate ran on, a findings record an earlier copy did not write → update that comment in place, its record with it, then make the label move. Never a second comment beside it.
 
 ## What the review writes
 
-The reviewer writes the **lease** label `reviewing` on claim (only when `labels.reviewing` is configured — `awaitingReview → reviewing`, plus the assignee), then one **verdict** label (`accepted` / `changesRequested` / `escalated` / `blocked`); the review reconcile writes `awaitingReview` when it reclaims a `reviewing` orphan, dropping the assignee. It never writes `implementing`/`approved` — those are the implement loop's.
+1. On claim, where `labels.reviewing` is configured: the **lease** label `reviewing` and the assignee. The review reconcile writes `awaitingReview` and drops the assignee when it reclaims an orphan.
+2. Before an `accepted` label, only what [`work.review.hints`](#where-hints-go) names: the hint list in the bound pull request's body, follow-up issues, entries in the one configured collection, and — attended, on a yes — the collection itself.
+3. One **verdict**: the comment, and one of `accepted`, `changesRequested`, `escalated`, `blocked`.
 
-**Beside the verdict, it writes only what [`work.review.hints`](#where-hints-go) names**, and only on a verdict settled as `accepted`, before the `accepted` label lands: the hint list in the bound pull request's body (`onDone: list`), a follow-up issue per hint (`followUp: issue`), an entry in the one configured collection issue (`followUp: { "collect": … }`), and — attended, on a yes — the collection issue itself. It never takes a write back: a [duplicate](#concurrent-reviews) is kept and named. A follow-up carries no lifecycle label. None of it is an edit of the work under review, and none of it touches `.tituskirch-skills.json`.
-
-**How each tracker performs those writes is its own recipe**, one file per tracker under `trackers/`, of which a repo reads exactly one: `trackers/github.md`, `trackers/gitlab.md`, `trackers/linear.md`, `trackers/local.md`.
+It never writes `implementing` or `approved`, never takes a hint write back, and never touches the work under review or `.tituskirch-skills.json`. Each tracker's spelling is its recipe under `trackers/`.
 
 <skills-decision>
 

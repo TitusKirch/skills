@@ -1,10 +1,10 @@
 // The work loop's fixed procedures, run for real.
 //
 // Each decides something a wrong answer makes expensive: whether a pull request's CI counts as
-// green, which issues a drain works, which commits are an issue's. The implement loop's are the
-// commands of scripts/work-loop.sh and are run as a skill runs them. The review loop's are still
-// printed in its reference, and prose drifts — so those are cut out of the file between their
-// markers and run line for line. An edit that breaks either fails here, without a model.
+// green, which issues a drain works, which commits are an issue's. They are the commands of
+// scripts/work-loop.sh and are run as a skill runs them; what a reference still prints is cut out
+// of it between its markers and run line for line. An edit that breaks either fails here, without
+// a model.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -67,21 +67,35 @@ function workLoop(
   }
 }
 
-/** The lines between `# <name>:begin` and `# <name>:end` of a skill file. */
-function recipe(file: string, name: string): string {
-  const text = readFileSync(join(ROOT, file), 'utf8');
-  const from = text.indexOf(`# ${name}:begin`);
-  const to = text.indexOf(`# ${name}:end`);
-  assert.ok(
-    from !== -1 && to > from,
-    `${file}: no ${name} recipe between its markers`
+/**
+ * A forge CLI for `workLoop`: each answer is a list of pages keyed by a pattern of the call, the
+ * first match wins, and --jq runs once per page as in the real tool. `null` is a failed call.
+ */
+function forge(
+  tool: 'gh' | 'glab',
+  answers: [call: string, pages: unknown[] | null | string][]
+): Record<string, string> {
+  const branches = answers.map(([call, pages]) =>
+    pages === null
+      ? `*'${call}'*) echo '{"message":"Bad Gateway"}'; echo 'HTTP 502' >&2; exit 1 ;;`
+      : typeof pages === 'string'
+        ? `*'${call}'*) ${pages} ;;`
+        : `*'${call}'*)\n${pages.map((page) => `page <<'DATA'\n${JSON.stringify(page)}\nDATA\n`).join('')};;`
   );
-  return text.slice(from, to);
+  return {
+    [tool]: `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+page() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
+case "$*" in
+${branches.join('\n')}
+*) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+`
+  };
 }
 
 describe('review-issue reads CI against what was expected, never the first green', () => {
-  const poll = recipe('skills/work/review-issue/REFERENCE.md', 'review-ci');
-
   interface Row {
     workflow: string;
     event: string;
@@ -103,20 +117,40 @@ describe('review-issue reads CI against what was expected, never the first green
     startedAt
   });
 
-  /** Run the printed poll over a check list, an un-draft moment and the expected workflows. */
-  function reading(rows: Row[], expected: string[], flip = FLIP): string {
-    const done = spawnSync('bash', ['-c', poll], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        checks: JSON.stringify(rows),
-        ready: flip,
-        expected: expected.join('\n')
-      }
-    });
+  /** The whole answer of one poll; `flip` is the newest un-draft, '' where there was none. */
+  function poll(
+    checks: Row[] | null | string,
+    expected: string[],
+    {
+      flip = FLIP as string | null,
+      head = BEFORE as string | null,
+      config = {}
+    } = {}
+  ): { ci: string; left: number | null; ready: string } {
+    const flips = [
+      [{ event: 'ready_for_review', created_at: '2026-11-25T10:00:00Z' }],
+      [{ event: 'labeled', created_at: AFTER }],
+      [{ event: 'ready_for_review', created_at: flip }]
+    ];
+    const done = workLoop(
+      config,
+      ['ci', '96', 'ghe.example.com/o/r', ...expected],
+      '',
+      forge('gh', [
+        ['/timeline', flip === null ? null : flip ? flips : [[]]],
+        ['pr view 96', [{ headRefOid: 'abc' }]],
+        [
+          'repos/o/r/commits/abc',
+          head === null ? null : [{ commit: { committer: { date: head } } }]
+        ],
+        ['pr checks', Array.isArray(checks) ? [checks] : checks]
+      ])
+    );
     assert.equal(done.status, 0, done.stderr);
-    return done.stdout.trim();
+    return JSON.parse(done.stdout);
   }
+  const reading = (rows: Row[], expected: string[], flip = FLIP) =>
+    poll(rows, expected, { flip }).ci;
 
   it('one workflow green and a second one not registered yet is not green', () => {
     assert.equal(reading([row('A', 'pass', AFTER)], ['A', 'B']), 'missing');
@@ -170,6 +204,99 @@ describe('review-issue reads CI against what was expected, never the first green
 
   it('a cancelled run is waited through', () => {
     assert.equal(reading([row('CI', 'cancel', AFTER)], ['CI']), 'pending');
+  });
+
+  it('a pull request without any check, which gh reports as an error, is an empty list', () => {
+    const silent = `echo "no checks reported on the 'ai/7' branch" >&2; exit 1`;
+    assert.equal(poll(silent, []).ci, 'none');
+    assert.equal(poll(silent, ['CI']).ci, 'missing');
+  });
+
+  it('a pending or a failing list counts although gh exits non-zero', () => {
+    const rows = (bucket: string) =>
+      `echo '${JSON.stringify([row('CI', bucket, AFTER)])}'; exit 8`;
+    assert.equal(poll(rows('pending'), ['CI']).ci, 'pending');
+    assert.equal(poll(rows('fail'), ['CI']).ci, 'red');
+  });
+
+  it('checks or a timeline that cannot be read are unreadable, never none or green', () => {
+    assert.equal(poll(null, []).ci, 'unreadable');
+    assert.equal(poll('exit 1', []).ci, 'unreadable');
+    assert.equal(
+      poll([row('CI', 'pass', AFTER)], ['CI'], { flip: null }).ci,
+      'unreadable'
+    );
+  });
+
+  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
+    const ago = (seconds: number) =>
+      new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
+    const left = (flip: string, head: string | null, config = {}) =>
+      poll([], ['CI'], { flip, head, config }).left;
+    const near = (got: number | null, want: number) =>
+      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
+    near(left(ago(100), ago(500)), 500);
+    near(left(ago(90000), ago(200)), 400); // a re-work round flips nothing
+    near(left('', ago(200)), 400); // never was a draft
+    near(left(ago(100), null), 500);
+    near(left(ago(100), null, { work: { review: { timeout: 1800 } } }), 1700);
+    assert.equal(left(ago(90000), ago(90000)), 0);
+    assert.equal(left('', null), null); // no base is no deadline, and no zero
+  });
+});
+
+describe('review-issue marks ready only the head it reviewed', () => {
+  /** What `ready` said, and whether it flipped the draft. */
+  function flip(view: Record<string, unknown> | null, ready = 'exit 0') {
+    const done = workLoop(
+      {},
+      ['ready', '96', 'github.com/o/r', 'aaa'],
+      '',
+      forge('gh', [
+        ['pr view 96', view && [view]],
+        ['pr ready 96', `echo flipped >&2; ${ready}`]
+      ])
+    );
+    return [
+      done.stdout.trim(),
+      done.status,
+      done.stderr.includes('flipped')
+    ] as const;
+  }
+
+  it('a draft at the reviewed head is marked, one that is ready already is left', () => {
+    assert.deepEqual(flip({ headRefOid: 'aaa', isDraft: true }), [
+      'ready',
+      0,
+      true
+    ]);
+    assert.deepEqual(flip({ headRefOid: 'aaa', isDraft: false }), [
+      'ready',
+      0,
+      false
+    ]);
+  });
+
+  it('a head that moved or cannot be read is not marked', () => {
+    assert.deepEqual(flip({ headRefOid: 'bbb', isDraft: true }), [
+      'moved bbb',
+      1,
+      false
+    ]);
+    assert.deepEqual(flip(null), ['moved', 1, false]);
+  });
+
+  it('a draft state it cannot read, or a refused flip, is never "already ready"', () => {
+    assert.deepEqual(flip({ headRefOid: 'aaa', isDraft: '' }), [
+      'unreadable',
+      1,
+      false
+    ]);
+    assert.deepEqual(flip({ headRefOid: 'aaa', isDraft: true }, 'exit 1'), [
+      'unreadable',
+      1,
+      true
+    ]);
   });
 });
 
@@ -324,35 +451,34 @@ const between = (file: string, name: string) => {
     .join('\n');
 };
 
-/** The whole fenced block a recipe stands in: what a run executes, its own setup included. */
-const block = (file: string, name: string) => {
-  const text = readFileSync(join(ROOT, file), 'utf8');
-  const at = text.indexOf(`# ${name}:begin`);
-  const from = text.lastIndexOf('```bash\n', at);
-  const to = text.indexOf('\n```', at);
-  assert.ok(
-    at !== -1 && from !== -1 && to > at,
-    `${file}: the ${name} recipe stands in no bash block`
+/** What the approval lookup of a review prints, over the pages `against` takes. */
+function inReview(
+  tool: 'gh' | 'glab',
+  pages: Record<string, unknown>,
+  labels: Record<string, unknown>
+) {
+  const of = (kind: string) =>
+    Object.keys(pages)
+      .filter((name) => name.startsWith(`${kind}-`))
+      .toSorted()
+      .map((name) => pages[name]);
+  const done = workLoop(
+    { work: { labels } },
+    ['approved', tool === 'gh' ? 'github' : 'gitlab', '7', 'review'],
+    '',
+    forge(tool, [
+      ['resource_label_events', of('labels')],
+      ['/notes', of('notes')],
+      ['/timeline', of('timeline')],
+      ['graphql', of('graphql')]
+    ])
   );
-  return text.slice(from + '```bash\n'.length, to);
-};
-
-/** Run a recipe against a forge that refuses every call, its error body on stdout. */
-function refused(recipe: string, tool: 'gh' | 'glab', vars: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'recipe-refused-'));
-  try {
-    writeFileSync(
-      join(dir, tool),
-      `#!/bin/sh\necho '{"message":"Bad Gateway","status":"502"}'\necho 'HTTP 502' >&2\nexit 1\n`,
-      { mode: 0o755 }
-    );
-    return spawnSync('bash', ['-c', `${vars}\n${recipe}`], {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
-    });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assert.equal(done.status, 0, done.stderr);
+  return done.stdout
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 /** Run a recipe against a forge that is a directory of stored pages: <kind>-<n>.json. */
@@ -459,16 +585,6 @@ describe('GitHub: which revision the label approved', () => {
     'outsider',
     'the bug\n\nand also this'
   );
-
-  it('the review skill carries the same recipe', () => {
-    assert.equal(
-      between(
-        'skills/work/review-issue/trackers/github.md',
-        'approved-revision'
-      ),
-      recipe
-    );
-  });
 
   it('a body nobody edited since is the approved text', () => {
     const verdict = run({
@@ -626,16 +742,7 @@ describe('GitHub: which revision the label approved', () => {
     const review = (
       pages: Record<string, unknown>,
       labels: Record<string, unknown> = {}
-    ) =>
-      against(
-        block(
-          'skills/work/review-issue/trackers/github.md',
-          'approved-revision'
-        ),
-        'gh',
-        pages,
-        `n=7; resolved='${JSON.stringify({ work: { labels } })}'`
-      )[0] as Record<string, any>;
+    ) => inReview('gh', pages, labels)[0] as Record<string, any>;
     const claimed = [
       labelled(approvedAt, 'maintainer'),
       labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled')
@@ -733,13 +840,11 @@ describe('GitHub: which revision the label approved', () => {
     });
 
     it('a failed read is no verdict, never none', () => {
-      const out = refused(
-        block(
-          'skills/work/review-issue/trackers/github.md',
-          'approved-revision'
-        ),
-        'gh',
-        `n=7; resolved='{}'`
+      const out = workLoop(
+        {},
+        ['approved', 'github', '7', 'review'],
+        '',
+        forge('gh', [['api', null]])
       );
       assert.notEqual(out.status, 0);
       assert.equal(out.stdout, '');
@@ -804,13 +909,6 @@ describe('GitLab: who set the label is read from the label events', () => {
     body,
     created_at: at,
     author: { id: username === 'maintainer' ? 11 : 55, username }
-  });
-
-  it('the review skill carries the same recipe', () => {
-    assert.equal(
-      between('skills/work/review-issue/trackers/gitlab.md', 'approved-label'),
-      recipe
-    );
   });
 
   it('a label removed and set again is approved by whoever set it last', () => {
@@ -886,20 +984,10 @@ describe('GitLab: who set the label is read from the label events', () => {
   });
 
   describe('a review, after the claim took the opening label off', () => {
-    const whole = block(
-      'skills/work/review-issue/trackers/gitlab.md',
-      'approved-label'
-    );
     const review = (
       pages: Record<string, unknown>,
       labels: Record<string, unknown> = {}
-    ) =>
-      against(
-        whole,
-        'glab',
-        pages,
-        `iid=7; resolved='${JSON.stringify({ work: { labels } })}'`
-      );
+    ) => inReview('glab', pages, labels);
     const claimed = [
       event('2026-11-20T09:01:00.000Z', 'add', 'maintainer'),
       event('2026-11-20T10:00:00.000Z', 'remove', 'runner')
@@ -983,7 +1071,12 @@ describe('GitLab: who set the label is read from the label events', () => {
     });
 
     it('a failed read is no verdict, never none', () => {
-      const out = refused(whole, 'glab', `iid=7; resolved='{}'`);
+      const out = workLoop(
+        {},
+        ['approved', 'gitlab', '7', 'review'],
+        '',
+        forge('glab', [['api', null]])
+      );
       assert.notEqual(out.status, 0);
       assert.equal(out.stdout, '');
     });
@@ -1077,7 +1170,7 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
     const read = verdict(
       'review-issue-head-moves',
       52,
-      block('skills/work/review-issue/trackers/github.md', 'approved-revision')
+      `sh '${join(ROOT, WORK_LOOP)}' approved github "$n" review`
     );
     assert.equal(read.approved, 'current', JSON.stringify(read));
     assert.match(read.text, /single dash/);
@@ -1381,12 +1474,6 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
 });
 
 describe('review-issue finds an issue’s own range by its tracker’s reference', () => {
-  const range = between('skills/work/review-issue/REFERENCE.md', 'issue-range');
-
-  it('the implement skill carries the same recipe', () => {
-    assert.equal(between(WORK_LOOP, 'issue-range').trimEnd(), range.trimEnd());
-  });
-
   /** A repository whose `origin/dev` is set by `push()`; commits made on `dev`. */
   function branch() {
     const dir = mkdtempSync(join(tmpdir(), 'issue-range-'));
@@ -1414,11 +1501,12 @@ describe('review-issue finds an issue’s own range by its tracker’s reference
     });
     const push = () => git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
     const run = (env: Record<string, string>) => {
-      const done = spawnSync('sh', ['-c', range], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, name: 'dev', dir: '', since: '', ...env }
-      });
+      const { tracker = '', n = '', since = '', dir: store = '' } = env;
+      const done = spawnSync(
+        'sh',
+        [join(ROOT, WORK_LOOP), 'issue-range', 'dev', tracker, n, since, store],
+        { cwd: dir, encoding: 'utf8' }
+      );
       return {
         status: done.status,
         said: done.stderr,
@@ -1680,13 +1768,15 @@ describe('review-issue finds an issue’s own range by its tracker’s reference
 // looks before and after its write. Two reviews racing, or a human's own entry, can leave the
 // id at its destination more than once. Nothing settles that but a human, so a duplicate must
 // never hold the source issue out of done; and a collection counts checkbox entries, not the
-// description or comment that holds them. The two GitHub blocks run against a stored forge
+// description or comment that holds them. The two GitHub commands run against a stored forge
 // whose second look can differ from its first.
 
-/** Run a hint follow-up block against a stored forge; `after*` is what the second look sees. */
+/** Run a hint follow-up command against a stored forge; `after*` is what the second look sees. */
 function routeHint(
-  name: 'hint-followup-issue' | 'hint-followup-collect',
+  name: 'hint-issue' | 'hint-collect',
   forge: {
+    state?: string;
+    lookup?: string;
     issues?: unknown[];
     afterIssues?: unknown[];
     description?: string;
@@ -1701,7 +1791,12 @@ function routeHint(
     const put = (file: string, body: unknown) =>
       writeFileSync(join(dir, file), JSON.stringify(body));
     put('issues.json', forge.issues ?? []);
-    put('desc.json', { body: forge.description ?? '' });
+    put('desc.json', {
+      state: forge.state ?? 'open',
+      body: forge.description ?? ''
+    });
+    spawnSync('git', ['init', '-q', dir]);
+    configured(dir, { work: { labels: { needsTriage: 'needs triage' } } });
     put('comments.json', forge.comments ?? []);
     if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
     if (forge.afterComments) put('after-comments.json', forge.afterComments);
@@ -1711,7 +1806,6 @@ function routeHint(
 d=${dir}
 echo "$*" >> "$d/calls"
 case "$1 $2" in
-  "issue view") echo OPEN; exit 0 ;;
   "issue create")
     echo "https://github.com/o/r/issues/${forge.created ?? 300}"
     [ -f "$d/after-issues.json" ] && cp "$d/after-issues.json" "$d/issues.json"; exit 0 ;;
@@ -1727,33 +1821,26 @@ for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -X ] && exit 0; done
 case "$2" in
   *"/issues?state=open"*) f=issues ;;
   */comments*) f=comments ;;
-  *) f=desc ;;
+  *) f=desc; ${forge.lookup ?? ':'} ;;
 esac
 jq -r "$q" "$d/$f.json"
 `,
       { mode: 0o755 }
     );
-    const vars = [
-      `id='docs/terse-errors'`,
-      `n=42`,
-      `sha=3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21`,
-      `title='Terse errors'`,
-      `line='docs/terse-errors — style · low — terse'`,
-      `triage='needs triage'`,
-      `c=95`,
-      `hint='style · low — terse'`
-    ].join('\n');
-    const out = spawnSync(
-      'bash',
-      [
-        '-c',
-        `${vars}\n${between('skills/work/review-issue/trackers/github.md', name)}`
-      ],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
-      }
-    );
+    const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
+    const args =
+      name === 'hint-issue'
+        ? ['docs/terse-errors', '42', sha, 'Terse errors']
+        : ['95', 'docs/terse-errors', '42', sha];
+    const out = spawnSync('sh', [join(ROOT, WORK_LOOP), name, ...args], {
+      cwd: dir,
+      input:
+        name === 'hint-issue'
+          ? '- **style · low · hint** `docs/terse-errors` — terse\n'
+          : 'style · low — terse\n',
+      encoding: 'utf8',
+      env: { ...bare(dir), PATH: `${dir}:${process.env.PATH}` }
+    });
     let calls = '';
     try {
       calls = readFileSync(join(dir, 'calls'), 'utf8');
@@ -1761,6 +1848,7 @@ jq -r "$q" "$d/$f.json"
     return {
       status: out.status,
       said: out.stdout.trim(),
+      calls,
       // Anything that would take an issue or a comment back.
       tookBack: /issue close|issue edit|-X (DELETE|PATCH)/.test(calls)
     };
@@ -1783,7 +1871,7 @@ const comment = (id: number, at: string, body: string) => ({
 
 describe('a hint whose destination holds it more than once is routed, never held back', () => {
   it('two open follow-up issues on the first look: both named, nothing created or closed, exit 0', () => {
-    const r = routeHint('hint-followup-issue', {
+    const r = routeHint('hint-issue', {
       issues: [carrying(214), carrying(210)]
     });
     assert.equal(r.status, 0);
@@ -1792,7 +1880,7 @@ describe('a hint whose destination holds it more than once is routed, never held
   });
 
   it('a concurrent follow-up seen on the second look: both kept and named, exit 0', () => {
-    const r = routeHint('hint-followup-issue', {
+    const r = routeHint('hint-issue', {
       afterIssues: [carrying(300), carrying(250)],
       created: 300
     });
@@ -1802,7 +1890,7 @@ describe('a hint whose destination holds it more than once is routed, never held
   });
 
   it('an entry in the description and another in a comment: both named with their state, exit 0', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       description: `intro\r\n${entry(false)}\r\n`,
       comments: [
         comment(77, '2026-12-01T00:00:00Z', entry(true, 'sign-off pending'))
@@ -1817,7 +1905,7 @@ describe('a hint whose destination holds it more than once is routed, never held
   });
 
   it('a concurrent entry seen on the second look: both comments kept and named, exit 0', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       afterComments: [
         comment(999, '2026-12-04T00:00:01Z', entry(false)),
         comment(500, '2026-12-04T00:00:00Z', entry(false))
@@ -1832,8 +1920,47 @@ describe('a hint whose destination holds it more than once is routed, never held
     assert.equal(r.tookBack, false);
   });
 
+  it('a new follow-up carries the hint, its provenance, its id and the untriaged label alone', () => {
+    const r = routeHint('hint-issue', { afterIssues: [carrying(300)] });
+    assert.equal(r.said, 'created #300');
+    assert.ok(
+      r.calls.includes(
+        'issue create --title Terse errors --body - **style · low · hint** `docs/terse-errors` — terse\n\nFrom #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n\nHint id: docs/terse-errors --label needs triage\n'
+      ),
+      r.calls
+    );
+  });
+
+  it('a new entry is one comment in the documented form', () => {
+    const r = routeHint('hint-collect', {
+      afterComments: [comment(999, '2026-12-04T00:00:00Z', entry(false))]
+    });
+    assert.equal(r.said, 'added #95');
+    assert.ok(
+      r.calls.includes(
+        'issue comment 95 --body - [ ] `docs/terse-errors` — style · low — terse · from #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n'
+      ),
+      r.calls
+    );
+  });
+
+  it('a closed collection, a pull request and a missing issue are no collection; a failed read is neither', () => {
+    const gone = `echo 'gh: Not Found (HTTP 404)' >&2; exit 1`;
+    const down = `echo 'HTTP 502' >&2; exit 1`;
+    for (const [forge, status] of [
+      [{ state: 'closed' }, 3],
+      [{ lookup: `echo 'a pull request'; exit 0` }, 3],
+      [{ lookup: gone }, 3],
+      [{ lookup: down }, 1]
+    ] as const) {
+      const r = routeHint('hint-collect', forge);
+      assert.equal(r.status, status, JSON.stringify(forge));
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+  });
+
   it('a second look that does not show the run’s own write still settles nothing', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       afterComments: [comment(500, '2026-12-04T00:00:00Z', entry(false))],
       commented: 999
     });
@@ -1843,7 +1970,7 @@ describe('a hint whose destination holds it more than once is routed, never held
 
 describe('a collection counts checkbox entries, not the texts that hold them', () => {
   it('an unchecked and a checked entry in one description are two entries, each with its state', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       description: `${entry(false)}\n${entry(true)}`
     });
     assert.equal(r.status, 0);
@@ -1854,7 +1981,7 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
   });
 
   it('two entries in one comment are two entries, told apart by line', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       comments: [
         comment(77, '2026-12-01T00:00:00Z', `${entry(false)}\n${entry(true)}`)
       ]
@@ -1866,7 +1993,7 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
   });
 
   it('one ticked entry is linked with its state and gets no second one', () => {
-    const r = routeHint('hint-followup-collect', {
+    const r = routeHint('hint-collect', {
       description: entry(true)
     });
     assert.equal(r.status, 0);
@@ -2144,19 +2271,62 @@ describe('a printed helper command runs from the repository being worked on', ()
   /** What a run has set before it, beside `$skill`. */
   const VARS =
     "run=r1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
+  const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {
+    '<base>': 'dev',
+    '<collection>': '95',
+    '<file>': 'hint.txt',
+    '<github|gitlab>': 'github',
+    '<head sha>': sha,
+    '<hint id>': 'docs/terse-errors',
+    '<host/owner/repo>': 'github.com/o/r',
     '<iid>': '7',
+    '<kind>': 'style',
     '<key>': 'diagnoseWith',
     '<n>': '7',
     '<name>': 'dev',
     '<path-safe ref>': '7',
+    '<pr>': '96',
     '<pr.base>': 'dev',
     '<ref>': '7',
     '<reference>': '7',
     '<run>': 'r1',
+    '<sha>': sha,
+    '<title>': 'Terse errors',
     '<tracker>': 'github',
     '<work.loop.maxWait>': '1'
+  };
+
+  /** A forge with nothing on it but what the commands themselves write. */
+  const wrote = (what: string, rows: unknown[]) =>
+    `if [ -e "$0.${what}" ]; then echo '${JSON.stringify(rows)}'; else echo '[]'; fi | page`;
+  const empty = {
+    ...forge('gh', [
+      [
+        'issue create',
+        'touch "$0.issue"; echo https://github.com/o/r/issues/300'
+      ],
+      [
+        'issue comment',
+        'touch "$0.entry"; echo https://github.com/o/r/issues/95#issuecomment-999'
+      ],
+      [
+        'issues?state=open',
+        wrote('issue', [{ number: 300, body: 'Hint id: docs/terse-errors' }])
+      ],
+      [
+        'issues/95/comments',
+        wrote('entry', [
+          { id: 999, created_at: sha, body: '- [ ] `docs/terse-errors` — x' }
+        ])
+      ],
+      ['issues/95', [{ state: 'open', body: '' }]],
+      ['pr view', [{ headRefOid: sha, isDraft: true }]],
+      ['pr ready', ':'],
+      ['', [[]]]
+    ]),
+    ...forge('glab', [['', [[]]]])
   };
 
   /** Every fenced block and inline command of a skill that calls a script it ships. */
@@ -2219,12 +2389,9 @@ describe('a printed helper command runs from the repository being worked on', ()
         git('commit', '-q', '--allow-empty', '-m', 'init');
         git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
         mkdirSync(join(dir, 'bin'));
-        for (const tool of ['gh', 'glab'])
-          writeFileSync(
-            join(dir, 'bin', tool),
-            "#!/bin/sh\ncase $* in */timeline*) ;; *) echo '[]' ;; esac\n",
-            { mode: 0o755 }
-          );
+        for (const [tool, body] of Object.entries(empty))
+          writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
+        writeFileSync(join(dir, 'hint.txt'), 'style · low — terse\n');
         const commands = printed(skill).filter(
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
@@ -2265,29 +2432,323 @@ describe('a printed helper command runs from the repository being worked on', ()
     });
 });
 
-describe('review-issue counts the rounds of a label whose case differs', () => {
-  it('every entry into review, and no other label', () => {
-    const text = readFileSync(
-      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
-      'utf8'
+describe('review-issue counts every entry into review', () => {
+  const name = 'ai: review requested';
+  const rounds = (
+    tracker: 'github' | 'gitlab',
+    awaitingReview: unknown,
+    pages: unknown[] | null
+  ) =>
+    workLoop(
+      { work: { labels: { awaitingReview } } },
+      ['rounds', tracker, '7'],
+      '',
+      tracker === 'github'
+        ? forge('gh', [['issues/7/timeline --paginate', pages]])
+        : forge('glab', [['issues/7/resource_label_events', pages]])
     );
-    const recipe = /^rounds=\n[\s\S]*?^fi$/m.exec(text)?.[0];
-    assert.ok(recipe, 'no round count recipe');
-    const name = 'ai: review requested';
-    const [rounds] = against(
-      `${recipe}\necho "$rounds"`,
-      'gh',
-      {
-        'timeline-1': [labelled('1', 'runner', 'labeled', name)],
-        'timeline-2': [
-          labelled('2', 'runner', 'unlabeled', name),
-          labelled('3', 'runner', 'labeled', name),
-          labelled('4', 'runner', 'labeled', `${name} again`)
+  const counted = (done: ReturnType<typeof rounds>) => {
+    assert.equal(done.status, 0, done.stderr);
+    return done.stdout.trim();
+  };
+
+  it('GitHub: over every page, whatever the label’s case, and no other label', () => {
+    const pages = [
+      [labelled('1', 'runner', 'labeled', name), { event: 'commented' }],
+      [
+        labelled('2', 'runner', 'unlabeled', name),
+        labelled('3', 'runner', 'labeled', name),
+        labelled('4', 'runner', 'labeled', `${name} again`)
+      ]
+    ];
+    assert.equal(counted(rounds('github', 'AI: Review Requested', pages)), '2');
+    assert.equal(counted(rounds('github', name, [[]])), '0');
+  });
+
+  it('GitHub: a label is data, quotes and a literal \\E included', () => {
+    for (const odd of ['say "go"', 'Docs\\Export', '.*'])
+      assert.equal(
+        counted(
+          rounds('github', odd, [
+            [labelled('1', 'r', 'labeled', odd), labelled('2', 'r')]
+          ])
+        ),
+        '1',
+        odd
+      );
+  });
+
+  it('GitLab: the label events that add it, its case as configured', () => {
+    const event = (action: string, label: string) => ({
+      action,
+      label: { name: label }
+    });
+    const pages = [
+      [event('add', name), event('remove', name)],
+      [event('add', name), event('add', 'bug'), event('add', 'AI: X')]
+    ];
+    assert.equal(counted(rounds('gitlab', name, pages)), '2');
+    assert.equal(counted(rounds('gitlab', 'ai: x', pages)), '0');
+  });
+
+  it('a history that cannot be read is no number, and a label that is off is exit 3', () => {
+    for (const tracker of ['github', 'gitlab'] as const) {
+      for (const pages of [null, [{ message: 'Not Found' }], []]) {
+        const done = rounds(tracker, name, pages);
+        assert.notEqual(done.status, 0);
+        assert.notEqual(done.status, 3);
+        assert.equal(done.stdout, '');
+      }
+      const off = rounds(tracker, false, [[]]);
+      assert.equal(off.status, 3);
+      assert.equal(off.stdout, '');
+    }
+  });
+});
+
+describe('the two round limits', () => {
+  const limits = (review?: unknown) =>
+    workLoop(review === undefined ? undefined : { work: { review } }, [
+      'limits'
+    ]);
+
+  it('default to 3 and 5, and the cap follows a higher maxRounds', () => {
+    for (const [review, want] of [
+      [undefined, '3 5'],
+      [{}, '3 5'],
+      [{ maxRounds: 8 }, '8 8'],
+      [{ maxRounds: 2, hardCap: 2 }, '2 2']
+    ] as const) {
+      const done = limits(review);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), want);
+    }
+  });
+
+  it('a cap below maxRounds is rejected with both values, the default one included', () => {
+    for (const review of [{ maxRounds: 5, hardCap: 4 }, { hardCap: 2 }]) {
+      const done = limits(review);
+      assert.equal(done.status, 3);
+      assert.equal(done.stdout, '');
+      assert.match(
+        done.stderr,
+        /hardCap \d is below work\.review\.maxRounds \d/
+      );
+    }
+  });
+});
+
+describe('the review loop selects what awaits review, in working order', () => {
+  const labels = {
+    awaitingReview: 'in review',
+    reviewing: 'reviewing',
+    escalated: 'human',
+    blocked: 'stuck'
+  };
+  const row = (number: number, ...names: string[]) => ({
+    number,
+    createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
+    labels: names.map((name) => ({ name }))
+  });
+  const select = (
+    tracker: string,
+    config: Record<string, unknown>,
+    tools: Record<string, string>
+  ) => workLoop({ work: config }, ['select', 'review', tracker], '', tools);
+
+  it('GitHub: priority, then age; what is in flight, escalated or blocked is out', () => {
+    const rows = [
+      row(1, 'In Review'),
+      row(5, 'in review', 'High'),
+      row(4, 'in review', 'high'),
+      row(6, 'in review', 'Reviewing'),
+      row(7, 'in review', 'human'),
+      row(8, 'in review', 'stuck'),
+      row(9, 'in review', 'needs triage')
+    ];
+    const asked = forge('gh', [
+      ['issue list --state open --label in review --limit 1000', [rows]]
+    ]);
+    const done = select('github', { labels }, asked);
+    assert.equal(done.status, 0, done.stderr);
+    const { truncated, queue } = JSON.parse(done.stdout);
+    assert.equal(truncated, false);
+    assert.deepEqual(
+      queue.map((i: { number: number }) => i.number),
+      [4, 5, 1, 9]
+    );
+  });
+
+  it('GitHub: the reviewing label has no default, the others do', () => {
+    const done = select(
+      'github',
+      {},
+      forge('gh', [
+        [
+          '--label ai: awaiting review --limit',
+          [
+            [
+              row(1, 'ai: reviewing'),
+              row(2, 'ai: escalated'),
+              row(3, 'ai: blocked')
+            ]
+          ]
         ]
-      },
-      "owner=o repo=r n=7 review='AI: Review Requested'"
+      ])
     );
-    assert.equal(rounds, 2);
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(
+      JSON.parse(done.stdout).queue.map((i: { number: number }) => i.number),
+      [1]
+    );
+  });
+
+  it('GitHub: a full page says it may be a prefix', () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      ...row(1),
+      number: i + 1
+    }));
+    const done = select('github', {}, forge('gh', [['issue list', [rows]]]));
+    assert.equal(JSON.parse(done.stdout).truncated, true);
+  });
+
+  it('GitLab: every page, and one that fails leaves the queue unread', () => {
+    const page = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        iid: from + i,
+        labels: ['in review']
+      }));
+    const glab = (second: unknown[] | null) =>
+      forge('glab', [
+        ['--label=in review --per-page 100 --page 1 ', [page(1, 100)]],
+        ['--label=in review --per-page 100 --page 2 ', second]
+      ]);
+    const done = select('gitlab', { labels }, glab([page(101, 1)]));
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(JSON.parse(done.stdout).queue.length, 101);
+    const broken = select('gitlab', { labels }, glab(null));
+    assert.notEqual(broken.status, 0);
+    assert.equal(broken.stdout, '');
+  });
+
+  it('a label that is off never becomes an unfiltered query, and a failed read no empty queue', () => {
+    for (const [tracker, tool] of [
+      ['github', 'gh'],
+      ['gitlab', 'glab']
+    ] as const) {
+      const off = select(
+        tracker,
+        { labels: { awaitingReview: false } },
+        forge(tool, [['list', [[row(1)]]]])
+      );
+      assert.equal(off.status, 3);
+      assert.equal(off.stdout, '');
+      const down = select(tracker, {}, forge(tool, [['list', null]]));
+      assert.notEqual(down.status, 0);
+      assert.equal(down.stdout, '');
+    }
+  });
+});
+
+describe('review-issue sizes the gate by the paths a pull request changes', () => {
+  const prose = { name: 'prose', paths: ['docs/**/*.md'], verify: 'check' };
+  const skills = {
+    name: 'skills',
+    paths: ['skills/**', 'docs/**', 'x y/*.md'],
+    verify: 'check && sync'
+  };
+  /** The tier chosen for a branch that makes `change` on top of main, '' for the full gate. */
+  function tier(
+    change: (dir: string, git: (...args: string[]) => string) => void,
+    config: unknown = { verifyTiers: [prose, skills] },
+    from = '.'
+  ): string {
+    const dir = mkdtempSync(join(tmpdir(), 'tier-'));
+    const git = (...args: string[]) =>
+      spawnSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd: dir, encoding: 'utf8' }
+      ).stdout.trim();
+    try {
+      git('init', '-q', '-b', 'main');
+      for (const path of ['docs/a', 'skills', 'src', 'x y'])
+        mkdirSync(join(dir, path), { recursive: true });
+      for (const file of ['docs/a/b.md', 'skills/s.md', 'src/a.ts', 'x y/z.md'])
+        writeFileSync(join(dir, file), 'one\n');
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+      git('switch', '-qc', 'topic');
+      change(dir, git);
+      git('add', '-A');
+      git('commit', '-qm', 'change');
+      const head = git('rev-parse', 'HEAD');
+      git('switch', '-q', 'main');
+      configured(dir, config);
+      const done = spawnSync(
+        'sh',
+        [join(ROOT, WORK_LOOP), 'tier', 'main', head],
+        { cwd: join(dir, from), encoding: 'utf8', env: bare(dir) }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout && JSON.parse(done.stdout).name;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const touch =
+    (...files: string[]) =>
+    (dir: string) => {
+      for (const file of files) writeFileSync(join(dir, file), 'two\n');
+    };
+
+  it('the first tier that covers every changed path', () => {
+    assert.equal(tier(touch('docs/a/b.md')), 'prose');
+    assert.equal(tier(touch('docs/a/b.md', 'skills/s.md')), 'skills');
+    assert.equal(tier(touch('x y/z.md')), 'skills');
+    assert.equal(tier(touch('docs/a/b.md'), undefined, 'src'), 'prose');
+  });
+
+  it('one path no tier covers is the full gate, both sides of a rename and a deletion included', () => {
+    assert.equal(tier(touch('docs/a/b.md', 'src/a.ts')), '');
+    assert.equal(
+      tier((_, git) => git('mv', 'src/a.ts', 'docs/a/c.md')),
+      ''
+    );
+    assert.equal(
+      tier((_, git) => git('rm', '-q', 'src/a.ts')),
+      ''
+    );
+  });
+
+  it('a change to the config file, no tiers, an empty diff or a shared branch is the full gate', () => {
+    const all = { ...prose, paths: ['**'] };
+    assert.equal(
+      tier(touch('docs/a/b.md', '.tituskirch-skills.json'), {
+        verifyTiers: [all]
+      }),
+      ''
+    );
+    assert.equal(tier(touch('docs/a/b.md'), {}), '');
+    assert.equal(tier(touch('docs/a/b.md'), { verifyTiers: null }), '');
+    assert.equal(
+      tier(() => {}),
+      ''
+    );
+    assert.equal(
+      tier(touch('docs/a/b.md'), {
+        verifyTiers: [all],
+        work: { branch: 'branch:dev' }
+      }),
+      ''
+    );
+    assert.equal(
+      tier(touch('docs/a/b.md'), {
+        verifyTiers: [all],
+        work: { branch: 'worktree' }
+      }),
+      'prose'
+    );
   });
 });
 
@@ -2483,8 +2944,25 @@ describe('only the approved revision needs bash', () => {
       mkdirSync(join(dir, 'bin'));
       for (const tool of ['awk', 'cat', 'dirname', 'git', 'grep', 'jq', 'sed'])
         symlinkSync(which(tool), join(dir, 'bin', tool));
-      for (const tool of ['tr', 'sh', 'mktemp', 'rm', 'id'])
+      for (const tool of ['tr', 'sh', 'mktemp', 'rm', 'id', 'sort', 'tail'])
         symlinkSync(which(tool), join(dir, 'bin', tool));
+      for (const tool of ['cmp', 'wc'])
+        symlinkSync(which(tool), join(dir, 'bin', tool));
+      // Answers as --jq would leave them.
+      writeFileSync(
+        join(dir, 'bin', 'gh'),
+        `#!/bin/sh
+case "$*" in
+*ready_for_review*) ;;
+*timeline* | *"pr checks"*) echo '[]' ;;
+*isDraft*) echo false ;;
+*"pr view"*) echo aaa ;;
+*/commits/*) echo 2026-11-25T10:00:00Z ;;
+*) exit 1 ;;
+esac
+`,
+        { mode: 0o755 }
+      );
       const done = spawnSync(which('sh'), [join(ROOT, WORK_LOOP), ...args], {
         cwd: dir,
         input,
@@ -2506,12 +2984,17 @@ describe('only the approved revision needs bash', () => {
     assert.equal(keep.kept, keep.pushed);
   });
 
-  it('the config reads, the worker choice and the split run in POSIX sh', () => {
+  it('the config reads, the worker choice, the split and the review’s reads run in POSIX sh', () => {
     for (const [args, input] of [
       [['skill', 'diagnoseWith'], ''],
       [['feedback'], ''],
       [['worker'], 'the brief'],
-      [['partition'], '[]']
+      [['partition'], '[]'],
+      [['limits'], ''],
+      [['hint-route', 'style'], ''],
+      [['rounds', 'github', '88'], ''],
+      [['ready', '96', 'github.com/o/r', 'aaa'], ''],
+      [['ci', '96', 'github.com/o/r'], '']
     ] as const) {
       const { done } = bashless([...args], input);
       assert.equal(done.status, 0, `${args.join(' ')}: ${done.stderr}`);
@@ -2529,6 +3012,14 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
     ['queue-base'],
+    ['select', 'review'],
+    ['rounds', 'linear', 'ENG-7'],
+    ['tier', 'main'],
+    ['ready', '96', 'github.com/o/r'],
+    ['ci', '96'],
+    ['hint-route', 'severe'],
+    ['hint-issue', 'a/b', '42', 'f'.repeat(40), 'Title'], // no text
+    ['hint-collect', '95', 'a/b', '42', '3f2a9c1'], // no full SHA
     ['issue-range', 'dev', 'github'],
     ['keep-work', 'dev']
   ])
@@ -2541,8 +3032,6 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
 });
 
 describe('review-issue routes a hint only where the committed config agrees under the same profile', () => {
-  const route = between('skills/work/review-issue/REFERENCE.md', 'hint-route');
-  const skill = join(ROOT, 'skills/work/review-issue');
   const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
 
   /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
@@ -2582,11 +3071,8 @@ describe('review-issue routes a hint only where the committed config agrees unde
         );
       const done = spawnSync(
         'sh',
-        [
-          '-c',
-          `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${route}`
-        ],
-        { cwd: dir, encoding: 'utf8', env: { ...env, skill, kind: 'style' } }
+        [join(ROOT, WORK_LOOP), 'hint-route', 'style'],
+        { cwd: dir, encoding: 'utf8', env }
       );
       assert.equal(done.status, 0, done.stderr);
       return done.stdout.trim();
@@ -2601,6 +3087,13 @@ describe('review-issue routes a hint only where the committed config agrees unde
 
   it('lists a value only the working tree carries', () => {
     assert.equal(routed({}, on), '"list"');
+  });
+
+  it('keeps a committed false and a collection as they are', () => {
+    for (const style of [false, { collect: 95 }, 'collect']) {
+      const config = { work: { review: { hints: { followUp: { style } } } } };
+      assert.equal(routed(config, config), JSON.stringify(style));
+    }
   });
 
   it('routes under the profile the clone’s local file selects', () => {
