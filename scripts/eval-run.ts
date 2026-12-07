@@ -60,7 +60,14 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import {
+  basename,
+  dirname,
+  join,
+  matchesGlob,
+  relative,
+  resolve
+} from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -376,8 +383,10 @@ interface Login {
   mounts: string[];
   /** The file itself; absent where the login is a variable. */
   input?: string;
-  /** What must not turn up in a result, whatever the run prints. */
+  /** What must not turn up in a result, whatever the run prints and wherever it runs. */
   secrets: string[];
+  /** Why no run in a namespace can start with it; out here the client sees to its login. */
+  unfit?: string;
 }
 
 /**
@@ -399,15 +408,16 @@ function handOver(
   to: string
 ): Login {
   const left = expiresAt - Date.now();
-  // A run may take 25 minutes and cannot renew its login from inside.
-  if (!token || !(left >= 40 * 60_000))
-    throw new Error(
-      `the client's login ${token ? `expires in ${Math.max(0, Math.round(left / 60_000)) || 0} minutes` : 'holds no access token'} — too soon for a run that cannot renew it. Start \`${command}\` once so that it renews its login, then run again.`
-    );
   return {
     mounts: ['--dir', dirname(to), '--ro-bind-data', '3', to],
     input: JSON.stringify(content),
-    secrets: [String(token)]
+    secrets: token ? [String(token)] : [],
+    // A run may take 25 minutes and cannot renew its login from inside.
+    ...(token && left >= 40 * 60_000
+      ? {}
+      : {
+          unfit: `the client's login ${token ? `expires in ${Math.max(0, Math.round(left / 60_000)) || 0} minutes` : 'holds no access token'} — too soon for a run that cannot renew it. Start \`${command}\` once so that it renews its login, then run again.`
+        })
   };
 }
 
@@ -424,9 +434,12 @@ function claudeLogin(): Login {
     '.credentials.json'
   );
   if (!existsSync(source))
-    throw new Error(
-      'no login for the client: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, or log the client in'
-    );
+    return {
+      mounts: [],
+      secrets: [],
+      unfit:
+        'no login for the client: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, or log the client in'
+    };
   const { accessToken, expiresAt, scopes, subscriptionType, rateLimitTier } =
     (
       JSON.parse(readFileSync(source, 'utf8')) as {
@@ -569,6 +582,7 @@ export function enclose(
   for (const path of [resolver, ...programs])
     if (path && !inSystem(path)) args.push('--ro-bind', path, path);
   const held = client?.login();
+  if (held?.unfit) throw new Error(held.unfit);
   args.push(...(held?.mounts ?? []), ...(client?.mounts(world.work) ?? []));
   args.push('--bind', world.work, world.work, '--chdir', world.repo);
   // By its own path, found where the CALLER finds it. The environment handed on puts the
@@ -974,6 +988,8 @@ interface Heard {
 interface Seen {
   version: string;
   skills: string[];
+  /** The folders that hold the skills, as the run sees them, where reading one is loading it. */
+  installed: string[];
 }
 
 /** What a run did and said, whichever client it ran in. */
@@ -1055,7 +1071,7 @@ const claude: Client = {
   install: (work, omit) => bundle(join(work, 'plugin'), omit),
   skill: (work, skill) => join(work, 'plugin', 'skills', skill),
   // Its first event says both.
-  look: () => ({ version: '', skills: [] }),
+  look: () => ({ version: '', skills: [], installed: [] }),
   call: (skill, prompt) => `/${pluginName()}:${skill} ${prompt}`,
   argv({ work, model, effort, arm, prompt }) {
     const mcp = join(work, 'mcp.json');
@@ -1151,17 +1167,19 @@ const CODEX_CONFIG = [
   'allow_login_shell=false'
 ].flatMap((setting) => ['-c', setting]);
 
+/** A word of a shell command without its quotes. */
+const unquoted = (word: string) =>
+  word.replaceAll(
+    /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)/gs,
+    (_, single?: string, double?: string, escaped?: string) =>
+      single ?? double?.replaceAll(/\\([$`"\\])/g, '$1') ?? escaped ?? ''
+  );
+
 /** The script in a command as Codex prints it: `/usr/bin/bash -c '<script>'`, quoted by word. */
 function scriptOf(command: string): string {
   const words = [
     ...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)
-  ].map(([word]) =>
-    word.replaceAll(
-      /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)/gs,
-      (_, single?: string, double?: string, escaped?: string) =>
-        single ?? double?.replaceAll(/\\([$`"\\])/g, '$1') ?? escaped ?? ''
-    )
-  );
+  ].map(([word]) => unquoted(word));
   return words.length === 3 && /^-l?c$/.test(words[1] as string)
     ? (words[2] as string)
     : command;
@@ -1173,7 +1191,9 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     type: 'tool_use',
     name,
     input,
-    output: String(item.aggregated_output ?? '')
+    output: String(item.aggregated_output ?? ''),
+    // Only a session record says where: there as a URL.
+    cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
   switch (item.type) {
     case 'agent_message':
@@ -1213,45 +1233,142 @@ find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | while IFS= re
 done
 exit $code`;
 
+/** A command that says where a file is, or which of its lines match: that is not reading it. */
+const LOOKS =
+  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
+
 /**
- * The lines of each skill's text that stand in no file of another skill, not even as part of a
- * longer one. One of them in an output shows that the text was read. The frontmatter is left
- * out: the client lists that anyway.
+ * The words of every command in a script that may print a file, each as the path it stands for:
+ * `~`, the script's own variables and loops filled in, and taken from the directory the script
+ * is in by then.
  */
-function telling(skills: string[]): Map<string, string[]> {
+function readings(script: string, cwd: string): { word: string; at: string }[] {
+  const named = new Map([['HOME', [HOME_INSIDE]]]);
+  const filled = (word: string) =>
+    [...named].reduce(
+      (words, [name, values]) =>
+        words.flatMap((one) => {
+          const parts = one.split(
+            new RegExp(String.raw`\$(?:${name}\b|\{${name}\})`)
+          );
+          return parts.length > 1 ? values.map((v) => parts.join(v)) : [one];
+        }),
+      [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
+    );
+  const found: { word: string; at: string }[] = [];
+  let words: string[] = [];
+  for (const [token] of `${script}\n`.matchAll(
+    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|[;&|()\n]/gs
+  )) {
+    if (!/^[;&|()\n]$/.test(token)) {
+      words.push(unquoted(token));
+      continue;
+    }
+    for (const word of words) {
+      const [, name, value] = /^(\w+)=(.+)$/s.exec(word) ?? [];
+      if (name && value) named.set(name, filled(value));
+    }
+    const [first, to] = words;
+    const loop = words.indexOf('for');
+    const each = words[loop + 1] ?? '';
+    if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
+      named.set(each, words.slice(loop + 3).flatMap(filled));
+    else if (first === 'cd')
+      cwd = resolve(cwd, filled(to ?? HOME_INSIDE)[0] ?? '');
+    else if (!LOOKS.test(words.join(' ')))
+      for (const word of words.flatMap(filled))
+        found.push({ word, at: resolve(cwd, word) });
+    words = [];
+  }
+  return found;
+}
+
+/**
+ * The skills a run read, from its commands and what they printed. Codex has no tool that loads
+ * a skill: the model reads the file, whole or in part.
+ *
+ * Skills share whole sections, so a line of one shows a read only together with a command that
+ * names its file. Where the command leaves open whose file it was — `cat $(…)`, a pattern over
+ * several skills — it takes a line that stands in no file of another skill, not even as part
+ * of a longer one. That leaves out the frontmatter, which the client lists anyway.
+ */
+function skillsRead(
+  steps: Record<string, any>[],
+  { skills, installed }: Seen
+): string[] {
   const { skills: paths } = JSON.parse(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
   ) as { skills: string[] };
-  const texts = paths.map((path) => {
-    const text = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
+  const all = paths.map((path) => {
+    const name = basename(path);
+    const files = readdirSync(join(ROOT, path), {
+      recursive: true,
+      withFileTypes: true
+    })
+      .filter((file) => file.isFile() && basename(file.parentPath) !== 'evals')
+      .map((file) => {
+        const source = join(file.parentPath, file.name);
+        return {
+          paths: installed.map((dir) =>
+            join(dir, name, relative(join(ROOT, path), source))
+          ),
+          text: readFileSync(source, 'utf8')
+        };
+      });
+    const skill = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
     return {
-      name: basename(path),
-      body: text.slice(text.indexOf('\n---\n', 4) + 5),
-      files: readdirSync(join(ROOT, path), {
-        recursive: true,
-        withFileTypes: true
-      })
-        .filter(
-          (file) => file.isFile() && basename(file.parentPath) !== 'evals'
-        )
-        .map((file) => readFileSync(join(file.parentPath, file.name), 'utf8'))
-        .join('\n')
+      name,
+      files,
+      body: lines(skill.slice(skill.indexOf('\n---\n', 4) + 5)),
+      text: files.map(({ text }) => text).join('\n')
     };
   });
-  return new Map(
-    texts
-      .filter(({ name }) => skills.includes(name))
-      .map(({ name, body }) => [
-        name,
-        lines(body).filter(
-          (line) =>
-            line.length >= 40 &&
-            !texts.some(
-              (other) => other.name !== name && other.files.includes(line)
-            )
-        )
-      ])
-  );
+  const texts = all.filter(({ name }) => skills.includes(name));
+  /** Whether an output has a line that only this skill has. */
+  const tells = (output: string, skill: (typeof all)[number]) =>
+    skill.body.some(
+      (line) =>
+        line.length >= 40 &&
+        output.includes(line) &&
+        !all.some((other) => other !== skill && other.text.includes(line))
+    );
+  /** Whether an output has a line of a text, with or without a number in front. */
+  const shows = (output: string, text: string) => {
+    const own = new Set(lines(text));
+    return lines(output)
+      .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
+      .some(
+        (line) =>
+          /[a-z]/i.test(line) &&
+          (own.has(line) || (line.length >= 40 && text.includes(line)))
+      );
+  };
+
+  const read = new Set<string>();
+  for (const { name: tool, input, output, cwd } of steps) {
+    if (tool !== 'Bash' || !output) continue;
+    for (const { word, at } of readings(input.command, cwd)) {
+      const names = (path: string) =>
+        path === at ||
+        word.includes(path) ||
+        (/^\S*[*?[{]\S*$/.test(at) && matchesGlob(path, at));
+      const hit = texts.flatMap(({ name, files }) => {
+        const own = files.filter((file) => file.paths.some(names));
+        return own.length ? [{ name, own }] : [];
+      });
+      if (hit.length === 1) {
+        for (const { name, own } of hit)
+          if (own.some(({ text }) => shows(output, text))) read.add(name);
+      } else if (
+        hit.length ||
+        /\$|\{\}|^xargs$|\.agents\/skills/.test(word) ||
+        installed.some((dir) => at.startsWith(dir))
+      )
+        for (const skill of texts)
+          if (tells(output, skill)) read.add(skill.name);
+    }
+  }
+  return [...read];
 }
 
 const codex: Client = {
@@ -1320,7 +1437,12 @@ const codex: Client = {
       throw new Error(
         `Codex lists skills that are not the bundle's: ${foreign.join(', ')}`
       );
-    return { version: version.stdout.trim().split(' ').at(-1) ?? '', skills };
+    return {
+      version: version.stdout.trim().split(' ').at(-1) ?? '',
+      skills,
+      // The folder is mounted into the home, and lies in the run's own directory as well.
+      installed: [`${HOME_INSIDE}/.agents/skills`, join(work, 'plugin')]
+    };
   },
   call: (skill, prompt) => `$${skill} ${prompt}`,
   argv: ({ model, effort, prompt }) => [
@@ -1343,7 +1465,8 @@ const codex: Client = {
     '--',
     prompt
   ],
-  read(all, { version, skills }) {
+  read(all, seen) {
+    const { version, skills } = seen;
     const marks = all.flatMap(({ event }, at) =>
       event.type === RECORD ? [at] : []
     );
@@ -1372,6 +1495,7 @@ const codex: Client = {
     // The stream leaves out every sub-agent — that one was started, and all it did. The
     // session records have them, one file per agent.
     const invoked = new Set<string>();
+    const ran: Record<string, any>[] = [];
     let recorded = false;
     for (const record of records) {
       const entries = record.map(({ event }) => ({
@@ -1388,23 +1512,28 @@ const codex: Client = {
             const name = /^<skill>\n<name>([^<]+)</.exec(part.text ?? '')?.[1];
             if (name) invoked.add(name);
           }
+      const own = entries
+        .filter(
+          ({ payload }) =>
+            payload.type === 'item_completed' &&
+            payload.thread_id === meta.payload.id
+        )
+        .map(({ at, payload }) => ({
+          at: payload.started_at_ms ?? at,
+          steps: codexStep(payload.item ?? {})
+        }));
+      ran.push(...own.flatMap((entry) => entry.steps));
       if (meta.payload.id === thread) {
         recorded = true;
         continue;
       }
-      steps.push({
-        at: meta.at,
-        steps: [{ type: 'tool_use', name: 'Agent', input: {} }]
-      });
-      for (const { at, payload } of entries)
-        if (
-          payload.type === 'item_completed' &&
-          payload.thread_id === meta.payload.id
-        )
-          steps.push({
-            at: payload.started_at_ms ?? at,
-            steps: codexStep(payload.item ?? {})
-          });
+      steps.push(
+        {
+          at: meta.at,
+          steps: [{ type: 'tool_use', name: 'Agent', input: {} }]
+        },
+        ...own
+      );
       usages.push(
         entries.findLast((e) => e.payload.type === 'token_count')?.payload.info
           ?.total_token_usage ?? {}
@@ -1413,11 +1542,7 @@ const codex: Client = {
     const said = steps
       .toSorted((a, b) => a.at - b.at)
       .flatMap((entry) => entry.steps);
-    // Codex has no tool that loads a skill: the model reads the file, whole or in part.
-    const outputs = said.flatMap((step) => (step.output ? [step.output] : []));
-    for (const [name, body] of telling(skills))
-      if (outputs.some((output) => body.some((line) => output.includes(line))))
-        invoked.add(name);
+    for (const name of skillsRead([...said, ...ran], seen)) invoked.add(name);
 
     /** Over every agent — not known as soon as one of them did not report it. */
     const total = (name: string) =>
@@ -1512,6 +1637,7 @@ async function run(
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
   const sealed = seal ? enclose(world, client) : null;
+  const { secrets } = sealed ?? client.login();
   const inside = (argv: string[]) =>
     sealed
       ? spawnSync(sealed.command, [...sealed.prefix, ...argv], {
@@ -1526,10 +1652,7 @@ async function run(
         });
   /** The login out of anything that is kept, whatever the run printed. */
   const scrub = (text: string) =>
-    (sealed?.secrets ?? []).reduce(
-      (left, secret) => left.replaceAll(secret, '<login>'),
-      text
-    );
+    secrets.reduce((left, secret) => left.replaceAll(secret, '<login>'), text);
   let probe = 'none';
   if (arm === 'with' && existsSync(script)) {
     const started = inside(['sh', script]);
@@ -1638,7 +1761,9 @@ async function run(
     );
   const loaded: boolean | null =
     invoked.some((s) => s === name || s.endsWith(`:${name}`)) ||
-    uses.some((u) => JSON.stringify(u.input ?? {}).includes(own))
+    // Where reading a skill is loading it, `invoked` has it, and a listed path is no read.
+    (!seen.installed.length &&
+      uses.some((u) => JSON.stringify(u.input ?? {}).includes(own)))
       ? true
       : called
         ? null
@@ -2111,6 +2236,12 @@ export function report(dir: string): string {
     .filter(Boolean)
     .join('; ');
   const unpriced = flat.filter((r) => r.cost_usd === null).length;
+  const sum = `${flat.reduce((all, r) => all + (r.cost_usd ?? 0), 0).toFixed(2)} USD in total`;
+  const cost = !unpriced
+    ? sum
+    : unpriced === flat.length
+      ? 'total cost not known'
+      : `at least ${sum} — the cost of ${unpriced} run${unpriced > 1 ? 's' : ''} is not known`;
   // The newest attempt per case — a cell is a model, an arm and a trial OF ONE CASE.
   const counted = all.flatMap((entry) => current(entry.results));
   const open = counted.filter((r) => r.isolation !== 'namespace').length;
@@ -2118,7 +2249,7 @@ export function report(dir: string): string {
   return [
     '# Paired eval runs',
     '',
-    `Generated by \`pnpm skills:eval report\` from the JSON files beside it — do not edit by hand. Commit \`${commits}\`, ${clients}, ${flat.length} runs, ${flat.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0).toFixed(2)} USD in total${unpriced ? ` — the cost of ${unpriced} run${unpriced > 1 ? 's' : ''} is not known` : ''}.`,
+    `Generated by \`pnpm skills:eval report\` from the JSON files beside it — do not edit by hand. Commit \`${commits}\`, ${clients}, ${flat.length} runs, ${cost}.`,
     '',
     ...(open
       ? [

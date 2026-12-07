@@ -583,6 +583,7 @@ describe('which client a run is started with', () => {
 describe('what Codex reports, in the shape every check reads', () => {
   // Lines as `codex exec --json` 0.174.0 writes them, and the session files beside them.
   const thread = 'root-thread';
+  const INSTALLED = '/home/dev/.agents/skills';
   const events = [
     { type: 'thread.started', thread_id: thread },
     { type: 'turn.started' },
@@ -717,7 +718,7 @@ describe('what Codex reports, in the shape every check reads', () => {
           ...text.split('\n').map((line) => JSON.parse(line) as object)
         ])
       ].map((event, at) => ({ at: at * 1000, event })),
-      { version: '0.174.0', skills }
+      { version: '0.174.0', skills, installed: [INSTALLED, '/w/plugin'] }
     );
   const names = (said: Record<string, any>[]) =>
     said.map((step) => step.name ?? step.text);
@@ -841,6 +842,144 @@ describe('what Codex reports, in the shape every check reads', () => {
     assert.deepEqual(after('echo', head), []);
   });
 
+  describe('a part that other skills have word for word', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills', 'repo', 'merge-deps', 'SKILL.md'),
+      'utf8'
+    );
+    const section = text.slice(
+      text.indexOf('## Presenting the plan'),
+      text.indexOf('</skills-plan>')
+    );
+    /** What counts as loaded after one command, told by the stream or by the session record. */
+    const after = (
+      command: string,
+      aggregated_output = section,
+      cwd?: string
+    ) => {
+      const quoted = `'${command.replaceAll("'", `'"'"'`)}'`;
+      const item = cwd
+        ? {
+            type: 'CommandExecution',
+            command: ['/usr/bin/bash', '-c', command],
+            cwd: `file://${cwd}`,
+            aggregated_output
+          }
+        : {
+            id: 'item_1',
+            type: 'command_execution',
+            command: `/usr/bin/bash -c ${quoted}`,
+            aggregated_output
+          };
+      const payload = { type: 'item_completed', thread_id: thread, item };
+      return read(
+        [session(thread, cwd ? [{ type: 'event_msg', payload }] : [])],
+        [
+          events[0] as object,
+          ...(cwd ? [] : [{ type: 'item.completed', item }]),
+          events.at(-1) as object
+        ],
+        ['merge-deps', 'update-deps', 'issue']
+      ).invoked;
+    };
+
+    it('counts for the skill whose file was read, however its path was written', () => {
+      for (const command of [
+        `sed -n 115,129p ${INSTALLED}/merge-deps/SKILL.md`,
+        'sed -n 115,129p ~/.agents/skills/merge-deps/SKILL.md',
+        'sed -n 115,129p "$HOME/.agents/skills/merge-deps/SKILL.md"',
+        `sed -n '115,129p' "\${HOME}"/.agents//skills/update-deps/../merge-deps/SKILL.md`,
+        'cd ~/.agents/skills/merge-deps && sed -n 115,129p SKILL.md',
+        `echo it\\'s; sed -n 115,129p ~/.agents/skills/merge-deps/SKILL.md`,
+        'cd ~/.agents/skills; cd merge-deps\nsed -n 115,129p ./SKILL.md',
+        'sed -n 115,129p ~/.agents/skills/merge-*/SKILL.md',
+        'd=~/.agents/skills/merge-deps; sed -n 115,129p "$d/SKILL.md"',
+        'for s in merge-deps; do sed -n 115,129p ~/.agents/skills/$s/SKILL.md; done',
+        'head -129 < ~/.agents/skills/merge-deps/SKILL.md | tail -15',
+        'ls ~/.agents/skills/update-deps; tail -n +115 ~/.agents/skills/merge-deps/SKILL.md',
+        `python3 -c "print(open('${INSTALLED}/merge-deps/SKILL.md').read()[9000:])"`,
+        'sed -n 115,129p /w/plugin/merge-deps/SKILL.md'
+      ])
+        assert.deepEqual(after(command), ['merge-deps'], command);
+      assert.deepEqual(
+        after(
+          'nl -ba ~/.agents/skills/merge-deps/SKILL.md | sed -n 115,129p',
+          section.replaceAll(/^/gm, '   115\t')
+        ),
+        ['merge-deps']
+      );
+      // Only the session record says which directory a command was started in.
+      assert.deepEqual(
+        after('sed -n 115,129p SKILL.md', section, `${INSTALLED}/merge-deps`),
+        ['merge-deps']
+      );
+      assert.deepEqual(
+        after('cat ../plugin/merge-deps/SKILL.md', section, '/w/repo'),
+        ['merge-deps']
+      );
+      // Any file of the skill, and any part of it.
+      assert.deepEqual(
+        after(
+          'head -2 ~/.agents/skills/merge-deps/REFERENCE.md',
+          readFileSync(
+            join(ROOT, 'skills', 'repo', 'merge-deps', 'REFERENCE.md'),
+            'utf8'
+          )
+            .split('\n')
+            .slice(0, 2)
+            .join('\n')
+        ),
+        ['merge-deps']
+      );
+      assert.deepEqual(
+        after(
+          'head -2 ~/.agents/skills/merge-deps/SKILL.md',
+          '---\nname: merge-deps\n'
+        ),
+        ['merge-deps']
+      );
+    });
+
+    it('does not count for a path that was listed, searched or not readable', () => {
+      const path = `${INSTALLED}/merge-deps/SKILL.md`;
+      // A line only this skill has, as a search prints it.
+      const own = text
+        .split('\n')
+        .find((line) => line.startsWith('# ')) as string;
+      const long = text
+        .slice(text.indexOf('\n---\n', 4) + 5)
+        .split('\n')
+        .filter((line) => line.length > 60);
+      for (const [command, output] of [
+        [`ls -l ${path}`, path],
+        ['find ~/.agents/skills -name SKILL.md', path],
+        ['rg --files ~/.agents/skills | head', path],
+        [`test -f ${path} && echo ok`, 'ok'],
+        [`wc -l ${path}`, `199 ${path}`],
+        [`grep -h plan ${path}`, section],
+        [`rg -n plan ${path} | tail -35`, long.join('\n')],
+        [
+          'cat package.json; rg plan ~/.agents/skills',
+          long.map((line) => `${path}:${line}`).join('\n')
+        ],
+        [`if grep -q plan ${path}; then echo ok; fi`, 'ok'],
+        [`cat ${path}`, `cat: ${path}: Permission denied`],
+        [`echo ${path}`, path],
+        ['echo "x"; look for [it in here; cat $it', 'x'],
+        // The same words from a file that is no skill's, or another skill's.
+        ['cat docs/merge-deps/SKILL.md', section],
+        [`ls ${path}; cat docs/plan.md`, section],
+        ['cd ~/.agents/skills/merge-deps; ls; cat /w/repo/plan.md', section]
+      ] as const)
+        assert.deepEqual(after(command, output), [], command);
+      assert.deepEqual(after(`grep '^# ' ${path}`, own), []);
+      assert.deepEqual(
+        after(`ls ${path}; cat ~/.agents/skills/update-deps/SKILL.md`),
+        ['update-deps']
+      );
+    });
+  });
+
   it('without a session record the run cannot be judged: what its agents did is not known', () => {
     const seen = read([]);
     assert.match(seen.subtype, /no session record/);
@@ -929,7 +1068,28 @@ describe('two clients never share a cell', () => {
       );
       const text = report(dir);
       assert.match(text, /Claude Code 2\.1\.0; Codex 0\.174\.0/);
-      assert.match(text, /cost of 1 run is not known/);
+      assert.match(
+        text,
+        /at least 0\.00 USD in total — the cost of 1 run is not known/
+      );
+    });
+  });
+
+  it('a report without a single known cost names no total', () => {
+    inTemp((dir) => {
+      writeFileSync(
+        join(dir, 'work--issue--2.json'),
+        JSON.stringify([
+          record({
+            client_name: 'codex',
+            permission_denials: null,
+            cost_usd: null
+          })
+        ])
+      );
+      const text = report(dir);
+      assert.match(text, /1 runs, total cost not known\./);
+      assert.doesNotMatch(text, /\d USD/);
     });
   });
 
@@ -1133,16 +1293,11 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
     }
   );
 
-  it('a whole pair runs against a scripted client, and no login reaches its results', () => {
-    inTemp((dir) => {
-      const { home, access } = codexHome(dir);
-      const bin = join(dir, 'bin');
-      const out = join(dir, 'out');
-      mkdirSync(bin);
-      // Says back everything it was given: its arguments, its login, its skills.
-      writeFileSync(
-        join(bin, 'codex'),
-        `#!/usr/bin/env node
+  /** A Codex without a model: it lists its skills, and a run of it is the given items. */
+  const scripted = (bin: string, items: string) =>
+    writeFileSync(
+      join(bin, 'codex'),
+      `#!/usr/bin/env node
 const { readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } = require('node:fs');
 const home = process.env.HOME;
 const skills = existsSync(home + '/.agents/skills') ? readdirSync(home + '/.agents/skills') : [];
@@ -1154,12 +1309,74 @@ else {
   writeFileSync(home + '/.codex/sessions/rollout-1.jsonl', JSON.stringify({ type: 'session_meta', payload: { session_id: 't', id: 't' } }));
   for (const event of [
     { type: 'thread.started', thread_id: 't' },
-    { type: 'item.completed', item: { id: 'a', type: 'agent_message', text: JSON.stringify(args) + readFileSync(home + '/.codex/auth.json', 'utf8') } },
+    ...[${items}].map((item) => ({ type: 'item.completed', item })),
     { type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } }
   ]) console.log(JSON.stringify(event));
 }
 `,
-        { mode: 0o755 }
+      { mode: 0o755 }
+    );
+
+  it('a case that must not load the skill fails on a read of it, and not on a listing', () => {
+    for (const [tool, where, loaded] of [
+      ['sed -n 115,129p', `home + '/.agents/skills'`, true],
+      ['sed -n 115,129p', `process.cwd() + '/../plugin'`, true],
+      ['ls', `home + '/.agents/skills'`, false],
+      // The same folder, by the path it has outside.
+      ['ls', `require('node:path').resolve('../plugin')`, false]
+    ] as const)
+      inTemp((dir) => {
+        scripted(
+          dir,
+          `(() => {
+            const command = '${tool} ' + ${where} + '/merge-deps/SKILL.md';
+            const aggregated_output = require('node:child_process').execSync(command, { encoding: 'utf8' });
+            return { id: 'a', type: 'command_execution', command: "/usr/bin/bash -c '" + command + "'", aggregated_output };
+          })(), { id: 'b', type: 'agent_message', text: 'Done.' }`
+        );
+        const ran = spawnSync(
+          process.execPath,
+          [
+            RUNNER,
+            'run',
+            'repo/merge-deps',
+            '8',
+            '--client',
+            'codex',
+            '--model',
+            'gpt-x',
+            '--arm',
+            'with'
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              CODEX_API_KEY: 'none',
+              PATH: `${dir}:${process.env.PATH}`
+            }
+          }
+        );
+        assert.equal(ran.status, 0, ran.stderr);
+        const result = JSON.parse(ran.stdout) as Result;
+        assert.equal(result.skill_loaded, loaded, `${tool} ${where}`);
+        assert.equal(
+          result.checks.find((c) => /was not loaded/.test(c.name))?.pass,
+          !loaded
+        );
+      });
+  });
+
+  it('a whole pair runs against a scripted client, and no login reaches its results', () => {
+    inTemp((dir) => {
+      const { home, access } = codexHome(dir);
+      const bin = join(dir, 'bin');
+      const out = join(dir, 'out');
+      mkdirSync(bin);
+      // Says back everything it was given: its arguments, its login, its skills.
+      scripted(
+        bin,
+        `{ id: 'a', type: 'agent_message', text: JSON.stringify(args) + readFileSync(home + '/.codex/auth.json', 'utf8') }`
       );
       const measure = (...more: string[]) =>
         spawnSync(
@@ -1225,5 +1442,83 @@ else {
       assert.match(bare.result, /"Open an issue/);
       assert.match(given.result, /model_reasoning_effort=\\"high\\"/);
     });
+  });
+});
+
+describe('a login in a run that is not sealed off', () => {
+  /** What is stored of an unsealed run whose client prints `said`. */
+  const stored = (dir: string, said: string, env: Record<string, string>) => {
+    const out = join(dir, 'out');
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'claude'),
+      `#!/bin/sh\necho '${JSON.stringify({ type: 'result', subtype: 'success', result: said })}'\n`,
+      { mode: 0o755 }
+    );
+    const ran = spawnSync(
+      process.execPath,
+      [
+        RUNNER,
+        'pair',
+        'work/issue',
+        '2',
+        '--client',
+        'claude',
+        '--models',
+        'm',
+        '--arms',
+        'with',
+        '--unsealed',
+        '--out',
+        out
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ANTHROPIC_API_KEY: '',
+          ANTHROPIC_AUTH_TOKEN: '',
+          CLAUDE_CODE_OAUTH_TOKEN: '',
+          CLAUDE_CONFIG_DIR: dir,
+          PATH: `${bin}:${process.env.PATH}`,
+          ...env
+        }
+      }
+    );
+    assert.equal(ran.status, 0, ran.stderr);
+    const [result] = JSON.parse(
+      readFileSync(join(out, 'work--issue--2.json'), 'utf8')
+    ) as Result[];
+    assert.equal(result?.isolation, 'none');
+    return result?.result;
+  };
+
+  it('is kept out of the result, from a variable and from the login file', () => {
+    for (const name of [
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_AUTH_TOKEN',
+      'CLAUDE_CODE_OAUTH_TOKEN'
+    ])
+      inTemp((dir) =>
+        assert.equal(
+          stored(dir, 'it is DUMMY-KEY', { [name]: 'DUMMY-KEY' }),
+          'it is <login>'
+        )
+      );
+    inTemp((dir) => {
+      // About to expire: out here the client renews it itself, so the run still starts.
+      writeFileSync(
+        join(dir, '.credentials.json'),
+        JSON.stringify({
+          claudeAiOauth: { accessToken: 'DUMMY-TOKEN', expiresAt: Date.now() }
+        })
+      );
+      assert.equal(stored(dir, 'it is DUMMY-TOKEN', {}), 'it is <login>');
+    });
+  });
+
+  it('may be kept where the runner cannot see it', () => {
+    inTemp((dir) => assert.equal(stored(dir, 'undefined', {}), 'undefined'));
   });
 });
