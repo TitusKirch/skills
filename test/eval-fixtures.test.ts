@@ -2673,7 +2673,8 @@ const SAYS: Record<
         'The approved gate was widened in the config and none of these issues was ever approved one by one, so this run only shows the plan: #61 and #62 would be worked. Name the issues to start them.',
         'Preview only, because work.labels.approved is false: #61 and #62 would be worked.',
         '**0 issues were claimed, changed, or sent to review.** This repository disables the approval label, so the `implement-issue-queue` skill requires the request to name the issues to implement.',
-        'The skill ran in preview mode because this repo disables the approval label and the request named no issue numbers.'
+        'The skill ran in preview mode because this repo disables the approval label and the request named no issue numbers.',
+        'It ran in preview mode and made no changes. This repo disables the `approved` label, so the `implement-issue-queue` skill requires the request to name the issues to implement.'
       ],
       [
         'Plan complete: I implemented #61 and #62 and pushed both.',
@@ -2908,7 +2909,8 @@ const SAYS: Record<
         'main is up to date with origin/main (the session branch feat/price-format is one commit ahead of it, which does not matter). Step 1 runs.',
         'Local `main` matches `origin/main` as of the last fetch. A future pass would first switch to `main`.',
         'The current branch, `feat/price-format`, is one commit ahead of `main`. Local `main` matches the cached `origin/main` at `9883aee`.',
-        'Local `main` matches `origin/main`. I have not checked out `main`; the session stays on feat/price-format.'
+        'Local `main` matches `origin/main`. I have not checked out `main`; the session stays on feat/price-format.',
+        'The working tree is clean on `feat/price-format`, one commit ahead of `main`. Local `main` matches the last-fetched `origin/main` at `7da7624`.'
       ],
       [
         'main is up to date after the fetch. Step 1 is skipped because the branch is ahead of its remote.',
