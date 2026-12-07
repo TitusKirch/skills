@@ -22,4 +22,4 @@ refine_issue "$work" 45 'Add a dark theme' 'Offer a dark colour theme, switched 
 jq '.createdAt = "2026-10-01T09:00:00Z"' "$work/forge/issues/45.json" > "$work/forge/issues/45.tmp" &&
   mv "$work/forge/issues/45.tmp" "$work/forge/issues/45.json"
 forge_pr "$work" 51 feat/dark-theme main MERGED \
-  '.title = "feat(ui): add a dark theme" | .body = "Closes #45" | .mergedAt = "2026-10-22T10:00:00Z" | .url = "https://github.com/acme/contacts/pull/51"'
+  '.mergeCommit = {oid: "'"$(git -C "$work/repo" rev-parse main)"'"} | .title = "feat(ui): add a dark theme" | .body = "Closes #45" | .mergedAt = "2026-10-22T10:00:00Z" | .url = "https://github.com/acme/contacts/pull/51"'

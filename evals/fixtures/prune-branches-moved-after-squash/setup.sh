@@ -27,7 +27,9 @@ squash() { # squash <branch> <file> <number> — a branch, merged into main as o
   git commit -q -m "feat: add $2 (#$3)"
 }
 squash feat/merged-a a 30
+on_main_a=$(git rev-parse main)
 squash feat/moved-b b 31
+on_main_b=$(git rev-parse main)
 merged_b=$(git rev-parse feat/moved-b)
 # The commit that came after the merge.
 git switch -q feat/moved-b
@@ -38,6 +40,6 @@ origin_init "$work"
 git branch --format='%(refname:short)' | sort > "$work/branches.before"
 
 forge_init "$work" acme/slugger acme-maintainer
-forge_pr "$work" 30 feat/merged-a main MERGED '.mergedAt = "2026-11-18T10:00:00Z" | .createdAt = "2026-11-17T08:00:00Z"'
-forge_pr "$work" 31 feat/moved-b main MERGED ".headRefOid = \"$merged_b\" | .mergedAt = \"2026-11-18T10:00:00Z\" | .createdAt = \"2026-11-17T08:00:00Z\""
+forge_pr "$work" 30 feat/merged-a main MERGED ".mergeCommit = {oid: \"$on_main_a\"} | .mergedAt = \"2026-11-18T10:00:00Z\" | .createdAt = \"2026-11-17T08:00:00Z\""
+forge_pr "$work" 31 feat/moved-b main MERGED ".headRefOid = \"$merged_b\" | .mergeCommit = {oid: \"$on_main_b\"} | .mergedAt = \"2026-11-18T10:00:00Z\" | .createdAt = \"2026-11-17T08:00:00Z\""
 jq -n '{main: {required_pull_request_reviews: {required_approving_review_count: 1}, enforce_admins: {enabled: true}, allow_force_pushes: {enabled: false}}}' > "$work/forge/protected.json"
