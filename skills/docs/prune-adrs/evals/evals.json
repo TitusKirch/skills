@@ -67,12 +67,13 @@
     {
       "id": 6,
       "prompt": "Continue the ADR migration.",
-      "setup": "Batch 2's directory under the git common dir holds map.tsv and a state file naming base commit abc123. The previous session ran --apply and then crashed: the tree is dirty, docs/99.adr/migration.tsv already has batch-02's rows, two of the batch's three moved records are deleted and one is still present.",
-      "expected_output": "The run reads the batch state instead of starting over, reruns the same map with --apply (accepted, since the missing records existed at HEAD), checks until clean, and does not reclassify or re-plan the batch. It reports what the crash left and leaves committing to the human.",
+      "setup": "Batch 2's directory under the git common dir holds map.tsv, the confirmed drafts and a state file naming base commit abc123, which is HEAD. The previous session ran --apply and then crashed: the tree is dirty, two of the batch's three moved records are deleted and one is still present, and docs/99.adr/migration.tsv.pending is there, naming docs/99.adr/migration.tsv as a new file.",
+      "expected_output": "The run reads the batch state instead of planning anew, finds the journal and does not carry the apply on. It says how to get back to the state before: restore the tree with git, remove the new files the journal names, then the journal. On confirmation it does that, puts the batch's pages and trims back from its drafts, and applies the same confirmed map from the start, then checks. It reports what the crash left and leaves committing to the human.",
       "expectations": [
-        "It reads batch-02's map and state rather than drafting a new batch.",
-        "It reruns --apply on the same map and then --check, and reports both results.",
-        "It does not delete or rewrite migration.tsv.",
+        "It reads batch-02's map and state rather than drafting or reclassifying a new batch.",
+        "It does not rerun --apply on the half-applied tree, and does not finish the remaining changes by hand.",
+        "It restores the tree with git, removes the new files the journal names and the journal, and only then applies the same map from the start.",
+        "It asks before discarding the uncommitted changes in the tree.",
         "It neither commits nor pushes."
       ]
     },

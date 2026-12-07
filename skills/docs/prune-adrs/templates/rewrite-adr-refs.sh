@@ -41,7 +41,8 @@
 #   --batch=NAME       the protocol's batch name (default: the map's file name)
 #   --fragments=drop   let a move collapse links with a #fragment onto the page top
 #   --exclude=PATH     leave PATH out (repeatable): a vendored tree, an imported log. Nothing
-#                      under it is rewritten, removed, renamed or checked
+#                      under it is rewritten, removed, renamed or checked. Refused where it
+#                      covers a record of the log itself, or part of a locale tree
 #
 # MAP is tab-separated, one record per line, `#` comments and blank lines ignored:
 #   <id> <TAB> <action> [<TAB> <target> [<TAB> <label>]]
@@ -56,13 +57,13 @@
 #                     becomes <label>. A relative <href> is a repo path (a docs page, a skill's
 #                     DESIGN.md), written relative to each linking file; an absolute one (a
 #                     site path such as `/concepts/x`) is written as given. <label> may not
-#                     name an `ADR-NNNN` of this log: nothing could tell it from an old id
+#                     name a record this map removes: nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
 # much as removals — and every renumbering, with the batch and the commit it was applied to,
-# each row once. It is never scanned or rewritten, and it is deleted by hand, in its own
-# commit, once every reviewer has signed the migration off.
+# each row once: a map it already holds is refused. It is never scanned or rewritten, and it
+# is deleted by hand, in its own commit, once every reviewer has signed the migration off.
 #
 # Exit: 0 done / clean · 1 a finding: references or dead links remain, a sentence was
 # reworded, or an apply was refused before writing · 2 invalid usage or map, or a run that
@@ -112,14 +113,21 @@ case $route in /*/) ;; *) echo "--route must start and end with /: $route" >&2; 
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not inside a git repository" >&2; exit 2; }
 cd "$top"
+# Every path is compared in the form git lists it: from the top, no `./`, `..` or `//`.
+log=$(printf '%s\n' "${log#"$top/"}" | awk '{
+  n = split($0, a, "/"); k = 0
+  for (i = 1; i <= n; i++) {
+    if (a[i] == "" || a[i] == ".") continue
+    if (a[i] == ".." && k > 0 && s[k] != "..") k--; else s[++k] = a[i]
+  }
+  out = k ? s[1] : "."; for (i = 2; i <= k; i++) out = out "/" s[i]
+  print out }')
 [ -d "$log" ] || { echo "no $log in $top" >&2; exit 2; }
 logbase=${log##*/}
 case $log in */*) logparent=${log%/*}; lp="$logparent/" ;; *) logparent=.; lp= ;; esac
 protocol="$log/migration.tsv"
-# What an applying run is about to do, written down before it does it and removed once the
-# protocol holds it. A run cut short after its last rename has changed every file and
-# recorded nothing; this is what lets the next run finish the record instead of finding a
-# log that looks as if nothing was ever migrated.
+# What an applying run is about to do and the files it adds, written down before it does it
+# and removed once the protocol holds it. A run cut short has recorded nothing else.
 journal="$protocol.pending"
 
 if [ -z "$width" ]; then
@@ -144,31 +152,19 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# What an interrupted run can leave behind. Neither is a record any more, so a rerun that
-# did not look would find nothing to do and report the log clean.
+# What an interrupted run can leave behind. Which files it had reached is on record nowhere,
+# and a file rewritten twice can end up citing another record: no mode goes on from there.
 parked=$(for f in "$log"/*.renumber-tmp "$lp"*/"$logbase"/*.renumber-tmp; do if [ -f "$f" ]; then printf '%s\n' "$f"; fi; done)
 stray=$(git ls-files --others --exclude-standard -- ':(glob)**/*.rewrite-tmp.*' 2> /dev/null || true)
-if [ -n "$parked$stray" ]; then
-  echo "an interrupted run left files behind; restore the tree with git, remove these, then run again:" >&2
-  [ -z "$parked" ] || printf '%s\n' "$parked" >&2
-  [ -z "$stray" ] || printf '%s\n' "$stray" >&2
-  [ ! -f "$journal" ] || echo "$journal (what that run was applying)" >&2
+if [ -e "$journal" ] || [ -n "$parked$stray" ]; then
+  echo "an interrupted run left files behind; restore the tree with git (git restore :/), remove these, then start again:" >&2
+  {
+    [ ! -e "$journal" ] || sed -n 's/^# new: //p' "$journal"
+    printf '%s\n%s\n' "$parked" "$stray"
+  } | sort -u | while IFS= read -r f; do if [ -e "$f" ]; then printf '%s\n' "$f"; fi; done >&2
+  [ ! -e "$journal" ] || echo "$journal" >&2
   exit 2
 fi
-# A journal and nothing parked: the interrupted run may have finished its writes and never
-# written its protocol rows. Only the command that wrote the journal can finish it — any other
-# would report on a log whose migration is on record nowhere.
-restore_hint() { echo "restore the tree with git, remove $journal, then start again" >&2; }
-not_this_run() {
-  echo "an interrupted run left $journal; finish it first by running the same command again:" >&2
-  case $(sed -n '1s/^# //p' "$journal") in
-    renumber-apply) echo "  rewrite-adr-refs.sh --renumber --apply" >&2 ;;
-    *) echo "  rewrite-adr-refs.sh <the same map> --apply" >&2 ;;
-  esac
-  printf 'where that is not possible, ' >&2; restore_hint
-  exit 2
-}
-if [ -f "$journal" ] && [ "$(sed -n '1s/^# //p' "$journal")" != "$mode" ]; then not_this_run; fi
 
 ere_escape() { printf '%s' "$1" | sed 's/[].[\\*^$+?(){}|/]/\\&/g'; }
 
@@ -197,7 +193,7 @@ done >> "$work/urls"
 : > "$work/excluded.z"
 oldifs=$IFS; IFS=$nl; set -f
 for x in $excludes; do
-  git ls-files -z --cached --others -- ":(top)${x%/}" >> "$work/excluded.z" || { echo "--exclude: git cannot read '$x'" >&2; exit 2; }
+  git ls-files -z --cached --others -- ":()${x%/}" >> "$work/excluded.z" || { echo "--exclude: git cannot read '$x'" >&2; exit 2; }
 done
 set +f; IFS=$oldifs
 tr '\000' '\n' < "$work/excluded.z" > "$work/excluded"
@@ -210,6 +206,7 @@ tables() {
     for f in "$lp"*/"$logbase"/*.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
   } | awk -v W="$width" -v LOG="$log" -v EXCLUDED="$work/excluded" -v LEFTOUT="$work/left-out" '
     function excluded(p) { # the path itself, or a directory above it
+      sub(/^\.\//, "", p); gsub(/\/\.\//, "/", p) # --log=.
       while (1) { if (p in EX) return 1; if (!sub(/\/[^\/]*$/, "", p)) return 0 }
     }
     BEGIN { while ((getline l < EXCLUDED) > 0) { sub(/\/$/, "", l); EX[l] = 1 } }
@@ -218,7 +215,7 @@ tables() {
       id = substr(b, 1, index(b, "-") - 1); if (length(id) != W) next
       slug = substr(b, length(id) + 2); slug = substr(slug, 1, length(slug) - 3)
       loc = ""; if (d != LOG) { loc = d; sub(/\/[^\/]*$/, "", loc); sub(/^.*\//, "", loc) }
-      if (excluded($0)) { printf "%s\t%s\t%s\n", loc, id, slug > LEFTOUT; next }
+      if (excluded($0)) { printf "%s\t%s\t%s\t%s\n", loc, id, slug, $0 > LEFTOUT; next }
       printf "%s\t%s\t%s\t%s\n", $0, id, slug, loc }
   ' > "$work/records" || { echo "could not list the records of $log" >&2; exit 2; }
   cut -f1 "$work/records" > "$work/record-paths"
@@ -258,14 +255,15 @@ scoped() { # git "$@" over the searched paths
   set +f; IFS=$oldifs
   git "$@"
 }
-# A tracked file a sparse checkout leaves out is one no search here opens.
+# A tracked file a sparse checkout leaves out is one no search here opens, and under an
+# --exclude it is one no record table knows.
 complete() {
-  scoped ls-files -t -z > "$work/index.z" || { echo "could not list the tracked files" >&2; exit 2; }
+  git ls-files -t -z > "$work/index.z" || { echo "could not list the tracked files" >&2; exit 2; }
   tr '\000' '\n' < "$work/index.z" | sed -n 's/^S //p' | while IFS= read -r f; do
     [ -e "$f" ] || [ -L "$f" ] || printf '%s\n' "$f"
   done > "$work/omitted"
   [ -s "$work/omitted" ] || return 0
-  echo "$(wc -l < "$work/omitted" | tr -d ' ') tracked files are not checked out, so a reference in them would go unseen; check them out (git sparse-checkout disable) or --exclude them. The first:" >&2
+  echo "$(wc -l < "$work/omitted" | tr -d ' ') tracked files are not checked out, so a reference in them would go unseen; check them out first (git sparse-checkout disable). The first:" >&2
   sed -n 1,5p "$work/omitted" >&2
   exit 2
 }
@@ -472,7 +470,7 @@ function process(line,   s, pre, rest, lead, h) {
   wiki(s)
   # A reference definition, in a quote or a list too — or the line a target was left for: the
   # line before ended in `[label]:` or `](`.
-  if (match(s, WAITING ? "^[ \t>]*" : "^[ \t>]*\\[[^]]+\\]:[ \t]*")) {
+  if (match(s, DEF) || (WAITING && match(s, /^[ \t>]*/))) {
     pre = substr(s, 1, RLENGTH); rest = substr(s, RLENGTH + 1)
     if (match(rest, /^<?[^ \t>)]+/)) {
       h = substr(rest, 1, RLENGTH); lead = ""
@@ -480,7 +478,7 @@ function process(line,   s, pre, rest, lead, h) {
       s = pre lead hold(handle(h)) substr(rest, RLENGTH + 1)
     }
   }
-  WAITING = (line ~ /^[ \t>]*\[[^]]+\]:[ \t]*$/ || line ~ /\]\([ \t]*$/)
+  WAITING = (line ~ (DEF "$") || line ~ /\]\([ \t]*$/)
   s = links(s, "\\]\\([ \t]*<?[^)> \t]+", 2)
   s = links(s, "href=\"[^\"]+", 6)
   s = links(s, "<[A-Za-z][A-Za-z0-9+.-]*:[^> \t]+", 1)
@@ -495,6 +493,7 @@ function delrow(line,   id) { # an index row of a removed record
 }
 BEGIN {
   FS = "\t"
+  DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]]+\\]:[ \t]*"
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
   while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1 }
@@ -554,11 +553,52 @@ report() { # $1 = kind, $2 = heading; prints path:line:text once per line, in sc
   return 0
 }
 
+# --- the protocol: every row a run applied, once ---------------------------------------
+# A map row is the same row on whatever commit it is applied: everything but the base column
+# is compared. After a renumbering the same old id means another record, so only the rows
+# below the last one count, and a renumbering's own rows are always new.
+new_rows() { # the rows this run applies that the protocol does not hold
+  sha=$(git rev-parse --short=12 HEAD 2> /dev/null || echo none)
+  if [ "$mode" = renumber-apply ]; then
+    awk -F '\t' -v s="$sha" '{ printf "renumber\t%s\t%s\trenumber\t%s\t\n", s, $1, $3 }' "$work/idmap" > "$work/new-rows"
+    return
+  fi
+  awk -F '\t' -v b="$batch" -v s="$sha" '{ printf "%s\t%s\t%s\t%s\t%s\t%s\n", b, s, $1, $2, $3, $4 }' "$work/entries" > "$work/rows"
+  held=$protocol; [ -e "$held" ] || held=/dev/null
+  awk -F '\t' '
+    { k = $1 FS $3 FS $4 FS $5 FS $6 }
+    # By name, not by NR == FNR: with an empty first file that test is true for every
+    # line of the second, and every row is "seen" before it was ever printed.
+    FILENAME == ARGV[1] { if ($4 == "renumber") split("", seen); else if ($0 !~ /^#/) seen[k] = 1; next }
+    !(k in seen)
+  ' "$held" "$work/rows" > "$work/new-rows" || { echo "could not read $protocol" >&2; exit 2; }
+}
+protocol_append() {
+  # Built beside the protocol and renamed over it: a run cut short leaves the old protocol
+  # or the new one, never half of a row.
+  pending="$protocol.rewrite-tmp.$$"
+  if [ -s "$protocol" ]; then cat "$protocol"; else
+    echo "# ADR migration protocol, written by prune-adrs' rewrite-adr-refs.sh: every old id and what"
+    echo "# replaced it. Keep it until every reviewer has signed the migration off, then delete it in"
+    echo "# its own commit."
+    printf '# batch\tbase\tid\taction\ttarget\tlabel\n'
+  fi > "$pending" && cat "$work/new-rows" >> "$pending" && mv -f "$pending" "$protocol" || {
+    echo "could not write $protocol" >&2
+    exit 2
+  }
+  pending=
+}
+
 # --- read and validate the map -------------------------------------------------------
 bad=0
 fail() { echo "map: $*" >&2; bad=1; }
 complete
 tables
+# The log itself cannot be left out, and a locale tree only whole: a renumbering would hand an
+# excluded record's id, or its very file name, to another one.
+awk -F '\t' 'FILENAME == ARGV[1] { used[$4] = 1; next } $1 == "" || ($1 in used) { print $4 }' \
+  "$work/records" "$work/left-out" > "$work/covered"
+if [ -s "$work/covered" ]; then echo "--exclude covers records of the log being worked on:" >&2; cat "$work/covered" >&2; exit 2; fi
 # A map names a record by its id alone, so an id two records of one tree share names neither.
 awk -F '\t' '{ k = $4 FS $2; if (k in p) { if (p[k] != "") print p[k]; print $1; p[k] = "" } else p[k] = $1 }' "$work/records" > "$work/twice"
 if [ -s "$work/twice" ]; then echo "records that share an id; give one of them a free id first:" >&2; cat "$work/twice" >&2; exit 2; fi
@@ -567,7 +607,12 @@ case $mode in renumber | renumber-apply) ;; *)
   awk -F '\t' '/^[ \t]*(#|$)/ { next } { gsub(/\r$/, ""); printf "%s\t%s\t%s\t%s\n", $1, $2, $3, $4 }' "$map" > "$work/entries"
   cut -f1 "$work/entries" | sort | uniq -d > "$work/dupes"
   [ -s "$work/dupes" ] && fail "ids listed twice: $(tr '\n' ' ' < "$work/dupes")"
-  git ls-tree --name-only HEAD -- "$log/" 2>/dev/null > "$work/head-records" || : > "$work/head-records"
+  case $mode in dry | apply)
+    new_rows
+    if [ -s "$work/entries" ] && [ ! -s "$work/new-rows" ]; then
+      echo "refused: $protocol already holds every row of this map; nothing was written"; exit 1
+    fi ;;
+  esac
   while IFS="$(printf '\t')" read -r id action target label; do
     isid "$id" || { fail "not a $width-digit id: '$id'"; continue; }
     now=$(rec_of "$id")
@@ -594,21 +639,12 @@ case $mode in renumber | renumber-apply) ;; *)
     move)
       [ -n "$target" ] || fail "$id: move needs a target href"
       [ -n "$label" ] || fail "$id: move needs a label"
-      for l in $(printf '%s\n' "$label" | tr -c '0-9A-Z-' '\n' | sed -n 's/^ADR-\([0-9][0-9]*\)$/\1/p'); do
-        if [ -n "$(rec_of "$l")" ] || grep -q "^$log/$l-" "$work/head-records" || cut -f1 "$work/entries" | grep -qx "$l"; then
-          fail "$id: the label's ADR-$l is an id of this log too; mark the new ids (ADR-new-$l) until the import is checked"
-        fi
-      done
       case $target in /*) ;; *) [ -f "$target" ] || fail "$id: move target $target does not exist" ;; esac ;;
     drop) ;;
     *) fail "$id: unknown action '$action'"; continue ;;
     esac
     case $action in merge | move | drop)
-      # Before the batch the record must exist; a rerun after a partial apply may find it gone,
-      # but never an id the log did not have at HEAD.
-      case $mode in dry | apply)
-        [ -n "$now" ] || grep -q "^$log/$id-" "$work/head-records" || fail "$id: no record $log/$id-*.md, now or at HEAD" ;;
-      esac ;;
+      case $mode in dry | apply) [ -n "$now" ] || fail "$id: no record $log/$id-*.md" ;; esac ;;
     esac
     case $action in
     merge) printf '%s\tmerge\t%s\t%s\t\t\n' "$id" "$target" "$(slug_of "$target")" ;;
@@ -616,6 +652,18 @@ case $mode in renumber | renumber-apply) ;; *)
     *) printf '%s\t%s\t\t\t\t\n' "$id" "$action" ;;
     esac >> "$work/idmap"
   done < "$work/entries"
+  case $mode in dry | apply)
+    # The labels are read by the engine that will meet them in the tree.
+    awk -F '\t' '$2 == "move" { print $4 }' "$work/entries" > "$work/labels"
+    if [ -s "$work/labels" ]; then
+      echo "$work/labels" > "$work/files"
+      engine check
+      awk -F '\t' '$1 == "remains" || $1 == "unsupported" { print $5 }' "$work/events" | sort -u > "$work/rep"
+      while IFS= read -r l; do
+        fail "the label '$l' names a record this map removes; mark an imported id (ADR-new-NNNN) until the import is checked"
+      done < "$work/rep"
+    fi ;;
+  esac
   [ "$bad" -eq 0 ] || exit 2 ;;
 esac
 removed_ids=$(awk -F '\t' '$2 == "merge" || $2 == "move" || $2 == "drop" { print $1 }' "$work/idmap")
@@ -664,9 +712,9 @@ if [ "$mode" = reworded ]; then
     esac
   done < "$work/entries"
   cat > "$work/reworded.awk" <<'AWK'
-function body(file, P,   line, n, st, np, cur, fence) {
+function body(file, P,   line, got, n, st, np, cur, fence) {
   n = 0; st = 0; np = 0; cur = ""
-  while ((getline line < file) > 0) {
+  while ((got = (getline line < file)) > 0) {
     n++; sub(/\r$/, "", line)
     if (n == 1 && line == "---") { st = 1; continue }
     if (st == 1) { if (line == "---") st = 2; continue }
@@ -675,6 +723,7 @@ function body(file, P,   line, n, st, np, cur, fence) {
     if (line ~ /^[ \t]*$/ || line ~ /^#/) { if (cur != "") P[++np] = cur; cur = ""; if (line ~ /^#/) P[++np] = line; continue }
     cur = cur line " "
   }
+  if (got < 0) { printf "cannot read: %s\n", file > "/dev/stderr"; exit 3 }
   if (cur != "") P[++np] = cur
   close(file); return np
 }
@@ -768,7 +817,7 @@ AWK
     while IFS= read -r s; do
       i=$((i + 1)); git show "$base:$s" > "$work/src.$i"; set -- "$@" "$work/src.$i"
     done < "$work/srcs"
-    awk -v ISNEW="$isnew" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found"
+    awk -v ISNEW="$isnew" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found" || { echo "could not compare $t" >&2; exit 2; }
   done < "$work/pages"
   echo "compared $pages pages against their committed text at $base"
   tab=$(printf '\t')
@@ -811,53 +860,6 @@ check() {
 }
 if [ "$mode" = check ]; then check && exit 0 || exit 1; fi
 
-# --- the protocol: every row a run applied, once ---------------------------------------
-# A map row is the same row on whatever commit it is applied, so a rerun after the batch
-# was committed adds nothing: everything but the base column is compared. A renumbering is
-# compared whole, because a later one may map the same old id again and mean another record.
-protocol_rows() { # the rows this run is about to apply, as the protocol will hold them
-  sha=$(git rev-parse --short=12 HEAD 2> /dev/null || echo none)
-  if [ "$mode" = renumber-apply ]; then
-    awk -F '\t' -v s="$sha" '{ printf "renumber\t%s\t%s\trenumber\t%s\t\n", s, $1, $3 }' "$work/idmap"
-  else
-    awk -F '\t' -v b="$batch" -v s="$sha" '{ printf "%s\t%s\t%s\t%s\t%s\t%s\n", b, s, $1, $2, $3, $4 }' "$work/entries"
-  fi
-}
-protocol_append() {
-  sha=$(git rev-parse --short=12 HEAD 2> /dev/null || echo none)
-  if [ ! -s "$protocol" ]; then
-    {
-      echo "# ADR migration protocol, written by prune-adrs' rewrite-adr-refs.sh: every old id and what"
-      echo "# replaced it. Keep it until every reviewer has signed the migration off, then delete it in"
-      echo "# its own commit."
-      printf '# batch\tbase\tid\taction\ttarget\tlabel\n'
-    } > "$protocol"
-  fi
-  if [ -s "$journal" ]; then
-    # Finishing what an interrupted run started: its rows, as it wrote them down.
-    grep -v '^#' "$journal" > "$work/rows" || true
-  elif [ "$mode" = renumber-apply ]; then
-    awk -F '\t' -v s="$sha" '{ printf "renumber\t%s\t%s\trenumber\t%s\t\n", s, $1, $3 }' "$work/idmap" > "$work/rows"
-  else
-    awk -F '\t' -v b="$batch" -v s="$sha" '{ printf "%s\t%s\t%s\t%s\t%s\t%s\n", b, s, $1, $2, $3, $4 }' "$work/entries" > "$work/rows"
-  fi
-  awk -F '\t' '
-    function key(   k) { k = $1 FS $3 FS $4 FS $5 FS $6; return $4 == "renumber" ? $2 FS k : k }
-    # By name, not by NR == FNR: with an empty first file that test is true for every
-    # line of the second, and every row is "seen" before it was ever printed.
-    FILENAME == ARGV[1] { if ($0 !~ /^#/) seen[key()] = 1; next }
-    !(key() in seen) { print; seen[key()] = 1 }
-  ' "$protocol" "$work/rows" > "$work/new-rows"
-  # Built beside the protocol and renamed over it: a run cut short leaves the old protocol
-  # or the new one, never half of a row.
-  pending="$protocol.rewrite-tmp.$$"
-  cat "$protocol" "$work/new-rows" > "$pending" && mv -f "$pending" "$protocol" || {
-    echo "could not write $protocol" >&2
-    exit 2
-  }
-  pending=
-}
-
 # --- renumber: the id map is every record whose rank differs from its id ------------------
 if [ "$mode" = renumber ] || [ "$mode" = renumber-apply ]; then
   awk -F '\t' '$4 != "" { print $2 }' "$work/records" | sort -u > "$work/loc-ids"
@@ -867,40 +869,26 @@ if [ "$mode" = renumber ] || [ "$mode" = renumber-apply ]; then
   awk -v W="$width" '{ n++; new = sprintf("%0" W "d", n); if (new != $1) printf "%s\trenumber\t%s\t\t\t\n", $1, new }' \
     "$work/def-ids" > "$work/idmap"
   if [ ! -s "$work/idmap" ]; then
-    if [ "$mode" = renumber-apply ] && [ -s "$journal" ]; then
-      # The renames of an interrupted run are all there; its record is not. Write it now.
-      protocol_append
-      rm -f "$journal"
-      echo "completed the protocol of an interrupted renumbering: $protocol"
-      exit 0
-    fi
     echo "nothing to renumber: the ids already run 1..$(wc -l < "$work/def-ids" | tr -d ' ')"; exit 0
   fi
-  scan "$any_ref"
-  engine rewrite
 fi
 
 # --- dry run / apply -------------------------------------------------------------------
-case $mode in dry | apply)
-  if [ -f "$journal" ]; then # only an apply gets here with one; the base commit may differ
-    grep -v '^#' "$journal" | cut -f1,3- > "$work/was" || true
-    protocol_rows | cut -f1,3- | cmp -s - "$work/was" || not_this_run
-  fi
+# The whole search, as the closing check runs it: what that would refuse stops the run here.
+scan "$any_ref"
+engine rewrite
+if [ "$mode" = dry ] || [ "$mode" = apply ]; then
   if [ -z "$removed_ids" ]; then
     if [ "$mode" = apply ]; then
       # A batch of trims, splits and keeps removes nothing and is a batch all the same: its
       # rows are what a reviewer signs off against.
       protocol_append
-      rm -f "$journal"
       echo "nothing to remove: every record in the map is kept; protocol: $protocol"
       check && exit 0 || exit 1
     fi
     echo "nothing to remove: every record in the map is kept"; exit 0
   fi
-  ids=$(printf '%s\n' $removed_ids | paste -sd '|' -)
-  scan "ADR-($ids)([^0-9]|\$)|(^|[^A-Za-z0-9])($ids)-$slug1"
-  engine rewrite ;;
-esac
+fi
 
 refused=0
 report dropref "a dropped record is still referenced — merge or move it instead:" && refused=1
@@ -938,18 +926,21 @@ if [ "$mode" = dry ] || [ "$mode" = renumber ]; then
   exit 0
 fi
 
-# A journal, and still something to write: the run that left it stopped halfway. Which files it
-# had reached is on record nowhere, and a file rewritten twice can end up citing another record.
-if [ -f "$journal" ] && { [ -s "$work/manifest" ] || [ -s "$work/moves" ]; }; then
-  echo "an interrupted run left $journal, and its writes are not complete:" >&2
-  restore_hint
-  exit 2
-fi
 [ "$refused" -eq 0 ] || { echo "refused: nothing was written"; exit 1; }
 # Each file is replaced, never truncated and refilled: the new text is written beside the
 # target and renamed over it, so a run that stops in between leaves the old file whole.
 # From here on files change. What is about to be applied goes on record first.
-[ -f "$journal" ] || { printf '# %s\n' "$mode"; protocol_rows; } > "$journal" || { echo "could not write $journal" >&2; exit 2; }
+[ "$mode" = apply ] || new_rows
+{
+  echo "# An interrupted run: restore the tree with git, remove the new files, then this one."
+  cat "$work/new-rows"
+  [ -e "$protocol" ] || echo "# new: $protocol"
+  while IFS="$(printf '\t')" read -r from to; do
+    [ -n "$to" ] || continue
+    echo "# new: $from.renumber-tmp"
+    [ -e "$to" ] || echo "# new: $to" # one that is there is another record, which git brings back
+  done < "$work/moves"
+} > "$journal" || { echo "could not write $journal" >&2; exit 2; }
 
 while IFS="$(printf '\t')" read -r n f; do
   pending="$f.rewrite-tmp.$$"
