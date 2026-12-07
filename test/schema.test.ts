@@ -1265,24 +1265,15 @@ describe('docs.locales — the additional locale trees', () => {
   });
 });
 
-// `work` takes its tracker and its team from `issue` where it names none, so the rule for a
-// Linear queue reads both sections.
-describe('a Linear queue, whichever section names the tracker', () => {
+// `work` takes its team from `issue` where it names none, so a Linear queue may too. A
+// tracker that is inherited as well requires nothing: triage and refinement read `work`
+// without a queue, and a private layer or a profile may set a single key of it.
+describe('a Linear queue and the team of issue', () => {
   const issue = { tracker: 'linear', linear: { team: 'ENG' } };
   const queue = { linear: { statuses: ['Todo'] }, labels: { repo: 'demo' } };
-
-  test('an inherited tracker needs the statuses and the repo label too', () => {
-    rejects({ issue, work: {} }, 'neither');
-    rejects({ issue, work: { linear: queue.linear } }, 'no repo label');
-    rejects(
-      { issue, work: { linear: {}, labels: queue.labels } },
-      'no statuses'
-    );
-    accepts({ issue, work: queue }, 'both');
-  });
+  const work = { tracker: 'linear', ...queue };
 
   test('the team is its own or the one of issue', () => {
-    const work = { tracker: 'linear', ...queue };
     accepts({ issue, work }, 'inherited');
     accepts(
       { work: { ...work, linear: { team: 'ENG', ...queue.linear } } },
@@ -1293,11 +1284,31 @@ describe('a Linear queue, whichever section names the tracker', () => {
     rejects({ issue: { tracker: 'github' }, work }, 'no team in either');
   });
 
-  test('another tracker, no queue and a switched-off one stay free of it', () => {
-    accepts({ issue, work: { tracker: 'github' } }, 'a GitHub queue');
-    accepts({ issue }, 'no work section');
-    accepts({ issue, work: false }, 'work switched off');
-    accepts({ issue: false, work: {} }, 'issue switched off, no tracker');
+  test('its statuses and its repo label are still required', () => {
+    rejects({ issue, work: { ...work, linear: {} } }, 'no statuses');
+    rejects({ issue, work: { ...work, labels: {} } }, 'no repo label');
+  });
+
+  test('an inherited tracker requires nothing of work', () => {
+    const label = { labels: queue.labels };
+    const partial = { concurrency: 2 };
+    accepts({ issue, work: label }, 'a repo label alone');
+    accepts(
+      { issue, work: label, profiles: { queue: { work: queue } } },
+      'the same with a queue profile'
+    );
+    accepts({ issue, work: queue }, 'that profile selected');
+    accepts(
+      { issue, profiles: { fast: { work: partial } } },
+      'a profile with one key of work'
+    );
+    accepts({ work: partial }, 'a private layer with one key of work');
+    accepts({ issue, work: partial }, 'either of the two, resolved');
+    accepts(
+      { issue, work: queue, profiles: { fast: { work: partial } } },
+      'a complete queue with that profile'
+    );
+    accepts({ issue, work: { ...queue, ...partial } }, 'the same, resolved');
   });
 });
 
