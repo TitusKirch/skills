@@ -967,7 +967,9 @@ function measure(
       skills.map((skill) => {
         const dir = join(p.skills, skill.path);
         const markdown = readdirSync(dir, { recursive: true, encoding: 'utf8' })
-          .filter((name) => name.endsWith('.md') && !/^evals[\\/]/.test(name))
+          .filter(
+            (name) => /\.(md|markdown)$/.test(name) && !/^evals[\\/]/.test(name)
+          )
           .map((name) => counted(join(dir, name), name))
           .reduce((sum, size) => sum + size, 0);
         return [

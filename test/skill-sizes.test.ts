@@ -88,6 +88,18 @@ describe('a skill may not grow past its recorded size', () => {
       new RegExp(`is ${markdown + 5} bytes.*\\(\\+5\\)`)
     );
   });
+
+  test('a .markdown file counts toward the skill and the total', () => {
+    const box = settled();
+    const { total } = box.sizes();
+
+    box.put('skills/repo/alpha/templates/how-to.markdown', 'x'.repeat(50));
+    const run = box.check();
+
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /skills\/repo\/alpha: .*\(\+50\)/);
+    assert.match(run.stderr, new RegExp(`50 over the total of ${total}`));
+  });
 });
 
 describe('a recorded size only ever goes down by itself', () => {
