@@ -280,10 +280,10 @@ Two files. Every `<…>` is a value step 5 resolved; a value that could not be r
 # Node is the repo's pin, fixed by digest; a new digest comes from rerunning write-devcontainer.
 FROM node:<node>-<distro>-slim@sha256:<digest>
 
-# bubblewrap is what verify-run.sh builds its boundary with.
+# verify-run.sh builds its boundary with bubblewrap; the skills read their config with jq.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-     bubblewrap=<version> ca-certificates=<version> curl=<version> git=<version> \
+     bubblewrap=<version> ca-certificates=<version> curl=<version> git=<version> jq=<version> \
   && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g pnpm@<pnpm> <worker-package>@<version> …
@@ -384,7 +384,7 @@ Read the existing configuration as **JSONC** — comments and trailing commas ar
 
 **A widening the operator keeps is reported, every one.** The report's **Kept** section names each `remove?` line that was declined, with what it exposes, and says the container no longer meets the least-privilege default.
 
-**Edit in place.** Change the value the plan names and nothing around it: no reformatting, no key reordering, no comment removed or added. A `devcontainer.json` that references a Compose file (`dockerComposeFile`) is reconciled only where the line in question lives in the files this skill reads; the Compose file itself is reported, never rewritten.
+**Edit in place.** Change the value the plan names and nothing around it. A `devcontainer.json` that references a Compose file (`dockerComposeFile`) is reconciled only where the line in question lives in the files this skill reads; the Compose file itself is reported, never rewritten.
 
 ## The probe
 
