@@ -20,7 +20,7 @@ main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 [ -n "$main" ] || { echo "cannot resolve the main working tree" >&2; exit 1; }
 ```
 
-Skip that rule and the failure is **silent**, which is the shape this driver is most exposed to:
+Skip that rule and the failure is **silent**:
 
 1. the drain leases `state: 'implementing'` in the store;
 2. the worker's worktree, branched off `pr.base` beforehand, still reads `state: 'approved'`;
@@ -29,7 +29,7 @@ Skip that rule and the failure is **silent**, which is the shape this driver is 
 
 Two consequences follow from there being exactly one writable copy:
 
-- **Only one side ever edits the file, so the merge stays clean.** Transitions are written and committed in the main working tree; a per-issue **worktree** carries the issue file exactly as it was cut and no worker ever touches its own copy. A file changed on one side only merges without a conflict — that is precisely what the never-write-the-worktree rule buys, and precisely what is lost the moment a worker edits its own copy.
+- **Only one side ever edits the file, so the merge stays clean.** Transitions are written and committed in the main working tree; a per-issue **worktree** carries the issue file exactly as it was cut and no worker ever touches its own copy.
 - **One tree also means one index and one branch tip for every writer.** Workers on different issues, and the review loop beside them, all write and commit transitions in that same main working tree. Two such writes at once can stage each other's file or move the branch tip under each other's commit. So every transition is written under the **store lock** ([Writing a transition](#writing-a-transition)).
 - **`branch:<name>` + `parallel: false` escapes the question entirely.** There the shared branch is the main tree's branch and the store and the work are the same checkout, so the rule costs that configuration nothing. **`branch:<name>` + `parallel: true` does not escape it** **Branch strategy** in `REFERENCE.md` says that combination produces its work **in isolated worktrees** and lands it serialized, which is exactly why `branch:dev` + `parallel` is the race-free pairing — so the store is split there precisely as it is under `worktree`, and the rule applies unchanged.
 
@@ -38,7 +38,7 @@ Two consequences follow from there being exactly one writable copy:
 1. the drain writes `state: 'implementing'` in the store while the tree is on `pr.base`;
 2. the tree hops onto `ai/0042-…`, and the store — same path, same tree — is now that branch's copy;
 3. the worker advances to `awaitingReview`; the write commits onto the **PR branch**, or dirties the tree;
-4. the tree hops back to `pr.base`, the review drain reads the store and sees no `awaitingReview` — **invisible to the review queue**, indistinguishable from a drained one. Step 4 of the walkthrough above, reached without breaking a single rule.
+4. the tree hops back to `pr.base`, the review drain reads the store and sees no `awaitingReview` — **invisible to the review queue**, indistinguishable from a drained one.
 
 **So the store is written only while the tracker's tree is on `pr.base`.** The transition before the hop is written before it, the transition after the work is written after the hop back — never from the issue branch. This is a **rule about ordering, not about paths**, which is why the `$main` resolution above does not catch it, and it holds in every configuration: under `branch:<name>` the shared branch **is** `pr.base`, and under `parallel: true` the drain never leaves it, so the assert below is free there and load-bearing only in the hopping cell.
 
@@ -56,11 +56,11 @@ head=$(git -C "$main" rev-parse --abbrev-ref HEAD)
 
 An unresolvable base **stops the write** rather than defaulting to one: guessing `main` on a repo whose base is `dev` writes the transition to the wrong branch's copy, which is the same silent failure this section exists to close.
 
-**The assert binds the review drain too**, and that is where this cell costs something. The review loop writes the same store, and it does not hop — so while the implement drain sits on an issue branch, a concurrent review drain's write **fails loudly** instead of landing in that branch's copy. A drain that stops with a message beats one that writes a verdict into a file nobody reads again, but the two loops genuinely do not overlap cleanly here. **Where both drains run against one checkout, prefer `branch:<name>`**: the tree never leaves the shared branch, so the store never moves and the assert is free.
+**The assert binds the review drain too**, and that is where this cell costs something. The review loop writes the same store, and it does not hop — so while the implement drain sits on an issue branch, a concurrent review drain's write **fails loudly** instead of landing in that branch's copy. **Where both drains run against one checkout, prefer `branch:<name>`**: the tree never leaves the shared branch, so the store never moves and the assert is free.
 
 Rejected: **declaring the cell unsupported.** It is the default pairing (`branch` defaults to `worktree`, `parallel` to `false`), so refusing it would make `tracker: local` unusable until a repo configures its way out of a default it never chose. Rejected: **moving the store out of the working tree** for this cell — the issue files are committed by construction ([ADR-0023](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0023-back-the-local-tracker-with-committed-files.md)), and a store outside the tree is a different tracker, not a fix to this one.
 
-The main working tree is also the one place the two drains agree on **without exchanging state**. A repo whose main tree sits on a branch that lacks `<dir>` is not a special case: the existence check below reports it as the setup problem it is.
+A repo whose main tree sits on a branch that lacks `<dir>` is not a special case: the existence check below reports it as the setup problem it is.
 
 ## The file
 
@@ -90,7 +90,7 @@ parent: null
 - **Read state only from opening frontmatter.** The first line must be `---`; the next delimiter closes the metadata. Parse the top-level `state` field only inside that block. A body example, nested field or later YAML fence never supplies state. Missing or unclosed frontmatter, duplicate `state` keys, malformed scalars and unknown lifecycle values are errors to report, not an empty queue or permission to proceed.
 - **Reading is quote-tolerant; writing is canonical.** Bare, single-quoted and double-quoted scalars denote the same lifecycle key; accept trailing whitespace and paired quotes. An absent field, empty value or YAML `null` means no lifecycle state, never `approved`. Writes emit the single-quoted form. Use an available YAML parser or a bounded parser for this documented scalar format; do not replace parsing with whole-file `grep`.
 - **Selection is not a claim.** Re-read that same frontmatter state at the worker's mandatory state decision and immediately before a transition. Every reader — implementation, review, refinement and resume — uses this boundary. A helper defined in an earlier shell call is unavailable in the next: include the parser in the command that uses it, or parse through the current tool directly. Never treat a failed parse as an empty matcher.
-- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read from git: `git log --follow --format='%H %an %aI' -- <file>` names the commit that set `state: approved` and every later commit that touched the prose. A file's authority is the push that brought it in: a revision committed on a branch of this repo came through someone with write access, and one that arrived through a **fork's merge request** is somebody else's text. **An uncommitted change proves no author** — work from the last committed revision, name the uncommitted difference in the report, and take it up only where the operator confirms it in this session.
+- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read from git: `git log --follow --format='%H %an %aI' -- <file>` names the commit that set `state: approved` and every later commit that touched the prose. A file's authority is the push that brought it in: a revision committed on a branch of this repo came through someone with write access, and one that arrived through a **fork's merge request** is somebody else's text. **An uncommitted change proves no author** — work from the last committed revision, name the uncommitted difference in the report, and take it up only where the operator confirms it in this session. [No transition](#writing-a-transition) is written over it.
 
 The `## AI review — round N` heading is different: it is deliberately body content that the review loop counts. Restricting lifecycle reads to frontmatter does not move that history into metadata.
 
@@ -121,7 +121,7 @@ Order the matches by `priority` (above), then by `number` — the file tracker's
 
 Every lifecycle move reads, validates and writes **one parsed snapshot in one command**, under the **store lock**: `mkdir "$(git rev-parse --git-common-dir)/tituskirch-skills/work/store.lock"`, with the owner record, run id and release rules of **The single-flight lock** in `REFERENCE.md`. It lives in the common dir because that is the one path every worktree resolves to the same place; for the main working tree it is that tree's own git dir anyway. A held store lock is seconds old, so retry for about a minute, then stop and report. Past the stale window it is probably orphaned: report it with its removal command and never remove it unattended. Keep this run's issue lock (and an implement run's tree lock) in force, then, holding the store lock:
 
-1. Run the main-tree assertion above (the tree is on `pr.base`).
+1. Run the main-tree assertion above (the tree is on `pr.base`), then, `$f` being the issue file, `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`. Non-zero → abort **before any write** and report the path: the file holds somebody's uncommitted edit, which step 6 would commit. Only a record that commits the run's **own append** adds the file's hash after the append and its hash before it, or the hash `stale-brief` named alone.
 2. Read the issue once; require a complete opening frontmatter block and at most one top-level `state` field. Parse the scalar using the read rules above.
 3. Compare the parsed state with the expected `$from` lifecycle key. A missing, malformed, duplicate or different state aborts **before any write**. `$from` and `$to` must be known lifecycle keys; neither comes from issue prose.
 4. Change only the frontmatter `state` and `assignee` in that snapshot, serializing strings with valid YAML quoting. Preserve the body byte-for-byte, including any body `state:` examples and review headings. Do not re-read the file with a second, weaker matcher to decide what to overwrite.
@@ -129,7 +129,7 @@ Every lifecycle move reads, validates and writes **one parsed snapshot in one co
 6. Commit exactly that file: `git -C "$main" commit -m '<message>' -- "<the issue file>"`, which commits that path alone whatever else is staged.
 7. Release the store lock, on success and on every abort above alike.
 
-The store lock covers steps 1 to 6 and nothing else, with **one exception**: a `brief changed` stop under `branch:<name>` takes it **before** it first reads `HEAD` to move its work onto the kept ref, holds it through the reset and the replay of the store commits, and writes its own way back as steps 1–6 **inside that same hold** before releasing it. A transition another run committed in between — a review verdict on a different issue — would otherwise sit on neither the kept ref nor the replay list and be reset off the branch (**Kept work on a shared branch** in `REFERENCE.md`). That hold is still seconds long, so a writer that finds it held retries as above. The lock is **never** held across verify or the implementation. The parser and guard belong in the **same invocation as the write**, not in an earlier shell process whose variables have disappeared. A successful queue selection is not a substitute for this guard. **This is no cross-clone compare-and-swap:** the single-flight lock in `REFERENCE.md` coordinates consumers sharing a checkout; the reconcile's assignee/age guard has its separately documented scope.
+The store lock covers steps 1 to 6 and nothing else, with **one exception**: a `brief changed` stop under `branch:<name>` takes it **before** it first reads `HEAD` to move its work onto the kept ref, holds it through the reset and the replay of the store commits, and writes its own way back as steps 1–6 **inside that same hold** before releasing it. A transition another run committed in between — a review verdict on a different issue — would otherwise sit on neither the kept ref nor the replay list and be reset off the branch (**Kept work on a shared branch** in `REFERENCE.md`). That hold is still seconds long, so a writer that finds it held retries as above. The lock is **never** held across verify or the implementation. The parser and guard belong in the **same invocation as the write**, not in an earlier shell process whose variables have disappeared. **This is no cross-clone compare-and-swap:** the single-flight lock in `REFERENCE.md` coordinates consumers sharing a checkout; the reconcile's assignee/age guard has its separately documented scope.
 
 ## Referencing the issue from git
 

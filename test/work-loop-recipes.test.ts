@@ -595,6 +595,49 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
     });
     assert.deepEqual(broken, { said: 'exit 1', base: '' });
   });
+
+  describe('on GitLab it reads the open merge requests', () => {
+    const mr = (source_branch: string, source_project_id = 7) => ({
+      source_branch,
+      source_project_id,
+      target_project_id: 7
+    });
+    /** The lookup with `forge: gitlab`; any `gh` call is one the stubs do not know. */
+    const lookup = (pages: unknown[] | null, base = 'main') =>
+      workLoop({ forge: 'gitlab' }, ['queue-base', base], '', {
+        ...forge('gh', []),
+        ...forge('glab', [
+          [`state=opened&target_branch=${encodeURIComponent(base)}&`, pages]
+        ])
+      });
+
+    it('none, one on a later page, a fork’s, two', () => {
+      const cases: [unknown[], string, string, string?][] = [
+        [[[]], 'main', ''],
+        [[[mr('ai/queue/42-fix')], [mr('ai/queue-a1')]], 'ai/queue-a1', ''],
+        [[[mr('ai/queue-a1', 8)]], 'release/1.x', '', 'release/1.x'],
+        [
+          [[mr('ai/queue-a1')], [mr('ai/queue-b2')]],
+          'main',
+          'ambiguous: ai/queue-a1 ai/queue-b2'
+        ]
+      ];
+      for (const [pages, aims, said, base] of cases) {
+        const done = lookup(pages, base);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout.trim(), aims);
+        assert.equal(done.stderr.trim(), said);
+      }
+    });
+
+    it('a list that cannot be read names no base', () => {
+      for (const pages of [null, [{ message: '401 Unauthorized' }]]) {
+        const done = lookup(pages);
+        assert.notEqual(done.status, 0);
+        assert.equal(done.stdout, '');
+      }
+    });
+  });
 });
 
 // --- which revision an approval covers ------------------------------------------------------
@@ -740,6 +783,60 @@ const edit = (
   deletedAt,
   editor: login ? { login } : null,
   diff
+});
+
+describe('the pull requests that mention an issue are read in full or not at all', () => {
+  const recipe = between(
+    'skills/work/implement-issue/REFERENCE.md',
+    'linked-prs'
+  );
+  const mention = (number: number, full_name = 'acme/app') => ({
+    event: 'cross-referenced',
+    source: { issue: { number, pull_request: {}, repository: { full_name } } }
+  });
+
+  /** The printed recipe in POSIX sh, against a forge that answers with these. */
+  function linked(repo: string, timeline: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'linked-prs-'));
+    try {
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh\nfor q; do :; done\ncase "$*" in\n'repo view'*) ${repo} ;;\n*/issues/42/timeline*) ${timeline} ;;\nesac\n`,
+        { mode: 0o755 }
+      );
+      return spawnSync('sh', ['-c', `n=42\n${recipe}`], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const page = (...events: unknown[]) =>
+    `echo '${JSON.stringify(events)}' | jq -r "$q"`;
+
+  it('every page, each number once, this repository only', () => {
+    const done = linked(
+      'echo acme/app',
+      `${page(mention(51), mention(9))}; ${page(mention(51), mention(60, 'x/y'))}`
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(done.stdout.split('\n').filter(Boolean), ['9', '51']);
+    const none = linked('echo acme/app', page());
+    assert.deepEqual([none.status, none.stdout], [0, '']);
+  });
+
+  it('a failed read of the repository, the first or a later page is no list', () => {
+    for (const [repo, timeline] of [
+      ['exit 4', page(mention(51))],
+      ['echo acme/app', 'exit 4'],
+      ['echo acme/app', `${page(mention(51))}; exit 1`]
+    ] as const) {
+      const done = linked(repo, timeline);
+      assert.notEqual(done.status, 0);
+      assert.equal(done.stdout, '');
+    }
+  });
 });
 
 describe('GitHub: which revision the label approved', () => {
@@ -1625,6 +1722,25 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     }
   });
 
+  it('an edit in no commit stops it, since the kept ref would lack it', () => {
+    for (const path of ['src/a.ts', 'src/new.ts']) {
+      const r = shared();
+      try {
+        const head = r.commit('W1 work', { 'src/b.ts': 'b\n' });
+        writeFileSync(join(r.dir, path), 'unfinished\n');
+        const done = r.run();
+        assert.equal(done.status, 1, done.said);
+        assert.match(done.said, /^stop: uncommitted changes in the tree/m);
+        assert.ok(done.said.includes(path), done.said);
+        assert.equal(r.git('rev-parse', 'HEAD'), head);
+        assert.equal(r.git('branch', '--list', 'ai/kept/*'), '');
+        assert.equal(readFileSync(join(r.dir, path), 'utf8'), 'unfinished\n');
+      } finally {
+        r.remove();
+      }
+    }
+  });
+
   it('a kept ref holding a commit HEAD lacks is not overwritten', () => {
     const r = shared();
     try {
@@ -1641,6 +1757,122 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     } finally {
       r.remove();
     }
+  });
+});
+
+describe('a local transition never commits somebody’s unfinished edit', () => {
+  const FILED = "---\nnumber: 42\nstate: 'approved'\n---\n\nExport it.\n";
+
+  /** A committed issue, and `unedited` as a run calls it from a linked worktree. */
+  function store(
+    prepare: (s: {
+      f: string;
+      git: (...args: string[]) => string;
+      hash: () => string;
+      append: (read: string) => string;
+    }) => string[] | void
+  ) {
+    const top = mkdtempSync(join(tmpdir(), 'unedited-'));
+    const main = join(top, 'main');
+    try {
+      const f = join(main, 'issues[1]', '0042-café.md');
+      mkdirSync(dirname(f), { recursive: true });
+      const git = (...args: string[]) => {
+        const done = spawnSync('git', args, { cwd: main, encoding: 'utf8' });
+        assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+        return done.stdout.trim();
+      };
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      writeFileSync(f, FILED);
+      writeFileSync(join(main, 'other.md'), 'x\n');
+      git('add', '-A');
+      git('commit', '-qm', 'file it');
+      git('worktree', 'add', '-q', '--detach', join(top, 'wt'));
+      const loop = (args: string[], input = '') =>
+        spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+          cwd: join(top, 'wt'),
+          input,
+          encoding: 'utf8'
+        });
+      const own =
+        prepare({
+          f,
+          git,
+          hash: () => git('hash-object', '--no-filters', f),
+          append: (read) => {
+            const done = loop(['append', f, read], 'Decided (2026-12-07):\n');
+            assert.equal(done.status, 0, done.stderr);
+            return done.stdout.trim();
+          }
+        }) ?? [];
+      const before = git('status', '--porcelain');
+      const done = loop(['unedited', main, f, ...own]);
+      assert.equal(git('status', '--porcelain'), before);
+      if (done.status !== 0) assert.ok(done.stderr.includes(f), done.stderr);
+      return { status: done.status, said: done.stderr };
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+
+  it('a file as HEAD holds it may be written, whatever else is staged', () => {
+    const clean = store(({ git, f }) => {
+      writeFileSync(join(dirname(f), '..', 'other.md'), 'staged\n');
+      git('add', 'other.md');
+    });
+    assert.equal(clean.status, 0, clean.said);
+  });
+
+  it('a working, a staged and a partly staged edit stop it, and so does a file in no commit', () => {
+    const working = store(({ f }) => writeFileSync(f, `${FILED}Draft\n`));
+    assert.equal(working.status, 1);
+    assert.match(working.said, /uncommitted edit/);
+    const staged = store(({ f, git }) => {
+      writeFileSync(f, `${FILED}Staged\n`);
+      git('add', '-A');
+    });
+    assert.equal(staged.status, 1);
+    // Staged, and the working copy back at HEAD: the commit would drop the staged version.
+    const behind = store(({ f, git }) => {
+      writeFileSync(f, `${FILED}Staged\n`);
+      git('add', '-A');
+      writeFileSync(f, FILED);
+    });
+    assert.equal(behind.status, 1);
+    assert.match(behind.said, /staged edit/);
+    const unfiled = store(({ git }) => {
+      git('rm', '-rq', '--cached', '.');
+    });
+    assert.equal(unfiled.status, 1);
+    assert.match(unfiled.said, /not committed/);
+  });
+
+  it('the run’s own append may be committed, and nothing that came before or after it', () => {
+    const own = store(({ hash, append }) => {
+      const read = hash();
+      return [append(read), read];
+    });
+    assert.equal(own.status, 0, own.said);
+    const recovered = store(({ hash, append }) => [append(hash())]);
+    assert.equal(recovered.status, 0, recovered.said);
+    const draft = store(({ f, hash, append }) => {
+      writeFileSync(f, `${FILED}Draft\n`);
+      const read = hash();
+      return [append(read), read];
+    });
+    assert.equal(draft.status, 1);
+    assert.match(draft.said, /before the append/);
+    const later = store(({ f, hash, append }) => {
+      const read = hash();
+      const after = append(read);
+      writeFileSync(f, `${readFileSync(f, 'utf8')}Draft\n`);
+      return [after, read];
+    });
+    assert.equal(later.status, 1);
+    assert.match(later.said, /moved since the append/);
   });
 });
 
@@ -2312,20 +2544,48 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.deepEqual(numbers(one), { withheld: [], queue: [1] });
   });
 
-  it('with the approval gate off, what is in flight or being refined is excluded', () => {
-    const open = select({ ...gate, ...off, approved: false }, [
+  it('with the approval gate off, what is in flight, in refinement, in review or with a human is excluded', () => {
+    const labels = {
+      ...gate,
+      ...off,
+      approved: false,
+      reviewing: 'in review',
+      accepted: 'fine'
+    };
+    const rows = [
       row(1, 'bug'),
       row(2, 'working'),
       row(3, 'stuck'),
       row(4, 'refining'),
       row(5, 'ai: awaiting approval'),
-      row(6, 'triage')
-    ]);
+      row(6, 'triage'),
+      row(7, 'ai: awaiting review'),
+      row(8, 'in review'),
+      row(9, 'ai: escalated'),
+      row(10, 'fine'),
+      row(11, 'back')
+    ];
+    const open = select(labels, rows);
     assert.equal(
       open.stderr.trim(),
-      '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval"'
+      '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval" -label:"ai: awaiting review" -label:"in review" -label:"ai: escalated" -label:"fine"'
     );
-    assert.deepEqual(numbers(open), { withheld: [6], queue: [1] });
+    const expected = { withheld: [6], queue: [1, 11] };
+    assert.deepEqual(numbers(open), expected);
+    assert.deepEqual(numbers(split(labels, rows)), expected);
+    // A state that is switched off reserves nothing.
+    assert.deepEqual(
+      numbers(split({ ...labels, accepted: false }, [row(10, 'fine')])),
+      { withheld: [], queue: [10] }
+    );
+  });
+
+  it('with the gate on, the label that opens an issue decides alone', () => {
+    const rows = [row(1, 'ready', 'ai: escalated')];
+    assert.deepEqual(numbers(split({ ...gate, ...off }, rows)), {
+      withheld: [],
+      queue: [1]
+    });
   });
 
   it('GitHub matches a label whatever its case, so a renamed one hides nothing and opens nothing', () => {
@@ -2592,11 +2852,12 @@ describe('a printed helper command runs from the repository being worked on', ()
         git('config', 'user.name', 't');
         git('config', 'user.email', 't@example.invalid');
         git('commit', '-q', '--allow-empty', '-m', 'init');
-        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
         mkdirSync(join(dir, 'bin'));
         for (const [tool, body] of Object.entries(empty))
           writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
         writeFileSync(join(dir, 'hint.txt'), 'style · low — terse\n');
+        // The scaffolding is no work a run left uncommitted.
+        writeFileSync(join(dir, '.git/info/exclude'), 'bin/\nhint.txt\n');
         // A `local` store whose one issue a refinement pass has claimed.
         const issue = join(dir, '.agents/issues/0007-a.md');
         mkdirSync(dirname(issue), { recursive: true });
@@ -2605,6 +2866,7 @@ describe('a printed helper command runs from the repository being worked on', ()
           git('add', '.agents');
           git('commit', '-q', '-m', 'chore: store');
         }
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
         const commands = printed(skill).filter(
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
@@ -3157,6 +3419,11 @@ describe('only the approved revision needs bash', () => {
       git('commit', '-qm', 'feat: two\n\nRefs #88', '--allow-empty');
       configured(dir, { work: {} });
       mkdirSync(join(dir, 'bin'));
+      // The scaffolding is no work a run left uncommitted.
+      writeFileSync(
+        join(dir, '.git/info/exclude'),
+        'bin/\n.tituskirch-skills.json\n'
+      );
       for (const tool of ['awk', 'cat', 'dirname', 'git', 'grep', 'jq', 'sed'])
         symlinkSync(which(tool), join(dir, 'bin', tool));
       for (const tool of ['tr', 'sh', 'mktemp', 'rm', 'id', 'sort', 'tail'])

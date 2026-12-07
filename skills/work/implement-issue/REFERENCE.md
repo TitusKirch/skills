@@ -850,11 +850,14 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 | **the only one**            | none → no artifact. Two or more → **ambiguous**: stop this issue and report them all, never pick one  |
 
 ```bash
+# linked-prs:begin
 # GitHub — every pull request of THIS repo that mentions the issue, whatever its base.
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || exit
+prs=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
   --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
-              and .source.issue.repository.full_name == \"$repo\") | .source.issue.number" | sort -un
+              and .source.issue.repository.full_name == \"$repo\") | .source.issue.number") || exit
+printf '%s' "$prs" | sort -un
+# linked-prs:end
 
 # then each candidate against the four conditions
 gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
@@ -914,11 +917,11 @@ Where the body and a comment by equally authorized authors disagree:
 
 ### A human's `Decided` block on an in-flight issue
 
-A human may settle a question after the loop picked the issue up, by appending a dated `Decided` block to the body. **That block is the decision**, and the loop that owns the issue at that moment acts on it. `refine-issue` still refuses an in-flight issue and moves no label; what **stops** work is a human withdrawing the approval through the label, never a block.
+A human may settle a question after the loop picked the issue up, by appending a dated `Decided` block to the body. **That block is the decision**, and the loop that owns the issue at that moment acts on it. `refine-issue` still refuses an in-flight issue and moves no label; what **stops** work for good is a human withdrawing the issue through its label, never a block ([step 4](SKILL.md): nothing is pushed, and their label stands).
 
 **What counts** is a block, or a new entry in one, added **after this run's lease** by an editor with [authority](#author-authority). An entry marked **agent-decided** and a block **nobody with authority wrote** trigger nothing. Any other edit after the lease changes nothing here and is named in the report.
 
-**Before the push, the worker stops and gives the issue back.** It **re-reads the body immediately before the push**, and may at any earlier step boundary. On such a block it:
+**Before the push, the worker stops and gives the issue back.** It **re-reads the body immediately before the push**, when all its work is committed. On such a block it:
 
 - **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
 - **pushes nothing**, opens no PR and runs the gate no further;
@@ -933,7 +936,7 @@ sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> [<store dir,
 
 It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
 
-- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: no fork point, a merge commit in the range, a **mixed** commit (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
+- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: an uncommitted change, no fork point, a merge commit in the range, a **mixed** commit (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
 - **Under `tracker: local`, hold the store lock from before the command through this run's own way back**, written inside the same hold as steps 1–6 of a transition ([`trackers/local.md`](trackers/local.md), **Writing a transition**). Otherwise another run's transition committed meanwhile is reset off the branch. The way back comes after the replay, whose lease is its expected state.
 
 **The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference**, or be a store commit under `tracker: local`, whoever's issue that one moves. A mixed commit passes as neither. Check it at [step 4](SKILL.md), where a foreign commit counts **as a dirty tree** (no lease, no tracker write, the commits named in the report), and again immediately before the push, where it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
@@ -1012,7 +1015,7 @@ Under `worktree` the pull request's **draft state says whether the review believ
 
 Eligible = matches **all** configured filters. Self-select (one issue) and drain (all, ordered) use the same query.
 
-- **labels** — `labels.approved` **or** `labels.changesRequested`, one that is `false` skipped; never already `implementing` or `blocked`. With `labels.approved: false`, every open issue except those that are `implementing`, `blocked` or in a refinement state. Both off is a config problem, never an empty queue. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
+- **labels** — `labels.approved` **or** `labels.changesRequested`, one that is `false` skipped; never already `implementing` or `blocked`. With `labels.approved: false`, every open issue in no lifecycle state but `changesRequested`. Both off is a config problem, never an empty queue. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
 - **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
 - **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
 - **prerequisites** — an issue with an unsatisfied one is **deferred**, under **both** branch strategies ([dependency ordering](#dependency-ordering)).
@@ -1245,7 +1248,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 - **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex).
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
-- **A worktree is removed once its work is on the remote**, by the drain, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**, and `git worktree prune`. Gitignored files do not block that. A tree that fails either test **stays**, and the report names its path.
+- **A worktree the drain itself added is removed once its work is on the remote**, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**. That deletes gitignored files too, so a tree that was there before the worker started **stays**, like one that fails either test, and the report names its path.
 - **Dependencies** — under `branch:<name>` the drain works prerequisites first; under `worktree` it defers the dependent ([dependency ordering](#dependency-ordering)). Stacked branches are not supported.
 
 ### Queue branch

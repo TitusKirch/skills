@@ -14,9 +14,9 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it so a **different** agent can review it — the stateless implement-unit behind `implement-issue-queue`. One tracker, picked per repo by the config the `issue` skill uses. State lives in the issue's **lifecycle label**, never in the agent, so a crashed run **resumes** instead of restarting.
+Take **one** tracked issue, implement it, and push it so a **different** agent can review it — the stateless implement-unit behind `implement-issue-queue`. State lives in the issue's **lifecycle label**, never in the agent, so a crashed run **resumes** instead of restarting.
 
-Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, tracker untouched), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push: the issue goes back, the work is kept), and `escalated` for one reason only: the scope rests on text nobody with authority approved (step 3). It never sets `accepted` or `changes-requested`.
+Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or a human withdrew the issue), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push: the issue goes back, the work is kept), and `escalated` for one reason only: the scope rests on text nobody with authority approved (step 3). It never sets `accepted` or `changes-requested`.
 
 **Opted out?** Where the resolved config has `work: false`, stop immediately and say the work skills are turned off in `.tituskirch-skills.json`. Check that before any action and before indexing `.work.*`. An _absent_ `work` block is **not** disabled; it takes the defaults.
 
@@ -67,6 +67,8 @@ In this order:
 
 **Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. After a `blocked` re-run, **`brief changed`** goes to `approved` or `changes-requested` by whether this issue has a pushed branch or PR.
 
+**The push, and every tracker write after the lease, expect that lease.** Re-read it right before: an issue that is closed, or no longer carries the label and the assignee this run set, was **withdrawn by a human**. **Push nothing, write nothing to the tracker**, keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is.
+
 Re-stamp both locks at each step boundary. Release them only **after** the hand-off flip or the `blocked` exit, issue lock first.
 
 ### 5. Prepare the branch
@@ -116,7 +118,7 @@ Until the **push** succeeds the issue stays `implementing`.
 1. **Commit** via `atomic-commit` (not installed: directly, in the repo's own Conventional Commits conventions). Every commit carries the issue's reference on a line of its own in the message's **footer**, its last paragraph: `Refs #42` / `Refs ENG-42` / `Refs <issue file path>` under `tracker: local`. Only that line [binds it](REFERENCE.md#binding-the-pushed-artifact).
 2. **Under `branch:<name>`: rebase onto the fetched tip, and re-run the checks whenever that changed the tree.** A green belongs to the tree it ran on; red → `blocked`. **A conflict stops the run, it does not retry**: resolve it out of both sides' **intents** with the skill `work.resolveConflictsWith` names (absent: `resolving-merge-conflicts`), handing in the sibling issue, then re-run the checks. Intents that do not carry, red checks, no such skill, or the key off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 3. **Under `branch:<name>`: heartbeat both locks, take the push's turn**, with `wait push:<name> <run> <ref>` of [`templates/worklock.sh`](templates/worklock.sh), sequential, parallel and direct alike. It waits for running review gates, one stale window at most; on `overtaking`, push and name the overtaken reviews in the report. Release it straight after the push, after a rejected push **before** the rebase, and on every stop ([the gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
-4. **Re-read the body immediately before the push**, after that wait. A `Decided` block an authorized human added **after this run's lease** → **stop without pushing**: keep the work (under `branch:<name>` move it to `ai/kept/<ref>` by `keep-work`), take the way back, and report **`brief changed`** with the block and where the work is. An agent-decided entry, or a block nobody with authority wrote, triggers nothing ([a human's `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
+4. **Re-read the lease and the body immediately before the push**, after that wait. Lease gone → withdrawn. A `Decided` block an authorized human added **after this run's lease** → **stop without pushing**: keep the work (under `branch:<name>` move it to `ai/kept/<ref>` by `keep-work`), take the way back, and report **`brief changed`** with the block and where the work is. An agent-decided entry, or a block nobody with authority wrote, triggers nothing ([a human's `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
 5. **Under `branch:<name>`: check that every commit the push would publish is this issue's**, or a `local` tracker's store commit. Otherwise take the way back, never push it ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push the commits. Rejected → release the turn and go back to 2. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
@@ -128,10 +130,8 @@ Until the **push** succeeds the issue stays `implementing`.
 
 ## Guardrails
 
-- **Lease before work, push before hand-off.** Never implement an issue not flipped to `implementing`, and never flip to `awaitingReview` what is not on the remote.
 - **Only this issue.** Never touch sibling issues, never merge, never close anything you were not asked to.
 - **Never review your own work.**
-- **Stateless & resumable.** Read state from the tracker + git every run; carry nothing between runs.
-- **Every optional call has a stated fallback, and the report names the one taken** ([REFERENCE.md](REFERENCE.md#optional-skill-calls)). A missing commit or PR helper never leaves verified work unpushed; a missing conflict skill is `blocked`. A named skill no other skill may drive is a config error that takes the same fallback.
+- **Every optional call has a stated fallback, and the report names the one taken** ([REFERENCE.md](REFERENCE.md#optional-skill-calls)). A named skill no other skill may drive is a config error that takes the same fallback.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in branches, commits, PRs or comments; scan the change and context for secrets and exclude them.
 - **The approved label is the approval — of the text that was there when it was set.** A drain, or a direct run on an `approved` or `changes-requested` issue, works it **without re-confirming**. Confirm first only where there is no such opt-in: an issue not in an approved state, or `labels.approved: false`.

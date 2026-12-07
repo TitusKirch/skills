@@ -53,6 +53,9 @@
 #       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
 #       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
 #       is not confirmed to be the revision read and the block.
+#   work-loop.sh unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
+#       local: exit 0 where the file is as HEAD holds it, or differs by this run's own append alone.
+#       Exit 1: somebody's uncommitted edit, which a commit of the file would take along.
 #   work-loop.sh unclaim <main tree> <issue file> <its hash after the append> <commit message>
 #       local: commits the `refining` line's removal alone, keeps the append uncommitted and
 #       prints the file's new hash. Exit 1: stderr says whether the claim is off.
@@ -86,7 +89,7 @@ label() {
 partition() {
   jq -sc --argjson c "$resolved" --arg ready "$ready" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
-    --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" '
+    --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" '
     def is($l): if type == "object" then (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")) else . == $l end;
     def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
     (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
@@ -94,7 +97,7 @@ partition() {
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
     | map(select(has([$working, $blocked, $escalated]) | not))
-    | if $ready == "" then map(select(has([$refining, $awaiting]) | not)) else . end
+    | map(select(has($theirs | split("\n")) | not))
     | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
                (.createdAt // .created_at // ""), (.number // .iid)])
     | {withheld: map(select(has([$triage, $refining, $awaiting]))),
@@ -110,6 +113,13 @@ inputs() {
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
   fi
+  # Without the approval gate every open issue is input, except one that is already another
+  # loop's or a human's. One label per line.
+  theirs=
+  [ -n "$ready" ] || theirs=$(
+    printf '%s\n' "$refining" "$awaiting" && label awaitingReview 'ai: awaiting review' &&
+      label reviewing && label escalated 'ai: escalated' && label accepted 'ai: accepted'
+  ) || exit 1
 }
 
 # The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
@@ -276,7 +286,7 @@ select)
     config
     review_label
     # partition reads these: in flight, parked, and nothing to withhold.
-    ready=$review triage= refining= awaiting=
+    ready=$review triage= refining= awaiting= theirs=
     working=$(label reviewing) && blocked=$(label blocked 'ai: blocked') &&
       escalated=$(label escalated 'ai: escalated') || exit 1
     truncated=false
@@ -299,13 +309,10 @@ select)
   fi
   [ $# -eq 0 ] || usage
   inputs
-  search=
   if [ -n "$ready" ]; then
     search="label:\"$ready\"${chreq:+,\"$chreq\"}" # a comma is OR inside one qualifier
   else
-    for off in "$working" "$blocked" "$refining" "$awaiting"; do
-      [ -z "$off" ] || search="$search${search:+ }-label:\"$off\""
-    done
+    search=$(printf '%s\n' "$working" "$blocked" "$theirs" | sed -n 's/..*/-label:"&"/p' | paste -sd ' ' -)
   fi
   # Without --limit gh stops at 30 rows, silently. A full page may still be a prefix.
   issues=$(gh issue list --state open --limit 1000 --search "$search" --json number,title,labels,createdAt) || exit 1
@@ -338,15 +345,32 @@ worker)
 queue-base)
   base=${1-}
   [ -n "$base" ] || usage
-  # A fork can push a branch of that name; its pull request is not a queue. No list
-  # reaches the limit: gh cuts before the filter, so a lower one could hide a second queue.
-  found=$(gh pr list --state open --base "$base" --limit 2147483647 --json headRefName,isCrossRepository \
-    --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || exit 1
+  config
+  forge=$(printf '%s' "$resolved" | jq -r '.forge // "github"') || exit 1
+  # A fork can push a branch of that name; its request is not a queue.
+  case $forge in
+  github)
+    # No list reaches the limit: gh cuts before the filter, so a lower one could hide a second queue.
+    found=$(gh pr list --state open --base "$base" --limit 2147483647 --json headRefName,isCrossRepository \
+      --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || exit 1
+    ;;
+  gitlab)
+    target=$(jq -nr --arg b "$base" '$b | @uri') || exit 1
+    # Captured first, so that a page that fails is no shorter list.
+    found=$(glab api "projects/:id/merge_requests?state=opened&target_branch=$target&per_page=100" --paginate) || exit 1
+    found=$(printf '%s' "$found" | jq -sc 'if length == 0 or any(type != "array") then error("no request list") else add end
+      | [.[] | select(.source_project_id == .target_project_id and (.source_branch | startswith("ai/queue-"))) | .source_branch] | unique') || exit 1
+    ;;
+  *)
+    echo "work-loop: no queue lookup for forge '$forge'" >&2
+    exit 1
+    ;;
+  esac
   case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
   1) printf '%s' "$found" | jq -r '.[0]' ;;
   0) printf '%s\n' "$base" ;;
   '' | unreadable)
-    echo "work-loop: the open pull requests could not be read" >&2
+    echo "work-loop: the open requests could not be read" >&2
     exit 1
     ;;
   *)
@@ -418,6 +442,9 @@ keep-work)
 # Every `stop:` exits 1 before the branch has moved.
 kept="ai/kept/$ref"
 dir=${dir#./}; dir=${dir%/}
+# Only commits reach the kept ref: an edit outside one would stay behind in this tree.
+loose=$(git status --porcelain --untracked-files=all) || { echo "stop: cannot read the tree"; exit 1; }
+[ -z "$loose" ] || { echo "stop: uncommitted changes in the tree:"; printf '%s\n' "$loose"; exit 1; }
 base=$(git merge-base HEAD "origin/$name") || { echo "stop: no fork point with origin/$name"; exit 1; }
 range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
 merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
@@ -943,6 +970,29 @@ append)
   esac
   rm -rf "$tmp"
   printf '%s\n' "$after"
+  ;;
+
+unedited)
+  main=${1-} f=${2-} after=${3-} before=${4-}
+  [ $# -ge 2 ] && [ $# -le 4 ] && [ -n "$main" ] && [ -n "$f" ] || usage
+  # Under the store lock, before the file is written. `before` is left out only where `stale-brief`
+  # named `after`: it has compared the text above the append with HEAD itself.
+  edited() {
+    echo "work-loop: $1, so nothing may be written to it: $f" >&2
+    exit 1
+  }
+  raw() { git -C "$main" hash-object --no-filters "$@"; }
+  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+  [ -n "$rel" ] || edited "the issue file is not committed"
+  state=$(git -C "$main" status --porcelain -- ":(top,literal)$rel") || edited "the issue file could not be compared with HEAD"
+  case $state in
+  '') exit 0 ;;
+  ' M '*) [ -n "$after" ] || edited "the issue file carries an uncommitted edit" ;;
+  *) edited "the issue file carries a staged edit or is gone" ;;
+  esac
+  [ "$(raw "$f")" = "$after" ] || edited "the issue file moved since the append"
+  [ -z "$before" ] || [ "$(git -C "$main" cat-file --filters "HEAD:$rel" | raw --stdin)" = "$before" ] ||
+    edited "the issue file carried an uncommitted edit before the append"
   ;;
 
 unclaim)
