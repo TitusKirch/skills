@@ -10,7 +10,7 @@ The **Go modules** branch of `update-deps` — reached when step 1 detects a `go
 | `minor` _(default)_ | `go get -u ./...`       | newest minor+patch, majors held by name (below)  |
 | `major`             | —                       | **not performed** — reported and stopped (below) |
 
-- **`go mod tidy` follows every write**, and `go mod vendor` after it where the repo keeps a `vendor/modules.txt`. `go get` updates `go.mod` and `go.sum`; `tidy` is what prunes what is no longer imported and adds what is.
+- **`go mod tidy` follows every write**, and `go mod vendor` after it where the repo keeps a `vendor/modules.txt`. That rebuilds `vendor/`, so uncommitted changes in it (`git status --porcelain -- vendor`) hold the Go update in the plan. `tidy` prunes what is no longer imported and adds what is.
 - **A bare `go get -u ./...` can cross a major**: v1 has the same module path as v0, and a `+incompatible` major the path of v1. `go list -mod=readonly -u -m all`, the report of what is available, shows each one; without the flag, a vendored repo refuses these reads. Name every such module at the newest version of its current major (`go list -mod=readonly -m -versions <module>`), and report the major as held: `go get -u ./... <module>@<version>`.
 - **Compare `go list -mod=readonly -m all` with the plan after the write.** A module that crossed a major anyway, a transitive one included, is named too, and the command runs again from the `go.mod` and `go.sum` before it.
 

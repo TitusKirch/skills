@@ -368,19 +368,19 @@ A repo with no `syncTemplate.tag` has no baseline, and the template cannot suppl
 
 ## Conflicts
 
-A conflict is presented, not decided: the item, the status that produced it, and — for a merged item — the `--diff3` hunks, so the human sees the repo's side, the template at the baseline and the template at the target side by side. The human picks one outcome per conflict:
+A conflict is presented, not decided: the item, the status that produced it, and, for a merged item, the `--diff3` hunks with the repo's side, the baseline and the target. The human picks one outcome per conflict:
 
 - **a resolution** — content they give, or the file they edit themselves;
 - **the template's version** — the change applied over the repo's;
 - **skip or keep** — recorded as a deviation, like any other.
 
-The run writes conflict markers into a file **only when the human asks** to resolve it there. The merge makes them 97 characters long, which no ordinary file has, so a file's own `=======` is never taken for one. Before the tag is recorded, every regular file the run wrote is checked for a marker left behind:
+The run writes conflict markers into a file **only when the human asks** to resolve it there. The merge makes them 97 characters long, which no ordinary file has, so a file's own `=======` is never taken for one. Before the tag is recorded, every regular file the run wrote is checked for a marker left behind, an older one of git's usual length too:
 
 ```sh
 # marker-check:begin
 # $new: a file written this run
 if [ -z "$(parent "$new")" ] && [ -f "$new" ] && [ ! -L "$new" ] &&
-  grep -q -E '^((<{97}|[|]{97}|>{97}) |={97}[[:space:]]*$)' -- "$new"; then
+  grep -q -E '^((<{7}|<{97}|[|]{7}|[|]{97}|>{7}|>{97}) |={97}[[:space:]]*$)' -- "$new"; then
   echo "marker left: $new"
 fi
 # marker-check:end

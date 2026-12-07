@@ -130,7 +130,8 @@ describe('a conflict marker left in a written file', () => {
       const markers = text.split('\n').filter((line) => !own.test(line));
       assert.equal(markers.length, 4);
       // The human kept their own heading and overlooked one line.
-      for (const marker of markers)
+      // What an older sync left behind, in git's usual length.
+      for (const marker of [...markers, '<<<<<<< repo', '>>>>>>> v1.0.0'])
         assert.equal(
           check(written(`${title('Ours')}${marker}\n`)),
           'marker left: a.md\n',

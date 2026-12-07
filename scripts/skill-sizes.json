@@ -1,5 +1,5 @@
 {
-  "total": 2201449,
+  "total": 2201424,
   "aboveLimit": {
     "repo/maintain-repo": 22073,
     "repo/merge-deps": 23805,
@@ -61,11 +61,11 @@
     },
     "repo/sync-template": {
       "skillMd": 13648,
-      "markdown": 54914
+      "markdown": 54906
     },
     "repo/update-deps": {
       "skillMd": 25361,
-      "markdown": 136402
+      "markdown": 136385
     },
     "repo/write-devcontainer": {
       "skillMd": 16100,
