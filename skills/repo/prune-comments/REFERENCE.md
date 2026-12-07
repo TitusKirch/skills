@@ -314,6 +314,8 @@ Never listed, never proposed, never removed:
 | **Prose in another language**  | German (or any non-English) comments in a repo that writes them                             |
 | **Test-case narration**        | Given/When/Then and spec references inside tests — they document intent, not mechanics      |
 
+**A Python docstring that is the only statement of its body is protected too.** It is the code there: without it the module no longer parses.
+
 When two readings are available and one of them is "this is the only place that constraint is written down", that reading wins.
 
 > [!NOTE]
@@ -354,7 +356,7 @@ Recognising the doc form matters more than recognising the line form — the doc
 | Shell / YAML / TOML | `#`         | —            | —                                 |
 | SQL                 | `--`        | `/* … */`    | —                                 |
 
-**Anything not in this table is judged by the same delete test.** If the language's doc convention cannot be confirmed from the file itself, the run cannot tell a doc comment from a plain one — so every candidate in that language goes to the **never-preselected tier** rather than being guessed at in either direction. It is listed with its code and left for the reader to opt into; it is never in the default set, and the language is **not** reported as skipped (skipping is for paths that were never read). In Go especially, the doc comment has no distinct syntax: a plain `//` line directly above an exported symbol **is** the doc comment, so it belongs to the never-preselected tier.
+**Anything not in this table is judged by the same delete test.** If the language's doc convention cannot be confirmed from the file itself, the run cannot tell a doc comment from a plain one — so every candidate in that language goes to the **never-preselected tier** rather than being guessed at in either direction. In Go especially, the doc comment has no distinct syntax: a plain `//` line directly above an exported symbol **is** the doc comment, so it belongs to the never-preselected tier.
 
 ## Scope recipes
 
