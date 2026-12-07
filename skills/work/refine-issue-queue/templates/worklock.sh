@@ -6,6 +6,8 @@
 #   worklock.sh heartbeat <lock> <run> [issue]   0 refreshed · 12 not this run's
 #   worklock.sh release   <lock> <run>           0 released · 12 not this run's
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
+#   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
+#   worklock.sh watch     <lock> <seconds>       0 moved · released · absent · quiet
 #
 # <lock> is one of the locks the spec names:
 #   implement | review | refine        a loop's drain lock
@@ -20,6 +22,13 @@
 # and keeps new gates out, so the caller repeats the same call until it is 0. Past one window
 # of waiting that 0 reads `overtaking`. A record past the window holds nobody back; it is
 # reported like any other orphan.
+#
+# `wait` repeats that call for about nine minutes, the most one command of a client may take.
+# Still held, it ends with `began=` and `left=`: call it again with that `began` while `left`
+# is not 0. At 0 the window is over, and a gate gives up.
+#
+# `watch` blocks until another run's lock is stamped anew (`moved`) or is gone (`released`), at
+# most <seconds> (`quiet`). It takes nothing.
 #
 # The first line it prints is the verdict; for a lock somebody else holds the lines after it
 # are that lock's path, its owner record, its age and the window it was judged under. Exit 2
@@ -38,7 +47,7 @@
 set -u
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -57,6 +66,34 @@ run=${3-}
 case $verb in
 acquire | heartbeat | release) [ -n "$name" ] && [ -n "$run" ] || usage ;;
 judge) [ -n "$name" ] || usage ;;
+wait)
+  case $name in gate:* | push:*) ;; *) usage ;; esac
+  [ -n "$run" ] && [ -n "${4-}" ] || usage
+  began=${5-}
+  case $began in *[!0-9]*) usage ;; esac
+  tries=0
+  while
+    said=$(sh "$0" acquire "$name" "$run" "$4")
+    got=$?
+    [ "$got" -eq 10 ]
+  do
+    now=$(date +%s)
+    began=${began:-$now}
+    window=$(printf '%s\n' "$said" | sed -n 's/^window=//p' | tail -n 1)
+    left=$((began + window - now))
+    [ "$left" -gt 0 ] || left=0
+    if [ "$left" -eq 0 ] || [ "$tries" -eq 27 ]; then break; fi
+    tries=$((tries + 1))
+    if [ "$left" -lt 20 ]; then sleep "$left"; else sleep 20; fi
+  done
+  printf '%s\n' "$said"
+  [ "$got" -ne 10 ] || printf 'began=%s\nleft=%s\n' "$began" "$left"
+  exit "$got"
+  ;;
+watch)
+  [ -n "$name" ] || usage
+  case $run in '' | *[!0-9]*) usage ;; esac
+  ;;
 *) usage ;;
 esac
 
@@ -235,6 +272,18 @@ case $verb in
 judge)
   if [ -d "$lock" ]; then judge; exit $?; fi
   echo free
+  ;;
+
+watch)
+  [ -d "$lock" ] || { echo absent; exit 0; }
+  before=$(field refreshed)
+  deadline=$(($(date +%s) + run))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 10
+    [ -d "$lock" ] || { echo released; exit 0; }
+    [ "$(field refreshed)" = "$before" ] || { echo moved; exit 0; }
+  done
+  echo quiet
   ;;
 
 acquire)

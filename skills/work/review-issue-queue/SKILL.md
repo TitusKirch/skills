@@ -103,7 +103,7 @@ Summarise each issue and its verdict, what the reconcile closed out. Name specif
 
 **How long each wait lasts is `work.loop.mode`** (default `auto`), and it never changes _whether_ to wait — step 2's cascade decides that: `fixed` waits `work.loop.wait` (default 120 s) every round; `adaptive` starts there and multiplies by 1.5 after each **empty** check, capped at `work.loop.maxWait` (default 600 s), resetting to the floor on any hit; `auto` blocks in one `Bash` call on the **implement** lock's `refreshed` stamp — returning when the counterpart finishes an issue, releases its lock, or `maxWait` elapses — and falls back to `adaptive` wherever that lock or stamp is unreadable. The empty query taken straight after a finished issue is **expected** and never counts as an empty check for the backoff.
 
-The wait happens **between** drains, after the lock is released, so a waiting driver blocks nothing. Full rule — the states, what each loop waits on, why the bound is the counterpart's heartbeat rather than a round count, the three pacing modes with the blocking-wait snippet, and the courtesy the fallback extends to an unsupported second clone: **Queue state** in `implement-issue`'s REFERENCE.
+The wait happens **between** drains, after the lock is released, so a waiting driver blocks nothing. Full rule — the states, what each loop waits on, why the bound is the counterpart's heartbeat rather than a round count, the three pacing modes with the blocking wait, and the courtesy the fallback extends to an unsupported second clone: **Queue state** in `implement-issue`'s REFERENCE.
 
 ## Config
 

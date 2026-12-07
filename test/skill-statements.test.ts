@@ -260,7 +260,12 @@ describe('no skill pre-approves a command headed by a shell', () => {
       contract,
       /grants the scripts themselves, by the path they are installed at/
     );
-    for (const script of ['resolve-config.sh', 'worklock.sh', 'verify-run.sh'])
+    for (const script of [
+      'resolve-config.sh',
+      'worklock.sh',
+      'verify-run.sh',
+      'work-loop.sh'
+    ])
       assert.ok(
         contract.includes(`templates/${script}`),
         `the contract does not name ${script}`

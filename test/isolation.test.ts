@@ -444,6 +444,36 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
+  test('the work-loop script ships to the implement unit and its queue, byte for byte', () => {
+    const named = skillsWithTag('templates/work-loop.sh').toSorted();
+    assert.deepEqual(named, [
+      'work/implement-issue',
+      'work/implement-issue-queue'
+    ]);
+    const canonical = readFileSync(
+      join(ROOT, 'scripts', 'work-loop.sh'),
+      'utf8'
+    );
+    for (const path of allSkills()) {
+      const templates = join(ROOT, 'skills', path, 'templates');
+      const copy = join(templates, 'work-loop.sh');
+      if (!named.includes(path)) {
+        assert.ok(
+          !existsSync(copy),
+          `${path} ships a work-loop script nothing in it names`
+        );
+        continue;
+      }
+      assert.equal(
+        readFileSync(copy, 'utf8'),
+        canonical,
+        `${path} drifted from scripts/work-loop.sh`
+      );
+      // It reads the config through the resolver beside it.
+      assert.ok(existsSync(join(templates, 'resolve-config.sh')), path);
+    }
+  });
+
   test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,

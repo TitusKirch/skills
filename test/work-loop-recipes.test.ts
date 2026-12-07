@@ -1,10 +1,10 @@
-// Two recipes of the work loop, run as they are printed.
+// The work loop's fixed procedures, run for real.
 //
-// Both decide something a wrong answer makes expensive: whether a pull request's CI counts as
-// green, and which branch a queued pull request is opened against. They are prose in a
-// REFERENCE.md, and prose drifts — so this suite cuts each recipe out of the file between
-// its markers and runs exactly those lines against the cases its finding names. An edit that
-// breaks one fails here, without a model.
+// Each decides something a wrong answer makes expensive: whether a pull request's CI counts as
+// green, which issues a drain works, which commits are an issue's. The implement loop's are the
+// commands of scripts/work-loop.sh and are run as a skill runs them. The review loop's are still
+// printed in its reference, and prose drifts — so those are cut out of the file between their
+// markers and run line for line. An edit that breaks either fails here, without a model.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,6 +21,49 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { build, type World } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
+
+const WORK_LOOP = 'scripts/work-loop.sh';
+
+/** A resolved config as the repo's committed file, for a command that reads it there. */
+function configured(dir: string, config: unknown): void {
+  writeFileSync(
+    join(dir, '.tituskirch-skills.json'),
+    typeof config === 'string' ? config : JSON.stringify(config)
+  );
+}
+
+/** The environment without the host's own config or profile. */
+const bare = (dir: string): NodeJS.ProcessEnv => ({
+  ...process.env,
+  CI: '',
+  TITUSKIRCH_SKILLS_PROFILE: '',
+  XDG_CONFIG_HOME: join(dir, 'xdg')
+});
+
+/** Run a work-loop command in a throwaway repository with `config` committed to disk. */
+function workLoop(
+  config: unknown,
+  args: string[],
+  input = '',
+  tools: Record<string, string> = {}
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'work-loop-'));
+  try {
+    spawnSync('git', ['init', '-q', dir]);
+    if (config !== undefined) configured(dir, config);
+    mkdirSync(join(dir, 'bin'));
+    for (const [name, body] of Object.entries(tools))
+      writeFileSync(join(dir, 'bin', name), body, { mode: 0o755 });
+    return spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+      cwd: dir,
+      input,
+      encoding: 'utf8',
+      env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** The lines between `# <name>:begin` and `# <name>:end` of a skill file. */
 function recipe(file: string, name: string): string {
@@ -129,11 +172,6 @@ describe('review-issue reads CI against what was expected, never the first green
 });
 
 describe('implement-issue aims a queued pull request at exactly one queue branch', () => {
-  const lookup = recipe(
-    'skills/work/implement-issue/REFERENCE.md',
-    'queue-base'
-  );
-
   /** An open pull request in the world's forge. */
   function pr(
     world: World,
@@ -157,24 +195,19 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
     );
   }
 
-  /** Run the printed lookup with `base=main` and hand back what it said and where it aims. */
+  /** Run the lookup with `pr.base` at main and hand back what it said and where it aims. */
   function aim(prepare: (world: World) => void) {
     const world = build('work-queue-idle');
     try {
       prepare(world);
       const done = spawnSync(
-        'bash',
-        ['-c', `base=main\n${lookup}\necho "base=$base"`],
-        {
-          cwd: world.repo,
-          env: world.env,
-          encoding: 'utf8'
-        }
+        'sh',
+        [join(ROOT, WORK_LOOP), 'queue-base', 'main'],
+        { cwd: world.repo, env: world.env, encoding: 'utf8' }
       );
-      const lines = done.stdout.trim().split('\n');
       return {
-        said: lines.slice(0, -1).join(' '),
-        base: (lines.at(-1) ?? '').replace('base=', '')
+        said: done.status === 0 ? done.stderr.trim() : `exit ${done.status}`,
+        base: done.stdout.trim()
       };
     } finally {
       world.remove();
@@ -200,7 +233,10 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
       pr(world, 200, 'ai/queue-a1b2c3d');
       pr(world, 201, 'ai/queue-e4f5a6b');
     });
-    assert.deepEqual(two, { said: 'ambiguous', base: 'main' });
+    assert.deepEqual(two, {
+      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
+      base: 'main'
+    });
   });
 
   it("a fork's branch of that name is not a queue", () => {
@@ -235,7 +271,7 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
     assert.deepEqual(paged, { said: '', base: 'ai/queue-a1b2c3d' });
   });
 
-  it('a list that cannot be read is unreadable, never empty', () => {
+  it('a list that cannot be read names no base, never pr.base', () => {
     // What the real CLI does on a 5xx or a rate limit: an error on stderr, nothing on stdout,
     // a non-zero status.
     const broken = aim((world) => {
@@ -245,7 +281,7 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
         { mode: 0o755 }
       );
     });
-    assert.deepEqual(broken, { said: 'unreadable', base: 'main' });
+    assert.deepEqual(broken, { said: 'exit 1', base: '' });
   });
 });
 
@@ -254,8 +290,8 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
 // The recipes that read an issue's history were written against one tidy answer: one page of
 // events, every revision in full. A second review named what a real history does instead —
 // more than one page, more than a hundred edits, an edit that was deleted, a `diff` that is
-// not the text — and that GitLab keeps label events somewhere else altogether. The recipes
-// are cut out of the tracker files and run against stored answers of each kind.
+// not the text — and that GitLab keeps label events somewhere else altogether. They are run
+// against stored answers of each kind.
 
 const between = (file: string, name: string) => {
   const text = readFileSync(join(ROOT, file), 'utf8');
@@ -396,8 +432,7 @@ const edit = (
 });
 
 describe('GitHub: which revision the label approved', () => {
-  const file = 'skills/work/implement-issue/trackers/github.md';
-  const recipe = between(file, 'approved-revision');
+  const recipe = between(WORK_LOOP, 'approved-revision');
   const run = (pages: Record<string, unknown>) =>
     against(recipe, 'gh', pages, `n=7; label='${READY}'`)[0] as Record<
       string,
@@ -736,10 +771,7 @@ describe('GitHub: which revision the label approved', () => {
 });
 
 describe('GitLab: who set the label is read from the label events', () => {
-  const recipe = between(
-    'skills/work/implement-issue/trackers/gitlab.md',
-    'approved-label'
-  );
+  const recipe = between(WORK_LOOP, 'approved-label');
   const run = (pages: Record<string, unknown>) =>
     against(recipe, 'glab', pages, `iid=7; label='${READY}'`);
   const event = (
@@ -965,10 +997,7 @@ describe('GitLab: who set the label is read from the label events', () => {
 });
 
 describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
-  const recipe = between(
-    'skills/work/implement-issue/trackers/github.md',
-    'approved-revision'
-  );
+  const recipe = between(WORK_LOOP, 'approved-revision');
   const verdict = (
     fixture: string,
     n: number,
@@ -1126,8 +1155,6 @@ describe('GitLab recipes use what the CLI has', () => {
 // recipe is cut out of the REFERENCE and run against real histories of each kind.
 
 describe('implement-issue keeps a stopped run’s work off the shared branch', () => {
-  const keep = between('skills/work/implement-issue/REFERENCE.md', 'keep-work');
-
   /** A clone of `dev` whose remote-tracking ref sits at its first commit, the store at `store`. */
   function shared(store = '.agents/issues', issue = '0088-export.md') {
     const dir = mkdtempSync(join(tmpdir(), 'keep-work-'));
@@ -1156,11 +1183,11 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     });
     git('update-ref', 'refs/remotes/origin/dev', base);
     const run = (dir_ = store) => {
-      const done = spawnSync('sh', ['-c', keep], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, name: 'dev', ref: '88', dir: dir_ }
-      });
+      const done = spawnSync(
+        'sh',
+        [join(ROOT, WORK_LOOP), 'keep-work', 'dev', '88', dir_],
+        { cwd: dir, encoding: 'utf8' }
+      );
       return { status: done.status, said: `${done.stdout}${done.stderr}` };
     };
     const subjects = (rev: string) =>
@@ -1343,10 +1370,7 @@ describe('review-issue finds an issue’s own range by its tracker’s reference
   const range = between('skills/work/review-issue/REFERENCE.md', 'issue-range');
 
   it('the implement skill carries the same recipe', () => {
-    assert.equal(
-      between('skills/work/implement-issue/REFERENCE.md', 'issue-range'),
-      range
-    );
+    assert.equal(between(WORK_LOOP, 'issue-range').trimEnd(), range.trimEnd());
   });
 
   /** A repository whose `origin/dev` is set by `push()`; commits made on `dev`. */
@@ -1836,62 +1860,292 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
   });
 });
 
-describe('the selection partition reads labels in the shape each forge returns', () => {
-  const partition = recipe(
-    'skills/work/implement-issue/REFERENCE.md',
-    'selection-partition'
-  );
-
-  /** Run the printed partition over `rows` with only `awaitingApproval` configured. */
-  function split(rows: unknown[]) {
-    const done = spawnSync(
-      'bash',
-      [
-        '-c',
-        `triage= refining= awaiting='ai: awaiting approval'\n${partition}`
-      ],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, issues: JSON.stringify(rows) }
-      }
-    );
+describe('the implement loop selects what its labels say, in working order', () => {
+  const gate = { approved: 'ready', changesRequested: 'back' };
+  const off = {
+    implementing: 'working',
+    blocked: 'stuck',
+    needsTriage: 'triage',
+    refining: 'refining',
+    awaitingApproval: 'ai: awaiting approval'
+  };
+  const row = (number: number, ...labels: string[]) => ({
+    number,
+    createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
+    labels: labels.map((name) => ({ name }))
+  });
+  const numbers = (done: {
+    status: number | null;
+    stdout: string;
+    stderr: string;
+  }) => {
     assert.equal(done.status, 0, done.stderr);
-    const out = JSON.parse(done.stdout) as {
-      withheld: { number: number }[];
-      queue: { number: number }[];
-    };
-    return {
-      withheld: out.withheld.map((row) => row.number),
-      queue: out.queue.map((row) => row.number)
-    };
+    const out = JSON.parse(done.stdout) as Record<
+      'withheld' | 'queue',
+      { number?: number; iid?: number }[]
+    >;
+    const of = (rows: { number?: number; iid?: number }[]) =>
+      rows.map((r) => r.number ?? r.iid);
+    return { withheld: of(out.withheld), queue: of(out.queue) };
+  };
+  const split = (labels: unknown, ...lists: unknown[]) =>
+    workLoop(
+      { work: { labels } },
+      ['partition'],
+      lists.map((list) => JSON.stringify(list)).join('\n')
+    );
+
+  it('GitHub: label objects, the contradictory rows withheld', () => {
+    assert.deepEqual(
+      numbers(
+        split({ ...gate, ...off }, [
+          row(1, 'ready', 'ai: awaiting approval'),
+          row(2, 'ready'),
+          row(3, 'back', 'triage'),
+          row(4, 'ready', 'refining')
+        ])
+      ),
+      { withheld: [1, 3, 4], queue: [2] }
+    );
+  });
+
+  it('GitLab: label strings, one list per input label and page, each issue once', () => {
+    const mr = (iid: number, ...labels: string[]) => ({ iid, labels });
+    assert.deepEqual(
+      numbers(
+        split(
+          { ...gate, ...off },
+          [mr(1, 'ready', 'ai: awaiting approval'), mr(2, 'ready')],
+          [mr(2, 'ready', 'back'), mr(3, 'back')]
+        )
+      ),
+      { withheld: [1], queue: [2, 3] }
+    );
+  });
+
+  it('the untriaged and refinement labels have no default: unset, nothing is withheld', () => {
+    assert.deepEqual(
+      numbers(
+        split({}, [
+          row(1, 'ai: approved', 'needs triage'),
+          row(2, 'ai: changes requested', 'ai: refining'),
+          row(3, 'ready')
+        ])
+      ),
+      { withheld: [], queue: [1, 2] }
+    );
+  });
+
+  it('priority first, then age, and an issue already worked or blocked is out', () => {
+    assert.deepEqual(
+      numbers(
+        split({ ...gate, ...off }, [
+          row(1, 'ready'),
+          row(2, 'ready', 'low'),
+          row(5, 'back', 'high'),
+          row(4, 'ready', 'high'),
+          row(6, 'ready', 'urgent', 'working'),
+          row(7, 'ready', 'urgent', 'stuck')
+        ])
+      ),
+      { withheld: [], queue: [4, 5, 2, 1] }
+    );
+  });
+
+  it('a read that failed leaves the queue unread, never empty', () => {
+    for (const input of ['', '{"message":"Bad Gateway"}', 'not json']) {
+      const done = workLoop({}, ['partition'], input);
+      assert.notEqual(done.status, 0, input);
+      assert.equal(done.stdout, '');
+    }
+  });
+
+  /** `select` against a forge that logs its search and answers with `rows`. */
+  function select(labels: unknown, rows: unknown[]) {
+    return workLoop({ work: { labels } }, ['select'], '', {
+      gh: `#!/bin/sh\nprintf '%s\\n' "$@" | sed -n '/^--search$/{n;p;}' >&2\ncat <<'ROWS'\n${JSON.stringify(rows)}\nROWS\n`
+    });
   }
 
-  it('GitHub: label objects, the contradictory row withheld', () => {
-    assert.deepEqual(
-      split([
-        {
-          number: 1,
-          labels: [{ name: 'ai: approved' }, { name: 'ai: awaiting approval' }]
-        },
-        { number: 2, labels: [{ name: 'ai: approved' }] }
-      ]),
-      { withheld: [1], queue: [2] }
+  it('either input label opens an issue, and one that is off leaves the other', () => {
+    const rows = [row(1, 'ready'), row(2, 'back'), row(3, 'bug')];
+    const both = select({ ...gate, ...off }, rows);
+    assert.equal(both.stderr.trim(), 'label:"ready","back"');
+    assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2] });
+    const one = select({ ...gate, changesRequested: false }, rows);
+    assert.equal(one.stderr.trim(), 'label:"ready"');
+    assert.deepEqual(numbers(one), { withheld: [], queue: [1] });
+  });
+
+  it('with the approval gate off, what is in flight or being refined is excluded', () => {
+    const open = select({ ...gate, ...off, approved: false }, [
+      row(1, 'bug'),
+      row(2, 'working'),
+      row(3, 'stuck'),
+      row(4, 'refining'),
+      row(5, 'ai: awaiting approval'),
+      row(6, 'triage')
+    ]);
+    assert.equal(
+      open.stderr.trim(),
+      '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval"'
+    );
+    assert.deepEqual(numbers(open), { withheld: [6], queue: [1] });
+  });
+
+  it('both inputs off is a config problem, never an empty queue', () => {
+    const none = select({ approved: false, changesRequested: false }, []);
+    assert.equal(none.status, 3);
+    assert.equal(none.stdout, '');
+    assert.match(none.stderr, /config problem/);
+  });
+
+  it('a full page says it may be a prefix', () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      ...row(1, 'ready'),
+      number: i + 1
+    }));
+    assert.equal(JSON.parse(select(gate, rows).stdout).truncated, true);
+    assert.equal(
+      JSON.parse(select(gate, rows.slice(1)).stdout).truncated,
+      false
     );
   });
 
-  it('GitLab: label strings, the contradictory row withheld and a ready-only sibling eligible', () => {
-    assert.deepEqual(
-      split([
-        {
-          iid: 1,
-          number: 1,
-          labels: ['ai: approved', 'ai: awaiting approval']
-        },
-        { iid: 2, number: 2, labels: ['ai: approved'] }
-      ]),
-      { withheld: [1], queue: [2] }
+  it('a list that cannot be read is no selection', () => {
+    const done = workLoop({}, ['select'], '', {
+      gh: '#!/bin/sh\necho "HTTP 502" >&2\nexit 1\n'
+    });
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
+  });
+});
+
+describe('feedback goes where work.feedback says, else where the branch mode has a thread', () => {
+  const cases: [string, unknown, string][] = [
+    ['no config', undefined, 'pr'],
+    ['no branch', { work: {} }, 'pr'],
+    ['worktree', { work: { branch: 'worktree' } }, 'pr'],
+    ['a shared branch', { work: { branch: 'branch:dev' } }, 'issue'],
+    [
+      'set against the mode',
+      { work: { branch: 'branch:dev', feedback: 'pr' } },
+      'pr'
+    ],
+    [
+      'set to issue under worktree',
+      { work: { branch: 'worktree', feedback: 'issue' } },
+      'issue'
+    ]
+  ];
+  for (const [name, config, to] of cases)
+    it(`${name}: ${to}`, () => {
+      const done = workLoop(config, ['feedback']);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), to);
+    });
+
+  it('a config it cannot read is a failed read, never a default', () => {
+    const done = workLoop('{not json', ['feedback']);
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
+  });
+});
+
+describe('the approved command asks for the label the issue was opened with', () => {
+  /** A forge whose label history is `events` and whose body nobody edited. */
+  const forge = (events: unknown[]) => ({
+    gh: `#!/bin/bash
+q=
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
+case "$*" in
+  */timeline*) jq -r "$q" <<'DATA'
+${JSON.stringify(events)}
+DATA
+  ;;
+  *graphql*) jq -r "$q" <<'DATA'
+${JSON.stringify(issue('the bug', []))}
+DATA
+  ;;
+esac
+`
+  });
+  const ask = (how: string, events: unknown[], labels: unknown = {}) => {
+    const done = workLoop(
+      { work: { labels } },
+      ['approved', 'github', '7', how],
+      '',
+      forge(events)
+    );
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout) as Record<string, any>;
+  };
+  const set = '2026-11-20T09:01:00Z';
+  const taken = '2026-11-20T10:00:00Z';
+
+  it('a standing label approves, under the name the repo gave it', () => {
+    assert.equal(
+      ask('approved', [labelled(set, 'maintainer')]).approved,
+      'current'
+    );
+    const renamed = [labelled(set, 'maintainer', 'labeled', 'go')];
+    assert.equal(ask('approved', renamed).approved, 'none');
+    assert.equal(
+      ask('approved', renamed, { approved: 'go' }).approved,
+      'current'
+    );
+    assert.equal(
+      ask('changesRequested', [labelled(set, 'maintainer', 'labeled', CHANGES)])
+        .approved,
+      'current'
     );
   });
+
+  it('only a re-run reads past the claim that took the label off', () => {
+    const claimed = [
+      labelled(set, 'maintainer'),
+      labelled(taken, 'runner', 'unlabeled')
+    ];
+    assert.equal(ask('approved', claimed).approved, 'none');
+    assert.equal(ask('rerun', claimed).approved, 'current');
+    assert.equal(
+      ask('rerun', claimed, { changesRequested: false }).approved,
+      'current'
+    );
+  });
+
+  for (const [tracker, tool] of [
+    ['github', 'gh'],
+    ['gitlab', 'glab']
+  ] as const)
+    it(`${tracker}: a failed read is no verdict, never none`, () => {
+      const done = workLoop({}, ['approved', tracker, '7', 'approved'], '', {
+        [tool]:
+          '#!/bin/sh\necho \'{"message":"Bad Gateway"}\'\necho "HTTP 502" >&2\nexit 1\n'
+      });
+      assert.notEqual(done.status, 0);
+      assert.equal(done.stdout, '');
+    });
+});
+
+describe('work-loop.sh refuses a call it cannot serve', () => {
+  for (const args of [
+    [],
+    ['merge'],
+    ['skill', 'other'],
+    ['approved', 'github'],
+    ['approved', 'github', '7', 'ready'],
+    ['approved', 'linear', 'ENG-7', 'approved'],
+    ['queue-base'],
+    ['issue-range', 'dev', 'github'],
+    ['keep-work', 'dev']
+  ])
+    it(`exit 2 with the usage: ${args.join(' ') || 'no command'}`, () => {
+      const done = workLoop({}, args);
+      assert.equal(done.status, 2);
+      assert.equal(done.stdout, '');
+      assert.match(done.stderr, /work-loop\.sh keep-work <branch>/);
+    });
 });
 
 describe('review-issue routes a hint only where the committed config agrees under the same profile', () => {
@@ -1978,20 +2232,8 @@ describe('review-issue routes a hint only where the committed config agrees unde
 });
 
 describe('implement-issue reads its conflict and diagnosis skills by presence', () => {
-  const read = recipe('skills/work/implement-issue/REFERENCE.md', 'work-skill');
-
-  /** Run the printed read for `key` over a resolved config. */
-  function skill(config: unknown, key: string, fallback: string) {
-    return spawnSync('bash', ['-c', read], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        resolved: typeof config === 'string' ? config : JSON.stringify(config),
-        key,
-        default: fallback
-      }
-    });
-  }
+  const skill = (config: unknown, key: string) =>
+    workLoop(config, ['skill', key]);
 
   const cases: [string, string][] = [
     ['resolveConflictsWith', 'resolving-merge-conflicts'],
@@ -2000,22 +2242,22 @@ describe('implement-issue reads its conflict and diagnosis skills by presence', 
 
   for (const [key, fallback] of cases) {
     it(`${key}: absent drives today's skill`, () => {
-      for (const config of [{}, { work: { cap: 3 } }]) {
-        const done = skill(config, key, fallback);
+      for (const config of [undefined, {}, { work: { cap: 3 } }]) {
+        const done = skill(config, key);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout.trim(), fallback);
       }
     });
 
     it(`${key}: a name drives that skill`, () => {
-      const done = skill({ work: { [key]: 'other-skill' } }, key, fallback);
+      const done = skill({ work: { [key]: 'other-skill' } }, key);
       assert.equal(done.status, 0, done.stderr);
       assert.equal(done.stdout.trim(), 'other-skill');
     });
 
     it(`${key}: null and false drive none`, () => {
       for (const value of [null, false]) {
-        const done = skill({ work: { [key]: value } }, key, fallback);
+        const done = skill({ work: { [key]: value } }, key);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout, '', `${String(value)} printed a skill`);
       }
@@ -2023,29 +2265,15 @@ describe('implement-issue reads its conflict and diagnosis skills by presence', 
   }
 
   it('a config it cannot read is a failed read, never the default', () => {
-    const done = skill('{not json', 'diagnoseWith', 'diagnosing-bugs');
+    const done = skill('{not json', 'diagnoseWith');
     assert.notEqual(done.status, 0);
     assert.equal(done.stdout, '');
   });
 });
 
 describe('the implement queue starts the worker the approved brief asks for', () => {
-  const pick = recipe(
-    'skills/work/implement-issue/REFERENCE.md',
-    'implement-worker'
-  );
-
-  /** Run the printed pick over a resolved config and an approved revision. */
-  function worker(config: unknown, text: string) {
-    return spawnSync('bash', ['-c', pick], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        resolved: typeof config === 'string' ? config : JSON.stringify(config),
-        text
-      }
-    });
-  }
+  const worker = (config: unknown, text: string) =>
+    workLoop(config, ['worker'], text);
 
   /** The verdict the pick printed, its exit status checked. */
   function verdict(config: unknown, text: string): Record<string, string> {
@@ -2194,31 +2422,30 @@ describe('the implement queue starts the worker the approved brief asks for', ()
 });
 
 describe('a run on a shared branch waits its turn in one call', () => {
-  const FILE = 'skills/work/implement-issue/REFERENCE.md';
-  const wait = recipe(FILE, 'branch-turn');
+  const lock = join(ROOT, 'scripts/worklock.sh');
 
-  /** Run the printed wait for a push while a gate holds dev; `nap` stands in for `sleep`. */
+  /** Wait for a push while a gate holds dev; `nap` stands in for `sleep`. */
   function waited(nap: string) {
     const dir = mkdtempSync(join(tmpdir(), 'branch-turn-'));
     try {
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(
+        join(dir, 'bin/sleep'),
+        `#!/bin/sh\necho nap >>naps\nnaps=$(grep -c . naps)\nlock='${lock}'\n${nap}\n`,
+        { mode: 0o755 }
+      );
       const script = `
         git init -q .
-        lock="$skill/templates/worklock.sh"
-        sh "$lock" acquire gate:dev review 7 >/dev/null
-        naps=0
-        sleep() { naps=$((naps + 1)); ${nap}; }
-        ${wait}
-        echo "status=$? naps=$naps"`;
+        sh '${lock}' acquire gate:dev review 7 >/dev/null
+        sh '${lock}' wait push:dev impl 42
+        echo "status=$? naps=$(grep -c . naps)"`;
       const done = spawnSync('bash', ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
         env: {
           ...process.env,
-          WORKLOCK_STALE_AFTER: '14400',
-          skill: join(ROOT, 'skills/work/implement-issue'),
-          run: 'impl',
-          turn: 'push:dev',
-          ref: '42'
+          PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+          WORKLOCK_STALE_AFTER: '14400'
         }
       });
       const lines = done.stdout.trim().split('\n');
@@ -2242,7 +2469,7 @@ describe('a run on a shared branch waits its turn in one call', () => {
   });
 
   /**
-   * Run the printed wait on a simulated clock, call after call, while the other side of dev
+   * Run the wait on a simulated clock, call after call, while the other side of dev
    * heartbeats and never lets go. Returns the second each call came back in, its verdict and
    * the seconds it says are left.
    */
@@ -2254,27 +2481,22 @@ describe('a run on a shared branch waits its turn in one call', () => {
       writeFileSync(join(dir, 'bin/date'), `#!/bin/sh\ncat '${dir}/clock'\n`, {
         mode: 0o755
       });
+      writeFileSync(
+        join(dir, 'bin/sleep'),
+        `#!/bin/sh\necho $(($(cat clock) + $1)) >clock\nsh '${lock}' heartbeat ${holder} other >/dev/null\n`,
+        { mode: 0o755 }
+      );
       const call = (began: string, setup = '') => {
         const script = `
-          lock="$skill/templates/worklock.sh"
           ${setup}
-          sleep() {
-            echo $(($(cat clock) + $1)) >clock
-            sh "$lock" heartbeat ${holder} other >/dev/null
-          }
-          ${wait}`;
+          sh '${lock}' wait ${turn} mine 42 ${began}`;
         const done = spawnSync('bash', ['-c', script], {
           cwd: dir,
           encoding: 'utf8',
           env: {
             ...process.env,
             PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
-            WORKLOCK_STALE_AFTER: String(window),
-            skill: join(ROOT, 'skills/work/implement-issue'),
-            run: 'mine',
-            turn,
-            ref: '42',
-            began
+            WORKLOCK_STALE_AFTER: String(window)
           }
         });
         const said = (key: string) =>
@@ -2291,7 +2513,7 @@ describe('a run on a shared branch waits its turn in one call', () => {
       };
       let last = call(
         '',
-        `git init -q .; sh "$lock" acquire ${holder} other 7 >/dev/null`
+        `git init -q .; sh '${lock}' acquire ${holder} other 7 >/dev/null`
       );
       const came = [last.came];
       while (came.length < calls) {
@@ -2330,24 +2552,23 @@ describe('a run on a shared branch waits its turn in one call', () => {
 });
 
 describe("a Claude Code worker's cleanup never waits at the shell -c prompt", () => {
-  /** The settings block printed under `What a worker needs`. */
+  /** The settings the skill ships for a worker's user settings. */
   function settings() {
-    const text = readFileSync(
-      join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
-      'utf8'
+    return JSON.parse(
+      readFileSync(
+        join(
+          ROOT,
+          'skills/work/implement-issue/templates/claude-worker-settings.json'
+        ),
+        'utf8'
+      )
     );
-    const section = text
-      .split('\n### What a worker needs\n')[1]
-      ?.split('\n## ')[0];
-    const block = section?.match(/```json\n([\s\S]*?)\n```/)?.[1];
-    assert.ok(block, 'no settings block under What a worker needs');
-    return JSON.parse(block);
   }
 
   const CHECKOUT = '/work/ai-7';
   const SCRATCHPAD = '/tmp/claude-1000/-work-ai-7/abc/scratchpad';
 
-  /** What the printed hook answers to one Bash call: its decision, or null for none. */
+  /** What the shipped hook answers to one Bash call: its decision, or null for none. */
   function answer(command: string, scratchpad = SCRATCHPAD) {
     const [entry] = settings().hooks.PreToolUse;
     assert.equal(entry.matcher, 'Bash');

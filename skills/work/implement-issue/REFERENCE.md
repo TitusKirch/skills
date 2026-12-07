@@ -1,10 +1,10 @@
 # implement-issue / implement-issue-queue — Reference
 
-Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-issue-queue` (the drain). One tracker per repo — GitHub `gh`, GitLab `glab`, Linear MCP, local files — chosen by config, one recipe each under `trackers/`, of which a repo reads exactly one, on a host resolved per repo ([The forge and its host](#the-forge-and-its-host)). Reuses the `issue` skill's config file and catalog cache.
+Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-issue-queue` (the drain). One tracker per repo, chosen by config, with one recipe each under `trackers/`. Reuses the `issue` skill's config file and catalog cache. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo; a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
 
-**Read what this run needs, not the whole file.** One worker run uses a fraction of it; the sections below are what each situation adds. Every run reads **Config**, **Reading the config**, **Lifecycle state machine**, **Lease & race rules** and **The single-flight lock**, plus its one tracker recipe under `trackers/`.
+**Read what this run needs, not the whole file.** Every run reads **Config**, **Reading the config**, **Lifecycle state machine**, **Lease & race rules** and **The single-flight lock**, plus its one tracker recipe under `trackers/`.
 
 | The run is …                                    | Add                                                                                                                                                                                            |
 | :---------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -20,23 +20,19 @@ Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-iss
 | a re-work, an open choice or a `blocked` re-run | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
 | stuck on a rebase                               | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
 
-A section this table does not name is still binding when the run reaches what it governs — the table says where to start, not what may be skipped.
+A section this table does not name is still binding when the run reaches what it governs.
 
 ## Principle
 
-> The **queue is the tracker**, the **worker is stateless.** Each issue's state lives in its lifecycle label — `approved → implementing → review → reviewing → {changes-requested → implementing | escalated | blocked | accepted}` — not in the agent. Every run reads state fresh from tracker + git, so a crashed run **resumes** instead of restarting and a repeated run is **idempotent**.
+> The **queue is the tracker**, the **worker is stateless.** Each issue's state lives in its lifecycle label, not in the agent. Every run reads state fresh from tracker + git, so a crashed run **resumes** instead of restarting and a repeated run is **idempotent**.
 
-**Config key vs label string.** The states are keyed by their config names — `awaitingReview`, `reviewing`, `changesRequested` — while the label _strings_ default to `ai: awaiting review`, `ai: reviewing`, `ai: changes requested`. This file names states by their **config key**; the human-facing diagrams below use the readable label. A repo that labels its issues differently pins its own string under `work.labels.<key>` — the key is what every rule below reasons about, never the string.
+**States are named by their config key** — `awaitingReview`, `changesRequested` — never by the label string, which a repo may pin under `work.labels.<key>`.
 
-**Two loops share this lifecycle.** The **implement loop** ([`implement-issue`](SKILL.md) / `implement-issue-queue`) owns `approved`/`changes-requested → implementing → awaitingReview`; the **review loop** (`review-issue` / `review-issue-queue`) owns `awaitingReview → reviewing → {accepted | changes-requested | escalated | blocked}`, reviewed by a **different** agent. `awaitingReview` (implement → review) and `changes-requested` (review → implement) are the two hand-off labels; `reviewing` is the review loop's **lease** — the tracker-global claim `implementing` is for the implement loop, narrowing across clones the race the checkout-local lock cannot see, never closing it, **on a tracker that is a server** (`github`, `linear`); on `local` (`trackers/local.md`) the store is inside the checkout, so the lease's domain collapses onto the lock's and it is not tracker-global at all — **The `reviewing` lease** in `review-issue`'s REFERENCE states the consequence. **`reviewing` is opt-in** (`labels.reviewing` defaults to **off**): with it off, the review loop acts straight off `awaitingReview` exactly as before — lock only, no lease. This file documents the shared mechanics and the implement side; the review side lives in `review-issue`'s REFERENCE.
+**Two loops share the lifecycle.** The **implement loop** owns `approved` / `changesRequested → implementing → awaitingReview`. The **review loop** (`review-issue`, `review-issue-queue`), always a **different** agent, owns `awaitingReview → reviewing → {accepted | changesRequested | escalated | blocked}`. `reviewing` is its lease, as `implementing` is this loop's; it is opt-in. On a server tracker a lease is visible to other clones and narrows the race there, on `local` it is not. The review side is `review-issue`'s REFERENCE.
 
 ## Config
 
-`work.*` in the repo-root `.tituskirch-skills.json`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
-
-**The check command is not in this section.** It is the root `verify` key — a fact about the repo, shared with `update-deps`, `merge-deps` and `review-issue`, which run the same command at their own moments. Keeping it out of `work.*` is deliberate: `work: false` turns off these four skills, and that must not withdraw the repo's checks from skills it says nothing about. How to read and detect it: [Running the repo's checks](#running-the-repos-checks). The root `verifyRefs` beside it names the Git refs that command reads, and goes into the runner with it. The root `verifyTiers` is not this skill's: it lets **only** `review-issue` narrow its own run, under `worktree`, where CI runs the full gate once the PR leaves draft. This skill runs the full gate before every push, because nothing else checks the commit before it lands.
-
-**How the queues start a worker is not in this section either.** The root `launcher` and `agents` keys name the launcher and the worker each queue starts — read by the two queues only: [Launching a worker](#launching-a-worker).
+`work.*` in the repo-root `.tituskirch-skills.json`, each setting **config → default**, read as [Reading the config](#reading-the-config) says. Four root keys belong to it too: `verify` and `verifyRefs` ([the checks](#running-the-repos-checks); this skill always runs the full gate, and `verifyTiers` narrows only `review-issue`'s), and `launcher` and `agents`, which only the queues read ([launching a worker](#launching-a-worker)). `work: false` turns off the work skills and nothing else.
 
 ```json
 {
@@ -82,136 +78,106 @@ A section this table does not name is still binding when the run reaches what it
 }
 ```
 
-| Key                                        | Effect                                                                                                                                                                                             |
-| :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.tracker`                             | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                             |
-| `work.cap`                                 | max issues a single drain works across the run (mandatory bound; default 10) — see [Cap and concurrency](#cap-and-concurrency)                                                                     |
-| `work.concurrency`                         | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                                   |
-| `work.branch`                              | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                                     |
-| `work.parallel`                            | `false` sequential / `true` concurrent — independent of `branch` (see [Branch strategy](#branch-strategy))                                                                                         |
-| `work.queueBranch`                         | cut a `worktree` drain's branches under `ai/queue/` and aim their PRs at an open `ai/queue-<hash>`; **opt-in, default `false`** — see [Queue branch](#queue-branch)                                |
-| `work.feedback`                            | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                           |
-| `work.resolveConflictsWith`                | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
-| `work.diagnoseWith`                        | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
-| `work.labels.*`                            | lifecycle label names; each is a **string** or **`false`** (mechanic off — see below)                                                                                                              |
-| `work.labels.awaitingReview`               | the "pushed, awaiting AI review" hand-off label; default `ai: awaiting review`                                                                                                                     |
-| `work.labels.reviewing`                    | the review loop's **lease** label (labelOrOff); **opt-in — defaults to off**, so an unset repo keeps lock-only review                                                                              |
-| `work.labels.needsTriage`                  | the "nobody has assessed this yet" label (labelOrOff); **opt-in — defaults to off**; see [contradictory labels](#contradictory-labels)                                                             |
-| `work.labels.{refining,awaitingApproval}`  | the two states before `approved`, written only by `refine-issue` (labelOrOff); **opt-in — default off**; never an input here — see [contradictory labels](#contradictory-labels)                   |
-| `work.labels.repo`                         | Linear repo-scope label (a string) or `false`; the single source of "this Linear issue is this repo" (`trackers/linear.md`)                                                                        |
-| `work.labels.{changesRequested,escalated}` | the two review hand-off labels (labelOrOff); consumed by the `review-issue` loop                                                                                                                   |
-| `work.review.maxRounds`                    | max **blocking** review rounds before the reviewer escalates to `escalated`; a round without progress escalates sooner; default 3 — **Round limits** in `review-issue`'s REFERENCE                 |
-| `work.review.hardCap`                      | the emergency brake: max entries into review, blocking or not; default the larger of 5 and `maxRounds`, and a value below `maxRounds` is rejected — **Round limits** in `review-issue`'s REFERENCE |
-| `work.review.blockOn`                      | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                                                      |
-| `work.review.hints`                        | where non-blocking hints go — `duringRound` (what a re-work does with them), `onDone`, `followUp` per kind; defaults write nothing — **Where hints go** in `review-issue`'s REFERENCE              |
-| `work.loop.mode`                           | how a [backpressure](#queue-state) wait is paced: `fixed`, `adaptive` or `auto`; default `auto` — [how long to wait](#how-long-to-wait--workloopmode)                                              |
-| `work.loop.wait`                           | seconds a repeating driver waits before re-checking a drain that ended in [backpressure](#queue-state); the floor under `adaptive`; default 120                                                    |
-| `work.loop.maxWait`                        | ceiling on a **single** wait, not a total budget; default 600 (Claude Code truncates a `Bash` call there)                                                                                          |
-| `work.priorityLabels`                      | GitHub priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field)                                       |
-| `work.local.dir`                           | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — see `trackers/local.md`                                                                                          |
-| `work.linear.team`                         | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                 |
-| `work.linear.statuses`                     | Linear workflow states an eligible issue may sit in; must cover what `states` writes — see below                                                                                                   |
-| `work.linear.states`                       | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — see below                                                                                 |
+| Key                                       | Effect                                                                                                                                                                                             |
+| :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                             |
+| `work.cap`                                | max issues a single drain works across the run (default 10) — [Cap and concurrency](#cap-and-concurrency)                                                                                          |
+| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                                   |
+| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                                     |
+| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                                             |
+| `work.queueBranch`                        | cut a `worktree` drain's branches under `ai/queue/` and aim their PRs at an open `ai/queue-<hash>`; **opt-in, default `false`** — [Queue branch](#queue-branch)                                    |
+| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                           |
+| `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
+| `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
+| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                                                   |
+| `work.labels.reviewing`                   | the review loop's **lease** label; **defaults to off**                                                                                                                                             |
+| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; **defaults to off** — [contradictory labels](#contradictory-labels)                                                 |
+| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; **default off**; never an input here — [contradictory labels](#contradictory-labels)                                             |
+| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                                                          |
+| `work.review.maxRounds`                   | max **blocking** review rounds before the reviewer escalates to `escalated`; a round without progress escalates sooner; default 3 — **Round limits** in `review-issue`'s REFERENCE                 |
+| `work.review.hardCap`                     | the emergency brake: max entries into review, blocking or not; default the larger of 5 and `maxRounds`, and a value below `maxRounds` is rejected — **Round limits** in `review-issue`'s REFERENCE |
+| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                                                      |
+| `work.review.hints`                       | where non-blocking hints go — `duringRound` (what a re-work does with them), `onDone`, `followUp` per kind; defaults write nothing — **Where hints go** in `review-issue`'s REFERENCE              |
+| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                                                     |
+| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                                                  |
+| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field)                            |
+| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                                              |
+| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                 |
+| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                                                       |
+| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                                                     |
 
-**`false` disables a mechanic:** `labels.approved: false` → no AI gate (any matching issue is eligible); `labels.implementing: false` → no lease label (weaker race protection); `labels.awaitingReview: false` → the PR's existence is the signal; `labels.reviewing: false` → **no review lease** — the review loop relies on its lock alone, with no cross-clone claim (this is the **default**, so an unset `reviewing` keeps today's behaviour); `labels.blocked: false` → comment only / Linear state; `labels.needsTriage: false` → **no contradiction check** — the loop cannot see an untriaged flag it was never given (this is the **default**); `labels.repo: false` → no repo filter (GitHub, or a single-repo Linear team).
+Reads `pr.base` (branch base) and the shared root `language` from the same file. Schema: the repo-root `tituskirch-skills.schema.json`.
 
-**Four labels default _off_, not to a string — `reviewing`, `needsTriage`, `refining` and `awaitingApproval`.** Every other `labels.*` key has a default string, so absent means "use the default"; these four default to **off**, so a repo gains the mechanic only by naming its label. `reviewing` off keeps every existing adopter's review loop unchanged until it opts in. `needsTriage` is off because it is the one key here **the work loops never write — they only read it**: it sits before `approved` in the same readiness sequence, but moving an issue out of it is a human's judgement, and its spelling is a repo's own convention (`needs triage`, `triage`, `unassessed`, or nothing). Guessing a string would make the [contradiction check](#contradictory-labels) fire on a label the repo never meant. A skill cannot honour a label it was never told about, and it must not invent one either. **`refining` and `awaitingApproval` default off for the same reason** — two states before `approved` that `refine-issue` writes and this loop only reads, so an unset repo keeps a lifecycle that starts at `approved`.
+**`false` disables a mechanic**, and an absent key takes its default string:
 
-**`linear.states` needs no `false` — absent already means off.** Every `labels.*` key has a **default** (`ai: approved` …), so absent means "use the default" and `false` is the only way to say "off". `linear.states` has **no default**: Linear state names are per-team (`In Progress` / `Doing` / `Started` …) and nothing in the skill can derive them. So the mapping is off unless the repo writes it, and each step is independent:
+| `false` for      | Then                                                                              |
+| :--------------- | :-------------------------------------------------------------------------------- |
+| `approved`       | no AI gate: any matching issue is eligible                                        |
+| `implementing`   | no lease label, so weaker race protection                                         |
+| `awaitingReview` | the PR's existence is the signal                                                  |
+| `reviewing`      | no review lease: the review loop relies on its lock and acts off `awaitingReview` |
+| `blocked`        | a comment, or the Linear state, carries the exit                                  |
+| `needsTriage`    | no contradiction check                                                            |
+| `repo`           | no repo filter                                                                    |
 
-| Config                       | Behaviour                                                                         |
-| :--------------------------- | :-------------------------------------------------------------------------------- |
-| `states` omitted             | no state writes at all — the **lifecycle label alone** carries the issue          |
-| a step omitted from `states` | that transition writes the label only and **leaves the workflow state untouched** |
-| a step mapped                | the state is written **with** the label, in the same `save_issue` call            |
+**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` default to off, not to a string.** A repo gains the mechanic only by naming its label. Never guess one.
 
-Leaving the state untouched is a defined outcome, not a degraded one — the label is [operative for eligibility](#label-vs-body-precedence), so the lifecycle is correct either way; the repo just forgoes the Linear board reflecting it. **Guessing a state name is never correct**, with or without a mapping.
+**`linear.states` has no default either, because state names are a team's own.** Each step is independent: mapped → the state is written **with** the label, in the same `save_issue` call; unmapped, or no `states` at all → the label alone carries the issue and the workflow state stays untouched, which is a defined outcome. **Never guess a state name.**
 
-**`states` and `statuses` have to be read together.** They point in opposite directions — `states` is what the loop _writes_, `statuses` is what it will _select_ — and the [selection query](#selection-query) ANDs them, so a state this mapping can produce that `statuses` omits takes the issue out of the queue for good. The trap is `changesRequested`, because it is the loop's second input: map it to a state outside `statuses` and a review that requests changes hands the issue back to a queue that can no longer see it — the label is right, the board is right, and nothing ever picks it up. The same applies to whichever state an escalated issue is left in, since a human resolving `escalated` by hand moves the label but not the state.
-
-So: **every state an eligible issue can legitimately sit in belongs in `statuses`** — the ones `states.ready` and `states.changesRequested` name, plus wherever `awaitingReview` leaves an issue that a human may hand back and `states.accepted`, which is where a human hands an **already-accepted** issue back from. Being generous costs nothing; the label filter is what actually gates eligibility, and it already excludes `implementing`, `reviewing` and `blocked`. Being too narrow costs a silent stall.
+**Every state an eligible issue can sit in belongs in `statuses`**: what `states.ready` and `states.changesRequested` name, where `awaitingReview` or an escalation leaves an issue a human may hand back, and `states.accepted`, from where a human hands back accepted work. `states` is what the loop writes and `statuses` what it selects, ANDed with the label, so a state missing there takes the issue out of the queue silently. Be generous: the label filter is what gates eligibility.
 
 ### Reading the skill keys — three states, not two
 
-`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two of the [optional calls](#optional-skill-calls) drive, and each is read like the root `grillWith`: **absent** keeps today's skill, **a name** drives that skill, **`null` / `false`** drives none. Only the work loop drives either one, so both sit in `work`, not at the root. A `select(. != null)` read collapses an explicit `null` into an absent key and would drive the default where the repo turned the call off, so ask for **presence** first:
+`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two [optional calls](#optional-skill-calls) drive. `sh templates/work-loop.sh skill <key>` prints it, and prints nothing for an explicit `null` or `false`:
 
-```sh
-# work-skill:begin
-# $resolved comes from the resolver; $key is resolveConflictsWith or diagnoseWith, $default the
-# skill an absent key drives (resolving-merge-conflicts, diagnosing-bugs). Prints the skill to
-# drive; nothing printed is the call switched off. A failed read exits non-zero, never the default.
-work_skill() {
-  present=$(printf '%s' "$resolved" | jq -r --arg k "$key" \
-    'if (.work | type) == "object" then (.work | has($k)) else false end') || return 1
-  if [ "$present" = true ]; then
-    printf '%s' "$resolved" | jq -r --arg k "$key" '.work[$k] | select(. != null and . != false)'
-  else
-    printf '%s\n' "$default"
-  fi
-}
-work_skill
-# work-skill:end
-```
+| What it prints                                                      | The call                                                                                                                          |
+| :------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
+| a skill that is installed and model-invocable                       | drive it                                                                                                                          |
+| nothing                                                             | drive none and take that call's **off** outcome ([conflicts](#rebase-conflicts), [diagnosis](#diagnosis-discipline))              |
+| a skill that is not installed                                       | take that call's stated fallback                                                                                                  |
+| a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill |
 
-| What the read gives                                                 | The call                                                                                                                                                                             |
-| :------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a skill that is installed and model-invocable                       | drive it                                                                                                                                                                             |
-| nothing — `null` / `false`                                          | drive none and take that call's **off** outcome ([conflicts](#rebase-conflicts), [diagnosis](#diagnosis-discipline))                                                                 |
-| a skill that is not installed                                       | take that call's stated fallback, exactly as an absent default skill does                                                                                                            |
-| a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill, which would run a call the repo did not configure |
-
-**Absent is not an undecided feature.** It keeps the behaviour from before the keys existed, so nothing points at `configure-tituskirch-skills` for it, and a repo that never writes either key sees no change.
+An absent key drives the default and is **not** an undecided feature, so nothing points at `configure-tituskirch-skills` for it.
 
 ### Cap and concurrency
 
-Two bounds, two questions. **`cap` bounds the run** — how many issues this drain may work before it stops, the mandatory ceiling on throughput. **`concurrency` bounds the moment** — how many workers may be alive at the same time, the ceiling the _machine_ can stand: under `worktree` + `parallel` each live worker costs a full worktree and a full dependency install ([branch strategy](#branch-strategy)), and every worker in flight is also tracker API calls against the same rate limit.
+**`cap` bounds the run**: how many issues this drain works before it stops. **`concurrency` bounds the moment**: how many workers are alive at once, each costing a worktree, a full install and tracker calls.
 
-They move for different reasons. "Work up to 20 issues this run" is a decision about how much the queue should shrink; "never more than 3 at a time" is a decision about disk, CPU and rate limits. Welding them together means the only way to run gently is to run briefly — the drain is invoked more often to do the same work, and each invocation re-pays the reconcile and the queue build.
-
-- **`concurrency` defaults to `cap`**, so a config that never sets it behaves exactly as it did before the key existed: the run bound is the only bound, as it was.
-- **It never raises `cap`.** Effective concurrency is the lower of the two — `cap: 2` with `concurrency: 8` runs at most two workers, because there are only ever two issues to run. Setting it above `cap` is legal and simply inert.
-- **It is inert when `parallel` is `false`.** One worker at a time is the construction there, not a limit to configure ([lease & race rules](#lease--race-rules)).
-- **Under `branch:<name>` + `parallel` it caps the width of a level, not the graph.** [Topological levels](#parallel) already serialize dependents; `concurrency` bounds how many of a level's independent issues run together, so a wide level is worked in successive batches rather than all at once.
+- `concurrency` defaults to `cap` and never raises it: the lower of the two applies.
+- It is inert when `parallel` is `false`.
+- Under `branch:<name>` + `parallel` it bounds the width of a [topological level](#parallel): a wider level runs in successive batches.
 
 ### The board has a second writer
 
-Each mapped step writes the state **once**, atomically with the label, and never re-asserts it. That write is correct and it is not the last one: **Linear's own GitHub integration** moves the workflow state in response to events on the linked pull request — a comment, a check, a review, not only a state change — within seconds of them. And it is **label-blind**: it cannot see which lifecycle label the issue carries, so it writes the same state to an issue awaiting review, mid-review, escalated to `escalated`, and already accepted, alike. A step deliberately left **unmapped** is overwritten just the same — the mapping is not what it reads. Where its write happens to land on the column the label would have chosen, nothing looks wrong, which is what keeps the rest from being noticed.
+**A mapped Linear state is a best-effort write, not a state these skills maintain** — say it in those words when a repo asks. Each step writes it once, with the label. Then **Linear's own GitHub integration** moves the field on any event on the linked pull request, blind to the lifecycle label and to whether the step is mapped, and a human may move the card. No reconcile reads a workflow state, so none corrects it. Never re-assert a state on a drain: it would not hold, and it cannot tell the integration's write from a human's.
 
-**Neither reconcile corrects it.** Neither sweep [**inspects**](#reconcile) a workflow state, so neither **detects** a drifted one, let alone repairs it — whatever state a sweep writes, it writes as part of a lifecycle step it is already performing, never because it read the field and found it wrong. A `states` mapping therefore describes the board from its write until the first pull-request event, and nothing after.
+Every decision of the loops rests on the [label](#label-vs-body-precedence), so the lifecycle holds wherever a label gate is configured. Three readers of the state fail **silently**:
 
-**So `states` is a best-effort write, not a state these skills maintain** — say it in those words when a repo asks what mapping it buys. The lifecycle is unaffected **wherever a positive label gate is configured**, because the [label is operative](#label-vs-body-precedence) for every decision either loop makes; that qualifier is load-bearing, and the second row below is why. **Three** things read the state, and all three fail **silently**:
+| What reads the state                                   | What a foreign write costs                                                                                                                                                               |
+| :----------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statuses`, a state **outside** the list               | an eligible issue leaves the queue                                                                                                                                                       |
+| `statuses`, a state **inside** the list                | harmless under a label gate. With `labels.approved: false`, `statuses` is the only **positive** gate left, so the integration decides what the loop picks up, unreviewed issues included |
+| `states.accepted`, in the `release` skill's ship sweep | the issue is not marked as shipped                                                                                                                                                       |
 
-| What reads the state                                                        | What a foreign write costs                                                                                                                                                                                                                                                                                                                                                                            |
-| :-------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `statuses`, in the [selection query](#selection-query) — **false negative** | ANDed with the labels — a state **outside** the list takes an eligible issue out of the queue, as above                                                                                                                                                                                                                                                                                               |
-| `statuses`, same query — **false positive**                                 | a state **inside** the list is an eligibility signal nobody gave. With `labels.approved` on, the label filter absorbs it. Under [`labels.approved: false`](#config) — "no AI gate", the [approval-gate-off recipe](#selection-query) — `statuses` is Linear's only remaining **positive** gate, so a label-blind foreign writer decides what the autonomous loop picks up, unreviewed issues included |
-| `states.accepted`, in the `release` skill's shipped-marking                 | that filter is how accepted work is found, so an overwritten state drops the issue from the ship sweep                                                                                                                                                                                                                                                                                                |
+Answers, in this order:
 
-Three answers, in the order worth trying:
-
-- **Settle it at the writer.** The one place the **automated** competitor can be stopped is Linear's own GitHub-integration settings for the team: turn its pull-request state automation off and no machine races the mapping any more. A skill cannot win a race against an integration reacting to events the skill never causes, so a repo that needs its board right silences that writer rather than out-writing it. It does **not** leave the mapping alone on the field: **a human moving a card writes the same field**, and there is no automation to switch off. This reference already depends on that — `states.ready` "records where a human parks a startable issue", `states.accepted` "is where a human hands an **already-accepted** issue back from", and a human resolving `escalated` by hand moves the label but not the state. So the integration is the _automated_ second writer, a human is a **standing** one either way, and `statuses` stays as generous as the section above asks **even after the automation is off** — narrowing it back down reintroduces the silent stall.
-- **Widen `statuses` to whatever the integration writes**, for as long as that automation is on — **and only where a positive label gate is configured**. With one, this is the same generosity the section above asks for, extended to states this repo does not write, and it converts the expensive failure (a silent stall) into the cheap one (a board column that lies). Under `labels.approved: false` it inverts: with no label gate left to absorb the false positive, widening turns every state the integration writes into an eligibility pass — the widest possible foreign-controlled queue — and the cheap failure is no longer a lying column but unreviewed issues entering the implement loop. There the remedy is the **first** answer — or restoring a positive label gate. **Not the third:** omitting `states` stops _this repo_ writing a state, and the exposure is not a write, it is a **read** — `statuses` is a separate key the schema **requires** on Linear, the [selection query](#selection-query) ANDs it in either way, and the integration never read the mapping to begin with ("a step deliberately left **unmapped** is overwritten just the same", above). So mapping nothing leaves an `labels.approved: false` queue exactly as foreign-controlled as it was.
-- **Or map nothing.** `states` omitted drives the lifecycle by label alone, which on a board another writer owns is the honest configuration rather than a degraded one — the same "leaving the state untouched is a defined outcome" the table above states. What it buys is the **board** claim, not the **queue**: `statuses` is a different key, still required and still read, so this answer does nothing about the false-positive row and under `labels.approved: false` has to be paired with the first.
-
-Re-asserting the mapped state on every drain would be the obvious fourth answer, and it is not one: the competing writer is event-driven, so a sweep converges only until the next PR event, and it cannot tell the integration's write from a human's deliberate board move.
+1. **Turn off the integration's pull-request automation** for the team, in Linear's settings. Humans still move cards, so `statuses` stays generous.
+2. **Widen `statuses` to what the integration writes — only under a positive label gate.** With `labels.approved: false` that would widen the foreign-controlled queue; there take the first answer or restore the gate.
+3. **Map nothing.** That is honest about the board and changes nothing about the queue: `statuses` is still required and read, so with `labels.approved: false` it needs the first answer too.
 
 ### AI-accepted is not shipped
 
-Two of the lifecycle's moments look alike on a board and are not: the **AI accepted this** moment the review loop produces, and the **this has shipped** moment nothing in either loop can observe. [`accepted` is the first of them](#terminal-done) — the work is still sitting on `pr.base`, unmerged and unreleased — so a board column called `Done` written at that moment says something the work has not earned, and, because Linear's integration writes a shipped state only on a **default-branch** merge, nothing later corrects it. (It writes _other_ states on other pull-request events, freely — [the board has a second writer](#the-board-has-a-second-writer) — which corrects nothing and is a separate problem.)
+[`accepted`](#terminal-done) means the review passed; the work still sits on `pr.base`. So Linear has two states for the tail:
 
-So `states` carries **two** keys for the tail of the lifecycle, and only one of them is the work loop's:
+| Key               | Written when                                     | Written by                                                                               |
+| :---------------- | :----------------------------------------------- | :--------------------------------------------------------------------------------------- |
+| `states.accepted` | the review accepts — the `accepted` step         | the **review loop**, with `labels.accepted`, in the same `save_issue` call               |
+| `states.done`     | the change reaches the repo's **default branch** | Linear's integration where `pr.base` **is** the default branch, else the `release` skill |
 
-| Key               | Written when                                      | Written by                                                                    |
-| :---------------- | :------------------------------------------------ | :---------------------------------------------------------------------------- |
-| `states.accepted` | AI review accepts — the `accepted` lifecycle step | the **review loop**, with `labels.accepted`, in the same `save_issue` call    |
-| `states.done`     | the change reaches the repo's **default branch**  | Linear's integration (`pr.base` **is** default), else the **`release` skill** |
-
-- **`states.accepted` is not a terminal column.** Name it for what it is — `Accepted`, `Ready for release` — and put it in `statuses` (above), because a human handing an accepted issue back relabels it without moving the state.
-- **`states.done` is terminal, and neither loop writes it.** The queue's own contract is that [shipping is the rollup merge's business](#terminal-done), so waiting for a merge it does not perform is a coupling the implement loop deliberately refuses. The writer is whatever observes the default branch: Linear's GitHub integration where `pr.base` **is** the default branch, otherwise the `release` skill at the promotion edge that lands there.
-- **Unmapped is the safe answer, and it is a real one.** A repo that promotes by hand, with no release tool for the `release` skill to drive, has **no writer** for `states.done` — so leave it unmapped and let the board rest at accepted, rather than mapping a `Done` nothing will ever observe. A config that maps only `done` and not `accepted` degrades the same way: the accept verdict leaves the state untouched (the "step omitted" row above), which lags the board without ever claiming a ship — and the `release` skill's shipped-marking goes inert too, because `states.accepted` is the filter that says which issues are waiting to ship and it has none.
-- **The state keys keep the lifecycle's earlier step names.** `states.ready`, `states.working`, `states.reviewRequested` and `states.needsHuman` are written by the `approved`, `implementing`, `awaitingReview` and `escalated` steps; the `accepted` step writes `states.accepted`, and `states.done` is the shipped state above, which no step writes.
-
-Reads `pr.base` (branch base) and the shared root `language` from the same file. Schema: the repo-root `tituskirch-skills.schema.json`.
+- **`states.accepted` is not a terminal column.** Name it for what it is (`Accepted`, `Ready for release`) and list it in `statuses`.
+- **`states.done` is written by neither loop.** A repo that promotes by hand has no writer for it: leave it unmapped.
+- **Mapping only `done`** leaves the state untouched at acceptance and makes the `release` skill's ship marking inert, since `states.accepted` is its filter.
+- **The state keys keep earlier step names**: `ready`, `working`, `reviewRequested` and `needsHuman` are written by the `approved`, `implementing`, `awaitingReview` and `escalated` steps.
 
 <skills-config>
 
@@ -539,70 +505,41 @@ missing dependencies requires provisioning the corresponding inputs before verif
 
 ## Test discipline (tdd)
 
-The section above is a **gate, not a discipline**. It says whether the tree still passes; it says nothing about how the code got written — whether a test came before the implementation, what was tested, or what a test worth keeping looks like. An unattended loop can satisfy that gate with tests that pass **by construction**: mocked internal collaborators, an assertion that recomputes the expected value the way the code does, a bulk of tests written afterwards against the shape that was already built. The checks go green, and the review loop sees a green run. The `tdd` skill (upstream `mattpocock/skills`, not shipped by this repo) carries what a gate cannot — red before green, one vertical slice at a time, tests at **seams** rather than internals, and the anti-patterns named outright (implementation-coupled, tautological, horizontal slicing) — so [step 6](SKILL.md) **drives it** instead of restating a weaker copy here.
+The gate says whether the tree passes, not how the code was written. Where the change touches **code**, [step 6](SKILL.md) drives the `tdd` skill in full: red before green, one vertical slice at a time, tests at **seams** rather than internals.
 
-**The issue body stands in for the human.** `tdd`'s rule is that the seams under test are written down and **confirmed** before any test is written, and unattended there is nobody to confirm them. The body is that confirmation: `ai: approved` is a human's approval of a **scoped** issue, so the issue's **requirements and acceptance criteria are the agreed seams**. This is the [label-vs-body split](#label-vs-body-precedence) applied one level down — the label says the work may happen, the body says what the work is, and where the tests go is part of _what_.
-
-**No seams, with code behind them → `blocked`.** Picking its own seams is the one move the run must not make: seams chosen after the implementation exists land exactly where the implementation is, which is the failure this whole section exists to prevent. So where code is touched and the body yields no seams, take the `blocked` side-exit — comment the reason on the issue and stop. That is a **substance** block (the requirements are genuinely ambiguous), the kind the [label-vs-body rule](#label-vs-body-precedence) explicitly leaves intact, never a body line's opinion about eligibility.
-
-**The whole loop, but only where tests reach.** Red-green and vertical slices apply in full whenever the change touches code a test can observe. A **prose-only** change — a `SKILL.md` edit, a README, a config comment — drives `tdd` **not at all**, and that is a defined outcome rather than a degraded one: a missing seam blocks only when there is code behind it. (In this repo that is most changes; the ratio is a property of the repo, not of the rule.)
-
-**Red is separated by the step, not by the colour.** `tdd` runs **entirely inside step 6**, where a failing test is the loop working as designed — nothing there consults the lifecycle, and no red inside the loop ever reaches `blocked`. **Step 7 remains the only gate**, unchanged: it runs the repo's checks on the finished slice set. Because the two live in different steps, nothing about the cycle has to be carried as state — which keeps the worker [stateless and resumable](#principle) exactly as before.
-
-**`review-issue` is told, not bound.** What the pass drove and what came of it is recorded on the issue / PR at [step 8](SKILL.md), so the reviewer reads it as evidence. It does **not** change the verdict's basis: `review-issue` still judges the **diff against the requirements**, exactly as today. Weighing tests _as_ evidence of quality is the review loop's own question, not this section's.
-
-**Optional, like every other helper.** `tdd` is a separate skill this repo does not ship, so it may be absent. Treat it as **optional**: drive it when installed, and when it is not, **implement exactly as today** — no test discipline driven, no block. It is model-invocable upstream, which is what makes it drivable at all; the user-facing on-ramps to other engines (`grill-me`, say) declare `disable-model-invocation: true` and cannot be called from a skill. The absence of `tdd` degrades the run, it never fails it — the same rule `atomic-commit` and `pull-request` follow at step 8.
+- **The issue body stands in for the human** who would confirm the seams: the approved issue's **requirements and acceptance criteria are the agreed seams**.
+- **Code touched, and the body yields no seams → `blocked`**, with the reason commented. The run never picks its own seams.
+- **A prose-only change drives `tdd` not at all**, and that is not a block: a missing seam blocks only where there is code behind it.
+- **Red inside step 6 is the loop working** and never reaches `blocked`. Step 7 is the only gate.
+- **The reviewer is told, not bound.** Step 8 records what was driven and what came of it; `review-issue` still judges the diff against the requirements.
+- **`tdd` is optional**: not installed → implement without it, and no block.
 
 ## Diagnosis discipline
 
-Two moments in this skill turn on a judgement about a bug, and neither had a procedure behind it:
+Two moments turn on a judgement about a bug: **step 6, when the issue itself is a bug**, where the work _is_ the diagnosis, and **step 7's "red and unfixable"**. Both drive the skill `work.diagnoseWith` names ([three states](#reading-the-skill-keys--three-states-not-two); absent `diagnosing-bugs`). It builds a **feedback loop that goes red on this bug before any hypothesis**, trying its ladder of constructions in order and tightening the loop it gets.
 
-| Moment                                            | What it is                                                                        |
-| :------------------------------------------------ | :-------------------------------------------------------------------------------- |
-| **Step 6, when the issue itself is a bug**        | the work _is_ the diagnosis — the body describes a symptom, not a change to make  |
-| **Step 7's red branch** — "red and **unfixable**" | a verdict that ends the run without failing it, and so the cheapest exit there is |
-
-`diagnosing-bugs` is driven at **both**. Its Phase 1 is the join: **build a feedback loop before hypothesising**, with ten construction techniques given in order of preference — a failing test at whatever seam reaches the bug, a curl/HTTP script, a CLI invocation diffed against a known-good fixture, a headless-browser script, replaying a captured trace, a throwaway harness, a property/fuzz loop, a bisection harness, a differential loop, and a human-in-the-loop script as the last resort — plus rules for **tightening** a loop (faster, sharper signal, more deterministic: pin time, seed RNG, freeze network) and, for a non-deterministic bug, raising the **reproduction rate** rather than demanding a clean repro.
-
-**Optional call.** It is a separate skill this repo does not ship, so it may simply not be installed. Invoke it when it is available; when it is not, **step 6 implements as today and step 7 blocks as today** — the run degrades to the status quo, it never fails for want of the skill. (Name the skill, never a path — an agent that has it can open it, one that does not gains nothing from a pointer.)
-
-**Which skill is `work.diagnoseWith`** — absent `diagnosing-bugs`, a name that skill, read by presence ([three states](#reading-the-skill-keys--three-states-not-two)); everything below about `diagnosing-bugs` holds for the skill it names. A named skill that is not installed, or one that declares `disable-model-invocation: true`, takes the fallback above, the second reported as a config error. **`null` / `false` turns diagnosis off**: step 6 implements a bug issue without the loop, and a red gate at step 7 ends `blocked` with a comment saying **diagnosis is turned off** in `work.diagnoseWith` instead of listing loop constructions — no ladder was tried, and the comment must not read as if one had been.
-
-**The other two limbs keep blocking immediately.** _Spec ambiguous_ and _a genuine human decision needed_ are not bug cases: routing them through a diagnosis loop spends a run on a question no reproduction can answer. Only **red** takes this path.
-
-**The last rung is unreachable unattended, and that is worth saying out loud.** Technique 10 drives a **human at a terminal** through the skill's own HITL script. In a drain there is nobody at that terminal, so that rung is **gone**, not merely expensive. An exhausted ladder whose final rung was never reachable is itself a legitimate reason to set `blocked` — and **stating** it is what stops a run from improvising around the gap, or from reading the gap as a licence to hypothesise anyway.
-
-**The stop rule is already ours.** The skill explicitly **refuses to speculate** when no loop can be constructed, and says so instead, listing what it tried. That maps exactly onto `blocked`. The call therefore does **not** make `blocked` rarer — it makes it **checkable**: a `blocked` with a failed loop construction behind it is evidence, where an unaided one is an assertion, and on the issue the two are indistinguishable.
-
-**What lands on the issue changes.** Today the block comments _the reason_. With a diagnosis behind it, it carries the **attempt**:
-
-- which loop constructions were **tried**, and **how each failed** — the ladder, not a summary of it;
-- that the **HITL rung was unreachable** in an unattended run, where the ladder got that far;
-- where the cause **landed**, when the loop was built and the cause proved to sit outside this issue's scope.
-
-That is what makes the block actionable for whoever picks the issue up, and it is the difference between a run that built a reproduction and one that guessed twice and moved on.
-
-**A diagnosis is not a licence to widen scope.** Step 6's rule — keep the change scoped to this one issue — still holds: a cause that proves to sit outside the issue's scope is a **finding to block on**, not a second issue to implement here.
-
-**The review loop is told, not bound.** The evidence sits on the issue; a review verdict still rests on the diff and the issue's requirements, and a `blocked` issue goes to a **human** rather than into the review loop at all. Whether a reviewer should re-derive a `blocked` claim the way it already re-derives green is a change to the **review** skill, and is deliberately not settled here.
+- **Optional call.** Not installed, or not model-invocable (a config error, reported): step 6 implements and step 7 blocks without it. **`null` / `false` turns diagnosis off**: the `blocked` comment then says **diagnosis is turned off** in `work.diagnoseWith` and lists no loop constructions.
+- **Only red takes this path.** _Spec ambiguous_ and _a genuine human decision_ block at once.
+- **The last rung is unreachable unattended**: it drives a human at a terminal. A ladder exhausted up to there is a legitimate `blocked`, and the comment says so. Never improvise around the gap, and never hypothesise without a loop.
+- **The `blocked` comment carries the attempt**: which loop constructions were **tried** and **how each failed**, that the human-in-the-loop rung was unreachable where the ladder got that far, and where the cause **landed** when it proved to sit outside this issue.
+- **A diagnosis widens no scope.** A cause outside this issue is a finding to block on, not work to do here.
+- A `blocked` issue goes to a human, never into the review loop.
 
 ## Review fixes and open decisions
 
-What an unbounded implementer does was measured: over 25 issues and 213 review findings, it answered findings with hardening nobody asked for — locks, retries, global switches, repair paths for state that was never published — and at least six findings were regressions those fixes caused. It settled product questions itself (what a term means, how delete and lock behave, who sees what, a security approval, a data-model field) in at least eight issues, and left parts of the scope open "for effort" instead of stopping, which the review then demanded round after round. The review side bounds what **blocks** (**What blocks** in `review-issue`'s REFERENCE); this section bounds what the implementer **builds** and **decides**. Every rule below is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
+This section bounds what the implementer **builds** and **decides**. Every rule is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
 
 ### A review fix is the smallest change that removes the defect
 
-A blocking finding names a defect against the approved brief. The fix answers that defect and nothing beside it:
+- **Every demonstrated instance.** The fix covers each place the same defect is shown to occur — those the finding names, and any other the run demonstrates. "Local" is not a file count.
+- **The smallest behaviour change.** No lock, retry, switch, exception type, recovery path or test category the defect did not need. A broader fix is the next round's finding (**What the verdict does with them** in `review-issue`'s REFERENCE).
+- **Test first, where a test can reach it**: one focused regression test, red on the defect before the fix. Not a concurrency or architecture test per finding.
 
-- **Every demonstrated instance.** It covers each place the same approved defect is shown to occur — the paths the finding names, and any other the run demonstrates holds the same mistake — so the next round does not find the second one. **"Local" is not a file count**: the fix may span several files.
-- **The smallest behaviour change.** It changes as little behaviour as removes the defect. No lock, retry, switch, exception type, recovery path or test category the defect did not need: a fix broader than its finding is the next round's finding, and the review names it as the cause (**What the verdict does with them** in `review-issue`'s REFERENCE).
-- **Test first, where a test can reach it.** One focused regression test, red on the defect before the fix — the [test discipline](#test-discipline-tdd) applied to one slice. Not a concurrency test per finding, not an architecture test: a test is added to pin the defect, not to widen what the change is.
-
-A finding marked **hint** is required work only under `work.review.hints.duringRound: required`, optional by default, and left alone under `ignore` — in every mode a hint addressed gets the smallest change that removes it, and one left never blocks the next review. One that names the previous round's change as too broad is answered by narrowing that change, not by a fix on top — both already rules of step 6.
+A **hint** is required work only under `work.review.hints.duringRound: required`, optional by default and left alone under `ignore`. One addressed gets the smallest change that removes it; one left never blocks. One that names the previous round's change as too broad is answered by narrowing that change.
 
 ### A design needs text that approves the design
 
-Some answers are not a fix but a design. **Each of these needs human-approved text that expressly covers the design:**
+**Each of these needs human-approved text that expressly covers the design:**
 
 - a new **public contract** — an exported interface, a command, a flag, a format another party reads;
 - a **global switch or config key**;
@@ -610,118 +547,87 @@ Some answers are not a fix but a design. **Each of these needs human-approved te
 - a **recovery path**;
 - an **architecture test**.
 
-That text is the **approved revision of the body** — an explicit requirement there counts — or a **`Decided` entry an authorized human wrote**. Two things supply no authority, however plainly they ask for the design: an entry **marked agent-decided**, which records what an agent chose ([what counts](#a-humans-decided-block-on-an-in-flight-issue)), and a **reviewer's suggestion**, which says what is wrong, not which design is approved. Without such text the run does not build the design. It sets `blocked`, **names the concrete choice** that needs a decision and **names the scope it leaves unfinished** — also, and especially, when the design is the only answer the run can see to a blocking finding: the finding then waits on a human, never on a design the implementer picked for itself.
+That text is the **approved revision of the body** or a **`Decided` entry an authorized human wrote**. An entry **marked agent-decided** and a **reviewer's suggestion** supply no authority. Without such text the run sets `blocked`, **names the concrete choice** and **the scope it leaves unfinished** — also when the design is the only answer it sees to a blocking finding.
 
 ### Product decisions are the human's
 
-The implementer **blocks on a product decision only where it is genuinely open and externally visible or durable**:
+The implementer **blocks on a product decision only where it is genuinely open and externally visible or durable**: a **persisted field or schema**, a **permission**, **visibility** (who sees what), a **delete or lock rule**, the **meaning of a user-facing term**, a **security approval**.
 
-- a **persisted field or schema**;
-- a **permission**;
-- **visibility** — who sees what;
-- a **delete or lock rule**;
-- the **meaning of a user-facing term**;
-- a **security approval**.
-
-_Genuinely open_ means the approved brief, its `Decided` entries and the repo's established behaviour leave it unsettled; a question they already answer is not open, and the run follows the answer. Everything a user never sees and nothing persists — **private naming, file layout, helper choice, test shape** — stays the implementer's: decide it and carry on, never block on it. An open product decision is **`blocked`**, and the block comment asks **one concrete question** and **lists the options**, each with what it would mean.
+_Genuinely open_ means the approved brief and the repo's established behaviour leave it unsettled; otherwise follow the answer they give. **Private naming, file layout, helper choice and test shape** are the implementer's: decide and carry on. An open product decision is **`blocked`** with **one concrete question** and its **options**, each with what it would mean.
 
 ### Unfinished scope is never left open silently
 
-Scope the run cannot finish — for effort, for a missing decision, for a cause outside this issue — is **not dropped** and the rest handed to review as if complete. The run sets `blocked` and **names what is missing**. A partial hand-off would only reach the review, which asks for the missing part as a requirement finding, and the round is spent on what the implementer already knew.
+Scope the run cannot finish — for effort, for a missing decision, for a cause outside this issue — is never dropped and the rest handed over as complete. The run sets `blocked` and **names what is missing**.
 
 ### What the block carries, and the way back
 
-Each of these exits is step 7's `blocked`: nothing of this round is pushed, the label moves `implementing → blocked`, and the reason is commented at the [feedback destination](#feedback-destination) — in `pr` mode the issue's existing pull request where a re-work has one, the issue where no pull request exists yet. The comment carries:
+Each of these exits is step 7's `blocked`: nothing of this round is pushed, `implementing → blocked`, and a comment at the [feedback destination](#feedback-destination) with:
 
-- **the question** — the concrete design or product choice with its options, or what is missing;
+- **the question** — the concrete choice with its options, or what is missing;
 - **the scope left unfinished**, and where any unpushed work of this run is;
-- **the way back**, with the label that fits and the artifact it rests on: `approved` where **nothing** of this issue was pushed, `changesRequested` where a **pushed branch or pull request exists** — named by its url or, under `branch:<name>`, by the issue's commit range on the shared branch.
+- **the way back**: `approved` where **nothing** of this issue was pushed, `changesRequested` where a **pushed branch or pull request exists**, named by its url or, under `branch:<name>`, by the issue's commit range.
 
-**An answered question returns to the queue through a human, exactly as any `blocked` issue does.** An authorized human records the answer **in the brief** first — an edit of the body, or a `Decided` entry — and then either re-runs the issue explicitly or relabels it to the label the comment named. Until then the issue **stays `blocked`**, and no drain selects it.
+**A human brings it back.** They record the answer **in the brief** — a body edit or a `Decided` entry — and then re-run the issue explicitly or set the label the comment named. Until then it stays `blocked`, and no drain selects it.
 
 ### An explicit re-run of a blocked issue
 
-A human who names a `blocked` issue and asks for it to be worked has given the approval a relabel would give, so the run claims it **straight from `blocked`** — `blocked → implementing` — and the human need not relabel first. Before the claim, at step 3:
+A human who names a `blocked` issue and asks for it to be worked has approved it, so the run claims it **straight from `blocked`**. Before the claim, at step 3:
 
-- **Is the question answered?** Where the block comment asked a question — a design, a product decision, what is missing — the answer has to be **in the brief**: a body edit or a `Decided` entry an authorized human made after the block ([author authority](#author-authority)). A reply in a comment, an entry marked agent-decided, or nothing at all is no answer: the issue **stays `blocked`**, the run writes nothing to the tracker, and its report names the open question. A block that asked nothing (red checks, a rebase conflict) needs only the request.
-- **Fresh or re-work?** The pushed artifact decides, as it decides the label the block comment named: **nothing** of this issue pushed → work it **fresh** from the body; a **pushed branch or pull request** → work it as a **re-work** of that artifact, reading the block comment and any earlier review feedback the way step 6 reads a `changes-requested` round.
-- **Which text is approved?** The scope is read against the issue's last approval — the last `approved` or `changesRequested` label event, though the blocked run's lease has since taken that label off — with each later revision counting only where its own editor has authority ([which revision the label approved](#which-revision-the-label-approved)); the answer the human recorded is one such revision. The tracker recipe reads that approval when it is told the run is a re-run (`$rerun` in `trackers/github.md` and `trackers/gitlab.md`); an ordinary pickup still needs the label standing.
+- **Is the question answered?** Where the block asked one, the answer has to be **in the brief**: a body edit or `Decided` entry an authorized human made after the block. A reply in a comment or an agent-decided entry is none: the issue **stays `blocked`**, the run writes nothing to the tracker and reports the open question. A block that asked nothing (red checks, a rebase conflict) needs only the request.
+- **Fresh or re-work?** **Nothing** of this issue pushed → **fresh**, from the body. A **pushed branch or pull request** → a **re-work** of that artifact, from the block comment and any earlier review feedback.
+- **Which text is approved?** The last `approved` or `changesRequested` label event counts, though the blocked run's lease took that label off ([which revision the label approved](#which-revision-the-label-approved), with `rerun`). Each later revision counts only where its own editor has authority; the recorded answer is one such revision.
 
-From the claim on it is an ordinary run. A stop before the push takes step 4's way back to where it was claimed from — `blocked` — except **`brief changed`**, which returns the issue to the queue by the pushed artifact, as the block comment's way back does: `approved` where nothing of this issue was pushed, `changesRequested` where a pushed branch or pull request exists ([a human's `Decided` block](#a-humans-decided-block-on-an-in-flight-issue)). The hand-off is `awaitingReview` as always.
+A stop before the push goes back to `blocked`, except **`brief changed`**, which returns the issue to the queue: `approved` where nothing of it was pushed, `changesRequested` where a pushed branch or pull request exists.
 
 ## Comments in the change
 
-What the implementer writes into code comments was measured too: in a sample of 229 comment blocks from AI-implemented changes, 31 % only restated the code or its names, 286 docblocks carried six or more lines of prose that often duplicated the commit message, and about 1 % referred to issue numbers or review rounds. Each of those is a line the next reader has to read past, and the last kind is wrong the day the issue closes. `prune-comments` already tells these apart; this section applies its taxonomy to the implementer's own diff, at the moment the implementer can still drop them.
-
 ### What a comment is for
 
-A comment in this run's change says what the code **cannot** — and only three things qualify:
+A comment says what the code **cannot**, and only three things qualify: **the why** (a tradeoff, a business rule, why not the obvious way), **an invariant** (an ordering constraint, "keep in sync with Y"), **a workaround** (an upstream bug or platform quirk, with its upstream link where there is one).
 
-- **the why** — why this approach over the obvious one, a tradeoff, a business rule;
-- **an invariant** — an ordering constraint, "keep in sync with Y", "callers hold the lock";
-- **a workaround** — an upstream bug, a platform quirk, a vendor oddity, with its upstream link where there is one.
-
-Everything else the code already says, or belongs somewhere else:
-
-- **Docblock prose stays short** — around three lines. A tag that says what the signature cannot (a unit, what happens on failure, which values are legal) is not prose and does not count against it. Prose that explains how the change came about is the **commit message's**, and is written there instead.
-- **No reference to the issue, the round, the review or the agent** — not `#42`, not `ENG-42`, not "review round 3", not "per the reviewer", not "added by the agent". The `Refs` line binds the commit to its issue ([binding the pushed artifact](#binding-the-pushed-artifact)); a comment carrying the same reference outlives the issue it points at and tells a later reader nothing about the code. An **upstream** link on a workaround is not such a reference: it names the bug the code works around, not the work that produced it.
+- **Docblock prose stays short**, around three lines. A tag that says what the signature cannot (a unit, a failure, legal values) does not count. How the change came about is the **commit message's**.
+- **No reference to the issue, the round, the review or the agent** — not `#42`, not "review round 3", not "per the reviewer". The `Refs` line [binds the commit](#binding-the-pushed-artifact). An **upstream** link on a workaround is no such reference.
 
 ### The self-check before the commit
 
-Before anything is committed — at the end of step 6, so step 7's gate checks the tree that gets committed — the run reads **its own diff** and applies `prune-comments`' delete test to each comment the diff **adds or rewrites**, read together with the code beneath it:
+At the end of step 6, so that step 7 checks the tree that gets committed, read **this run's own diff** and apply `prune-comments`' delete test to each comment it **adds or rewrites**:
 
 > Remove the comment in your head and re-read the code. Does a competent reader of _this_ codebase lose anything the code does not already state?
 
-**Loses nothing → drop it.** That covers the kinds `prune-comments` lists as redundant — a **restatement** of the line beneath, a **name echo** that re-spells the identifier, a **section banner**, a **ceremonial header** ("Constructor"), a **signature echo** (`@param id The id`), a **type echo** in a typed language — plus the two this run adds: a reference to the **issue, round, review or agent**, and docblock **prose past about three lines** that the commit message already carries, which is cut back to what the code cannot say.
+**Loses nothing → drop it**: a **restatement** of the line beneath, a **name echo**, a **section banner**, a **ceremonial header** ("Constructor"), a **signature echo** (`@param id The id`), a **type echo** in a typed language, and a reference to the **issue, round, review or agent**. Docblock **prose past about three lines** is cut back to what the code cannot say.
 
-**Never dropped**, whatever the delete test seems to say — the protected kinds: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang — behaviour in comment syntax), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner. When in doubt, keep it.
+**Never dropped**: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner. When in doubt, keep it.
 
-**A comment's language decides nothing, in either direction.** A comment is never dropped for being written in another language than the code — German prose in a German-speaking repo is not noise — and never kept for being written in the repo's own language either. The delete test and the issue-reference rule apply to every comment the diff adds or rewrites alike: `// Zähler erhöhen` above `count += 1` is a restatement in a German repo just as `// Increment count` is in an English one, and both go.
+**A comment's language decides nothing, in either direction**: the test applies alike to German and English comments.
 
-The check's scope is this run's change, the way the rest of the run is:
+- **A comment the diff did not touch is not a candidate.**
+- **An existing comment on a line the change rewrote**, directly above or trailing it, is read too. Redundant now → drop it. **Contradicting the new code** → correct it.
 
-- **A comment the diff did not touch is not a candidate**, however redundant. Removing it widens the change past the issue.
-- **An existing comment attached to a line the change rewrote** — directly above it or trailing it — is read too, because the change is what can make it redundant or wrong. Redundant now → drop it. **Contradicting the new code** → correct it: unlike `prune-comments`, which only reports a contradiction, this run wrote the code beneath and knows which side is right.
-
-Dropping a comment never touches code, and a comment dropped after step 7 ran is a change to the tree like any other: the gate runs again before the commit. A prose-only change has no code comments to check, and that is not a finding.
-
-**`prune-comments` is not called.** Its candidates are a report that waits for a human's confirmation, which an unattended run cannot give, and it protects ticket references this run must not write in the first place. Its **taxonomy** is what applies, carried here so the run needs nothing installed.
+Dropping a comment never touches code. Dropped after step 7 ran, it changes the tree, so the gate runs again. `prune-comments` itself is **not called**: it waits for a human's confirmation and protects ticket references.
 
 ## Optional skill calls
 
-Three of this loop's steps hand work to a **separate skill**, and every skill installs on its own — so a sibling is never a given. All three are **optional calls** in the same shape: **invoke the skill when it is installed; when it is absent, take the stated fallback and carry on.** The rule lives here once and each call site references it, so a missing skill never leaves a run **undefined** — and never becomes a silent skip either, because the run **names the fallback it took** in its report. **Stated is not the same as graceful.** Two of the three fallbacks carry the work through unchanged; the third **is** `blocked`, so an absent `resolving-merge-conflicts` meeting a conflict does end that run with the work unpushed. What the shape guarantees is that every absence has a **defined** outcome, not that every absence is survivable.
+Every skill installs on its own, so a sibling is never a given. **Invoke it when it is installed; when it is absent, take the stated fallback, carry on, and name the fallback in the report.**
 
-| Call site                                                          | Skill                       | Fallback when absent                                                                                   |
-| :----------------------------------------------------------------- | :-------------------------- | :----------------------------------------------------------------------------------------------------- |
-| Commit (step 8)                                                    | `atomic-commit`             | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
-| Open / update the PR (step 8, `worktree` only)                     | `pull-request`              | open the PR with the forge CLI, same base and head                                                     |
-| Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `resolving-merge-conflicts` | `blocked` — the run stops and the work stays unpushed, deliberately                                    |
+| Call site                                                          | Skill                                                           | Fallback when absent                                                                                   |
+| :----------------------------------------------------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| Commit (step 8)                                                    | `atomic-commit`                                                 | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
+| Open / update the PR (step 8, `worktree` only)                     | `pull-request`                                                  | open the PR with the forge CLI, same base and head                                                     |
+| Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `work.resolveConflictsWith`, absent `resolving-merge-conflicts` | `blocked` — the work stays unpushed, deliberately                                                      |
+| A bug (steps 6 and 7)                                              | `work.diagnoseWith`, absent `diagnosing-bugs`                   | implement or block without a loop ([diagnosis](#diagnosis-discipline))                                 |
 
-Two calls name their skill through config rather than here: the rebase conflict drives whatever `work.resolveConflictsWith` names, and the [diagnosis discipline](#diagnosis-discipline) — the fourth call, at steps 6 and 7 — whatever `work.diagnoseWith` names. The table gives each one's default. A named skill that is not installed takes the same fallback, `null` / `false` turns the call off, and a named skill no other skill may drive is a config error that takes the fallback too ([three states](#reading-the-skill-keys--three-states-not-two)).
-
-Two things the shape does **not** license:
-
-- **The caller keeps its own authority.** A called skill's rules govern its **method**, never this loop's outcomes. `resolving-merge-conflicts` says "always resolve, never `--abort`"; that does not override [`blocked`](#rebase-conflicts) as this skill's answer to a conflict it cannot resolve out of the issues. Drive the skill for the _how_ — the decision to stop stays here.
-- **Where a called skill expects a human, that part does not run.** A drain is unattended, so a prompt has nobody to answer it: skip that part, take the fallback for what it would have decided, and **record the deviation** rather than glossing it.
+- **The caller keeps its own authority.** A called skill's rules govern its **method**, never this loop's outcomes: "always resolve, never `--abort`" does not override [`blocked`](#rebase-conflicts).
+- **Where a called skill expects a human, that part does not run unattended.** Take the fallback for what it would have decided, and **record the deviation**.
 
 ## Worker effort
 
-The two loops want different **reasoning effort**, and **no skill pins it** — it is the caller's: the session each worker runs in, or the worker the operator names under the root `agents` key ([launching a worker](#launching-a-worker)). Implementing is agentic coding, where a weak pass is expensive: it costs a full review round, and past `work.review.maxRounds` the issue escalates to a human. Reviewing is judgement over a diff with little output, and holds up at a lower setting. So, as a **starting point rather than a measurement**:
+**No skill pins a worker's reasoning effort.** It is the caller's: the session the worker runs in, or the worker named under the root `agents` key ([launching a worker](#launching-a-worker)). As a starting point, **implement above review**: `high` or above for `implement-issue` and its queue, `medium` for `review-issue` and its queue. A weak implementation costs a whole review round.
 
-| Loop                                        | Recommended effort |
-| :------------------------------------------ | :----------------- |
-| implement — `implement-issue` and its queue | `high` or above    |
-| review — `review-issue` and its queue       | `medium`           |
-
-Which levels exist at all depends on the model, so read these as _implement above review_ rather than as two fixed names.
-
-**Nothing here enforces them, and the drains are already shaped so a caller can.** The implement and review loops take **separate locks** and are meant to run concurrently ([the single-flight lock](#the-single-flight-lock)) — which means separate sessions — so set the client-specific reasoning control before the drain starts, or name each loop's worker under `agents`, which the queue passes on every start. Claude Code offers `/effort`, `--effort` and `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode exposes a provider-specific `--variant`. One session running both loops has one effort for both, and the implement figure is the one to keep.
-
-**Why this is prose and not frontmatter.** Claude Code's `effort` field is a permitted extension ([ADR-0007](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0007-permit-claude-code-frontmatter-extensions.md)) and would pin it — but a pin overrides the session **unconditionally**, so it would take the setting away from a human invoking `implement-issue` directly, and the one override that outranks frontmatter (`CLAUDE_CODE_EFFORT_LEVEL`) is **session-global** and so cannot preserve the per-loop split a pin exists to create. Claude Code states both in one place — "the environment variable takes precedence over all other methods", and "frontmatter effort applies when that skill or subagent is active, overriding the session level but not the environment variable" ([Set the effort level](https://code.claude.com/docs/en/model-config#set-the-effort-level)) — so this is checkable against the client rather than asserted here. A pin on a **queue** skill would not reach the workers at all: it governs the drain's own run — resolve, reconcile, order, spawn, report — and whether a spawned agent inherits a skill's pin is documented nowhere. Claude Code's Agent tool does take a per-spawn `effort` beside `model` — checked on Claude Code 2.1.332; an earlier version of this text said it took none — and that client reserves it for an explicit request by the user or by an instruction. The queues pass one only where `agents` names it, the operator's choice written in the config ([ADR-0058](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config.md)); without an entry they pass none, and a worker's effort stays the caller's ([ADR-0055](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it.md)). Other clients have their own worker controls; OpenCode's `task` is configured by its agent definition rather than this frontmatter. The **unit** skills are the only route that reaches a worker by documented behaviour, which is where a pin would have to go if this is ever reopened — with a measurement. Full reasoning: [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md), and where a pin would reach: [ADR-0046](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0046-pin-effort-on-the-unit-skills-never-the-queues.md).
+The loops run in separate sessions, so set the client's own control before each drain (Claude Code: `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode: `--variant`), or name each loop's worker under `agents`. One session running both keeps the implement figure. Without an `agents` entry a queue passes no effort on a spawn. Why it is not pinned: [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
 
 ## Launching a worker
 
-Two root keys say how a **drain** starts each fresh worker and what that worker runs. Of the work loops only the queues read them: a direct `implement-issue` or `review-issue` run already is the worker, and starts nothing. `maintain-repo` reads them too, for the steps of its pass that run as workers, and builds those starts from the same table.
+Two root keys say how a **drain** starts each fresh worker and what that worker runs. Only the queues read them, and `maintain-repo` for the steps of its pass that run as workers; a direct run already is the worker.
 
 ```json
 {
@@ -740,26 +646,27 @@ Two root keys say how a **drain** starts each fresh worker and what that worker 
 | Key                           | Effect                                                                                                                                                                           |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
-| `agents.<skill>.run`          | the worker the queue starts for `implement-issue` (implement queue) or `review-issue` (review queue), as `client:model@effort`                                                   |
+| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                             |
 | `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets))     |
 
-**A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a client's own short selector (`opus`) is allowed and does not go stale, and an OpenCode model carries its provider (`opencode:anthropic/claude-opus-5-5`). `@effort` is optional; without it the client's own default applies. The schema checks the shape and each client's levels, and a profile overlays an entry like any other object.
+**A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a short selector (`opus`) is allowed; an OpenCode model carries its provider. Without `@effort` the client's own default applies.
 
-**No entry, no change.** Under `builtin` a skill without an entry is spawned exactly as before, and its model and effort are the caller's session ([worker effort](#worker-effort)). With an entry the operator chose them, and the queue passes both. `hc` has nothing to start without an entry, so it needs one for the skill the queue starts.
+**No entry, no change.** Under `builtin` a skill without an entry is spawned with the caller's model and effort ([worker effort](#worker-effort)). `hc` needs an entry for the skill the queue starts.
 
 ### The launch table
 
-The queue builds every start from this table and from nothing else: the config carries no command and no executable. Each row names the client version it was checked against; a client that changes its flags makes its row stale, and the row is re-checked rather than trusted.
+The queue builds every start from this table and nothing else. Each row names the client version it was checked against; when a client changes, re-check its row.
 
 | `client`   | Start, as argv                                                               | Model                     | Effort                                                                                                           | Checked on          |
 | :--------- | :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
 | `claude`   | `claude --model <model> --effort <effort> <prompt>`                          | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                              | Claude Code 2.1.337 |
 | `codex`    | `codex --no-daemon -m <model> -c model_reasoning_effort="<effort>" <prompt>` | `-m`, as written          | `-c model_reasoning_effort`: a level that model lists under `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
-| `opencode` | none a queue can use — see below                                             | `-m`, as `provider/model` | `--variant`, provider-specific                                                                                   | OpenCode 1.18.30    |
+| `opencode` | none a queue can use — below                                                 | `-m`, as `provider/model` | `--variant`, provider-specific                                                                                   | OpenCode 1.18.30    |
 
-A flag whose value the worker string leaves out is left out with it. `--no-daemon` is not optional: without it Codex runs its commands outside the terminal the launcher started, which hc's own manual states for every Codex start, templates included (hc 0.1.23).
-
-**`opencode` has no start a drain can use yet.** Its one start that takes a model and a variant as flags is `opencode run -m <provider/model> --variant <effort> <prompt>`, and that start is non-interactive: in OpenCode 1.18.30 it rejects a permission request itself instead of waiting for one ([its permission handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819)), so the worker could neither wait for its operator nor show the launcher that it is blocked. Until an interactive start is checked into this row, the check before any claim refuses an `opencode` entry under `hc`, and under `builtin` OpenCode's `task` carries neither a model nor an effort — so no `opencode` worker, and no variant OpenCode would only check at start, reaches a drain. **No permission, sandbox, approval or bypass flag is ever added** — not `--dangerously-skip-permissions`, `--permission-mode`, `--sandbox`, `--ask-for-approval` or anything like them ([permissions](#what-a-worker-needs)). Nothing in the config names a client profile, so none is passed and each client starts under its own default.
+- A flag whose value the worker string leaves out is left out with it.
+- `--no-daemon` is not optional: without it Codex runs its commands outside the terminal the launcher started (hc 0.1.23).
+- **`opencode` has no start a drain can use yet.** `opencode run` rejects a permission request itself instead of waiting ([its handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819)), so the worker could neither wait for its operator nor show that it is blocked. Until an interactive start is checked into this row, an `opencode` entry is refused.
+- **No permission, sandbox, approval or bypass flag is ever added**, and no client profile is passed.
 
 **`builtin` can start the host's client only, with what its spawn carries:**
 
@@ -768,148 +675,77 @@ A flag whose value the worker string leaves out is left out with it. `--no-daemo
 | Claude Code | Agent tool | `model`: `sonnet`, `opus`, `haiku` or `fable` — no other name | `effort`: `low`, `medium`, `high`, `xhigh`, `max` | Claude Code 2.1.337 |
 | OpenCode    | `task`     | none — the agent definition holds it                          | none                                              | OpenCode 1.18.30    |
 
-So under `builtin` an entry naming another client, a model or effort the host's spawn does not carry, or any entry in a host this table lacks cannot be honoured. A pair across clients needs an external launcher.
+An entry naming another client, a value the host's spawn does not carry, or any entry in a host this table lacks cannot be honoured.
 
-**The prompt carries data, not commands.** It asks the client to run the skill by name on one issue, and hands over five fields as data: the **issue reference**, the **skill**, the **checkout** the worker runs in, the drain's **run id** and the **profile** the drain's config resolved under (none where it resolved under none) — plus that a queue started it, so the worker prints no undecided-feature lines of its own. The prompt is one argv element, never part of a shell string, so nothing in it becomes a flag.
+**The prompt carries data, not commands.** It asks the client to run the skill by name on one issue and hands over the **issue reference**, the **skill**, the **checkout**, the drain's **run id** and the **profile** the drain's config resolved under (or none), plus that a queue started it, so the worker prints no undecided-feature lines. It is one argv element, never part of a shell string.
 
-**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's own login environment, not the drain's, so a profile the drain selected through `TITUSKIRCH_SKILLS_PROFILE` would not reach it: the start puts it there, its argv beginning `env TITUSKIRCH_SKILLS_PROFILE=<profile>`. Under `builtin` the worker shares the drain's environment. Either way the worker's first act, before any lock, is to compare the profile its own `resolve-config.sh --explain` reports with the one the prompt named. Any difference — a profile selected some other way in its checkout, or none where one was named — stops it as `error`, having locked, leased and written nothing, and so does a config the resolver cannot read, which settles no profile to compare.
+**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's login environment, so the start's argv begins `env TITUSKIRCH_SKILLS_PROFILE=<profile>`; a `builtin` worker shares the drain's environment. Before any lock the worker compares the profile its own `resolve-config.sh --explain` reports with the one it was given. A difference, or a config that does not resolve, stops it as `error` with nothing locked, leased or written.
 
 ### Before any issue is claimed
 
-The queue checks the launch at step 1, after the config resolves and **before the drain lock**, so a launch that cannot work stops a run that has leased, labelled and reconciled nothing:
+The queue checks the launch at step 1, after the config resolves and **before the drain lock**:
 
 1. `launcher` is `builtin` or `hc`.
 2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. The entry for the skill this queue starts parses as a worker, and its client has a row above — the `hard` worker too, where `implement-issue`'s entry names one. Under `hc` with no entry, that is the failure.
-4. Under `hc`: each worker the entry names has a start in its client's row — `opencode` has none — and the effort is one the row allows — for `codex`, one that model lists. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path, never the bare name: the hc core looks programs up on its own login `PATH`, which can lack a directory the drain's has.
+3. The entry for the skill this queue starts parses as a worker, and its client has a row above — `hard` too, where the entry names one. Under `hc`, no entry is the failure.
+4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 
-Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: not another model, not the client's default effort, and never the `builtin` spawn in place of a launcher that is not available.
+Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: no other model, no default effort, no `builtin` spawn for a missing launcher.
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it**, from the issue's approved brief and `agents.implement-issue`. The brief recommends the `hard` worker with one fixed agent-decided entry — `- **agent-decided: Implement: hard.** <reason>`, which `refine-issue` writes (**The blocks it writes** in its REFERENCE). The approved label approves the brief including that line, so the line counts only in the revision the label approved, read exactly as `implement-issue`'s step 3 reads it ([which revision the label approved](#which-revision-the-label-approved)). Within that revision the selection parses no Markdown: every line that starts with the entry counts, inside a code fence, a list or any block, and a line that merely mentions it — indented, quoted or mid-sentence — does not. A fenced example can therefore select `hard`, which only runs the stronger worker, while an approved entry is never missed; an example beside an approved entry is a second entry and holds the issue.
+**The implement queue picks the worker per issue, immediately before it starts it.** Pipe the revision the label approved ([which revision](#which-revision-the-label-approved)) into `sh templates/work-loop.sh worker`:
 
-| `agents.implement-issue` | The approved brief                    | The queue                                                                                                       |
-| :----------------------- | :------------------------------------ | :-------------------------------------------------------------------------------------------------------------- |
-| no entry                 | anything                              | starts the worker as it does without the key ([no entry, no change](#launching-a-worker)); the line is not read |
-| an entry                 | no `Implement: hard` entry            | starts `run`                                                                                                    |
-| an entry naming `hard`   | one `Implement: hard` entry           | starts `hard`                                                                                                   |
-| an entry without `hard`  | one `Implement: hard` entry           | **holds** the issue                                                                                             |
-| an entry                 | more than one `Implement: hard` entry | **holds** the issue                                                                                             |
+| It prints                     | The queue                                                                                                                                          |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"start":"today"}`           | no `agents.implement-issue` entry: starts the worker as without the key; the brief is not read for one                                             |
+| `{"start":"run","worker":…}`  | starts that worker                                                                                                                                 |
+| `{"start":"hard","worker":…}` | starts the `hard` worker: the brief carries one `- **agent-decided: Implement: hard.** <reason>` entry, as `refine-issue` writes it                |
+| `{"hold":…}`                  | **holds** the issue: the brief asks for `hard` and none is configured, or it carries the entry more than once — also as an example in a code fence |
 
-**A held issue is not worked, and nothing is written for it.** No lock, lease, label, assignee or comment: like a [withheld](#contradictory-labels) issue it leaves this run's queue, is not eligible for the [queue state](#queue-state), and is named in the report with the reason and what clears it — a `hard` worker added to the config, or the brief corrected and approved again. Nothing falls back to `run`: the human approved the stronger worker.
+**A held issue is not worked, and nothing is written for it**: no lock, lease, label, assignee or comment. It leaves this run's queue, is not eligible for the [queue state](#queue-state), and is reported with the reason and what clears it — a `hard` worker in the config, or the brief corrected and approved again. Nothing falls back to `run`.
 
-**An approval the queue cannot read picks `run`.** Where the approved revision comes back `unreadable`, the worker's own step 3 stops the issue for a human before anything is claimed, whichever worker runs it, so there is nothing to choose. A failed read of the config or the tracker is not a verdict: the issue is left as it is and the drain stops as on any hard error.
-
-```sh
-# implement-worker:begin
-# $resolved comes from the resolver; $text is the revision the issue's label approved. Prints one
-# JSON verdict: {"start":"today"}, {"start":"run"|"hard","worker":…} or {"hold":…}. A failed
-# read exits non-zero and prints nothing.
-implement_worker() {
-  entry=$(printf '%s' "$resolved" | jq -c '.agents["implement-issue"] // null') || return 1
-  [ "$entry" != null ] || { echo '{"start":"today"}'; return 0; }
-  # Counted on every line, fenced or not: a fenced example may select hard, never hide an entry.
-  asked=$(printf '%s\n' "$text" | tr -d '\r' | awk '
-    /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
-    END { print n + 0 }') || return 1
-  printf '%s' "$entry" | jq -c --argjson n "$asked" '
-    if $n > 1 then {hold: "the approved brief carries \($n) Implement: hard entries"}
-    elif $n == 0 then {start: "run", worker: .run}
-    elif .hard then {start: "hard", worker: .hard}
-    else {hold: "the approved brief carries Implement: hard and agents.implement-issue names no hard worker"}
-    end'
-}
-implement_worker
-# implement-worker:end
-```
-
-**A direct run picks nothing.** A human starting `implement-issue` already chose the session it runs in; the line is the queue's to act on.
+**An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error. A direct run picks nothing.
 
 ### Under `hc`: run, wait, read
 
-`hc` is driven by its own documentation (`hc --help`, `hc run --help`), never by a copy kept here. The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or under `parallel: true` the worktree it made for that worker — named and labelled with the issue and the run id. It waits on the terminal with `hc wait` and reads the output with `hc read`. The launcher never places a worker anywhere else: not in another clone, and not on another machine through `hc`'s own remote machines, which a queue does not use. Work elsewhere runs only under [the coordinating clone's](#the-single-flight-lock) claim, never because a launcher could reach it.
+Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or the worktree it made for that worker — named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, and never another machine through hc's remote machines.
 
-**The outcome is the worker's unit result, confirmed against the tracker.** The queue takes the last `Unit result` block from that terminal's output — the terminal it started for this run id, which is what binds the result to the run. It is **confirmed** only when its `issue` is the issue handed over, its `station` is the queue's, and a re-read of the tracker agrees with what the outcome claims ([outcomes](#outcomes)):
+**The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
 
-- **A hand-off or a verdict** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record. For an implement outcome that is the head on the remote: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is the full SHA the verdict comment names — the newest one, written by an account with [authority](#author-authority) — and that SHA is still the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. A review `escalated` or `blocked` with `head: null` claims that no head was judged, so it is held to that same newest authorized verdict comment too: it is confirmed only where that comment judged no head and says why, and a comment that names a head it judged makes the reply conflicting, so indeterminate.
-- **`skipped`** claims no transition: the issue still stands in the state the queue handed it over in, or is held under another run's live issue lock — never in a lease or hand-off this worker could have written.
-- **`gateUnavailable`** gave its lease back: the issue stands again in the state it was claimed from — `approved` or `changesRequested`, `awaitingReview` for a review — and in no lease.
-- **`error`** confirms nothing, since the tracker's state is unknown until read: the queue reconciles that issue as below.
+- **A hand-off or a verdict** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
+- **`skipped`** — the issue still stands where the queue handed it over, or is held under another run's live issue lock — never in a lease or hand-off this worker could have written.
+- **`gateUnavailable`** — the issue stands again in the state it was claimed from, and in no lease.
+- **`error`** confirms nothing: reconcile that issue.
 
-The tracker is authoritative; the result only says what to check. **The drain's response to the outcome does not wait on the confirmation**: `gateUnavailable` and `error` stop the drain, as each queue's drain step says, whether or not the tracker agreed — the next issue would meet the same runner — and an unconfirmed result is reconciled before the drain stops or moves on.
+`gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
 
-**A missing, malformed or conflicting result is indeterminate**, and so is a worker `hc` reports as waiting for input, such as an approval prompt, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So the queue waits in bounded calls (`hc wait --timeout`), re-stamps its own lock and looks at both between them; under `builtin` only the host can tell that a worker ended. Indeterminate is never read as a failure to retry: the queue runs its reconcile on that issue — the same rules as for a crashed worker — and never starts the issue again on a missing reply alone. Its terminal is left for the operator, who can attach to it through `hc`; a confirmed worker's terminal is ended.
+**Indeterminate** is a missing, malformed or conflicting result, a worker `hc` reports as waiting for input, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So wait in bounded calls (`hc wait --timeout`), and between them re-stamp the drain's lock and look at both. Under `builtin` only the host can tell that a worker ended. Run the [reconcile](#reconcile) on that issue, as for a crashed worker, and **never start it again on a missing reply alone**. Leave its terminal for the operator; end a confirmed worker's.
 
-**Recovery stays with the reconcile.** A crashed worker is reclaimed by the next drain and worked by a fresh worker once its ownership is clear; `handoff` does not resume it, and re-attaching to a session is the operator's own facility.
+**Recovery stays with the reconcile**: the next drain reclaims a crashed worker's issue for a fresh worker. `handoff` does not resume it.
 
 ### What a worker needs
 
-**Permissions stay in each client's own configuration**, where its user already keeps them: Claude Code's settings — a committed `.claude/settings.json` allowlist where the repo wants one — Codex's profiles in its `config.toml`, OpenCode's agent definitions. The launch table never passes one. Grant each worker what its station needs, and no more:
+**Permissions stay in each client's own configuration**: Claude Code's settings, Codex's profiles in `config.toml`, OpenCode's agent definitions. Grant each worker what its station needs, and no more:
 
 | Worker      | Needs                                                                                         |
 | :---------- | :-------------------------------------------------------------------------------------------- |
 | `implement` | network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab), the repo's gate |
 | `review`    | read access to the repo, the forge CLI, the repo's gate                                       |
 
-**A Claude Code worker cleans up without a prompt only where its settings steer it there.** In auto mode a plain `rm` on a literal path inside the checkout, or inside the session's own scratchpad directory, runs unprompted. A deletion inside a shell `-c` script that the client cannot read through stops at "This shell -c script runs rm and could not be checked", and no allow rule, hook `allow` or sandbox auto-allow approves that one. Unattended, it is denied after two minutes with the cleanup undone. So the settings refuse every `-c` script that runs `rm` or `rmdir`, readable or not, at once, and name the form that runs. They refuse a deletion outside those two directories as well:
+**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion inside a shell `-c` script that the client cannot read through prompts whatever the allow rules say, and is denied after two minutes. The settings refuse such a script at once and name the form that runs, and they refuse a deletion outside those two directories, shared temp included.
 
-```json
-{
-  "autoMode": {
-    "classifyAllShell": true,
-    "hard_deny": [
-      "$defaults",
-      "Deleting files directly, with rm, rmdir, find -delete or an inline script, outside the session's working directory and its own scratchpad directory. The shared system temp directory (/tmp, $TMPDIR) is outside, apart from that scratchpad."
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "jq",
-            "args": [
-              "-c",
-              "--arg",
-              "heredoc",
-              "<<-?[ \\t]*(?<q>['\"]?)(?<end>\\w+)\\k<q>(?<rest>[^\\n]*)\\n(?:[^\\n]*\\n)*?[ \\t]*\\k<end>(?![^\\s)])",
-              "--arg",
-              "token",
-              "#[^\\n]*|(?:&|[0-9]+)?[<>]+[&|]?[ \\t]*(?>\\\\[\\s\\S]|'[^']*'|\"(?>\\\\[\\s\\S]|\\$\\([^()]*\\)|[^\"\\\\])*\"|[^\\s;&|()<>`'\"\\\\])*|(?>\\\\[\\s\\S]|'[^']*'|\"(?>\\\\[\\s\\S]|\\$\\([^()]*\\)|[^\"\\\\])*\"|[^\\s;&|()<>`'\"\\\\])+|[;&|()`\\n]+",
-              "--arg",
-              "part",
-              "'[^']*'|\"(?>\\\\[\\s\\S]|[^\"\\\\])*\"|\\\\[\\s\\S]|[^'\"\\\\]+",
-              "--arg",
-              "prefix",
-              "^(\\w+=[\\s\\S]*|[{!]|if|then|elif|else|while|until|do|time|command|exec|env|nohup|nice|sudo|timeout|xargs|-.*|[0-9.]+[smhd]?)$",
-              "def plain: [scan($part) | if startswith(\"'\") then .[1:-1] else (if startswith(\"\\\"\") then .[1:-1] else . end) | gsub(\"\\\\\\\\(?<c>[\\\\s\\\\S])\"; .c) end] | add // \"\"; def commands: gsub($heredoc; .rest) | [scan($token) | select(test(\"^(#|(&|[0-9]+)?[<>])\") | not)] | (reduce .[] as $t ([[]]; if $t | test(\"^([;&|()`\\n]|-exec(dir)?$)\") then . + [[]] else .[-1] += [$t] end) | .[] | map(plain) | until(length == 0 or (.[0] | test($prefix) | not) or (join(\" \") | test(\"^command (-p+ )*-p*[vV]\")); .[1:]) | select(length > 0)), (.[] | select(startswith(\"'\") | not) | scan(\"\\\\$\\\\(([^()]*)\\\\)\")[] | commands); def deletes: .[0] | test(\"^(.*/)?rm(dir)?$\"); def script: select(.[0] | test(\"^(.*/)?(ba|da|k|z)?sh$\")) | .[1:] | until(length == 0 or (.[0] | test(\"^-[A-Za-z]*c$\")); if .[0] | test(\"^[-+][A-Za-z]*[oO]$\") then .[2:] elif .[0] | test(\"^[-+]\") then .[1:] else [] end) | .[1] // empty; def scripted: [commands | deletes, (script | scripted)] | any; def deny($why): {hookSpecificOutput: {hookEventName: \"PreToolUse\", permissionDecision: \"deny\", permissionDecisionReason: $why}}; ([env.CLAUDE_PROJECT_DIR, .scratchpad_dir] | map(strings + \"/\")) as $own | [.tool_input.command | select(test(\"\\\\brm(dir)?\\\\b\")) | commands] | if any(.[]; [script | scripted] | any) then deny(\"Do not delete inside a shell -c script. Run rm as a command of its own, on a literal path inside the checkout or this session's scratchpad directory.\") elif any(.[] | select(deletes) | .[1:][] | select(startswith(\"/\")); . as $path | (any($own[]; . as $dir | $path + \"/\" | startswith($dir)) | not) or test(\"/\\\\.\\\\.(/|$)\")) then deny(\"This deletes outside the checkout and this session's scratchpad directory, or names its path through `..`. Delete only inside those two, and leave anything else in place and report it.\") else empty end"
-            ]
-          }
-        ]
-      }
-    ]
-  }
-}
-```
+- **The operator merges them into the worker's user settings** (`~/.claude/settings.json`). Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. The launch table passes neither.
+- **Deletion elsewhere keeps stopping, whatever the allow rules say.** The hook refuses an `rm` or `rmdir` on an absolute path outside, before every allow rule. What it cannot place — a variable, a relative path, `find -delete`, an inline script — goes to the auto-mode classifier under `hard_deny`, and `classifyAllShell` keeps a narrow allow rule from approving it first, at the price of a classifier decision per such command. `$defaults` keeps the built-in rules.
+- **The hook only ever refuses, and reads commands, not text**: `rm` inside quotes, a heredoc or a comment is data.
+- **Never lift the check instead**, through `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` or a bypass mode.
 
-- **They go into the worker's user settings** (`~/.claude/settings.json`), which every session of that user reads. Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. The launch table passes neither.
-- **Deletion elsewhere keeps stopping, whatever the worker's allow rules say.** The hook refuses an `rm` or `rmdir` on an absolute path outside the checkout the session started in (`CLAUDE_PROJECT_DIR`) and the session's own scratchpad (`scratchpad_dir`), and a hook's refusal goes before every allow rule. Shared temp counts as outside because parallel workers keep their files there. What the hook cannot place — a variable, a relative path, `find -delete`, an inline script — is the auto-mode classifier's, under `hard_deny`. `classifyAllShell` makes sure it gets there: without it, a narrow rule such as `Bash(rm -rf *)` approves the command before the classifier runs. The price is a classifier decision for each command only an allow rule would have approved. `$defaults` keeps the built-in rules.
-- **The hook reads commands, not text.** `rm` inside quotes, a heredoc or a comment is data, and `command -v rm` only looks the name up, so `bash -c 'git grep -F "rm "'` and `bash -c 'command -v rm'` are left to the permission flow. The hook only ever refuses, so every check of the client still runs.
-- **Never lift the check instead.** `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` removes the prompt for paths outside the checkout too, and a bypass mode removes far more.
-
-Checked on Claude Code 2.1.337: the unprompted `rm` in a live auto-mode session; the prompt, the settings keys and the order of decisions against the client and its [permission modes](https://code.claude.com/docs/en/permission-modes), [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks) pages. The hook needs `jq`, and 2.1.257 or later for `scratchpad_dir`; without that field, only the checkout counts as inside. Like a launch-table row, it is re-checked when the client changes.
-
-A worker that stops for an approval it was not granted waits for input; `hc` reports it so, and the queue treats it as indeterminate, as above.
+Checked on Claude Code 2.1.337, against its [permission modes](https://code.claude.com/docs/en/permission-modes), [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks) pages; re-check it when the client changes. The hook needs `jq`, and 2.1.257 or later for `scratchpad_dir`; without that field only the checkout counts as inside.
 
 ## Catalog cache
 
-Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, projects, states), so label names resolve to ids and teams/states are looked up without re-fetching. Same TTL (~3 days) and `--refresh`. On Linear the cached `workspace` must also be the id of the workspace this run's server is connected to — ids from one workspace mean nothing in another, so a mismatch refetches.
-
-**`local` caches nothing**, and that is not an omission. The cache exists to turn names into remote ids; a file tracker has no ids, no label catalog and no team, so the issue directory _is_ the catalog — read fresh every run, at the cost of a directory listing. `--refresh` is inert there rather than an error.
+Reuses the `issue` cache — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, projects, states) — with its TTL (~3 days) and `--refresh`. On Linear the cached `workspace` must be the id of the workspace this run's server is connected to; a mismatch refetches. **`local` caches nothing**: the issue directory is the catalog, and `--refresh` is inert there.
 
 ## Lifecycle state machine
 
@@ -937,8 +773,6 @@ flowchart LR
   reviewing -.->|"orphan reclaim"| review
 ```
 
-Thick edges are the path a healthy issue takes; everything thin is an exception. The two states before `approved` exist only where a repo configures them; without them the lifecycle starts at `approved`, as before. A rectangle is a state one of the loops will act on by itself, the hexagon waits on a person, and a rounded box is terminal. Which loop owns which transition is the table below.
-
 | Transition                                     | Loop / Who                                                                                                     |
 | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
 | `(none) \| awaitingApproval → refining`        | `refine-issue` — its claim, opt-in (`labels.refining`); the refine lock beside it                              |
@@ -961,69 +795,62 @@ Thick edges are the path a healthy issue takes; everything thin is an exception.
 | `blocked → approved \| changes-requested`      | the human, once answered in the brief — `approved` if nothing was pushed, else `changes-requested`             |
 | `blocked → implementing`                       | implement — an **explicit re-run** a human asked for, once answered in the brief; fresh or re-work by artifact |
 
-**When `labels.reviewing` is off (the default)** there is no `awaitingReview → reviewing` lease and no `reviewing → awaitingReview` reclaim: the review verdicts (`accepted` / `changes-requested` / `escalated` / `blocked`) come **straight off `awaitingReview`**, exactly as before this label existed. The transitions above then read with `awaitingReview` in `reviewing`'s place.
+The two states before `approved` exist only where a repo configures them. **With `labels.reviewing` off (the default)** there is no review lease and no reclaim: read `awaitingReview` in `reviewing`'s place.
 
 <a id="terminal-done"></a>
 
 ### Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now
 
-- **`awaitingReview` = awaiting AI review** by a **different** agent — not "awaiting a human". The `review-issue` loop consumes it and writes the verdict. Its default label reads `ai: awaiting review`.
-- **`reviewing` = a reviewer holds the review lease** and is mid-judgment — the review loop's in-flight state, the counterpart of `implementing`. It exists only when `labels.reviewing` is configured; the reviewer flips `awaitingReview → reviewing` (and assigns) before reading the diff, and the verdict label move (`accepted` / `changes-requested` / `escalated` / `blocked`) clears it. A `reviewing` orphan is reclaimed to `awaitingReview` (below).
-- **`accepted` = AI-reviewed and accepted** (low-risk), or accepted by a human via `escalated`. It does **not** mean "merged": GitHub's `Closes #<n>` and Linear's integration fire only on a **default-branch** merge, which a non-default `pr.base` (e.g. `dev`) never triggers — so shipping is the rollup merge's business, not the queue's. On Linear this is why the accept verdict writes `states.accepted` and **not** `states.done` — [AI-accepted is not shipped](#ai-accepted-is-not-shipped).
-- <a id="review-after-land"></a>**`review-after-land`** — under `branch:<name>` the commit lands on the branch **before** review; the issue is still not `accepted` until review passes, and a `changes-requested` verdict is fixed **forward** (more commits), never reverted. Details: `review-issue`.
+- **`awaitingReview`** waits for AI review by a **different** agent, not for a human.
+- **`reviewing`** means a reviewer holds the lease: it flips `awaitingReview → reviewing` and assigns before reading the diff, and the verdict's label move clears it.
+- **`accepted`** means AI-reviewed and accepted (low-risk), or accepted by a human via `escalated`. It does **not** mean "merged": GitHub's `Closes #<n>` and Linear's integration fire only on a **default-branch** merge. Shipping is the rollup merge's business ([AI-accepted is not shipped](#ai-accepted-is-not-shipped)).
+- <a id="review-after-land"></a>**`review-after-land`** — under `branch:<name>` the commit lands **before** review. The issue is not `accepted` until review passes, and a `changes-requested` verdict is fixed **forward**, never reverted.
 
 ### Reconcile
 
-Each loop's drain reconciles its own orphans **first**, before building its queue — drains run anyway, so no separate trigger is needed. There are **two**:
+Each drain reconciles its own loop's orphans **first**, before building its queue. Both sweeps move the **lifecycle only** — label and assignee (`state` on `local`), with the Linear state that step carries — never branches, and are **idempotent**.
 
-**Implement reconcile** (this loop, `implement-issue-queue` step 2) — reclaim **`implementing` orphans**: an issue leased `approved → implementing` but abandoned when a worker crashed **before its push**. **Check the issue lock first:** an `implementing` issue whose [issue lock](#the-single-flight-lock) is **live** has a worker in this checkout (a drain's or a direct run's), so it is **not** an orphan. Leave it alone, with no further checks. A probably orphaned issue lock leaves the issue alone and is reported ([the stale rule](#the-single-flight-lock)). A missing issue lock proves no live worker holds it **in this checkout** — but that is not proof the work is abandoned, only that _this_ clone is not doing it; a second clone's live worker holds _its own_ lock, invisible here. So the reconcile must **not** rest on the free lock alone (see the guard below); it checks for a **pushed artifact** — a pull request or commit [bound to this issue and new since the claim](#binding-the-pushed-artifact) — to tell a crash-before-push from a crash-after-push:
+**Implement reconcile** — an `implementing` issue whose worker crashed. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
 
-| Pushed artifact? | Meaning                                           | Action                                                                                                                                                                                  |
-| :--------------- | :------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **none**         | crashed **before** the push                       | flip back to the label it was claimed from (`approved`, or `changes-requested` for a re-work), drop the assignee → re-worked fresh; `blocked` if it left an unrecoverable partial state |
-| **present**      | crashed **after** the push, before the label flip | advance to `awaitingReview` — the work is already reviewable; finish the interrupted hand-off, don't redo it                                                                            |
+| Pushed artifact? | Action                                                                                                                                                                                                                   |
+| :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                                                                                 |
+| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from (`approved`, or `changes-requested` for a re-work), assignee dropped; `blocked` if it left an unrecoverable partial state |
 
-**The assignee guards the reclaim.** The destructive path is the **no-artifact → `approved`** row: redoing work a second clone's worker is _live_ on. So gate exactly that row on the **assignee** the [claim](#lease--race-rules) already set — where runners have **distinct identities** it is a signal sharper than any age number, needing no tuned threshold and written the moment work begins. The reconcile runs **while this runner holds the implement drain lock** (step 1 took it), which proves no _other_ drain is live **in this checkout**, and it has already set aside every issue whose issue lock is live, so no worker here, drain or direct, is on what remains. In the [supported topology](#the-single-flight-lock) that already settles it: every claim of the repository is held in this clone, work on another machine included, so a free issue lock means nobody holds the issue. The guard below stays as a **backstop** for a second clone running anyway — unsupported, and invisible here, since its live worker holds _its own_ locks. Judge each remaining `implementing`, no-artifact issue by its assignee:
+**The guard, for the `none` row only**, protects the live work of a second clone, whose locks are invisible here:
 
-- **A different runner** → presumed **live** elsewhere: **leave it**, unless a **weaker age fallback** (older than any legitimate run) says the lease is truly abandoned.
-- **Unassigned** → nobody holds it: an orphan — **reclaim** on the artifact check alone.
-- **This runner** → the issue's lock is not live, so no worker in this checkout is on it. With **distinct per-runner identities** that leaves one reading — this runner's **own crashed lease** from an earlier run — so **reclaim**. But when every runner authenticates as the **same bot identity** (the normal deployment: the claim assigns to the runner's own account, and a second clone authenticates as that _same_ account), another clone's **live** work _also_ reads as "assigned to this runner", and the lock does not cover that clone — so the assignee can no longer separate "my own crash" from "another clone's live lease". There, do **not** reclaim on the assignee alone: require the same **weaker age fallback** (older than any legitimate run) first, exactly as for a different runner. **Which regime is in force is not something the agent can read off the tracker**, so **default to shared**: absent positive evidence that runners carry **distinct** per-runner identities, treat identity as shared/ambiguous and take the **age-gated** (non-destructive) path — never the bare-assignee reclaim.
+| Assignee           | Action                                                                                                                      |
+| :----------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| nobody             | **reclaim**                                                                                                                 |
+| a different runner | **leave it**, unless the lease is older than any legitimate run                                                             |
+| this runner        | **distinct per-runner identities**: its own crashed lease → **reclaim**. One **shared** identity: as for a different runner |
 
-The **present-artifact → `awaitingReview`** row needs no such guard: advancing an already-pushed issue is idempotent. The guard narrows what a second clone can lose; it is no coordination between clones, which needs an atomic shared arbiter and is [not part of this spec](#the-single-flight-lock).
+**Default to shared**: without positive evidence that runners have distinct identities, take the age-gated path.
 
-Without this, an `implementing` orphan carries neither `approved` nor `awaitingReview`, so nothing would ever reclaim it — the hole that would contradict the [resume-instead-of-restart principle](#principle).
+**Review reconcile** (`review-issue-queue`) — four jobs:
 
-**Review reconcile** (the `review-issue-queue` loop) — four idempotent jobs. **(a)** For issues in `awaitingReview`, close out **out-of-band human actions on the [bound](#binding-the-pushed-artifact) PR**: merged **by someone with authority** → `accepted` (that merge is the acceptance), closed-unmerged → `blocked`; a fork's pull request, a second candidate or a failed read moves nothing. **(b)** When `labels.reviewing` is configured, reclaim **`reviewing` orphans** — a review leased `awaitingReview → reviewing` but abandoned when a reviewer crashed. **A `reviewing` orphan has no crash-before/after-push split** — a review pushes no artifact whose existence could be queried, so it **always returns to `awaitingReview`** (never advances to a verdict), the one thing that makes this reclaim simpler than the implement one:
+- **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted`; closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
+- **(b)** With `labels.reviewing` on, a `reviewing` orphan. A live review issue lock → leave it. Otherwise the same guard as above, and the reclaim **always** goes back to `awaitingReview`, assignee dropped: a review pushes nothing that could show how far it got.
+- **(c)** For an `escalated` whose escalation was a CI timeout and nothing else, hand a CI result that arrived since to a `review-issue` worker — the same open PR and head only, and only while nobody has touched the issue or the PR since the escalation's comment. The sweep writes nothing itself; its worker takes no `reviewing` lease and re-reads those conditions just before its first write.
+- **(d)** For `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label.
 
-| Orphan            | Meaning                         | Action                                                               |
-| :---------------- | :------------------------------ | :------------------------------------------------------------------- |
-| `reviewing`, live | another clone is mid-review     | **leave it** — the assignee/age guard below                          |
-| `reviewing`, dead | a reviewer crashed mid-judgment | flip back to `awaitingReview`, drop the assignee → re-reviewed fresh |
-
-A `reviewing` issue whose **review issue lock** is live is a review in progress in this checkout and is left alone outright. Every other reclaim is gated by the **same assignee/age guard as the implement reconcile** (above), so one clone never kills another clone's **live** review: a `reviewing` issue assigned to a **different** runner — or, under one **shared bot identity**, to this runner — is presumed **live** and left alone unless the **weaker age fallback** clears it; only an **unassigned** one, or (with **distinct per-runner identities**) this runner's **own crashed lease**, is flipped back to `awaitingReview`. With `labels.reviewing` off there are no `reviewing` orphans and this job is inert. **(c)** For issues in `escalated` whose escalation was a CI timeout and nothing else, hand a CI result that arrived since to a `review-issue` worker — the same open PR and head only, and only while nobody has touched the issue or the PR since the escalation's comment; the sweep writes nothing itself, and its worker takes no `reviewing` lease and re-reads those conditions just before its first write. **(d)** For issues in `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label. Both rules: **A late CI result** in `review-issue`'s REFERENCE. When the drain runs this, and under which lock: `review-issue-queue`.
-
-**On `local`, review reconcile job (a) has no input where the repo has no forge.** It exists to close out a human's out-of-band action **on the PR** (merged → `accepted`, closed-unmerged → `blocked`), and the offline repo this tracker was built for has no PR to read. It degrades in the safe direction — no artifact to query means nothing to reconcile, and the issue simply stays `awaitingReview` — but the path stays shut: a human who accepts or abandons the work outside the loop has no signal the loop can pick up, and edits the issue file's `state` by hand instead, which on this tracker is a one-line edit rather than an API call. Job (b), the `reviewing` orphan reclaim, is unaffected: it reads the issue file, not a forge. A `local` repo that **does** have a forge keeps job (a) exactly as written — `local` is a tracker, not a forge (`trackers/local.md`).
-
-Both move the issue's **lifecycle only** — label and assignee (on `local`, the `state` field), plus on Linear whatever state the lifecycle step they perform carries (the pre-push reclaim's `states.ready`, say) — never branches, and are **idempotent**: nothing to reclaim is the normal result. Their limit is what they never **read**: neither sweep **inspects** a workflow state, so neither detects a drifted one, let alone repairs it. A state [a second writer moved](#the-board-has-a-second-writer) stays moved unless some lifecycle step happens to write over it.
-
-What counts as "a pushed artifact" is the next section's whole subject — the query is not a keyword search, and an artifact from an earlier round is not this round's.
+(c) and (d) in full: **A late CI result** in `review-issue`'s REFERENCE.
 
 ### Binding the pushed artifact
 
-Every question this loop asks about "the issue's pull request" or "the issue's commits" — the reconcile's crash split above, the [dependency gate](#when-an-edge-is-satisfied), the [feedback thread](#feedback-destination), the review's diff — is answered by **what the loop itself pushed for this issue in this round**, never by what a pull request says about itself. `Closes #<n>` is text anyone can put in any pull request, and GitHub records it as a closing link only for a pull request into the **default** branch: with `pr.base: dev` a merged, correctly worded PR leaves `closedByPullRequestsReferences` **empty**, which reads as "nothing was pushed".
+"The issue's pull request" and "the issue's commits" are **what the loop itself pushed for this issue in this round**, never what a pull request says about itself. `Closes #<n>` is text anyone can write, and GitHub records no closing link for a non-default `pr.base`.
 
-**A pull request is this issue's when all four hold**, checked before anything is read off it or written to it — a comment, a label, the un-draft, a merge:
+**A pull request is this issue's when all four hold**, checked before anything is read off it or written to it:
 
-| It must be                  | Why                                                                                                                            |
-| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| **in this repository**      | its head repository is the base repository. A fork's pull request is never the loop's artifact, whatever it is named or closes |
-| **on the issue's branch**   | its head is `ai/<ref>-…` or `ai/queue/<ref>-…`, the ref **delimited** — `ai/30-` is not `ai/304-`                              |
-| **against an allowed base** | `pr.base`, or the head of the one open `ai/queue-*` pull request under [`queueBranch`](#queue-branch)                          |
-| **the only one**            | none → no artifact. Two or more → **ambiguous**: stop this issue and report them all, never pick one                           |
+| It must be                  | Meaning                                                                                               |
+| :-------------------------- | :---------------------------------------------------------------------------------------------------- |
+| **in this repository**      | its head repository is the base repository, never a fork                                              |
+| **on the issue's branch**   | its head is `ai/<ref>-…` or `ai/queue/<ref>-…`, the ref **delimited** — `ai/30-` is not `ai/304-`     |
+| **against an allowed base** | `pr.base`, or the head of the one open `ai/queue-*` pull request under [`queueBranch`](#queue-branch) |
+| **the only one**            | none → no artifact. Two or more → **ambiguous**: stop this issue and report them all, never pick one  |
 
 ```bash
-# GitHub — every pull request of THIS repo that mentions the issue, whatever its base. The
-# timeline is complete and paginated; a search or a list would be a prefix.
+# GitHub — every pull request of THIS repo that mentions the issue, whatever its base.
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
   --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
@@ -1033,524 +860,292 @@ gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
 gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
 ```
 
-**A failed read is not "no candidate".** A 404, a rate limit or a 5xx on either call stops this issue's reconcile: it is never "no pushed artifact", and it neither reclaims nor advances the lease.
+- **GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
+- **Linear** — [bind the attachment](trackers/linear.md#binding-an-attached-github-pr) first, then query only its validated number in the bound repository (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`) and apply the four conditions.
+- **`local`** — the pull request whose head is the issue's branch where the repo has a forge, else the issue's commits.
 
-**A commit is this issue's** — `branch:<name>`, where no pull request exists — when a line of its **footer** — the message's last paragraph, after the subject, every line a trailer — **is** the issue's reference line in its tracker's own format — `Refs #30` on `github` and `gitlab` (the whole line, so never #304's commits, which a bare `--grep '#30'` returns), `Refs ENG-30` on `linear`, or the bare `ENG-30` alone that earlier copies wrote there, `Refs ` and the issue file's **path** as fixed text on `local` — never a mention of the issue in the subject or the body, a whole-line example of the reference included, which is how a sibling's commit cites the issue it follows on from or shows the format; and, under `tracker: local`, when it touches something **outside the store**. A store commit is a lifecycle transition, not the work: the lease every claim commits would otherwise read as a pushed artifact the moment any later push carried it, and a crash **before** the push would be advanced to review with nothing to review. The recipe, the same one `review-issue` reads the issue's range with:
+**A commit is this issue's** (`branch:<name>`, where no pull request exists) when its footer carries the issue's reference line:
 
 ```sh
-# issue-range:begin
-# Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
-# as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
-# repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
-# empty otherwise; $since the head the previous verdict named, empty for the issue's whole
-# range. Prints the range oldest first: its last line is the issue head, nothing is no range.
-# A commit is the issue's when its footer — the message's last paragraph, after the subject,
-# every line a trailer — has a line that IS the reference: `Refs #42`, `Refs ENG-42` or the
-# earlier bare `ENG-42`, `Refs <path>`. The reference anywhere in the body is prose.
-dir=${dir#./}; dir=${dir%/}
-[ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
-alt=
-case $tracker in                                   # the issue's reference line, whole
-github | gitlab) ref="Refs #$n" ;;
-linear) ref="Refs $n"; alt=$n ;;                   # alt: the bare key earlier hand-offs carry
-local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
-  ref="Refs $n" ;;
-*) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
-esac
-tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-commits=$(git rev-list --reverse -F --grep="${alt:-$ref}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
-for c in $commits; do
-  msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
-  printf '%s\n' "$msg" | ref=$ref alt=$alt awk '
-    { sub(/[[:space:]]+$/, "") }
-    $0 == "" { k = 0; next }
-    k == 0 { paras++ }
-    { line[++k] = $0 }
-    END {
-      if (paras < 2) exit 1                        # a subject alone has no footer
-      for (i = 1; i <= k; i++) {
-        l = line[i]
-        if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
-        if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
-        if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
-        exit 1                                     # prose: the last paragraph is body, no footer
-      }
-      exit !hit
-    }'
-  case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
-  if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
-    case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
-  fi
-  echo "$c"
-done
-# issue-range:end
+sh templates/work-loop.sh issue-range <name> <tracker> <reference> [<since>] [<store dir>]
 ```
 
-The last line is the newest such commit; its commit time (`git log -1 --format=%cI <sha>`) is what the age guard reads. A `stop:` stops this issue's reconcile like a failed read: it is never "no pushed artifact".
+It prints the range on `origin/<name>` oldest first, so fetch before; the **last line is the issue head**, and nothing printed is no range. `<reference>` is the number (`github`, `gitlab`), the key (`linear`) or the issue file's repo-relative path (`local`, with the store directory). `<since>` is the head the previous verdict named. Only a line of the message's **last paragraph, all trailers**, binds — `Refs #42`, `Refs ENG-42` (or the bare key earlier copies wrote), `Refs <path>` — never a mention in the subject or body. Under `tracker: local` a **store commit**, which touches nothing outside the store, is a transition and not the work. The age guard reads the head's commit time (`git log -1 --format=%cI <sha>`).
 
-**New since the claim.** An artifact answers "did this round push?" only when it is newer than the round. For a **re-work**, the pull request's head — or the commit — must not be the head the last review judged, the SHA its `changes-requested` verdict names. An unchanged pull request from round 1 and a commit made before that verdict are **round 1's** artifact: a freshly claimed re-work with nothing newer is a crash **before** the push, and goes back to `changes-requested` rather than on to review. For a **first** round, a bound artifact is new by definition.
+**A failed read is not "no artifact".** A 404, a rate limit, a 5xx, a binding error or a `stop:` stops this issue's reconcile and neither reclaims nor advances the lease.
 
-**A merge is an acceptance only when someone with authority made it.** Where a rule reads "merged" as a human's verdict — the review reconcile's job (a), the dependency gate — read `mergedBy` and judge it by [author authority](#author-authority). A merge by anyone else is named in the report and decides nothing.
+**New since the claim.** For a **re-work**, the head or commit must not be the one the last `changes-requested` verdict named, nor older: that is the earlier round's artifact, and a claimed re-work with nothing newer is a crash **before** the push. In a **first** round any bound artifact is new.
 
-**GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`, each entry held to the same four conditions: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by` for the rest. **Linear** — bind the attachment using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) before using it as evidence. Only its validated number, with the explicit bound repository, may be queried (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`), and the four conditions apply to what comes back. A binding error stops this issue’s reconcile; it is never “no pushed artifact” and must not reclaim or advance the lease. **`local`** — the issue file records no PR, so the artifact is found in git the same way: the pull request whose head is the issue's branch where the repo has a forge, otherwise the `issue-range` recipe above with the issue file's path (`trackers/local.md`).
+**A merge is an acceptance only when someone with authority made it.** Judge `mergedBy` by [author authority](#author-authority); any other merge is named in the report and decides nothing.
 
 ### Label vs body precedence
 
-Label and body are **both live**, and they can disagree — a body written at creation ("early idea, not ready yet") outlives the label a human flips days later. Split the question in two:
+| Question                                            | Decided by              |
+| :-------------------------------------------------- | :---------------------- |
+| **May this issue be worked?** (eligibility)         | the **lifecycle label** |
+| **What is the work?** (scope, requirements, extent) | the **body**            |
 
-| Question                                            | Decided by              | Why                                                            |
-| :-------------------------------------------------- | :---------------------- | :------------------------------------------------------------- |
-| **May this issue be worked?** (eligibility)         | the **lifecycle label** | the queue's contract, and the thing a human flips deliberately |
-| **What is the work?** (scope, requirements, extent) | the **body**            | the label carries no detail; only the text says what to build  |
-
-**The label is operative.** A body line contradicting the current label — "do not implement yet", "intentionally **not** marked `ai: approved`" — describes the issue as it stood when written; it is **not** a veto over a label a human has since set. It **never** silently overrides the label into a block. Treat it as **stale text** and **surface it**: warn in the run's report and note it on the issue, so the human can correct whichever side is wrong. The agent's job is to flag the contradiction, not to adjudicate it.
-
-This does not disarm the `blocked` side-exit: work whose **requirements** are genuinely ambiguous, or that genuinely needs a human call, still exits to `blocked` — on the **substance** of the work, never on the body's opinion about eligibility.
+**The label is operative.** A body line contradicting it — "do not implement yet", "intentionally **not** marked `ai: approved`" — is **stale text**, never a veto and never a silent block. Do the work and **surface the conflict** in the report and on the issue, so a human can correct the wrong side. Requirements that are genuinely ambiguous still exit to `blocked`, on the **substance** of the work.
 
 ### Which revision the label approved
 
-The label is operative for **eligibility**; it is not a signature under whatever the body says today. A lifecycle label, like every approval in [author authority](#author-authority), covers the **revision of the text that existed when an authorized person set it** — so the body the run works from is settled by three facts, read before the claim:
+An approval covers the **revision of the text that existed when an authorized person set the label**. Before the claim, read three facts, as the tracker's recipe says (**Approved revision**):
 
-| Fact                                    | Decides                                                                                                               |
-| :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| **who set the label, and when**         | whether there is an approval at all — a label set by someone without authority approves nothing                       |
-| **who edited the body since, and when** | whether the current text is the approved one (no edit since) or holds later revisions — each judged by its own editor |
-| **what the body said at the approval**  | the scope, as soon as a later revision is by someone without authority                                                |
+| Fact                                    | Decides                                                                                        |
+| :-------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| **who set the label, and when**         | whether there is an approval at all: a label set by someone without authority approves nothing |
+| **who edited the body since, and when** | whether the current text is the approved one, or holds later revisions                         |
+| **what the body said at the approval**  | the scope, as soon as a later revision is by someone without authority                         |
 
-**A later editor vouches for their own change, not for the revision they changed.** An outsider extends the body after the label; a maintainer then fixes a typo in it. The typo fix is the maintainer's; the extension is still the outsider's, and still unapproved. Every revision since the approval is judged by its own editor, and the work is the approved revision plus what authorized editors changed in it — never "the last editor was authorized, so all of it counts".
+**A later editor vouches for their own change, not for the revision they changed.** The work is the approved revision plus what authorized editors changed in it. A maintainer's typo fix does not approve an outsider's extension.
 
-**What adopts somebody else's text is an act that names it**: the approving label set **again** after the addition, or a comment written by an authorized author after the outsider's edit, in their own words ("yes, add that too"). That approves what it names and moves the approved revision forward to that moment. A comment that only **quotes** the outsider's text approves nothing, and neither does an edit elsewhere in the body.
+**Somebody else's text is adopted by an act that names it**: the approving label set **again** after the addition, or a later comment by an authorized author in their own words ("yes, add that too"). It approves what it names and moves the approved revision forward to that moment. A comment that only **quotes** the text, or an edit elsewhere in the body, approves nothing.
 
-How each tracker answers the three questions is in its recipe file (**Approved revision**). Where a tracker cannot show the earlier revision **in full** — it keeps none, the edit was deleted, the history holds a summary of the change rather than the text — the third fact is unreadable and the rule's fallback applies: nothing is approved, and the run stops for a human rather than working from the newer text.
-
-**The stop is a state, not a refusal.** `escalated` with a comment is what a drain reads on its next pass and leaves alone — the reason an issue that cannot be worked does not come back as `approved` forever. The comment names the text, its author, the approval it post-dates and the two ways out: remove the text, or confirm it, and then set `approved` again. With `work.labels.escalated` off the same comment goes out under `blocked`.
+**Where the tracker cannot show the approved revision in full, nothing is approved**: stop for a human, never work from the newer text. The stop is the state `escalated` (`blocked` where that label is off), so that no drain picks the issue up again. Its comment names the text, its author, the approval it post-dates and the two ways out: remove the text or confirm it, and then set `approved` again.
 
 ### Body vs comment precedence
 
-The rule above settles the label against the body. A third pair disagrees just as often and had no rule at all: the **body** against a **comment** — both written by the same authorized author, so neither wins on authority, and both are the kind of text the loop reads as instruction.
+Where the body and a comment by equally authorized authors disagree:
 
-**The body is the scope, so a newer body edit supersedes an older comment.** It is the field a human edits to restate what the work is, and the [table above](#label-vs-body-precedence) already makes it the answer to _what is the work?_. A comment that argues, proposes or annotates loses to it however recent — the body is where a decision goes to become the specification.
-
-**One exception, and it is deliberately narrow: a comment that explicitly revises a named earlier decision stands until the body names it back.** "This revises the comment above", "decided instead", "superseded by" — such a comment is aimed at a specific prior statement, and a later body edit that never mentions it reads equally well as written without it in view. So where a newer body restates the very premise the revision rejected and is silent about the revision, **the revision is the live decision and the body is the stale text.** A body that names the revision and overrides it is the ordinary case again, and wins.
-
-**Either way, surface it** — name both statements, their timestamps, and which one the run followed, in the report and on the issue. What this rule removes is the **stall**: without it a reviewer meeting the pair has no ground to prefer either statement and can only escalate to a human, on work that is otherwise complete and green. Escalate now only where the surviving statement is genuinely undecidable — two statements each explicitly revising the other — or where following it would change the work **materially** and the run cannot tell which was intended.
+- **A newer body edit supersedes an older comment**, and a comment that argues, proposes or annotates loses to the body however recent.
+- **One exception: a comment that explicitly revises a named earlier decision** ("this revises the comment above", "decided instead") stands until the body names it back. A newer body that restates the rejected premise and is silent about the revision is the stale text.
+- **Either way, surface it**: both statements, their timestamps and which one the run followed, in the report and on the issue.
+- **Escalate only** where two statements each explicitly revise the other, or where following the survivor would change the work **materially** and nothing tells which was meant.
 
 ### A human's `Decided` block on an in-flight issue
 
-A human may settle a question **after** the loop picked the issue up — the way `refine-issue` would have, but on an issue it refuses because the issue is already in the loop. The answer arrives the only way the loop reads one: a dated `Decided` block appended to the body. **That block is the decision**, and whichever loop owns the issue at that moment acts on it; nothing else has to happen first, and no label is moved by anyone but the owning loop.
+A human may settle a question after the loop picked the issue up, by appending a dated `Decided` block to the body. **That block is the decision**, and the loop that owns the issue at that moment acts on it. `refine-issue` still refuses an in-flight issue and moves no label; what **stops** work is a human withdrawing the approval through the label, never a block.
 
-**What counts.** A `Decided` block (or a new entry in one) added to the body **after this run's lease**, by an author whose edit carries authority ([author authority](#author-authority) — an authorized editor's revision carries their authority for what it changed). Two kinds never trigger anything below:
+**What counts** is a block, or a new entry in one, added **after this run's lease** by an editor with [authority](#author-authority). An entry marked **agent-decided** and a block **nobody with authority wrote** trigger nothing. Any other edit after the lease changes nothing here and is named in the report.
 
-- **An agent-decided entry** — a choice the autonomous refinement pass settled itself and marked as agent-decided. It records what an agent chose, not a human's change of the brief.
-- **A block nobody with authority wrote** — unauthorized text, handled by the authority rules like any other; it is not a decision.
+**Before the push, the worker stops and gives the issue back.** It **re-reads the body immediately before the push**, and may at any earlier step boundary. On such a block it:
 
-Any other edit after the lease is not a `Decided` block and changes nothing here: it is named in the report, as today.
+- **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
+- **pushes nothing**, opens no PR and runs the gate no further;
+- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), `approved` or `changesRequested` by what was pushed), the assignee dropped, its locks released, issue lock first. Never `blocked` or `escalated`;
+- **reports `brief changed`**: the block, its author and time, and where the kept work is.
 
-**Before the push, the worker stops and gives the issue back.** The work so far was built against the old brief, and finishing it would hand the review a target that has already moved. So the worker **re-reads the body immediately before the push** (and may at any earlier step boundary), and on finding such a block it stops:
-
-- **Keeps everything it made, where no other issue can publish it.** Under `worktree` the issue branch and its commits stay, and so does the worktree holding them — a tree with unpushed commits is never removed. Under `branch:<name>` the unpushed **work** commits are moved **off** the shared branch onto the issue's **kept ref**, `ai/kept/<ref>`, while a `local` tracker's own store commits stay on it ([below](#kept-work-on-a-shared-branch)). Nothing is discarded or force-pushed, and nothing on the remote is rewound.
-- **Pushes nothing**, opens no PR, and does not run the gate further.
-- **Takes the way back** every stop before the push takes ([step 4](SKILL.md)): the label returns to the state it was claimed from (`approved` or `changesRequested`; after an [explicit re-run](#an-explicit-re-run-of-a-blocked-issue) claimed from `blocked`, `approved` where nothing of this issue was pushed and `changesRequested` where a pushed branch or pull request exists), the assignee this run set is dropped, and this run's own locks are released, issue lock first.
-- **Reports `brief changed`**, naming the block, its author and time, and where the kept work is (the issue branch and its worktree's path, or `ai/kept/<ref>`).
-
-<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch — the tracker's own commits stay on it.** Under `branch:<name>` a sequential drain runs its next worker in the **same tree**, and that worker's push publishes everything `origin/<name>..HEAD` holds. Commits left on the local `<name>` would land with a sibling's push while their own issue is back in `approved`, unreviewed and attributed to nobody. Not every unpushed commit is work, though: under `tracker: local` the store lives on that same branch ([`trackers/local.md`](trackers/local.md)), so the lease, a human's committed `Decided` block and every other transition are **store commits** — commits whose every path lies inside the store directory — sitting between this run's own. Those are the tracker's state, not this issue's work: they stay on `<name>`, and only the **work commits** (every other commit) leave. So before releasing anything the stopping run moves them, by this recipe:
+<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
 
 ```sh
-# keep-work:begin
-# Run as ONE command. $name is the shared branch, $ref this issue's path-safe ref (as the issue
-# lock spells it), $dir the store's repo-relative directory under tracker: local
-# (trackers/local.md), empty otherwise — under tracker: local with the store lock already held.
-# Every `stop:` exits 1 before the branch has moved.
-kept="ai/kept/$ref"
-dir=${dir#./}; dir=${dir%/}
-base=$(git merge-base HEAD "origin/$name") || { echo "stop: no fork point with origin/$name"; exit 1; }
-range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
-merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
-[ -z "$merges" ] || { echo "stop: a merge commit in the range:" $merges; exit 1; }
-store=
-if [ -n "$dir" ]; then
-  for c in $range; do                                # store, work or mixed, oldest first
-    # git's own literal pathspec match, never a parse of its display: a name git quotes
-    # (`tâches/…`, a quote in it) has no prefix left to compare. 0 untouched · 1 touched.
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null
-    case $? in 0) in= ;; 1) in=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
-    case $? in 0) out= ;; 1) out=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
-    [ -z "$in" ] || [ -z "$out" ] || { echo "stop: $c touches the store and other paths"; exit 1; }
-    [ -z "$in" ] || store="$store $c"
-  done
-fi
-if git rev-parse -q --verify "refs/heads/$kept" >/dev/null; then   # kept by an earlier stop
-  extra=$(git cherry HEAD "$kept") || { echo "stop: cannot compare $kept with HEAD"; exit 1; }
-  if printf '%s\n' "$extra" | grep -q '^+'; then echo "stop: $kept holds commits HEAD lacks"; exit 1; fi
-  git branch -f "$kept" HEAD || { echo "stop: cannot move $kept"; exit 1; }
-else
-  git branch "$kept" HEAD || { echo "stop: cannot create $kept"; exit 1; }
-fi
-[ "$(git rev-parse -q --verify "refs/heads/$kept")" = "$(git rev-parse HEAD)" ] \
-  || { echo "stop: $kept does not hold HEAD"; exit 1; }
-git reset -q --keep "$base" || { echo "stop: the reset was refused"; exit 1; }  # local only
-for c in $store; do                                  # the tracker's state back on <name>, in order
-  git cherry-pick "$c" >/dev/null 2>&1 || {
-    git cherry-pick --abort 2>/dev/null; git reset -q --keep "$kept"
-    echo "stop: replaying $c failed; $name is back at $kept"; exit 1
-  }
-done
-echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
-# keep-work:end
+sh templates/work-loop.sh keep-work <name> <path-safe ref> [<store dir, under tracker: local>]
 ```
 
-**Every stop comes before the branch moves.** The recipe proves its preconditions first and, on any of them failing, prints `stop:` with the reason and exits `1`, leaving `<name>` exactly as it was: no fork point with the remote; a **merge commit** in the range; a **mixed** commit — one that touches the store **and** another path, which is neither kind and is never split; a kept ref that already exists and holds a commit `HEAD` lacks; or a kept ref that could not be created, or does not point at `HEAD` once made. The run then takes the way back and reports `brief changed` with the stop's reason, the commit or the refs it names, and that the work is still on the local `<name>` — where it stays, unpublished: the next claim in this tree finds commits that are not its issue's and treats them **as a dirty tree** ([the guard below](#kept-work-on-a-shared-branch)), so a sequential drain halts there rather than carrying them out with a sibling's push. **Store paths are matched by git, literally, and never read back from its display**: each commit is asked twice through a `:(top,literal)` pathspec — does it touch the store, does it touch anything outside it — so `$dir` is neither a regular expression nor a glob, the default `.agents/issues` does not match `xagents/issues/…` or `.agents/issuesX/…`, and unpublished work is never replayed as tracker state. Parsing the names `diff-tree` prints would not do: git quotes a name holding a non-ASCII byte, a quote or a backslash (`core.quotePath`), so a store named `tâches` or an issue file named `0088-café.md` would lose its prefix and read as work — the human's decision reset off the branch with the recipe exiting `0`. Only after every check does the recipe reset, which touches only the **local** branch, and only commits that exist on the kept ref and nowhere on the remote, so nothing anyone else has is rewound. The replay of the store commits then applies cleanly by construction, because a work commit never touches the store; should it fail anyway, the recipe aborts it and puts `<name>` back at the kept ref, exactly where it started. Under any other tracker `$dir` is empty, no commit is a store commit, and the recipe is the plain move onto the kept ref. A kept ref that already exists from an earlier `brief changed` is replaced (`git branch -f`) only where `HEAD` already carries every commit it holds — `git cherry HEAD "ai/kept/<ref>"` prints no `+` line, which also matches commits the next claim cherry-picked back.
+It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
 
-**Under `tracker: local` the move runs under the store lock, from the first read of `HEAD` through the way back.** Every other store write holds that lock for one transition only ([`trackers/local.md`](trackers/local.md), **Writing a transition**); this one cannot. Another run's transition committed while the recipe runs — a review verdict on a different issue, written after the recipe read `HEAD` and before its reset — is on neither the kept ref nor the replay list, so the reset would take it off the branch and nothing would put it back. So the stopping run takes the store lock **before** the recipe, keeps it through the recipe, and writes its own way back (`implementing` → the state it was claimed from; after a `blocked` re-run, `approved` where nothing of this issue was pushed and `changesRequested` where a pushed branch or pull request exists, [as above](#an-explicit-re-run-of-a-blocked-issue)) **inside the same hold**, as steps 1–6 of a transition without re-taking the lock; only then does it release it. The way back is written only **after** the replay: it is itself a store write, and its expected-state check reads `implementing` from the replayed lease, with the human's decision still in the file. Under any other tracker there is no store and no store lock, and the way back goes to the tracker as usual.
+- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: no fork point, a merge commit in the range, a **mixed** commit (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
+- **Under `tracker: local`, hold the store lock from before the command through this run's own way back**, written inside the same hold as steps 1–6 of a transition ([`trackers/local.md`](trackers/local.md), **Writing a transition**). Otherwise another run's transition committed meanwhile is reset off the branch. The way back comes after the replay, whose lease is its expected state.
 
-**The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference** (`Refs #<ref>` / the Linear key / the issue file's path) — **or be a store commit**, under `tracker: local` only. A store commit is the tracker's own state, whoever's issue it moves: every push to `<name>` carries the ones before it, which is how a `local` tracker's state reaches the remote at all, so a sibling's hand-off transition (`implementing → awaitingReview`, committed after its push) never stops the next claim. A **mixed** commit gets no such pass. The run checks it twice — at [step 4](SKILL.md), beside the clean-tree assert, and again immediately before the push — because the push publishes the whole range and not only what this run committed. A commit that is neither is someone else's unpushed work (a stopped sibling an earlier copy left in place, a human's local commit): at step 4 it is treated **as a dirty tree** — no lease, nothing written to the tracker, the commits named in the report; before the push it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
+**The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference**, or be a store commit under `tracker: local`, whoever's issue that one moves. A mixed commit passes as neither. Check it at [step 4](SKILL.md), where a foreign commit counts **as a dirty tree** (no lease, no tracker write, the commits named in the report), and again immediately before the push, where it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
 
-<a id="finding-the-kept-work"></a>**The next claim finds the kept work, whichever state it is claimed from.** The issue is back in `approved` (or `changesRequested`), so step 3 reads it as a fresh claim or a re-work — and either one builds on what is kept, against the new brief, as a resume would, never discarding it unasked:
+<a id="finding-the-kept-work"></a>**The next claim finds the kept work** and builds on it against the new brief, fresh or re-work alike, never discarding it unasked:
 
-- **`worktree` — found at [step 4](SKILL.md), before any lock**, because the kept work decides **which tree** this run edits, and the tree lock and the clean-tree assert belong to that tree, not to the checkout the run happened to start in. Look for the issue's **existing** branch: a local or remote branch named `ai/<ref>-<slug>` or `ai/queue/<ref>-<slug>` (either prefix: the mode binds to the issue, [queue branch](#queue-branch)). Found → that is the branch; never cut a second one off `pr.base`, never `checkout -B` over it. Then `git worktree list --porcelain` says whether a worktree already has it checked out. One does → **that worktree is this run's tree**: take **its** tree lock — not the starting checkout's; a sequential drain's tree lock covers the drain's own tree and nothing else — then assert **it** clean, and only then take the issue lock and the lease. Its tree lock held → another run is editing the tree the work lives in: **stop before any tracker write** and report the holder (a self-selected issue is skipped instead). A worktree of its own is no way out here, since a branch is checked out in one tree only. Dirty → the dirty-tree exit of step 4: nothing leased, nothing written. None has it checked out → the branch is checked out at step 5 in the tree this run already locked. Step 5 installs from the lockfile where nothing is installed, then carries on.
-- **`branch:<name>` — found at step 5.** An `ai/kept/<ref>` that exists is the kept work. Put its **work commits** back on top of the current `<name>` tip — `origin/<name>..ai/kept/<ref>` without its store commits (the same split as above: those are on `<name>` already), in order, by `git cherry-pick`; the [rebase-conflict](#rebase-conflicts) rules apply to a stop — and delete the kept ref only **after** the push that publishes them has landed. Until then it is the only copy that no sibling's push carries.
+- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>` or `ai/queue/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
+  - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → **stop before any tracker write** and report the holder; a self-selected issue is skipped. Another worktree is no way out, since a branch is checked out in one tree only.
+  - **None does →** check the branch out at step 5, in the tree already locked.
+- **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref only **after** the push that publishes them has landed.
 
-Neither `blocked` nor `escalated` is written — nothing is wrong with the work and no human call is pending; the brief simply moved.
+<a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The hand-off note of step 8 (the PR body under `worktree`, the issue comment under `branch:<name>`) names what the re-read before the push saw:
 
-<a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The re-read before the push is the last moment the implementer looks at the brief, so the hand-off note step 8 writes (the PR body under `worktree`, the issue comment under `branch:<name>`) names what that re-read saw: the **full head SHA** being handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase — the last line the `issue-range` recipe prints for it, so under `tracker: local` a work commit and never the store transition that hands it off — never a tip a later push of another issue moves on to, the **body revision** read (its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`), and **every `Decided` entry** that revision carried, by date and first line. That record is the evidence the review needs: an entry the current body carries and the record does not list is one the implementer never saw for this head. The push time and the `awaitingReview` label event are not that evidence — a human can write between the push and the label flip, and a reclaim re-adds the label with no push at all.
+- the **full head SHA** handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase, the last line `issue-range` prints;
+- the **body revision** read: its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`;
+- **every `Decided` entry** it carried, by date and first line.
 
-**After the push, it is the review's — and it goes back.** Once the push has happened the implement loop has handed off, and the block is read by `review-issue`. A block an authorized human added that **the brief record of the head under review does not list** returns the issue as `changes-requested`, the block named as the reason — **whether or not the head already meets it**, because the head was built before the decision reached the implementer. Branch and PR are kept and anything still missing goes forward on top. The review loop's side is in `review-issue`'s REFERENCE (**A `Decided` block after the push**).
+An entry the body carries and the record does not list is one the implementer never saw for this head. Neither the push time nor the label event shows that.
 
-**A re-work that only has to confirm.** Where that feedback finds the pushed head already meeting the block, the re-work says so in a **confirmation**, written at the [feedback destination](#feedback-destination) as this round's hand-off note: the block, the **same full head SHA** the verdict named, why the head meets it, and a fresh brief record. It then hands off to `awaitingReview` **without a new commit** — the pushed head is the work, and it is already on the remote. The next review recognises the round by that confirmation, judges the same head against the current brief, and reads the block as an ordinary requirement, since the confirmation's brief record lists it.
+**After the push, the block is the review's.** One that the brief record of the head under review does not list returns the issue as `changes-requested`, **whether or not the head already meets it**. Branch and PR are kept, and anything missing goes forward on top (**A `Decided` block after the push** in `review-issue`'s REFERENCE).
 
-**`refine-issue` still never moves a label.** It still refuses an issue that is in the loop; what changes an in-flight brief is a human writing the block, and what **stops** work on an issue is a human withdrawing the approval through the label — never a block.
+**A re-work that only has to confirm** commits nothing. Where the pushed head already meets the block, it writes a **confirmation** at the [feedback destination](#feedback-destination) as this round's hand-off note — the block, the **same full head SHA** the verdict named, why the head meets it, and a fresh brief record — and hands off to `awaitingReview`.
 
 ### Contradictory labels
 
-The rule above settles label **against body**, where the label wins because it is the deliberate act. It says nothing about two **labels** contradicting each other, and one pair does exactly that: `labels.needsTriage` — "nobody has assessed this yet" — on the same issue as a lifecycle label that says the opposite. `approved` means _scoped and approved for an agent_; `changesRequested` means _reviewed and handed back_. Both claim an assessment the triage flag says has not happened.
+`labels.needsTriage` says nobody has assessed the issue, `labels.refining` that its brief is being rewritten, `labels.awaitingApproval` that it waits for a human. Beside `approved` or `changesRequested`, each contradicts it, most often as a half-made edit.
 
-The pairing is **one forgotten flag away** wherever a repo's issue templates declare the label, because then every issue carries it from creation and only a human's triage pass clears it: `gh issue edit <n> --add-label 'ai: approved'` without the matching `--remove-label` produces the contradiction, which is precisely the slip a hurried triage pass makes.
+| The issue carries                                                                   | The loop does                                                                                                         |
+| :---------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| `needsTriage`, `refining` or `awaitingApproval` **+** `approved`/`changesRequested` | **skip it** — unleased, unlabelled, unassigned, uncommented — and **name it** in the run's report                     |
+| `needsTriage`, `refining` or `awaitingApproval` alone                               | nothing, and nothing to report. The two refinement states are never eligible here, also with `labels.approved: false` |
+| a lifecycle label alone                                                             | the normal path                                                                                                       |
 
-**Surface it, never obey it.** Two humans' claims disagree and the disagreement _is_ the finding, so the loop refuses the issue **visibly** rather than picking whichever label is more permissive:
-
-| The issue carries                                                 | The loop does                                                                                       |
-| :---------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| `needsTriage` **+** `approved`/`changesRequested`                 | **skip it** — unleased, unlabelled, unassigned — and **name it** in the run's report                |
-| `refining`/`awaitingApproval` **+** `approved`/`changesRequested` | the same: **skip it** and **name it**                                                               |
-| `needsTriage` alone                                               | nothing — it was never eligible; no contradiction, nothing to report                                |
-| `refining`/`awaitingApproval` alone                               | nothing — `refine-issue`'s and the human's, never eligible here, also with `labels.approved: false` |
-| a lifecycle label alone                                           | the normal path                                                                                     |
-
-Three properties of that row are deliberate:
-
-- **Not `blocked`.** `blocked` is a lifecycle state, and writing one onto an issue whose only fault is a labelling mistake makes the loop the author of a claim about the _work_. Nothing is wrong with the work; a label is wrong. The queue's job here is to refuse the issue and let a human clear it in one edit — which a `blocked` label would then also have to be undone.
-- **Nothing is written at all.** No lease, no assignee, no comment, no relabel: the issue is left exactly as the human left it. That keeps the refusal **idempotent** and keeps the report the only artifact.
-- **Which label is "right" is not guessed.** Both are claims by a human. Removing the triage flag would assert the issue is assessed; dropping the lifecycle label would assert it is not. The agent flags, the human adjudicates — the same posture as [label vs body](#label-vs-body-precedence) and the [author-authority rule](#author-authority) take on every other contradiction.
-
-**The two refinement states contradict `approved` the same way.** `refining` says a pass is rewriting the brief, `awaitingApproval` that its brief still waits for a human — and the approving edit is the one that removes it. Beside `approved`, either is most often that edit half made: the approved label added, the refinement state left on. Which half the human meant is not guessed here either; the row above refuses the issue and names it, and nothing is written.
-
-**Off by default, so this is inert until a repo names the label** ([Config](#config)). With `labels.needsTriage` unset the check does not run and the queue behaves exactly as it did before — the loop cannot honour a triage flag it was never told about, and must not invent a string to look for.
+**Surface it, never obey it.** Never work the issue on the more permissive label, never write `blocked` (a label is wrong, not the work), and never remove either label: which one is right is the human's to say. The check runs only for the labels a repo names ([Config](#config)).
 
 ## Feedback destination
 
-Each loop writes **two** things about one issue, and only one of them is the issue's own: the **lifecycle label**, which is the issue's state and never moves, and the **round-by-round output** — the reviewer's verdict and its changes-requested rationale, the implementer's `blocked` reason, a surfaced [label/body contradiction](#label-vs-body-precedence). `work.feedback` routes the second, so three review rounds no longer bury the requirement under the record of how the loop got there:
+The **lifecycle label** always stays on the issue. The **round-by-round output** — the verdict and its rationale, the implementer's `blocked` reason, a surfaced [contradiction](#label-vs-body-precedence) — goes where `work.feedback` says. `sh templates/work-loop.sh feedback` prints the mode; unset, it follows `work.branch`: `worktree` → `pr`, `branch:<name>` → `issue`.
 
-| Mode     | The round-by-round output goes to | The issue keeps                                                   |
-| :------- | :-------------------------------- | :---------------------------------------------------------------- |
-| **`pr`** | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread    |
-| `issue`  | the **issue's** comments          | everything — the behaviour every repo had before this key existed |
+| Mode    | The round-by-round output goes to | The issue keeps                                                |
+| :------ | :-------------------------------- | :------------------------------------------------------------- |
+| `pr`    | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread |
+| `issue` | the **issue's** comments          | everything                                                     |
 
-**The default follows `work.branch` rather than being a fourth thing to configure.** A loop that opens pull requests (`worktree`) has a thread to write to, so it defaults to **`pr`**; one that commits to a shared branch (`branch:<name>`) opens none, so it defaults to **`issue`**. Derive it, never guess it:
+**Only writing is routed.** A re-work and a re-review read feedback from **both** places, whatever the mode: it may have changed between rounds, and existing comments are not migrated.
 
-```sh
-feedback=$(printf '%s' "$resolved" | jq -er '.work.feedback // empty' 2>/dev/null) || feedback=
-if [ -z "$feedback" ]; then
-  branch=$(printf '%s' "$resolved" | jq -er '.work.branch // empty' 2>/dev/null) || branch=
-  [ -n "$branch" ] || branch=worktree   # the schema's own default for branch
-  case $branch in
-  worktree) feedback=pr ;;
-  *)        feedback=issue ;;
-  esac
-fi
-```
+**The destination routes feedback, it never gates it.** Two fallbacks, each named in the run report:
 
-**Only writing is routed — reading never is.** A re-work reads the review feedback, and a re-review reads the round before it, from **both** places regardless of the mode: the mode may have been switched between rounds, and **existing comments are not migrated** — they stay where they were written. A run that reads only its own mode's side silently loses the round it is supposed to be answering.
+- **`pr` mode with no pull request → the issue.** A fresh `worktree` run that blocks before its push has none yet; a re-work that blocks has one and uses it. On a `branch:<name>` loop, which opens none, the report names the mode as the thing to fix.
+- **The formal review is refused → the same body as a plain comment.** GitHub refuses `gh pr review --request-changes` and `--approve` on a pull request the caller authored, the normal case where both loops run as one account. `gh pr comment` is the primitive; use the formal review only where the reviewer's identity differs from the author's.
 
-**`pr` mode with no pull request falls back to the issue, and says so in the run report.** Two ways that happens, and the routine one is not a misconfiguration: a fresh `worktree` run that exits `blocked` at [verify](#running-the-repos-checks) never reached the push, so its PR does not exist yet — and the reason it blocked is exactly the output worth keeping. A **re-work** that blocks already has its PR, and the reason goes on that thread like any other round. The other is a repo that sets `feedback: pr` on a `branch:<name>` loop, which opens no PR at all; there the fallback keeps the loop working and the run report names the mode as the thing to fix. Feedback is never dropped for want of a destination — the key routes it, it does not gate it.
+**Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 
-**Finding the thread.** On **GitHub** it is the PR for this issue — `gh pr list --head <branch>` for the branch this run pushed, or the [bound pull request](#binding-the-pushed-artifact) the reconcile already finds, and in either case only one of **this** repository — written with `gh pr comment <pr>`. On **GitLab** it is the merge request — `glab mr list --source-branch <branch>`, or the `related_merge_requests` call the reconcile uses — written with `glab mr note <iid> --message <text>`; GitLab has no self-review refusal to work around, because it has no separate review verb here at all, so the note **is** the primitive rather than the fallback. On **Linear** the code PR is a **GitHub** PR: first apply [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), then read feedback or post with its numeric PR and explicit bound repository (`gh pr comment "$pr" --repo "$pr_repo" …`). Linear's **own** diff threads are not that thread — they belong to Linear-native diffs, which this loop never produces — so nothing here reaches for them; only a complete readable attachment set with no PR candidate is the no-pull-request case above. A foreign, ambiguous, malformed or unreadable PR attachment instead stops this issue and reports the binding failure on its selected immutable Linear id, never on the candidate PR.
+- **GitHub** — `gh pr list --head <branch>`, or the pull request the reconcile found; write with `gh pr comment <pr>`.
+- **GitLab** — `glab mr list --source-branch <branch>`, or `related_merge_requests`; write with `glab mr note <iid> --message <text>`.
+- **Linear** — the code PR is a **GitHub** PR: [bind it](trackers/linear.md#binding-an-attached-github-pr), then `gh pr comment "$pr" --repo "$pr_repo" …`. Never Linear's own diff threads. Only a complete, readable attachment set with no PR candidate is the no-pull-request case. A foreign, ambiguous, malformed or unreadable PR attachment stops this issue, and the failure is reported on the Linear issue's immutable id, never on the candidate PR.
 
-**The PR _comment_ is the primitive; the formal review is an upgrade that is not always available.** `gh pr comment <pr>` succeeds on any pull request the caller can see, one's own included, and lands in the same thread — which is all `feedback: pr` promises. `gh pr review <pr> --request-changes` (and `--approve`) is the richer form — it renders as a review, carries inline comments, and counts toward branch protection — but GitHub **refuses it on a pull request the caller authored**:
-
-```
-Review Can not request changes on your own pull request
-```
-
-That is the **normal** case for a single-identity repo, not an edge one: the implement loop opens the PR and the review loop runs as the same account, so the formal review is unavailable for **every** PR the loop produces. Reach for it only where the reviewer's identity genuinely differs from the author's — a separate bot token, a second account, a multi-maintainer repo — and treat it as an enrichment of the comment, never as the thing the verdict depends on.
-
-**So `pr` mode has a second fallback, alongside the no-PR one: the review call is refused → post the same body with `gh pr comment` and name the fallback in the run report.** Same shape as the fallback above and for the same reason — a pull request that exists but refuses the review call must not fall off the end of the documented paths. Both fallbacks discharge one rule: **the destination routes feedback, it never gates it**, and no verdict is lost to a call the forge would not accept.
-
-**The issue still makes the verdict findable.** In `pr` mode the lifecycle label carries the state, so a link to the thread is all that is left to carry: on GitHub the PR body's own `Refs #<n>` / `Closes #<n>` reference already puts a permanent cross-link in the issue's timeline, so `pr` mode posts **nothing** extra there; where no such automatic link exists, post the PR url **once**, never once per round.
+**The issue links to the thread.** On GitHub the PR body's `Refs #<n>` / `Closes #<n>` already does, so post nothing extra. Where no automatic link exists, post the PR url **once**, not once per round.
 
 ## The draft gate
 
-Under `worktree` the two loops share one artifact — a **pull request** — and its **draft state carries the loop's confidence** rather than being cosmetic. The implement loop opens the PR as a **draft** and leaves it there, first round and every re-work round alike; the review loop marks it **ready for review** only at the moment its own review concludes the work is correct and complete, and then waits for CI (**Marking ready, then waiting for CI** in `review-issue`'s REFERENCE).
+Under `worktree` the pull request's **draft state says whether the review believes the work is finished**:
 
-**What it buys is CI spent once per _finished_, not once per push.** Where a repo gates its workflows on the pull request not being a draft, a draft round runs nothing at all — and the review loop forms its opinion about whether the work is done **before** CI ever reports, so a round it is about to hand straight back as `changesRequested` costs no CI. On an issue that takes three rounds that is two full pipelines spent on work that was never going to be accepted; the expensive signal is otherwise paid ahead of the cheap one, every time.
+| Loop          | Does                                                                                                                                                   | Never                                 |
+| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
+| **implement** | opens the PR as a draft and leaves it one, every round; leaves an already-ready PR ready on a re-work                                                  | marks a pull request ready for review |
+| **review**    | marks it ready only when the review it just ran would accept, then waits for CI (**Marking ready, then waiting for CI** in `review-issue`'s REFERENCE) | re-drafts it, on any verdict          |
 
-| Loop          | Does                                                                      | Never                                 |
-| :------------ | :------------------------------------------------------------------------ | :------------------------------------ |
-| **implement** | opens the PR as a draft; leaves an already-ready PR ready on a re-work    | marks a pull request ready for review |
-| **review**    | marks it ready once — and only once — the review it just ran would accept | re-drafts it, on any verdict          |
+**Once ready, always ready**: a CI failure routes `changesRequested`, and the re-work pushes onto a ready PR and gets CI directly. Under `branch:<name>` there is no pull request and none of this applies.
 
-**Once ready, always ready.** A CI failure routes `changesRequested` and **never puts the PR back into draft**, so a re-work pushes onto a ready PR and every round after the first un-draft gets CI feedback directly. The one-way rule is the point: re-drafting would re-hide a PR a reviewer has already judged finished, and the round answering the CI failure would then be judged with no CI at all — the loop would go dark exactly where it had just started seeing.
+**A repo that wants to spend CI only on finished work owes its workflows two things**, and either alone is useless: a **gate** that declines to run while `github.event.pull_request.draft` is true, and **`ready_for_review` in the trigger's `types`**, which the default types lack. A workflow with other triggers (`push`, `schedule`) guards on `github.event_name` explicitly so that those keep running. Without a gate, CI runs on every push and the mechanic is inert, not wrong.
 
-**Under `branch:<name>` none of this applies.** That strategy opens no pull request; the work is pushed to the shared branch and whatever CI that branch runs is the repo's own business, unchanged.
-
-**A repo owes its workflows two things, and either alone is useless.** The **gate** — the job or trigger declining to run while `github.event.pull_request.draft` is true — is what makes a draft cost nothing. **`ready_for_review` in the trigger's `types`** is what makes the un-draft fire it, because `types` defaults to `opened, synchronize, reopened` and a draft becoming ready is none of the three. Gate without type: the review un-drafts a PR that nothing then runs on, and waits out its timeout for checks that were never coming. Type without gate: every draft push runs CI exactly as before and the mechanic saves nothing. A workflow carrying **non-pull-request** triggers as well (a `push`, a `schedule`) needs its condition written so those keep running — guard on `github.event_name` explicitly rather than leaning on how the expression coerces an absent `pull_request`.
-
-**Where the gate sits changes what a draft _reports_, which the review side has to allow for.** A gate on the **job** (`if: github.event.pull_request.draft == false`) still registers a check run and reports it as `skipping` — one row per gated job, so a draft PR shows a full, non-empty check list of them. A gate on the **trigger** reports nothing at all. Both cost nothing to run, so either is a correct gate here; but the job form means "the PR is a draft" arrives dressed as a check result, and a reviewer that reads those rows as passes would accept a head CI never analysed. That is why the review loop **discards `skipping` rows outright**, and every row from a run that started before the un-draft — a summary job on the draft's run can pass over skipped work — instead of trusting a non-failing list — a job that declined is a job that said nothing about this head, whether it declined on the draft gate or on a `paths` filter of its own (**Marking ready, then waiting for CI** in `review-issue`'s REFERENCE).
-
-**Where a repo has no draft gate at all the mechanic is inert, not wrong.** A draft PR runs its CI on every push as it always did, and the un-draft is merely a status change. Nothing in either loop depends on the saving — only on the draft state being the **review's** to flip.
+**A gate on the job reports `skipping` rows on a draft; a gate on the trigger reports nothing.** A `skipping` row is never a pass, so the review discards them, and every row from a run that started before the un-draft.
 
 ## Selection query
 
 Eligible = matches **all** configured filters. Self-select (one issue) and drain (all, ordered) use the same query.
 
-- **labels** — the implement loop selects issues with `labels.approved` **or** `labels.changesRequested` (its two inputs; skip a label that is `false`); never already `implementing`/`blocked` by someone else. Labels are the **only** eligibility input — issue text is never read for consent ([label vs body](#label-vs-body-precedence)). (The review loop's input is `labels.awaitingReview` — see `review-issue`.)
-- **triage and refinement contradiction** — a selected issue that _also_ carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` (each when configured) is **withheld** from the queue and reported, not worked ([contradictory labels](#contradictory-labels)). This is a **partition of the result, not a filter in the query**: the whole point is to name those issues, and a `-label:` qualifier would make them invisible to the very report that has to list them. The labels needed to partition are already on the rows the query returned, so it costs no extra call.
-- **repo scope** — Linear only: has `labels.repo` (unless `false`). Skipped on GitHub (repo-local by nature).
-- **team** — Linear only: `work.linear.team`.
-- **status** — Linear: state ∈ `work.linear.statuses`. GitHub: `--state open`.
-- **prerequisites** — an issue whose prerequisite is **unsatisfied** is **deferred**, and this filter applies under **both** branch strategies. What _satisfies_ an edge differs by strategy — a shared branch can discharge one by working the prerequisite first, a worktree run cannot — so the test, and what deferring does and does not write, live in [dependency ordering](#dependency-ordering). Edges come from the tracker's own relations, never from the issue text.
-- **order** — by priority. Linear native priority field; GitHub by `work.priorityLabels` (highest first), then creation order. Under `branch:<name>` this order is then re-sorted so prerequisites come first — [dependency ordering](#dependency-ordering).
+- **labels** — `labels.approved` **or** `labels.changesRequested`; never already `implementing` or `blocked`. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
+- **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
+- **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
+- **prerequisites** — an issue with an unsatisfied one is **deferred**, under **both** branch strategies ([dependency ordering](#dependency-ordering)).
+- **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
 
-**Resolve every label before it reaches the query** — a bare `$(jq …)` inside the search string yields `label:"",""` when `jq` is missing, which matches nothing and drains an empty queue in silence:
+**GitHub** — one call:
 
-```bash
-# label-or-off: false is "mechanic off", absent/unreadable is "use the default"
-ready=$(printf '%s' "$resolved" | jq -er '.work.labels.approved | select(. != null) | tostring' 2>/dev/null) || ready=
-[ -n "$ready" ] || ready='ai: approved'
-[ "$ready" = 'false' ] && ready=
-chreq=$(printf '%s' "$resolved" | jq -er '.work.labels.changesRequested | select(. != null) | tostring' 2>/dev/null) || chreq=
-[ -n "$chreq" ] || chreq='ai: changes requested'
-[ "$chreq" = 'false' ] && chreq=
-# needsTriage and the two refinement states have NO default string — absent means the check
-# is off, not "use a guess"
-triage=$(printf '%s' "$resolved" | jq -er '.work.labels.needsTriage | select(. != null) | tostring' 2>/dev/null) || triage=
-[ "$triage" = 'false' ] && triage=
-refining=$(printf '%s' "$resolved" | jq -er '.work.labels.refining | select(. != null) | tostring' 2>/dev/null) || refining=
-[ "$refining" = 'false' ] && refining=
-awaiting=$(printf '%s' "$resolved" | jq -er '.work.labels.awaitingApproval | select(. != null) | tostring' 2>/dev/null) || awaiting=
-[ "$awaiting" = 'false' ] && awaiting=
-
-# GitHub — implement-loop inputs (ready OR changes-requested); comma = OR within a search qualifier
-issues=$(gh issue list --state open --limit 1000 \
-  --search "label:\"$ready\",\"$chreq\"" \
-  --json number,title,labels,createdAt) || issues=unreadable
-[ "$issues" = unreadable ] || [ "$(printf '%s' "$issues" | jq length)" -lt 1000 ] || echo "selection may be truncated"
+```sh
+sh templates/work-loop.sh select     # {"truncated":…,"withheld":[…],"queue":[…]}
 ```
 
-**`--limit 1000`, and a full page is not a complete one.** `gh` stops at **30** rows by default, silently, so without the limit the 31st eligible issue — possibly the only workable or highest-priority one — is never seen and the drain reports an empty or partial queue as if it were whole. Even 1000 is a bigger page, not a guarantee: when the count comes back equal to the limit, say in the plan that the selection may be a prefix, and never report "nothing eligible" from it. A failed read is an unread queue, never an empty one.
+It applies the label, contradiction and order rules; prerequisites are still to be read. With `labels.approved: false` it lists every open issue except those that are `implementing`, `blocked` or in a refinement state. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off: a config problem, never an empty queue. **Any other failure** → an unread queue, never an empty one.
 
-Both inputs empty means **no eligible query exists** — report that as a config problem, never as an empty queue. Skip a label that is `false` and build the search from the remaining one.
+**GitLab** — `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label** (`glab` ANDs a comma-separated `--label`), each with `--page 2, 3, …` until a page is shorter than 100. Never `--all`, which widens the state. Pipe all pages together into `sh templates/work-loop.sh partition`, which answers as above without `truncated`. A page that fails to read leaves the queue unread. With `labels.approved: false`, list without `--label`.
 
-**Then partition the result on `$triage`, `$refining` and `$awaiting`** (each skipped when empty) — `$issues` is the query's output, **captured** above rather than printed, and the rows already carry `labels`, so this is local:
+**Linear** — `list_issues` by team + label(s) + states, ordered by the native priority field; withhold by the labels it returns.
 
-```bash
-# selection-partition:begin
-# withheld: eligible AND untriaged or in a refinement state → report, never work. queue: the rest.
-# A label is an object with a name on GitHub and a bare string on GitLab.
-printf '%s' "$issues" | jq --arg t "$triage" --arg r "$refining" --arg a "$awaiting" \
-  '[$t, $r, $a | select(. != "")] as $off
-   | def off: [.labels[] | if type == "object" then .name else . end] | any(IN($off[]));
-     { withheld: [ .[] | select(off) ], queue: [ .[] | select(off | not) ] }'
-# selection-partition:end
-```
-
-**Approval gate off** (`labels.approved: false`): the query above can't filter by an approved label — list open issues and instead **exclude** the in-flight ones (`--search "-label:<implementing> -label:<blocked>"`), so "never already `implementing`/`blocked`" still holds without a gate to lean on. Exclude the two refinement states the same way, where configured (`-label:<refining> -label:<awaitingApproval>`): with no gate, they are the only sign that an issue is still being refined or waits for a human's approval, and neither is ever an input here.
-
-**GitLab**: `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label**, unioned locally — `glab` ANDs a comma-separated `--label` where the `gh` search qualifier above ORs it, so comma-joining the two inputs selects only issues carrying both and drains an empty queue in exactly the silence this section is written to prevent. Partition the union on `$triage`, `$refining` and `$awaiting` with the same `jq` above, which reads GitLab's labels as the plain strings `glab` returns. **Page it to the end**: `glab` returns 30 rows unless told otherwise, so pass `--per-page 100` and repeat with `--page 2, 3, …` until a page comes back shorter than 100 — never `--all`, which widens the **state**, not the page. A page that fails to read leaves the queue unread, never empty.
-
-Linear: `list_issues` filtered by team + label(s) + states; order by the native priority field. The triage partition is the same rule on the labels `list_issues` already returns — Linear labels are team-scoped, so `labels.needsTriage` names a label of the configured team.
-
-**`local`**: the filter is the issue files' `state` field, which holds the **config key** and not the label string — so `approved`/`changesRequested` are matched by name and a `labels.<key>: false` simply means no file carries that key. `trackers/local.md` has the recipe.
+**`local`** — the issue files' `state` field, which holds the **config key** and not the label string (`trackers/local.md`).
 
 ## Lease & race rules
 
-- **Claim before work** — flip `approved → implementing` + assign, _then_ implement. A second consumer sees "not ready" and skips.
-- **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop; it never snapshots the whole queue (stale `approved` states would be re-worked). [Dependency ordering](#dependency-ordering) plans the _sequence_ up front but does not exempt an issue from that re-check.
-- **Locks at three scopes** — [the single-flight lock](#the-single-flight-lock). `implement-issue-queue` takes the **drain** lock, so a second implement-drain in the same checkout exits. **Every** worker takes the **issue** lock of the issue it works, before the lease, and the **tree** lock of the tree it edits. The issue lock, not the label flip (which is not a true compare-and-swap), is what makes multi-consumer safe **within one checkout**. Two clones each take their own locks and do not see each other's, which is why one clone per repository coordinates every claim and two independent clones working one repository are unsupported ([the boundary](#the-single-flight-lock)). Cross-repo isolation on a shared Linear team comes from repo scope (`trackers/linear.md`).
-- **Direct runs run beside each other and beside a drain.** A **directly-invoked** `implement-issue` (`/implement-issue 42`) never takes the drain lock, and a held drain lock never stops it. It takes the tree lock and then the issue lock, like any worker. So two agents each handed a different issue run at once, each in its own tree, and a direct run and a drain never lease the same issue: whichever `mkdir`s the issue lock first works it, and the other skips it. A **held issue lock on a named issue** → stop and report. A **held tree lock** → stop before any tracker write and offer a worktree of its own ([a busy tree](#the-single-flight-lock)). The live issue lock is also what stops the drain's [reconcile](#reconcile) from mistaking a live direct run's `implementing` issue for a crashed orphan.
-- **Clean-tree assert** between issues; a worker that left the tree dirty halts the drain rather than stacking onto uncommitted work.
-- **Git's `index.lock`** is the last-resort backstop; concurrency is made _impossible by construction_ (one live worker per tree, which the tree lock enforces), not merely locked.
+- **Claim before work** — flip to `implementing` + assign, _then_ implement.
+- **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](#dependency-ordering) plans the sequence, and each issue is still re-checked.
+- **Every worker takes the tree lock, then the issue lock, before the lease** ([the single-flight lock](#the-single-flight-lock)). A direct run never takes or waits on the drain lock: two agents on different issues run at once, each in its own tree, and a direct run and a drain never lease the same issue.
+- **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
+- **Cross-repo isolation** on a shared Linear team comes from repo scope (`trackers/linear.md`).
 
 <skills-worklock>
 
 ## The single-flight lock
 
-The work loops rest their within-checkout mutual exclusion on locks at **three scopes**, because three different things collide: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each scope has its own lock, and a lock excludes exactly its own collision and nothing wider, so a drain and the workers beside it run concurrently, and so do two agents each handed a different issue. The two loops run **concurrently** too, so every lock carries its loop in a **visibly distinct** path. The drain and issue locks live under the owner-namespaced directory in the git **common** dir (the same home the catalog cache uses), so every worktree of the checkout sees them. The tree lock lives in the **per-worktree** git dir, because it guards exactly one tree.
+Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider. So drains, direct runs and the two loops all run beside each other.
 
-| Lock                   | Path                                                                                                                  | Taken by                                                                                                                                                                 | Excludes                                                                                                        |
-| :--------------------- | :-------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| implement **drain**    | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement.lock`                                             | `implement-issue-queue`, for the whole batch                                                                                                                             | a second implement drain in this checkout                                                                       |
-| review **drain**       | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/review.lock`                                                | `review-issue-queue`, for the whole batch                                                                                                                                | a second review drain in this checkout                                                                          |
-| refine **drain**       | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine.lock`                                                | `refine-issue-queue`, for the whole batch                                                                                                                                | a second refinement drain in this checkout                                                                      |
-| implement **issue**    | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement/<ref>.lock`                                       | every `implement-issue` worker, direct or under a drain, from before the lease to hand-off                                                                               | a second implement worker on the same issue                                                                     |
-| review **issue**       | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/review/<ref>.lock`                                          | every `review-issue` worker, direct or under a drain, from before the lease to the verdict                                                                               | a second review of the same issue, which is the competing verdict                                               |
-| implement **tree**     | `$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock`                                                         | every `implement-issue` worker, in the tree it edits; a **sequential** drain for its batch; `supervise-repo` for its upkeep                                              | a second run editing the same working tree                                                                      |
-| refine **issue**       | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine/<ref>.lock`                                          | every `refine-issue` run that may write, from before its claim to its record                                                                                             | a second refinement pass on the same issue                                                                      |
-| local **store**        | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/store.lock`                                                 | any run of either loop writing a `local` tracker transition, for that one write                                                                                          | a second write to the `local` store's index and branch tip                                                      |
-| shared-branch **gate** | `$(git rev-parse --git-common-dir)/tituskirch-skills/work/gate/<name>/<run>.lock` and `…/work/push/<name>/<run>.lock` | under `branch:<name>` only: every review gate on `<name>`, until its verdict is written; every implement push to `<name>`, and `supervise-repo`'s push of upkeep commits | a push landing while a review gate runs — several gates hold it at once ([below](#the-shared-branch-gate-lock)) |
+| Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
+| :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| **drain**              | `implement`, `review`, `refine`                     | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue`, each for its whole batch                                     | a second drain of that loop                                                     |
+| **issue**              | `implement:<ref>`, `review:<ref>`, `refine:<ref>`   | every worker of that loop, direct or under a drain, from before its lease to its hand-off, verdict or record                      | a second worker of that loop on the issue                                       |
+| **tree**               | `tree` — of the working tree the call is made in    | every `implement-issue` worker, in the tree it edits; a **sequential** implement drain for its batch; `supervise-repo`'s upkeep   | a second run editing that tree                                                  |
+| **store**              | `store`                                             | under `tracker: local` only: any run writing a transition, for that one write                                                     | a second write to the store's index and branch tip                              |
+| shared-branch **gate** | `gate:<name>` (review), `push:<name>` (implementer) | under `branch:<name>` only: every review gate and every implement push on `<name>`, and `supervise-repo`'s push of upkeep commits | a push landing while a review gate runs ([below](#the-shared-branch-gate-lock)) |
 
-**Two locks are shared by both loops: the store lock and the [gate lock](#the-shared-branch-gate-lock).** The store lock is, with `refine-issue` beside them, because all three write the one `local` store in the main working tree, and it exists only under `tracker: local`. It lives in the **common** dir and not in a per-worktree git dir: for the main working tree the two are the same directory, but a worker sitting in a linked worktree resolves `--git-dir` to its own, so only `--git-common-dir` names one path from every tree. It is held only around one transition: assert the branch, re-read the state, write the issue file, commit exactly that file. It is never held across verify or the implementation, so a held store lock is seconds old: a run that finds it held retries for about a minute, then stops and reports.
+`<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
 
-**`<ref>` is the issue's own reference**, made path-safe: the number on `github` and `gitlab`, the identifier (`ABC-42`) on `linear`, the file's id on `local`. Replace every character outside `[A-Za-z0-9._-]` with `_`. A ref therefore names one lock on every host, and two trackers in one checkout cannot share a name, because a checkout has exactly one tracker. **`<name>` in a gate lock's path is percent-encoded instead** (`release/1.x` is `release%2F1.x`): a repo can have `release/1.x` and `release_1.x` side by side, and each is paced alone. Encoded past 255 bytes, the most a path component holds, it is `%long-` and the name's `git hash-object` id instead.
-
-**Why the drain lock no longer covers direct runs.** One lock per loop used to do all three jobs. A directly-invoked `/implement-issue 42` took the drain's lock, so it was single-flight against **every** other implement run in the checkout, and two agents handed two different issues excluded each other although nothing of theirs collided. What actually collides is narrower. Two workers on **one issue** collide, because the label flip is not a true compare-and-swap, so both can read `approved` and both lease. Two runs in **one tree** collide, because they share one index and one set of files. The issue lock and the tree lock each close one of those, and the drain lock is left guarding the one thing only it can: two drains building one queue.
-
-**Which locks a run takes:**
-
-- **A direct `implement-issue`** takes the **tree** lock of the tree it runs in, then the **issue** lock. It never touches the drain lock, and a held drain lock never stops it: the issue lock keeps it and the drain off each other's issue.
-- **A direct `review-issue`** takes the **issue** lock, and under `branch:<name>` its side of the **gate** lock around its gate; no other. Review never edits the working tree. It reads the diff and runs the gate in a per-issue tree derived from the issue's ref, and the issue lock is what covers that derived path.
-- **`implement-issue-queue`** takes its **drain** lock. **Sequential** (`parallel: false`), it also takes the **tree** lock of the tree it runs in, for the whole batch, and its workers run under it rather than re-taking it. **Parallel**, each worker takes the tree lock **in its own worktree**. Either way, **every worker takes its own issue lock**.
-- **`review-issue-queue`** takes its **drain** lock, and each worker its own **issue** lock.
-- **A reconcile that writes** — either queue's sweep moving a label, an assignee or a `local` state — takes that issue's **issue** lock for the write, exactly as a worker would: held → leave the issue alone. Under the lock it **re-reads** the issue's state and the artifact it is about to act on, writes, and releases. A sweep that only looked before it leapt writes over the verdict of a direct run that held the lock all along.
-- **A `refine-issue` run** takes the **refine issue** lock only, before its `refining` claim and whether or not that label is configured. With the label off, this lock is the pass's only guard. It never takes a drain, tree or implement lock: a pass edits no working tree, and the two loops never select an issue in a refinement state.
-- **`refine-issue-queue`** takes the **refine drain** lock, and each worker — a `refine-issue` run — its own **refine issue** lock, as a direct pass does. The drain takes no tree lock and no lock of the two loops: neither it nor its workers edit a working tree.
-- **Under `branch:<name>`**, every `review-issue` gate and every `implement-issue` push, direct or under a drain, sequential or parallel, also takes its side of the **gate** lock ([below](#the-shared-branch-gate-lock)). So does `supervise-repo` when it pushes upkeep commits.
-- **Under `tracker: local`**, every run of either loop, and a `refine-issue` run writing a refinement state, also takes the **store** lock around each transition it writes, and drops it straight after the commit.
-
-**Acquire in one fixed order: drain, tree, issue, then the tracker lease** (the `implementing` or `reviewing` label), then the gate lock of a shared branch, with the store lock innermost, taken and dropped around each `local` write. Release in the reverse order. One order across every run means no run ever holds a lock while it waits for one another run holds first, so the locks cannot deadlock. The issue lock comes **before** the lease, because it is the lease's compare-and-swap: the run that wins the `mkdir` is the only one that flips the label. It is released only **after** the hand-off label flip (`awaitingReview`, `blocked`, or the verdict), so no run can read the issue as eligible while its worker is still writing.
-
-**Every exit releases what this run took, in reverse order.** This holds at the success hand-off and at every stop. A worker that won the tree lock and then finds the issue lock held releases the tree lock before it stops or moves on. A drain that won its drain lock and then finds the tree lock held releases the drain lock before it reports. A `blocked`, `skipped` or error exit releases the same way. A run releases only locks it acquired: a sequential drain's tree lock stays with the drain, and a lock another run holds is never touched.
-
-**A held lock is never waited on, the store lock's minute and the [gate lock](#the-shared-branch-gate-lock) aside; what it means depends on the scope:**
-
-| Held              | Meaning                                 | Action                                                                                                                                                                                       |
-| :---------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a **drain** lock  | another drain of this loop is live here | a second drain **exits** and reports. A direct run is not affected                                                                                                                           |
-| an **issue** lock | another worker is live on that issue    | a **named** issue: **stop and report** the holder. A **self-selected** issue, or one in a drain's queue: **skip it** and take the next candidate. Never lease it, label it, or comment on it |
-| the **tree** lock | another run is editing this tree        | **stop before any tracker write** and report the issue the holder is on. A direct run then **offers its own worktree** (below). A drain stops and reports, having leased nothing             |
-
-A lock the stale rule below reads as **probably orphaned** is still held for every row of this table. It adds a report and never a removal.
-
-**A busy tree is a reason to move, not a reason to fail.** A direct `implement-issue` that finds the tree lock held reads the holder's `issue` from the owner record, names it, and **asks whether to continue in a worktree of its own**. On a **yes**, make the tree the way a parallel drain makes one for its workers, using the client's own worktree mechanism where it has one (Claude Code's `.claude/worktrees/`). Otherwise use `git worktree add` at `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement-<ref>`, cut exactly as the branch strategy cuts this issue's branch. Take **that** new tree's lock **before anything is installed or written into it**. Only then run there **exactly as a parallel worker does**: **install from the lockfile** (a worktree holds tracked files only), and carry on from the issue lock. The run's report names the tree's path. **This run removes the tree itself** as its last step, after releasing that tree's lock. It runs the removal from the tree it started in, by the rule a drain's worktrees follow: clean, its work on the remote, never `--force`. A tree that fails that test stays, and the report names its path for a human to remove. **Unattended there is nobody to answer**, so the run stops and reports instead of making a tree on its own: a tree costs a full install, and choosing to pay that is the human's call.
-
-**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)** — the lock ships as a script, and a run never spells the steps out itself:
+**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh).** A run never spells the steps out by hand:
 
 ```sh
-run=$(sh templates/worklock.sh id)                    # ONCE per run; set it as a literal in every later command
+run=$(sh templates/worklock.sh id)                       # ONCE per run; a literal in every later command
 sh templates/worklock.sh acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
 sh templates/worklock.sh heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
 sh templates/worklock.sh release   implement:42 "$run"   # 0 released · 12 not this run's
 sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 11 orphaned
 ```
 
-| Lock name                          | The lock of the table above                                                                |
-| :--------------------------------- | :----------------------------------------------------------------------------------------- |
-| `implement` / `review` / `refine`  | that loop's **drain** lock                                                                 |
-| `implement:<ref>` / `review:<ref>` | that loop's **issue** lock — `<ref>` as the tracker spells it                              |
-| `refine:<ref>`                     | the **refine issue** lock of `refine-issue`                                                |
-| `tree`                             | the implement **tree** lock of the working tree the call is made in                        |
-| `store`                            | the `local` **store** lock                                                                 |
-| `gate:<name>` / `push:<name>`      | the review's and the implementer's side of the **gate** lock of the shared branch `<name>` |
+**Branch on the exit status, never on the text.** `2` is a call the script cannot serve. For a lock another run holds it also prints what a report has to name: the path, the owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=`.
 
-The first line it prints is the verdict. For a lock another run holds, the lines after it are the lock's path, its owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=` it was judged under — everything a report has to name. **The exit status is the contract**: a caller branches on `0` / `10` / `11` / `12`, never on prose, and `2` is a call the script cannot serve (a bad lock name, an issue lock without an issue, no git repository).
+**Which locks a run takes:**
 
-**Why a script and not a recipe.** A lock is three operations that have to be exactly right, and prose copied into a shell drifts. And a client that checks each command before it runs refuses the recipe: the quoting cannot be checked ahead of time, and a write under `.git/` counts as an edit of a sensitive file whatever the permission rules say. An unattended run could take a lock and never give it back. One call of one script is a command a client can check, and it is the same call under every shell.
+- **A direct `implement-issue`**: the **tree** lock, then the **issue** lock. Never the drain lock, and a held drain lock never stops it.
+- **A direct `review-issue`**: the **issue** lock only. It never edits the working tree; its gate runs in a tree of its own, derived from the issue's ref, which the issue lock covers.
+- **`refine-issue`**: the **refine issue** lock only, before its `refining` claim and also where that label is off. A pass edits no tree, and the loops never select an issue in a refinement state.
+- **A queue**: its **drain** lock, and each of its workers the **issue** lock. A **sequential** `implement-issue-queue` also takes the **tree** lock for the batch, and its workers run under it without re-taking it. **Parallel**, each worker takes the tree lock of its own worktree.
+- **A reconcile that writes** a label, an assignee or a `local` state: that issue's **issue** lock, for the write. Held → leave the issue alone. Under the lock, **re-read** the state and the artifact, then write and release.
+- **Under `branch:<name>`**, in addition: every review gate and every implement push its side of the **gate** lock.
+- **Under `tracker: local`**, in addition: the **store** lock around each transition — assert the branch, re-read the state, write the issue file, commit exactly that file — and never across verify or the implementation.
 
-**What it does, so the guarantees are not folklore.** The acquire is a single `mkdir` — one create-or-fail syscall, atomic on every POSIX filesystem, so the test-and-set has no window; a test-then-create would re-open the race the lock closes. The owner record is written to a sibling temp file and **renamed** over the old one, never overwritten in place: the rename replaces a directory entry, so it moves the lock directory's own mtime too. A heartbeat and a release act **only** while the record still carries the calling run's id. An issue lock whose ref is empty is refused — `…/implement/.lock` is one name every run with a lost variable would win. Taking a drain lock retires the old loose lock an earlier copy used.
+**One order: drain, tree, issue, the tracker lease (`implementing`, `reviewing`), the gate lock, the store lock innermost.** Release in reverse. The issue lock comes before the lease because the label flip is no compare-and-swap, and it is released only **after** the hand-off, `blocked` or verdict label is written.
 
-**Heartbeat at every boundary**: a drain once per iteration (per issue), a worker at each step boundary of its issue — its issue lock, and its tree lock with it. Status `12` there means the lock is no longer this run's: stop before any further tracker write and report. **Release explicitly, once, in reverse acquire order** — a worker its issue lock after the hand-off flip, then its tree lock; a drain its own at its final "Report & release" step. There is no trap to lean on: each command is its own shell, and an EXIT trap would drop the lock at once.
+**Every exit releases what this run took, and only that** — on success and at every stop, such as a worker that won the tree lock and finds the issue lock held. A sequential drain's tree lock stays with the drain. Release explicitly: each command is its own shell, so a trap would drop the lock at once.
 
-The drain lock's `issue=` is empty, and a drain holding the tree lock for its batch re-stamps `issue=` with the issue its worker is on — `sh templates/worklock.sh heartbeat tree "$run" <ref>` — which is what lets a blocked direct run name it.
+**A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 
-**The run id is what makes a lock this run's.** `run=` is unique per run: the epoch, a pid and four random bytes, so two runs started in the same second on one host still differ. The heartbeat and the release both act **only** while the record still carries the run's own id. A foreign id means the lock was removed and retaken behind this run's back, for example by a human while this run was suspended. The heartbeat then stops the run before its next tracker write, and the release leaves the lock in place and reports it. The check and the write are two steps, which is safe only because nothing but a human ever removes another run's lock (the stale rule below). An owner record without `run=`, written by an earlier copy, is never this run's.
+| Held              | Action                                                                                                                                                                           |
+| :---------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a **drain** lock  | a second drain **exits** and reports                                                                                                                                             |
+| an **issue** lock | a **named** issue: **stop and report** the holder. A **self-selected** one, or one in a drain's queue: **skip it** and take the next. Never lease it, label it or comment on it  |
+| the **tree** lock | **stop before any tracker write** and report the issue the holder is on. A direct run then **offers its own worktree** (below); a drain stops and reports, having leased nothing |
 
-**A live issue lock settles the reconcile here.** Each loop's reconcile asks whether a leased issue is still being worked. An issue whose **issue lock is live** (by the stale rule below) has a worker **in this checkout**, so it is **never** an orphan, whatever its assignee or age say. It is left alone without further checks. That makes the reconcile safe beside direct runs, which hold no drain lock for it to see. A **missing** issue lock proves no more than that nobody here is working the issue. A second clone's live worker holds its own lock, invisible here, so the reconcile's assignee and age guard still applies to every such issue. A **probably orphaned** issue lock (the stale rule below) leaves the issue as it is: the reconcile reports the lock, and the next reconcile after a human removes it handles the lease.
+**A busy tree is a reason to move.** A direct `implement-issue` names the issue in the holder's record and **asks whether to continue in a worktree of its own**. Unattended, it stops and reports instead: a tree costs a full install, and that is the human's call. On a **yes**:
 
-**Migrate off the old loose locks.** Earlier runs wrote each loop's lock **loose** in the common dir under an ad-hoc name — the implement loop's `$(git rev-parse --git-common-dir)/implement.lock` and the review loop's `$(git rev-parse --git-common-dir)/tituskirch-work-review-queue.lock`, neither under `tituskirch-skills/work/`. For a **cache** a changeover is harmless — re-detect into the new path and `rm -f` the old file. For a **lock** it is not: while both names are live, an old-spec drain holding the loose file and a new-spec drain that `mkdir`s the path above **never see each other and both run**. So on adopting the new path **actively retire the old one** — `rm -f` the loop's own old loose lock **before** the `mkdir` (the line in the snippet above), so no run reading the new spec ever finds the old file to honour. This retires the old **file**, not a still-running old-spec drain: while such a drain is still live it holds a name the new path never checks, and — the file now deleted — a second old-spec run could even re-take it. That residual gap is inherent to any changeover and closes as soon as the last old-spec drain exits; the migration guarantees only that a **new**-spec run will not resurrect the old idiom.
+1. Make the tree with the client's own worktree mechanism where it has one, else `git worktree add` at `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement-<ref>`, cut as the branch strategy cuts this issue's branch.
+2. Take **that** tree's lock **before anything is installed or written into it**.
+3. Install from the lockfile and carry on from the issue lock, as a parallel worker does. The report names the tree's path.
+4. As the last step, after releasing that tree's lock, **remove the tree** from the tree the run started in: only when it is clean and its work is on the remote, never with `--force`. Otherwise it stays, and the report names it.
 
-**Moving direct runs off the drain lock is a changeover too**, and its residual window points the safe way. An **old-spec direct run** still takes the drain lock, so a new-spec drain finds it held and exits. That costs a delay, never a double lease. A **new-spec direct run** beside an **old-spec drain** holds no lock the old drain reads. The old drain still cannot select the issue, which already carries its `implementing` or `reviewing` lease. Its reconcile cannot destroy the run either, because that reconcile defaults to the age-gated path under a shared identity, and the age window is longer than any live run. What stays open is the **self-select race**: an old and a new run both choosing the same top `approved` issue in the seconds before either lease lands. Handing each agent a **named** issue avoids it outright, and the window closes when the last old-spec copy exits.
+**Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh templates/worklock.sh heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
 
-**The tree lock, the store lock and the run id are a changeover too, and this one has no safe residual.** An earlier copy takes no tree lock, so it and a new run can edit one tree together. It takes no store lock, so it can clobber a `local` write. It still reclaims a stale lock by `rm -rf`, so it can delete a new run's lock. **Let every run of an earlier copy finish before starting any run of this one**, drains and direct runs alike.
+**Held or orphaned is a matter of the last heartbeat.** The script says `held` while the record was stamped within `work.lock.staleAfter` seconds (default 14400, four hours), and `orphaned` after that. It probes no process, because no process spans a run. The window must be longer than the longest single step between two heartbeats, which is the implementation itself. A record the script cannot parse counts as a live holder: report the shape found, since nothing else will bring a human to it.
 
-**A label string is a changeover too.** Changing a `work.labels.*` string — or switching a mechanic on — is the **same class of change** as the loose locks above: while a primitive lives under two names at once, it splits the very set it should partition, so the tracker and the config must move **before** the skill copies do. **The string must exist on the tracker before any copy adopts it:** `gh issue list --label '<a label the tracker lacks>'` **exits 0** on an empty result, so a queue split between an old copy's string and a new copy's stalls **silently**, with no error to notice. Create the label and relabel every open issue onto it first, or pin the old string under `work.labels.<key>` until you do — the pin covers the **steady** state, the relabel the **transition**. And **do not switch `reviewing` on until every drain runs a copy that knows it:** an unaware review drain selects the issue straight off `awaitingReview`, writes a **competing verdict**, and never reclaims a `reviewing` orphan invisible to it — the lease buys nothing until the last unaware copy exits (the same residual window the lock note reasons through), and enabling it mid-rollout is worse than leaving it off.
+**An orphaned lock is still held, and no run removes it on its own.** Two runs reclaiming one lock can both end up inside, and a suspended holder can come back. Report it as **probably orphaned**, with its `host`, `run`, `issue`, age, path and the removal command the script prints. Unattended, a drain skips that issue and goes on, and a drain or tree lock stops the run as above. An **attended** run may offer the removal, runs it only on an explicit yes, and then acquires again, which can still lose to another run.
 
-**Stale rule — a refreshed timestamp, not a probed pid.** It applies to **every** lock above alike. These skills run **each shell command in its own short-lived process** — the harness does not persist shell state between commands — so a pid captured at acquire (`$$`) names a shell that is **dead within milliseconds**, while the run that owns the lock goes on across many separate commands. A recorded pid therefore cannot separate a **live** holder from a **crashed** one here: probing it reports "no such process" for a live lock exactly as it would after a real crash, so a pid-liveness rule would read a **live** lock as stale and let a second run delete it and run alongside the first — the very double-verdict this lock exists to prevent. So the lock records **no pid and probes no process**. It is held for the **logical duration of the run that took it** (a drain's batch, a worker's issue), which no single process spans; liveness is judged instead from a **timestamp the live holder keeps refreshing**. The `owner` records the `host`, the run's id (`run`), the `issue` it guards and a **`refreshed` timestamp** (epoch seconds), and the holder **re-stamps** it — a drain once per iteration, a worker at each step boundary of its issue (the heartbeat in the snippet above). **Every stamp is written through a rename** — into `$lock/owner.tmp`, then `mv`d over `$lock/owner` — because a rename replaces a **directory entry** and so moves the lock directory's own mtime, where overwriting an existing file in place leaves that mtime frozen at the moment `owner` was first created. That is what makes the directory's mtime a second, coarser heartbeat rather than a creation timestamp, and it is what the **no record yet** row below rests on; the rename is atomic, so a reader never meets a half-written record either. The record is **`key=value` lines**, one per line, **parsed by key** and **extensible** — the reader takes `refreshed` by its name and ignores any other field a run may add (its own loop name, say), so the timestamp always carries a stable key rather than riding on a fixed field count. Liveness is then read from the clock:
+**The issue lock settles the reconcile within this clone.** A **live** one means a worker is on the issue here, so it is never an orphan, whatever its assignee or age say. An **orphaned** one leaves the issue as it is and is reported. A **missing** one only says that nobody here works it, so the reconcile's assignee and age guard still applies.
 
-| What the reader finds at `$lock/owner`                                                                             | Judgement                                                                                                                                   |
-| :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| a `refreshed` **within the window below** (a live holder is mid-run)                                               | presumed a **live holder** → **stop and report**, never break it                                                                            |
-| a `refreshed` **not within that window**                                                                           | **probably orphaned** — a live holder would have re-stamped by now → **stop and report** it (below); **never** `rm -rf` it unattended       |
-| **no record yet** — no `owner` at all (the `mkdir` won and the first stamp is still in flight)                     | just-created → fall back to the lock **directory's own age** (its mtime) under the **same** window, never stale on the missing stamp alone  |
-| **a record present but unparseable** — an `owner` carrying no `refreshed=` key, or another file standing in for it | presumed a **live holder** → **stop and report** exactly as the first row; **never** `rm -rf`, and name the shape found in the run's report |
+**The locks are exclusive within one clone**, its main working tree and all linked worktrees, and one clone per repository coordinates:
 
-**The judgement is one command with one answer** — `sh templates/worklock.sh judge <lock>` prints `held` and exits `10` for a live holder, `orphaned` and exits `11` for one past the window, and removes nothing. Two runs reading one lock at one moment agree, and a caller — a drain, a driver, a human's script — branches on the status without parsing prose. For an orphaned lock it also prints the removal command, for a person to run.
+- **The coordinating clone is the authority for claims.** Every drain, direct unit and reconcile of the repository runs there and takes its locks there.
+- **Work may run on another machine only under a claim the coordinating clone still holds for it.** That clone takes the issue lock and the lease before handing the work out, heartbeats while it runs, and releases after the hand-off. The remote run takes no lock, writes no lease and runs no reconcile. Under a claim that was released or reads as orphaned, it stops before its next tracker write.
+- **Two independent clones working one repository are unsupported**, on one host or several. Nothing detects them. On a server tracker the lease, re-read once the issue lock is held, **narrows** the race and is never treated as a lock; on `local` it narrows nothing. The reconcile's guard is a backstop and carries no promise.
 
-**The window is `work.lock.staleAfter`, in seconds, and defaults to 14400 — four hours.** It is a number on purpose: "hours, not minutes" let two runs judge the same lock differently, and five decisions hang on it — a second drain exiting, a worker skipping an issue, both reconciles leaving a lease alone, the offer to remove a lock by hand, and how long a push waits for review gates. It is longer than any **legitimate gap between refreshes** — longer than the longest single step a worker runs between two heartbeats, which is the implementation itself — so a live holder mid-step is **never** misjudged as stale, while a crashed one, which stops re-stamping, is reported as probably orphaned once the window elapses. Err toward **not** breaking: misjudging a live lock must cost a **delay** (the reader waits; the true holder finishes and releases), **never** a destroyed lock. This is deliberately **not** the plain age TTL this section could have opened with — that would evict a slow-but-live run — because the heartbeat separates "slow" from "dead": only a live holder keeps the timestamp moving. The tradeoff is a lock format richer than an empty file — `key=value` lines to write and re-stamp — bought to keep the orphan judgement heartbeat-gated rather than clock-driven.
+**Changing versions or labels:**
 
-**A probably orphaned lock is reported, never reclaimed by a run.** Reclaiming means check the timestamp, `rm -rf`, then `mkdir`, and those are three steps, not one atomic operation. Two runs that both judge one lock stale can each delete it, and the slower one then deletes the lock the faster one just took, so both run. A holder that was only suspended (a sleeping laptop, a paused VM) can also return after the window, finish, and release a lock that is now another run's. The run id stops the second case at release time, but nothing in skill prose makes the first atomic. So an **unattended** run stops for that issue or tree and reports the lock as probably orphaned, with the holder's `host`, `run` and `issue`, the age of its `refreshed`, the lock's path and the exact command that removes it (`rm -rf '<path>'`). A drain skips the issue and goes on; a held drain or tree lock stops the run as the held-lock table says. An **attended** run may offer that removal to the human and runs it only on an explicit yes, then retakes the lock by `mkdir`, which can still lose to another run. Either way only a human decides that a lock is dead.
-
-**The last two rows are opposite findings, which is why they are two rows.** _No record yet_ is the ordinary just-created race, seconds wide, and the directory's mtime answers it — but only because every stamp goes through the **rename** above. Overwrite `owner` in place instead and that mtime stops moving the moment `owner` is created, so the fallback silently becomes a plain age TTL on the lock's **creation** time: a run that outlasts the window is then reported as orphaned and offered for removal **mid-run** by the one clause meant to protect a lock too young to have stamped — the eviction this section exists to rule out, arriving through the row that looks safest. _A record present but unparseable_ says the opposite: something wrote it, so another writer holds this lock, and that is exactly when destroying it costs most. Presume it **live**. The cost of being wrong is bounded and the asymmetry is the whole point — a wrongly-live lock costs a **delay** (the reader stops and reports; a repeating driver retries), a wrongly-stale one costs the double-verdict. **Report the shape found**, because an off-spec record is a bug in whatever wrote it and nothing else will surface it: such a lock is never reclaimed automatically, so the report is what brings a human to clear it. **`owner.tmp` is not a record** — it is this spec's own scratch name mid-stamp, and a reader ignores it rather than reading it as a file standing in for `owner`.
-
-**The boundary, stated plainly.** This mutual exclusion is **exclusive within one clone**: its main working tree and all its linked worktrees, which share **one** git common dir on **one** filesystem. That covers the issue locks as much as the drain locks. Two independent clones, on one host or two, each have their own common dir, so two clones handed the same issue each take **their own** issue lock and never see each other's.
-
-**So one clone per repository coordinates, and that is the supported topology:**
-
-- **The coordinating clone is the authority for claims.** Every drain, every directly invoked unit and every reconcile of the repository runs there, in its main working tree or one of its linked worktrees, and takes its locks there. Strict single-flight is promised for that clone and nothing wider.
-- **Work may run on another machine only under a claim the coordinating clone still holds for it.** The coordinating clone takes the issue lock (and the lease) before the work is handed out, keeps heartbeating it while the work runs, and releases it only after the hand-off. The remote run takes no lock, writes no lease and runs no reconcile of its own. A claim the coordinating clone has released, or that reads as probably orphaned, covers nothing: work under it stops before its next tracker write.
-- **Two independent clones working the same repository, on one host or several, are unsupported.** Nothing here detects them and nothing guarantees anything between them. Where the tracker is a server, the tracker lease (`implementing`, `reviewing`), re-read once the issue lock is held, is visible to both and **narrows** the race there and no more, because the label flip and the assignee are not a compare-and-swap; it is **not** a lock and is never treated as one. On the `local` tracker the lease lives in the checkout, so between two clones it narrows nothing. The reconcile's assignee/age guard stays as a backstop, so a second clone running anyway does not lose live work to a sweep, but it carries no promise.
-
-Distributed arbitration — an atomic arbiter shared by independent clones — is not part of this spec. Wanting it is a decision of its own, not a gap to paper over in prose.
+- **Let every run of an earlier copy finish before starting one of this copy**, drains and direct runs alike. Earlier copies lock other paths, take no tree or store lock, and may delete a lock they judge stale.
+- **A label string has to exist on the tracker before any copy uses it.** A query for a label the tracker lacks exits 0 with an empty list, so the queue stalls silently. Create the label and relabel every open issue first, or pin the old string under `work.labels.<key>` until then.
+- **Switch `reviewing` on only once every drain runs a copy that knows it.** One that does not reviews straight off `awaitingReview`, writes a competing verdict and never reclaims a `reviewing` orphan.
 
 ### The shared-branch gate lock
 
-Under `branch:<name>` a review's verdict needs the branch tip to be the tip its gate ran on, and every implement push to `<name>` moves that tip. Unpaced, a sibling's push in the middle of a gate throws the whole run away, and on a busy branch one review can lose gate after gate. The gate lock keeps the two apart. It applies to **every** gate and push on a `branch:<name>` target — sequential and parallel drains and direct runs alike, since an implement run and a review meet whenever both are live — and never under `worktree`, where no head is shared.
+A review's verdict needs the branch tip its gate ran on, and every push to `<name>` moves that tip. This lock keeps the two apart. It applies to **every** gate and push on a `branch:<name>` target, sequential, parallel and direct alike, and never under `worktree`.
 
 | Side                           | Taken                                                                              | `held` (10) means                                                                     | Released                                                            |
 | :----------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------------------------ |
 | `gate:<name>`, the review      | **before** the tip the gate runs on is fetched and recorded                        | a push waits or is landing; this run holds nothing                                    | after the verdict's label move, and on every exit without one       |
 | `push:<name>`, the implementer | once the commits are rebased onto the fetched tip and the checks are green on them | a review gate is running; this run is **waiting**, and its record keeps new gates out | once the push landed, when it was rejected, and on every other exit |
 
-- **Several gates at once, a push alone against them.** Gates never exclude each other, and neither do pushes: two that land together are settled by the remote as before, push → rebase → retry. **A push goes before a new gate.** Once it waits, no new gate starts, so it waits for the gates already running and no others.
-- **Waiting is repeating the same `acquire`** until it exits `0`. It re-stamps the push's record and keeps the moment the wait began (`since=`). Re-stamp this run's other locks too, before each blocking call; a held-back push stays unpublished in its tree, under its `implementing` lease. One blocking call costs one turn, and `began` carries the start of the wait into the next one, as a literal like the run id:
+Several gates hold it at once, and so do several pushes, which the remote settles (push → rebase → retry). A waiting push goes before any new gate.
 
-  ```sh
-  # branch-turn:begin
-  # $skill is this skill's directory, $run the run id, $turn gate:<name> or push:<name>, $ref the
-  # issue. $began is empty on a wait's first call, then the `began=` the call before printed. About
-  # nine minutes at most; call it again while its first line is `held` and `left=` is not 0.
-  tries=0
-  while
-    said=$(sh "$skill/templates/worklock.sh" acquire "$turn" "$run" "$ref")
-    got=$?
-    [ "$got" -eq 10 ]
-  do
-    now=$(date +%s)
-    began=${began:-$now}
-    window=$(printf '%s\n' "$said" | sed -n 's/^window=//p' | tail -n 1)
-    left=$((began + window - now))
-    [ "$left" -gt 0 ] || left=0
-    if [ "$left" -eq 0 ] || [ "$tries" -eq 27 ]; then break; fi
-    tries=$((tries + 1))
-    if [ "$left" -lt 20 ]; then sleep "$left"; else sleep 20; fi
-  done
-  printf '%s\n' "$said"
-  [ "$got" -ne 10 ] || printf 'began=%s\nleft=%s\n' "$began" "$left"
-  (exit "$got")
-  # branch-turn:end
-  ```
+**Wait with one call**, which repeats the `acquire` for about nine minutes:
 
-- **A push waits one stale window at most.** Past it the `acquire` exits `0` with `overtaking` and names the gates still running: the run pushes anyway and reports them, and the review it overtook finds the tip moved and runs its gate again. A **gate** is never forced past a waiting push. One still held back after a window — the wait comes back `held` with `left=0` — gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push that held it.
-- **Only the push itself runs under `push:<name>`.** Every gate on the branch is held off meanwhile, so a rejected push **releases it first**, then rebases and runs the checks again, and takes it anew.
-- **A crashed holder is judged by the stale rule above, and removed by nobody but a human.** Inside the window its record counts as live. Past it the record is **probably orphaned** and holds nobody back: the `acquire` exits `0` and prints the record with its removal command, for the report. This is the one lock where an orphan does not stop a run, because going past it costs at most a gate that runs again, never a second owner of anything.
-- **It cannot deadlock.** A run that holds `gate:<name>` waits for no other run's lock but the store's, which is held for seconds, and a refused gate holds nothing on the branch. The record is written **before** the other side is looked at, on both sides, so of a gate and a push arriving together at least one sees the other, and the gate steps back.
-- **It paces, it proves nothing.** A push from another clone, a human's push, an overtaking one or one by an earlier copy of these skills still moves the tip. So the review re-reads the tip before its verdict exactly as without the lock.
+```sh
+sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
+```
+
+- **On `10` with `left=` not 0**, re-stamp this run's other locks and call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review finds the tip moved and runs its gate again.
+- **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
+- **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
+- **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
+- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict as it would without the lock.
 
 </skills-worklock>
 
 ## Queue state
 
-Every drain ends. **Why** it ended is what a repeating driver — `/loop` where supported, a cron job, a human — needs next, and from outside all the endings look the same. So each queue skill's final step names the queue's state as exactly one of these, alongside the per-issue outcomes:
+Each queue's final step names the queue's state as exactly one of these, so that a repeating driver — `/loop`, a cron job, a human — knows what to do. The skill calls no driver API.
 
 | State            | Means                                                                              | What a repeating driver does           |
 | :--------------- | :--------------------------------------------------------------------------------- | :------------------------------------- |
@@ -1558,110 +1153,64 @@ Every drain ends. **Why** it ended is what a repeating driver — `/loop` where 
 | `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below)        |
 | `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                               |
 
-Without it the rule lives in whoever configured the repeating driver — retyped every run, worded differently each time, and silently wrong when it is not written down at all. The failure it prevents is the **false finish**: an implement drain stops because its own queue is empty while the review loop is mid-issue and about to hand an issue back as `changes-requested`. The more the two loops cooperate, the more often that happens.
-
-**Cap reached is not queue empty.** `work.cap` defaults to 10, so ending with eligible issues left is ordinary, not exceptional — that is `work remaining`, and treating it as an empty queue stalls a queue that has work in it right now. Settle the cap question **first**; only a genuinely empty selection can be one of the other two states.
-
-**The state is reported after the lock is released.** Waiting happens **between** drains, never inside one, so a driver sitting out a `backpressure` interval holds nothing and blocks neither loop.
-
-**Re-query the tracker before waiting at all.** Work that became eligible **during** the last issue is already on the tracker, so a drain that finishes an issue and drops straight into a wait sits out a whole interval on input that exists right now. The order is: **finish an issue → query the tracker again → wait only if that query comes back empty.** This is the [fresh fetch each iteration](#lease--race-rules) rule carried past the drain's last issue, and it holds on both paths — a parallel drain re-queries once its final worker has landed, not while it still has one in flight.
-
-**An empty query that immediately follows a finished issue is expected, and is not evidence the queue is quiet.** The counterpart has had no time to produce anything yet; nothing may read that emptiness as `quiescent`. Only a check that follows a **wait** is that evidence, which is why the wait comes before the verdict rather than after it.
+1. **Settle the cap first.** Cap reached is not queue empty.
+2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if that query is empty.
+3. **An empty query right after a finished issue is expected**, never evidence for `quiescent`. Only a check that follows a **wait** is.
+4. **Report the state after the lock is released.** Waits happen between drains and hold nothing.
 
 ### What counts as backpressure
 
-Narrower than "something is still open". `accepted`, `blocked` and `escalated` are **terminal for both loops** — they produce no further input, so none of them may keep a loop alive (`escalated` waits on a person, who is not a producer a loop can wait for). The condition is:
-
 > Wait while any issue sits in a state that can still transition **into this loop's own input state**.
 
-| Loop      | Own input                      | Waits on                                       | Because that becomes its input              |
-| :-------- | :----------------------------- | :--------------------------------------------- | :------------------------------------------ |
-| implement | `approved`, `changesRequested` | `awaitingReview`, `reviewing`                  | a review can return `changes-requested`     |
-| review    | `awaitingReview`               | `approved`, `changesRequested`, `implementing` | an implementation produces `awaitingReview` |
+| Loop      | Own input                      | Waits on                                       |
+| :-------- | :----------------------------- | :--------------------------------------------- |
+| implement | `approved`, `changesRequested` | `awaitingReview`, `reviewing`                  |
+| review    | `awaitingReview`               | `approved`, `changesRequested`, `implementing` |
+
+`accepted`, `blocked` and `escalated` are **terminal for both loops** and never keep one alive.
 
 ### The bound is the counterpart's heartbeat, not a round count
 
-Waiting is only worth anything while something is actually producing, so read the **counterpart loop's** [single-flight lock](#the-single-flight-lock) — the implement loop reads `…/work/review.lock`, the review loop reads `…/work/implement.lock`. Its `refreshed` heartbeat is re-stamped once per iteration, which answers exactly the question a waiter has: **is anyone producing my input?**
+Waiting is worth something only while somebody produces this loop's input. Read the **counterpart's** lock: its drain lock (`review` for the implement loop, `implement` for the review loop) **or any of its issue locks**, since a direct run holds only that one. It is readable when any one is, advancing when any one's `refreshed` advances, and absent only when there is none.
 
-**The counterpart's issue locks count as its lock.** A counterpart may be producing with no drain at all — an agent handed one issue directly holds only that issue's lock (`…/work/review/<ref>.lock`, `…/work/implement/<ref>.lock`). So "the counterpart lock" below means its drain lock **or any of its issue locks**. It is **readable** when any one is, and **advancing** when any one's `refreshed` advances. It is **absent** only when none is there.
+| Counterpart lock                                       | Tracker                                                                  | Verdict                                       | Action                                                                  |
+| :----------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------- | :---------------------------------------------------------------------- |
+| **readable**, `refreshed` advancing                    | —                                                                        | backpressure, **local**                       | **wait**, however long it takes                                         |
+| **readable**, `refreshed` frozen past the stale window | —                                                                        | the counterpart **crashed**                   | **stop** and report the probably orphaned lock with its removal command |
+| **absent**                                             | issues in the waited-on states, `updatedAt` fresh                        | backpressure — **restart gap or other clone** | **wait**                                                                |
+| **absent**                                             | issues in the waited-on states, `updatedAt` frozen past the stale window | **orphaned**                                  | **stop** and report how many sit unattended                             |
+| **absent**                                             | terminal states only (`accepted` / `blocked` / `escalated`)              | `quiescent`                                   | **stop**                                                                |
 
-**An absent lock does not answer it.** The lock is visible only within one checkout, so its absence means no more than "nobody is running the counterpart **here**" — and two ordinary situations produce that while the work is very much outstanding:
-
-- **The restart gap.** `work.cap` defaults to 10, so a counterpart with 20 eligible issues hits the cap, reports `work remaining`, and **releases its lock** before its driver starts it again. Stopping on the absent lock stops in a gap of seconds with half the work still queued.
-- **The other clone.** Both drains belong in the [coordinating clone](#the-single-flight-lock), and there each sees the other's lock. A counterpart drain started in a second clone anyway — unsupported, on this host or another — holds a lock that is **invisible** here, so stopping on the absent lock would stop **both** loops while both are running. Two drains of the **same** kind in two clones are the genuinely unsafe case, because [the label flip is not a true compare-and-swap](#lease--race-rules), and nothing here makes them safe.
-
-So the tracker is consulted **first** and the lock only sharpens it, with the issues' `updatedAt` as the stand-in for the heartbeat — coarser, because it moves only on real tracker writes, but visible from every clone and already there:
-
-| Counterpart lock                                       | Tracker                                                                  | Verdict                                       | Action                                                                                                                                                        |
-| :----------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **readable**, `refreshed` advancing                    | —                                                                        | backpressure, **local**                       | **wait**, however long it takes                                                                                                                               |
-| **readable**, `refreshed` frozen past the stale window | —                                                                        | the counterpart **crashed**                   | **stop** and report the probably orphaned lock with its removal command; once a human removes it, the next counterpart drain's reconcile reclaims its orphans |
-| **absent**                                             | issues in the waited-on states, `updatedAt` fresh                        | backpressure — **restart gap or other clone** | **wait**                                                                                                                                                      |
-| **absent**                                             | issues in the waited-on states, `updatedAt` frozen past the stale window | **orphaned**                                  | **stop** and report how many sit unattended                                                                                                                   |
-| **absent**                                             | terminal states only (`accepted` / `blocked` / `escalated`)              | `quiescent`                                   | **stop**                                                                                                                                                      |
-
-The two rows that used to be one verdict — the restart gap and the other clone — are the same row here, which is why one table settles both.
-
-A **round count cannot do any of this**: a single large issue sits in `implementing` for an hour with no label moving at all, and a count would abort on it — whereas the heartbeat separates **slow** from **dead**, which is the distinction it was built for.
-
-**Work on another machine needs none of this.** It runs under a claim the coordinating clone holds, so its issue lock is readable here and heartbeats like any local worker's. The `updatedAt` fallback is for the restart gap, and for a second clone only as a degraded courtesy: it needs a **generous** window — hours, like the lock's own stale window — because a long review or implementation writes nothing to the tracker while it runs, so a genuinely crashed loop in another clone holds a waiter for that whole window before it reads as orphaned. A real heartbeat across clones would need shared storage, which the lock spec deliberately leaves [out](#the-single-flight-lock); that boundary stays where it is. Report an absent lock in those words — "nobody is running the counterpart **here**" — never as "the other loop is dead".
+**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A counterpart that hit its cap releases its lock before its driver restarts it, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window, in hours, because a long implementation writes nothing to the tracker while it runs.
 
 ### How long to wait — `work.loop.mode`
 
-The table above says **whether** to wait; this says **how long**, and a single fixed number cannot answer it for every repo. 120 s is calibrated to _this_ repo — a counterpart iteration here installs a fresh worktree's dependencies and runs a 7.4 s gate, with the model reading the issue and the diff before either, so an iteration lands in the low minutes and 120 s polls it once or twice. That reasoning does not travel, and a fixed interval is then wrong in **both** directions at once: a repo whose iterations take twenty minutes is polled ten times per iteration, each poll re-loading the skill prose, re-querying the tracker and burning a turn; a repo whose iterations take fifteen seconds waits 120 s for work that was ready in fifteen. Both are configurable away — but only by someone who first notices the mismatch and then measures their own loop, which is the kind of tuning nobody does.
+The table above decides **whether** to wait; the mode only how long. It saves turns and tokens, not wall-clock.
 
-**The saving is turns and tokens, not wall-clock.** The counterpart is the bottleneck either way, and nothing here makes it finish sooner. Say it in those words when a repo asks what the mode buys.
+| `work.loop.mode`   | Waits                                                                                                                                                         |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fixed`            | always `work.loop.wait`                                                                                                                                       |
+| `adaptive`         | starts at `work.loop.wait`; after each wait, a **hit** resets it to that floor and an **empty** check multiplies it by **1.5**, capped at `work.loop.maxWait` |
+| `auto` _(default)_ | until the counterpart's **heartbeat** moves, where its lock is readable; else as `adaptive`                                                                   |
 
-`work.loop.mode` picks the pacing and **nothing else** — none of the three changes which issues a drain selects or what it does with them:
+The empty query right after a finished issue never counts as an empty check for the backoff.
 
-| `work.loop.mode`   | Waits                                                                       | Reads the counterpart's lock |
-| :----------------- | :-------------------------------------------------------------------------- | :--------------------------- |
-| `fixed`            | always `work.loop.wait`                                                     | no                           |
-| `adaptive`         | backs off on what the tracker shows (below)                                 | no                           |
-| `auto` _(default)_ | the counterpart's **heartbeat** where its lock is readable, else `adaptive` | yes, when present            |
-
-**`adaptive` — back off on what the tracker shows.** Start at `work.loop.wait`. After each wait, query the tracker:
-
-- **hit** (anything eligible) — work it, then **reset the wait to the floor**;
-- **empty** — multiply the wait by **1.5**, capped at `work.loop.maxWait`.
-
-Deliberately **asymmetric**: slow up, immediate reset down. Work arrives in clusters, so one hit is evidence the quiet period is over, and halving back would keep over-waiting through the first issues of a burst.
-
-**`auto` — wait for the event, not for an estimate.** The [single-flight lock](#the-single-flight-lock)'s `refreshed` stamp is re-stamped once per iteration, so a **change** to it means "the counterpart finished an issue" — precisely when a tracker query is worth making. One `Bash` call blocks on it, polling a **local file**, so a wait of any length costs **one turn**:
+**`auto` blocks in one call**, on a local file every worktree of the clone shares:
 
 ```sh
-# $lock is the COUNTERPART's lock — the implement loop reads …/work/review.lock, the
-# review loop …/work/implement.lock. $maxWait is work.loop.maxWait, in seconds.
-before=$(sed -n 's/^refreshed=//p' "$lock/owner" 2>/dev/null)
-deadline=$(( $(date +%s) + maxWait ))
-while [ "$(date +%s)" -lt "$deadline" ]; do
-  [ -d "$lock" ] || break                            # counterpart drained and released
-  now=$(sed -n 's/^refreshed=//p' "$lock/owner" 2>/dev/null)
-  [ "$now" != "$before" ] && break                   # counterpart finished an issue
-  sleep 10
-done
+sh templates/worklock.sh watch review <work.loop.maxWait>   # the COUNTERPART's lock
 ```
 
-Nothing is averaged and **no state crosses iterations** — each wait is exactly as long as the iteration it waited on, which is what keeps the drain [stateless](#principle). The lock is the **same file across worktrees** (a linked worktree reports the main checkout's `.git` as its `--git-common-dir`), so `auto` works when the counterpart runs in a worktree, and when its work runs on another machine under a claim the [coordinating clone](#the-single-flight-lock) holds; only a counterpart in a second clone — unsupported — breaks it.
-
-**An absent lock is not a failure of the mode.** It is the restart-gap / other-clone row of the [cascade above](#the-bound-is-the-counterparts-heartbeat-not-a-round-count), and `auto` falls back to **`adaptive`** there rather than to a fixed interval — a counterpart whose lock cannot be read here is exactly the one with no measurement behind its number. The cascade still decides **whether** to keep waiting; the mode only decides how long each wait lasts.
-
-**Re-query the tracker after finishing an issue, before waiting at all** — [the rule above](#queue-state), and it binds `adaptive` twice over: the empty result that immediately follows a finished issue is **expected**, so it must **not** count as an empty check for the backoff. Count it and the wait grows during steady operation, which is the one way this mode is worse than the fixed one.
-
-Rejected: **deriving the wait from a rolling average of observed iterations** — an average lags (after 8 min, 8 min, 2 min it waits ~6 min on a 2 min iteration) and needs cross-iteration state, a cold start, a floor and a ceiling, none of which waiting for the event needs. Rejected: **scaling the wait from the repo's own `verify`** — the gate is the _small_ part of an iteration, dominated by the install and the model's reading time (7.4 s of gate against minutes of iteration here). `fixed` is **kept as a mode**, not deleted: it is the portable floor — no lock, no state, no client assumptions.
+`moved` (it finished an issue) and `released` → query the tracker. `quiet` → `maxWait` is over: query, and decide by the table again. `absent` → wait as `adaptive` does.
 
 ### The wait interval is not the stale window
 
-Two numbers, two jobs — unify them and one of them breaks. The stale window is **crash detection**, deliberately hours rather than minutes; the waits below are **poll intervals**, and polling hourly makes the loop useless.
+The stale window detects a crash, in hours; these two pace polling.
 
-| Key                 |   Default | Role, by [mode](#how-long-to-wait--workloopmode)                                                                                                                                                                                                                                                           |
-| :------------------ | --------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.loop.wait`    | **120** s | The whole wait under `fixed`; the **floor** and starting value under `adaptive`; the fallback wait under `auto` where no lock or stamp is readable. The number is one repo's measurement, which is why the default mode adapts rather than trusting it.                                                    |
-| `work.loop.maxWait` | **600** s | The ceiling on a **single** wait — unused under `fixed`, where the wait never grows; the backoff's cap under `adaptive`; the cap on one blocking wait under `auto`, where it doubles as the **minimum wake rate**, since a human labelling an issue `ai: approved` produces no heartbeat event to wake on. |
-
-**`maxWait` bounds one wait, not the run's total waiting.** A drain that is right to keep waiting keeps waiting; what ends a wait that _should_ end is the [cascade](#the-bound-is-the-counterparts-heartbeat-not-a-round-count) — a frozen heartbeat, a frozen `updatedAt`, terminal states only — never this number. 600 s is the default because Claude Code truncates a `Bash` call there, which is the real bound on the `auto` snippet above; lower it to make `auto` behave more like `fixed`.
-
-**Naming the state is the whole mechanism.** The skill reports the state and the recommended action in prose and calls no driver API, so `/loop` where supported, a cron job and a human can all act on the same report and no skill acquires a dependency on a client-specific loop mechanism.
+| Key                 |   Default | Role, by [mode](#how-long-to-wait--workloopmode)                                                                                                                                                                        |
+| :------------------ | --------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work.loop.wait`    | **120** s | the whole wait under `fixed`; the floor and start under `adaptive`; the fallback under `auto` where no lock or stamp is readable                                                                                        |
+| `work.loop.maxWait` | **600** s | the ceiling on a **single** wait, not on their sum; unused under `fixed`. Claude Code truncates a `Bash` call there. Under `auto` it is also the minimum wake rate, since a human approving an issue moves no heartbeat |
 
 ## Branch strategy
 
@@ -1672,117 +1221,73 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`worktree`**        | own branch + PR per issue, one tree, hops | own branch + PR per issue, **each in its own git worktree** |
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
-**`worktree` + `parallel: true` leaves collision avoidance to the human**, and that is stated here because here is where the mode is chosen. Each worker branches off the same clean `pr.base` and never sees another's tree; that isolation is what makes the mode safe to _run_, and it is exactly why nothing in the run notices two workers rewriting the same file. The ordering rules below are [`branch:<name>` only](#dependency-ordering), and there is no serialized integration to fail loudly, so **which issues share a concurrent batch is the only control there is** — and composing that batch is the human's job, not the drain's. What comes out otherwise is two green PRs whose conflict surfaces at **merge**, after both workers have already spent their run.
-
-**So treat the batch as the unit.** Keep a concurrent batch **free of shared files** — two issues rewriting the same file belong in different runs, in either order, since neither needs to precede the other. Where they cannot be separated, **stagger the `approved` labels**: mark the second one ready once the first has landed on `pr.base`. And expect a **refactoring batch to overlap by construction** — a set of behaviour-preserving changes over one codebase is the workload these skills suit best and the one where collisions are the norm rather than the exception, so the safely concurrent subset is usually far smaller than the queue. Under `parallel: false` none of this applies: one worker at a time, each branching off a `pr.base` that already carries whatever landed before it.
-
-- **Worktrees are the mechanism of `parallel: true`**, not a separate mode. Sequential runs need none. **How many run at once is `work.concurrency`** (default `cap`) — the width of the `true` column, and inert in the `false` one ([cap and concurrency](#cap-and-concurrency)).
-- **A worktree starts with nothing installed**, so [step 7's verify](#running-the-repos-checks) installs the lockfile there **first**. `git worktree` checks out **tracked** files only: `node_modules`, `vendor` and every other gitignored directory are absent, however completely installed the tree the drain was invoked from is. Skip the install and the gate resolves against whatever is on `PATH` — accidentally green, accidentally red, and either way not the versions this branch pins. A run that stays in the **working tree** (sequential, on a shared branch or hopping branches in place) needs none of this; what is installed there is already the right thing. This is why the skill carries the **isolated** check-command block rather than the base one.
-- **Every extra worktree pays a full install** — the real price of concurrency, and on a repo whose dependencies run to hundreds of megabytes the install can outlast the implementation it gates. This is the cost `work.concurrency` exists to bound, and the reason it is a knob of its own rather than a second meaning for `cap` ([cap and concurrency](#cap-and-concurrency)): how many workers a machine can carry at once is not how many issues a run should work. Making that cheaper — copying or linking the heavy directories into a new worktree — is the repo's own call, never something a worker does behind the run's back: one `node_modules` shared by two live workers is one install either of them can leave wrong for the other.
-- **Serialized integration** — for a shared `branch:<name>` target under `parallel: true`, parallel work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn behind the review gates running on `<name>` ([the shared-branch gate lock](#the-shared-branch-gate-lock)). This is what makes `branch:dev` + `parallel` race-free.
-- **Mutex** — two issues a human has declared **order-free but colliding** (`mutex: <group>` on GitHub, `related` on Linear) never share a concurrent batch under `parallel: true`, in **either** branch mode; they run in different waves of the **same** run ([parallel-batch mutex](#parallel-batch-mutex)). Under `parallel: false` there is nothing to enforce.
-- **A worktree is removed once its work is on the remote, under both strategies** — after the PR is opened (`worktree`), or after the serialized push landed on `<name>` (`branch:<name>`). The drain removes it when the worker returns, since a worker cannot reliably delete the tree it runs in, and the client that made the tree for the worker (Claude Code's `.claude/worktrees/agent-*`) keeps one that carries commits. Prove the work is safe first: a clean tree and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`; then `git worktree remove <path>`, **never `--force`**, and `git worktree prune`. Gitignored files such as the installed dependencies do not block the removal. A tree that fails either test **stays** — a `blocked` exit at verify, or a [rebase conflict](#rebase-conflicts) left unpushed, holds commits nowhere else — and the run report names its path. Removing it would discard exactly the work a human was asked to look at.
-- **`worktree`** branches off `pr.base` as `ai/<ref>-<slug>`. Under [`queueBranch`](#queue-branch) that branch is **named** `ai/queue/<ref>-<slug>` instead, and the **PR's base** is an open `ai/queue-<hash>` where one exists — the name and the base are the only two things the gate changes, and neither changes where the issue branch is **cut from**.
-- **Dependencies** — the tracker's relations are read under **both** strategies; what differs is what a run can do about them. Under `branch:<name>` the drain works prerequisites first within the run ([dependency ordering](#dependency-ordering)); the shared branch accumulates, so the dependent issue just sees the code. Under `worktree` each issue branches off a clean `pr.base` and sees nothing of its siblings, so **no order the run picks can satisfy an edge** — the dependent is **deferred** until its prerequisite lands on `pr.base`. Stacked branches remain a **v2** concern — deferred.
+- **`worktree`** cuts `ai/<ref>-<slug>` off `pr.base`. [`queueBranch`](#queue-branch) changes only that name and the PR's base.
+- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, stagger their `approved` labels, or declare a [mutex](#parallel-batch-mutex). A refactoring batch overlaps by construction.
+- **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
+- **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
+- **A worktree is removed once its work is on the remote**, by the drain, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**, and `git worktree prune`. Gitignored files do not block that. A tree that fails either test **stays**, and the report names its path.
+- **Dependencies** — under `branch:<name>` the drain works prerequisites first; under `worktree` it defers the dependent ([dependency ordering](#dependency-ordering)). Stacked branches are not supported.
 
 ### Queue branch
 
-**`work.queueBranch: true` groups a `worktree` drain's pull requests behind one shared branch** — each issue branch is cut as `ai/queue/<ref>-<slug>`, and each issue PR opens against an open `ai/queue-<hash>` instead of `pr.base`. Default **`false`**; **inert under `branch:<name>`**, which opens no per-issue PR to group.
-
-**The drain does not own the queue branch.** Cutting `ai/queue-<hash>`, opening its PR into `pr.base` and landing it are all the **target repo's own workflow's** — the same side that already held the landing credential. What the opt-in buys is that the drain **aims** at the branch, never that it **makes** one.
-
-**But the run decides whether its PRs are grouped; the repo decides only whether they _can_ be.** The repo's workflow fires on the branch **prefix** the worker chose, so a drain under `queueBranch: false` cuts `ai/<ref>-<slug>`, matches nothing, and stays on `pr.base` **even in a repo that carries the workflow**. A repo carrying it states that it _can_ group, never that it always will — which is what keeps a queue-on and a queue-off profile distinguishable in the same repo.
-
-**The prefix is the signal, because at `opened` there is no other one.** The workflow sees a worker PR at `opened` and has nothing else to go on: the base is `pr.base`, the body is generic, and a **label would be a race** — `opened` fires before the drain could apply one. The branch name is the only field the run controls at the moment the workflow reads the PR, so the mode is written into it.
+**`work.queueBranch: true` groups a `worktree` drain's pull requests behind one shared branch.** Default **`false`**; **inert under `branch:<name>`**. It changes the branch's name and the PR's base, and nothing else:
 
 | `work.queueBranch` | worker branch           | grouped by the repo's workflow    |
 | :----------------- | :---------------------- | :-------------------------------- |
 | `false` (default)  | `ai/<ref>-<slug>`       | no                                |
 | `true`             | `ai/queue/<ref>-<slug>` | yes, wherever the workflow exists |
 
-The queue branch itself stays `ai/queue-<hash>` — a **hyphen**, not a slash — so the three prefixes are disjoint: `ai/queue-<hash>` does not match `ai/queue/` and so can never be retargeted onto itself, and git holds `ai/queue-a1b2c3d` and `ai/queue/42-fix` side by side with no directory/file conflict.
+**The target repo's own workflow owns the queue branch** `ai/queue-<hash>` (a hyphen, not a slash): it cuts it when it sees the first `ai/queue/` head, opens its PR into `pr.base`, retargets worker PRs onto it and lands it. The branch prefix is its only signal. The drain makes no such branch, writes to none and **lands nothing**: no merge, no fast-forward, no bypass-capable credential.
 
-**The mode binds to the issue, not to the round.** A re-work checks out the issue's **existing** branch and pushes to the **existing** PR, so `opened` never fires again: an issue first implemented under a queue-off profile stays ungrouped in a later queue-on run, and one started grouped stays grouped. Switching profiles changes what the **next** issue does, never what an in-flight one does.
+**The mode binds to the issue, not to the round.** A re-work keeps its existing branch and PR, so switching profiles changes only what the **next** issue does.
 
-**What changes is the branch's name and the PR's base, and nothing else.** Each issue still gets its own branch, its own worktree, its own PR and its own review — the isolation the mode is chosen for is untouched.
-
-**The base is resolved per pull request, not once per drain.** With the mode on, immediately before opening each issue PR:
+**Resolve the base immediately before opening each issue PR**, never once per drain, since the branch can appear mid-drain:
 
 ```sh
-# queue-base:begin
-# Every open ai/queue-* pull request of THIS repository into pr.base. A fork can push a branch
-# of that name; its pull request is not a queue. --limit 1000 reads past the first 30 rows.
-found=$(gh pr list --state open --base "$base" --limit 1000 --json headRefName,isCrossRepository \
-  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || found=
-case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
-1) base=$(printf '%s' "$found" | jq -r '.[0]') ;;   # exactly one — that branch is this PR's base
-0) : ;;                                             # none — pr.base, the PR the mode-off path opens
-'' | unreadable) echo unreadable ;;                 # a failed read is not "none"
-*) echo ambiguous ;;                                # more than one — pr.base, and named in the report
-esac
-# queue-base:end
+base=$(sh templates/work-loop.sh queue-base <pr.base>)
 ```
 
-| Open `ai/queue-*` PRs into `pr.base` | The issue PR's base                                                                               |
-| :----------------------------------- | :------------------------------------------------------------------------------------------------ |
-| exactly one                          | that PR's head branch                                                                             |
-| none                                 | `pr.base` — exactly the PR the mode-off path would have opened                                    |
-| more than one                        | `pr.base`, **and named in the report** — resolving the ambiguity is the repo's job, not a drain's |
-| the list could not be read           | **stop before opening the PR** and report it — an unreadable list is not an empty one             |
+| Open `ai/queue-*` PRs of this repo into `pr.base` | The issue PR's base                                |
+| :------------------------------------------------ | :------------------------------------------------- |
+| exactly one                                       | that PR's head branch                              |
+| none                                              | `pr.base` — no error, carry on                     |
+| more than one (`ambiguous` on stderr)             | `pr.base`, **and named in the report**             |
+| the list could not be read (non-zero exit)        | none: **stop before opening the PR** and report it |
 
-**Per issue, because the branch can appear mid-drain.** The repo's workflow cuts it in response to the **first** worker PR, so issue 1 legitimately opens against `pr.base` and issue 2 already finds the queue branch; the workflow then retargets issue 1. Resolving the base once at the drain's step 1 would send the whole run to `pr.base` and rely on the workflow to move every one of them.
+**Never correct a base after opening.** The workflow moving it is the design working. Report the base that was **set**.
 
-**A missing queue branch is not a stop.** With nothing to aim at, the run opens its PR against `pr.base` and carries on — which is why the old _cannot cut the branch or open that PR → stop and report_ rule is gone: there is nothing left for a drain to fail at, and no stranding to protect against, because a PR into `pr.base` is a PR the repo already knows how to land.
-
-**Never correct a base after opening.** A workflow moving an issue PR onto the queue branch is the design working, not drift — so the drain does not re-read, re-point or reconcile a base it has already set, and reports the base it **set** rather than the base the PR now carries.
-
-**The drain still never lands anything** — no merge, no fast-forward, no bypass-capable credential. That was always the point of the split, and moving the branch's creation to the repo only widens it: the loop now holds no write to `ai/queue-*` either. Every constraint on the landing — chiefly that a fast-forward exists only while the queue branch still contains `pr.base`'s tip, so anything else landing there closes the window — is the repo's to state and to recover from, on the side that owns the workflow.
-
-| Step | Who           | Does                                                                                                  |
-| :--- | :------------ | :---------------------------------------------------------------------------------------------------- |
-| 1    | Worker        | pushes `ai/queue/<ref>-<slug>`, opens its PR against the base the rule above resolved                 |
-| 2    | Repo workflow | sees the `ai/queue/` head; ensures `ai/queue-<hash>` and its PR exist; retargets that worker PR at it |
-| 3    | Next worker   | finds the queue PR already open and aims at it directly                                               |
-| 4    | Repo workflow | lands the queue PR once it is green and approved                                                      |
-
-**The CI saving is the repo's to make, and this skill does not promise it.** Grouping only saves runner minutes where the repo's workflows **decline to run** on the queue branch — a `ci.yml` scoped `pull_request.branches: [main, dev]` triggers nothing for a PR against `ai/queue-*`, so CI runs once, on the queue PR. A repo **without** that filter runs the same workflows on every issue PR exactly as before and saves nothing; what it gets from the mode is one merge into `pr.base` instead of n, which is noise reduction. Weigh it against where it runs, too: on a **public** repo Actions minutes are free, so the saving there is tidiness rather than money.
+**The CI saving is the repo's to make**: it exists only where the repo's workflows do not run for a PR against `ai/queue-*`. Never promise it.
 
 ### Rebase conflicts
 
-`push → rebase → retry` answers the **race** — someone landed first, so give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate on the tree that produced** (step 4 below), take the turn again, and retry. It does not answer the **conflict**, and a retry cannot: repeating a rebase that collided just collides again. This is the rule for the moment the rebase stops with conflicted files.
+`push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
 
-**Scope: any rebase onto a shared branch — `branch:<name>`, at either `parallel` setting.** The other side is not always a sibling worker; a second clone, a human, or a merged dependency PR lands on `<name>` between this run's last fetch and its push, so a **sequential** drain hits exactly the same stop. **`worktree` is out of scope** — there each issue branches off a clean `pr.base` and its conflicts surface at PR merge, beyond this run's reach.
+Drive the skill `work.resolveConflictsWith` names ([three states](#reading-the-skill-keys--three-states-not-two)). **Off (`null` / `false`), not installed, or not model-invocable (a config error, reported) → `blocked`** at the first conflicted file, commenting the conflicted files, and where it is off that conflict resolution is turned off in `work.resolveConflictsWith`. The work stays unpushed.
 
-**Which skill is `work.resolveConflictsWith`** — absent `resolving-merge-conflicts`, a name that skill, read by presence ([three states](#reading-the-skill-keys--three-states-not-two)); the steps below hold for whichever it names. **`null` / `false` means a conflict is never resolved by an agent**: the run stops at the first conflicted file, `blocked`, commenting the conflicted files and that conflict resolution is turned off in `work.resolveConflictsWith`, with the work unpushed. A named skill that is not installed takes the same `blocked`; one that declares `disable-model-invocation: true` does too, reported as a config error.
-
-1. **Recover both intents from the issues, not from the diff.** Drive `resolving-merge-conflicts` ([optional call](#optional-skill-calls)); its substance is finding each side's **primary sources** instead of inferring intent from the hunks. **Hand those sources in** rather than letting the skill go looking: this side is the issue being worked, and under [serialized integration](#branch-strategy) the other side is a **sibling issue from the same drain**, whose number and body the run already holds — knowledge the skill cannot reach on its own and better than the commit-message archaeology it would otherwise do. Where the other side is **not** a sibling (a human's commit, a merged dependency PR), hand in what the run can name — the commit and its PR — and say that is all there was.
-2. **Resolve preserving both intents.** Where they are genuinely incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither side.
-3. **Where the intents do not carry, stop — set `blocked`**, comment the conflicted files and both sides on the issue, and leave the work unpushed. This is a deliberate deviation from the called skill's "always resolve": on a shared branch a silent mis-resolution of a sibling's change lands on `<name>` itself, and the review loop then sees a merged result rather than a question. Stopping is the cheaper mistake every time. With the skill absent, `blocked` is the whole behaviour.
-4. **Re-run the [checks](#running-the-repos-checks) after every rebase that changed the tree, before the push — a resolution is only the obvious case.** A rebase that applies **cleanly** produces a tree step 7 never saw just as surely: it now carries the other side's commits too, and two changes that are each green can break each other without touching the same line. So the green belongs to a tree, not to a run: note `git rev-parse 'HEAD^{tree}'` when the gate passes, compare it after the rebase, and where it differs that green says nothing. And a commit pushed straight to `<name>` opens no pull request, so a forge CI configured on pull requests never sees it. Red after a resolution is a `blocked`, not another retry. The review loop re-runs the gate against the pushed head regardless; this run's re-run is what keeps a broken tree off the shared branch in the first place.
+1. **Recover both intents from the issues, not from the diff**, and **hand the sources in**: this side is the issue being worked, the other a **sibling issue of the same drain**, whose number and body the run holds. Where it is not a sibling (a human's commit, a dependency PR), hand in the commit and its PR and say that is all there was.
+2. **Resolve preserving both intents.** Where they are incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither.
+3. **Where the intents do not carry, stop: `blocked`**, with the conflicted files and both sides in the comment and the work unpushed. This overrides the called skill's "always resolve".
+4. **Re-run the [checks](#running-the-repos-checks) after every rebase that changed the tree, before the push**, a clean one included: two green changes can break each other. Note `git rev-parse 'HEAD^{tree}'` when the gate passes and compare it after the rebase. Red after a resolution is `blocked`, not another retry.
 
 ## Dependency ordering
 
-**Relations are read under both strategies.** What differs is what a run can _do_ with an unlanded prerequisite:
+**Relations are read under both strategies**, from the tracker's own fields and never from issue text:
 
-| `work.branch`   | An unlanded prerequisite means           | Because                                                                   |
-| :-------------- | :--------------------------------------- | :------------------------------------------------------------------------ |
-| `branch:<name>` | **work it first** — order the queue      | the branch accumulates, so being worked earlier _is_ the edge's discharge |
-| `worktree`      | **defer the dependent** — do not work it | each issue branches off a clean `pr.base`; nothing accumulates            |
-
-So a shared branch needs the **right order** (the topological sort below); a worktree run needs only the **gate** — decline to select an issue whose prerequisite has not landed and report it as deferred. **Neither is branch stacking**: no branch-off-parent, no PR base retarget, no rebase cascade — that is worktree-mode stacking, still deferred to v2. Declining to select needs none of that machinery.
-
-**Reading the relation is the point, on both paths.** The alternative is not "the `approved` gate handles it" — that is a human remembering not to mark a dependent issue `approved` early, with nothing surfacing the moment they forget. Modelling a dependency in the tracker and having the drain work the issue anyway is exactly the silent failure this file refuses elsewhere. One query per candidate buys the difference.
+| `work.branch`   | An unlanded prerequisite means                                                              |
+| :-------------- | :------------------------------------------------------------------------------------------ |
+| `branch:<name>` | **work it first** — the branch accumulates                                                  |
+| `worktree`      | **defer the dependent** — each issue branches off a clean `pr.base`, so no order would help |
 
 ### Edges
 
-An edge **A → B** reads "**A must land before B**". Both relation kinds point that way, and both are read straight from the tracker — never inferred from the issue text:
+An edge **A → B** reads "**A must land before B**":
 
 | Edge                              | GitHub                              | Linear                           | Local                    |
 | :-------------------------------- | :---------------------------------- | :------------------------------- | :----------------------- |
 | **prerequisite** (`A` blocks `B`) | `blockedBy` / `blocking`            | `blocked by` / `blocks` relation | `blockedBy:` frontmatter |
 | **parent → child**                | `parent` / `subIssues` (sub-issues) | `parent` / sub-issues            | `parent:` frontmatter    |
 
-**GitHub — not reachable via `gh issue list` or `gh issue view --json`** (neither exposes a `parent`, `blockedBy` or sub-issue field); use the API per candidate. `blockedBy` may cross repos — keep only same-repo ends:
+**GitHub** — through the API, per candidate; `gh issue list` and `gh issue view --json` do not carry them. `blockedBy` may cross repos: keep only same-repo ends.
 
 ```bash
 gh api graphql -f query='
@@ -1797,105 +1302,82 @@ gh api graphql -f query='
   }' -F owner=<owner> -F repo=<repo> -F n=<n>
 ```
 
-**Linear** — `list_issues` does **not** return relations; fan out `get_issue(id, includeRelations: true)` per candidate and read the `blocked by` relations plus `parent`.
+**Linear** — `get_issue(id, includeRelations: true)` per candidate; `list_issues` returns no relations. **GitLab** — `trackers/gitlab.md`. **`local`** — the frontmatter the selection already read. An edge naming a number no file has is a **tracker-data error**: report it and treat the prerequisite as unsatisfied.
 
-**`local`** — no fan-out: the frontmatter the selection already read carries both edges, as lists of issue numbers. They are still **relations, not text** — read the fields, never the prose beneath them, exactly as on the other two trackers. An edge naming a number no file in the directory has is a **tracker-data error**: report it and treat the prerequisite as [cross-set](#cross-set-prerequisites), never as satisfied.
-
-**Only the prerequisite edge gates selection.** The gate below defers on `blockedBy` / `blocked by` alone; `parent` is an **ordering** input under `branch:<name>` and nothing more. A parent issue is routinely the epic that closes _after_ its children, so gating a child on it would stall every sub-issue of every open epic — a stall the tracker data never asked for. Where a parent genuinely must land first, that is a prerequisite and is modelled as one.
+**Only the prerequisite edge gates selection.** `parent` is an **ordering** input under `branch:<name>` and nothing more: an epic routinely closes after its children.
 
 ### When an edge is satisfied
 
-An edge **A → B** is satisfied only when A's work is **on the base B will be built on** — never merely because A carries `labels.accepted`, which means [AI-accepted, not shipped](#terminal-done):
+An edge **A → B** is satisfied only when A's work is **on the base B will be built on** — never merely because A is `accepted`, closed, or reads as finished on the tracker:
 
-| A's state                                                                                                                    | Satisfied?                                                                           |
-| :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy                                                       |
-| `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes** — the landing point is on the branch, and it outlasts the drain that made it |
-| **worked earlier in this run**                                                                                               | **`branch:<name>` only** — the branch accumulates; under `worktree` never            |
-| **closed** with neither of the above                                                                                         | **no** — a closed issue proves nobody will work it, not that its work exists         |
-| anything else (open and unpushed, `implementing`, `changes-requested`, `accepted` under `worktree` but unmerged)             | **no** — B is **deferred**                                                           |
+| A's state                                                                                                                    | Satisfied?                     |
+| :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
+| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
+| `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
+| **worked earlier in this run**                                                                                               | **`branch:<name>` only**       |
+| **closed** with neither of the above                                                                                         | **no**                         |
+| anything else                                                                                                                | **no**                         |
 
-**The landing point is read from the target, never from the tracker's own idea of "finished".** With a non-default `pr.base` (e.g. `dev`) GitHub's `Closes #<n>` never fires, so an accepted issue stays **open** indefinitely — and under `branch:<name>` there is no pull request at all, so an accepted issue is open, unmerged and done all at once. Reading "closed" or "merged" alone would defer every dependent of such an issue forever, drain after drain. So ask the question the edge is about — is A's work on the base B will be built on? — with the two lookups of [binding the pushed artifact](#binding-the-pushed-artifact): the bound pull request and who merged it, or, on a shared branch, the commits on `origin/<name>` whose footer carries the issue's reference line (the `issue-range` recipe). On **Linear**, first bind the prerequisite’s immutable issue id, team/repo scope and attached PR using [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). Query only the validated PR number in the explicit bound repository; only a confirmed merge into the required base satisfies the edge. Foreign or unverifiable scope, attachment or association evidence defers the dependent without querying a foreign PR or mutating the prerequisite.
+Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
-**A prerequisite closed without landing does not release its dependent.** Closed as not planned, closed as a duplicate, or closed by hand with nothing pushed: B was written on the assumption that A's work exists, and it does not. B is deferred like any other, and the report says **why** — "prerequisite #A is closed and nothing of it is on `<base>`" — because this one never clears by itself: a human removes the relation or reopens A.
-
-**Deferred is not `blocked`.** `blocked` is a verdict about the work — checks unfixable, a human call needed — and it is a lifecycle label a human must clear. Deferred is a statement about the clock: nothing is wrong, the prerequisite simply has not landed yet. So a deferred issue is **not leased, not labelled and not commented on** — it is named in the run's report and becomes selectable on a later run, by itself, once its prerequisite lands.
+**An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
 
 ### Building the order
 
-**`branch:<name>` only** — under `worktree` there is no order to build; every unsatisfied edge simply defers its dependent, and the surviving candidates keep their priority order.
+**`branch:<name>` only.** Under `worktree` the surviving candidates keep their priority order.
 
-1. **Candidates** — the eligible issues from the [selection query](#selection-query), in priority order.
-2. **Fetch edges** per candidate (the fan-out above).
-3. **Keep internal edges only** — drop any edge whose other end is outside the candidate set; those are handled by [cross-set prerequisites](#cross-set-prerequisites) below.
-4. **Topological sort**, using the **priority order as the tiebreak** — independent issues keep their priority ranking; only a real edge overrides it.
-5. **Then apply `work.cap`.** Order first, cap second: a prefix of a topological order is closed under prerequisites (a child's parent always precedes it, so it is in the prefix too). Capping a priority-ordered list first could strand a child without its parent.
+1. **Candidates** — the [selection query](#selection-query), in priority order.
+2. **Fetch edges** per candidate.
+3. **Keep internal edges only**; the others are [cross-set](#cross-set-prerequisites).
+4. **Topological sort**, with the **priority order as the tiebreak**.
+5. **Then apply `work.cap`**, never before: capping first could strand a child without its parent.
 
-**The order is a plan, not a snapshot** — it does not repeal [fresh fetch each iteration](#lease--race-rules). The sort says which issue is _next_; each iteration still re-checks that issue is _still_ eligible before leasing it, and an issue that went `implementing`/`blocked`/closed meanwhile is dropped (its dependents then fall to [cross-set](#cross-set-prerequisites) handling). Only the edges may be reused within a run — relations change far slower than lifecycle labels.
+**The order is a plan, not a snapshot.** Each issue is re-checked before its lease and dropped if it went `implementing`, `blocked` or closed; its dependents then fall to cross-set handling. Only the edges may be reused within a run.
 
 ### Cross-set prerequisites
 
-A prerequisite that is **not** in the candidate set is judged by exactly the test above — [when an edge is satisfied](#when-an-edge-is-satisfied) — with the same two outcomes: **satisfied** (its work is on the base — merged into `pr.base`, or on `origin/<name>` under `branch:<name>`) → ignore the edge; **unsatisfied** (unlanded, whatever its lifecycle label and whether it is open or closed) → **defer the dependent**, unleased and unlabelled, named in the report.
-
-**Under `worktree` every prerequisite is effectively cross-set**, because being in the candidate set is what a shared branch's accumulation makes meaningful and a worktree run has no accumulation. That is the whole of the worktree gate: it needs the satisfaction test and nothing else from this section.
+A prerequisite **not** in the candidate set is judged by [the same test](#when-an-edge-is-satisfied): satisfied → ignore the edge; unsatisfied → defer the dependent. Under `worktree` every prerequisite is cross-set, and that test is the whole gate.
 
 ### Cycles
 
-A dependency cycle (A → B → A) has no valid order and is a **tracker-data error a human must fix**. Detect it, **skip every issue in the cycle** for this run — unleased, unlabelled — and name them in the drain report. Never break a cycle by guessing.
-
-Under `worktree` the gate already defers every issue in a cycle (each has an unlanded prerequisite), so nothing runs regardless — but **report it as a cycle, not as a plain deferral**: a deferral says "come back later", and this one never clears on its own.
+A cycle (A → B → A) is a **tracker-data error a human must fix**. **Skip every issue in it** for this run, unleased and unlabelled, and report them **as a cycle**, not as a deferral, under `worktree` too. Never break one by guessing.
 
 ### Parallel
 
-`branch:<name>` + `parallel: true` — dependent issues **cannot** run concurrently. Process the graph in **topological levels**: each level holds mutually independent issues that may run in parallel; levels run **sequentially**, with each level's [serialized integration](#branch-strategy) landing on the branch before the next starts. A chain therefore degenerates to sequential, which is the point.
-
-**`work.concurrency` bounds a level's width, never the levels.** A level wider than it is worked in successive batches; the level still finishes and integrates before the next one starts. The two limits compose — the graph says what _may_ run together, `concurrency` says how much of that the machine will actually run at once ([cap and concurrency](#cap-and-concurrency)).
-`worktree` + `parallel: true` needs no levelling: the gate has already removed every issue with an unlanded prerequisite, so whatever remains is **ordering**-independent by construction. That is a statement about edges that carry an order, and the only one this section makes — two issues with no prerequisite between them may still collide, which is what the [mutex](#parallel-batch-mutex) below splits.
+`branch:<name>` + `parallel: true` — run the graph in **topological levels**: a level's independent issues may run together, and each level is [integrated](#branch-strategy) before the next starts. `work.concurrency` bounds a level's width, never the levels. `worktree` + `parallel: true` needs no levels: the gate removed every issue with an unlanded prerequisite.
 
 ## Parallel-batch mutex
 
-Some issues carry **no ordering at all** and still must not run **at the same time** — two issues that rewrite the same file, either order fine, neither a prerequisite for the other. `blockedBy` is the wrong tool for that: it invents an order that does not exist and gates one behind the other permanently. So the constraint gets its **own**, order-free relation, read as a **mutex** — two issues joined by it are never selected into the **same parallel batch**, and the order between them stays free.
-
-**This is not [dependency ordering](#dependency-ordering).** That section answers _which one first_; a mutex answers _not together_. It is **symmetric**, so it reads the same from either end, and it never contributes an edge to the topological sort — a mutex can no more create a cycle than it can create an order.
+Some issues carry **no order** and still must not run **at the same time**, such as two that rewrite one file. They are joined by an order-free relation, read as a **mutex**: joined issues never share a **parallel batch**, in either branch mode. It is symmetric and adds no edge to the topological sort. Never model it as `blockedBy`.
 
 ### The carrier
 
-The two trackers differ here, because only one of them has an order-free relation to lend:
+| Tracker            | Carrier                                   | Shape                                                                  |
+| :----------------- | :---------------------------------------- | :--------------------------------------------------------------------- |
+| **GitHub**, GitLab | the label convention **`mutex: <group>`** | a **group**: every issue carrying that label collides with every other |
+| **Linear**         | the native **`related`** relation         | a **pair**: judge each edge on its own, never as connected components  |
 
-| Tracker    | Carrier                                   | Shape                                          |
-| :--------- | :---------------------------------------- | :--------------------------------------------- |
-| **GitHub** | the label convention **`mutex: <group>`** | a **group** — every issue carrying that label  |
-| **Linear** | the native **`related`** relation         | a **pair** — one edge joins exactly two issues |
-
-**GitHub has no order-free relation**, confirmed against the API: its native issue relationships are `blocked_by` / `blocking` (both ordered) and sub-issues (ordered), and nothing else. So the carrier there is a **label convention** — visible in the UI where the human declaring the collision is already working, filterable with a plain `gh issue list --label "mutex: <group>"`, and needing no API GitHub does not have. It is also **free to read**: labels already ride along on the [selection query](#selection-query)'s `--json … labels`, so the groups are known without one extra call. The group name is the human's, and any label matching the `mutex: ` prefix is one — nothing in the config enumerates them.
-
-**On Linear the read rides an existing fan-out.** `list_issues` returns no relations, so `related` comes from the same per-candidate `get_issue(id, includeRelations: true)` call [dependency ordering](#dependency-ordering) already makes under **both** branch strategies — read both relation kinds from that one response, never as a second pass. Nothing extra is owed here: the prerequisite gate pays for the fan-out even under `worktree`, where the dependency re-sort is skipped. What the mutex adds is only that `related` is read **from** it (`implement-issue-queue` step 3); drop that and the mutex is inert on Linear, silently, while the same call is being made anyway.
-
-**The two shapes genuinely differ, and that is not a defect.** A GitHub label is an **equivalence class**: every issue wearing `mutex: reference-md` collides with every other one, by construction. A Linear `related` edge is **pairwise and not transitive** — A related B and B related C says nothing about A and C — so **never take connected components** of the `related` graph; that would serialize a pair no human joined. Judge each edge on its own.
-
-**Neither carrier is ever written by these skills.** A `mutex:` label must already exist on the tracker and is applied by the human who knows the collision; the drain reads it and never creates, adds or removes one — the same stance the lifecycle labels take. Likewise `related` on Linear. An issue may sit in **several** groups (several `mutex:` labels, several `related` partners); it then collides with the union of them.
+Any label with the `mutex: ` prefix is a group; the rows of the [selection query](#selection-query) already carry it. On Linear, read `related` from the same `get_issue` response that [dependency ordering](#dependency-ordering) fetches, under both branch strategies. An issue in several groups collides with their union. **These skills never write a carrier**: the human who knows the collision applies it.
 
 ### What it changes
 
-**Only batch composition, and only under `parallel: true`** — that is the whole blast radius:
+**Only batch composition, and only under `parallel: true`:**
 
-| Mode                               | Effect                                                                                           |
-| :--------------------------------- | :----------------------------------------------------------------------------------------------- |
-| `parallel: false`                  | **inert** — a sequential run already works one issue at a time, which is all the mutex asks for  |
-| `worktree` + `parallel: true`      | split the concurrent batch — joined issues land in **different waves** of the same run           |
-| `branch:<name>` + `parallel: true` | split **within** a [topological level](#parallel) — that level runs as two or more waves instead |
+| Mode                               | Effect                                                      |
+| :--------------------------------- | :---------------------------------------------------------- |
+| `parallel: false`                  | **inert**                                                   |
+| `worktree` + `parallel: true`      | joined issues land in **different waves** of the same run   |
+| `branch:<name>` + `parallel: true` | the same split, **within** a [topological level](#parallel) |
 
-**A mutex never removes an issue from the queue.** It is neither [deferral](#cross-set-prerequisites) nor `blocked`: no label is written, nothing is dropped, nothing waits for a later run. The held-back issue runs **later in this same run**, once its partner's worker has finished — the whole difference between "must not run _together_" and "must not run _yet_".
+**A mutex never removes an issue from the queue.** No label is written and nothing is deferred: the held-back issue runs **later in this same run**, once its partner's worker has finished. Walk the batch in priority order, place each issue in the current wave unless a partner is already in it, and open the next wave with what did not fit.
 
-**Priority decides which of the two goes first**, ordering between them being free by definition. The split is otherwise ordinary wave logic: walk the batch in order, place each issue in the current wave unless a partner is already in it, and open the next wave with what did not fit. A group larger than the concurrency bound therefore degenerates to sequential — which is exactly what declaring the group meant.
-
-**The boundary is the [lock's boundary](#the-single-flight-lock).** The mutex is enforced by the drain that composes the waves, so it holds over precisely what that drain controls: one checkout, whose implement lock a second drain — and a direct `/implement-issue 42` — already honours. A worker on another machine under one of this clone's claims is part of the batch that composed it. A worker in **another clone** is invisible here for the same reason the lock cannot see it — that clone is unsupported — and a directly-invoked single-issue run has no batch to split, so the mutex is inert there too.
+It holds for what the composing drain controls, work on another machine under this clone's claims included. A direct run has no batch, and another clone is [unsupported](#the-single-flight-lock).
 
 ## Setup
 
-No own setup flow — `work` piggybacks on the `issue` skill's config + cache and only adds the `work.*` keys. The lifecycle labels must already **exist** on the configured tracker's catalog (the agent filters by them, it does not create them) — on `local` (`trackers/local.md`) there is no catalog and nothing to create, because the state is a field in the file rather than a name in a list.
+No own setup flow: `work` uses the `issue` skill's config and cache and only adds the `work.*` keys. The lifecycle labels must already **exist** on the tracker; the agent creates none. On `local` there is nothing to create.
 
-**When `issue` is `false`.** The work skills lean on the `issue` section four ways — `work.tracker` falls back to `issue.tracker`, `work.linear.team` and `work.linear.workspace` to their `issue.linear` counterparts, `work.local.dir` to `issue.local.dir`, and the [catalog cache](#catalog-cache) is the `issue` skill's. A repo may disable the `issue` skill (`issue: false`) while still running the queue; then none of those inheritances hold. So a repo that sets `issue: false` **and** enables `work` must set `work.tracker` (and, on Linear, `work.linear.team`, plus `work.linear.workspace` wherever more than one workspace is in reach) explicitly, and the cache is populated by the work run itself rather than inherited. On `local` nothing further is required — every key there has a default — but a repo whose directory is not `.agents/issues` must restate it under `work.local.dir`, since the `issue` section it was borrowing is gone. If both are needed but `work.tracker` is absent, stop and report rather than guess.
+**When `issue` is `false`**, nothing is inherited from it. A repo that enables `work` must then set `work.tracker` itself, on Linear also `work.linear.team`, and `work.linear.workspace` wherever more than one workspace is in reach, and on `local` `work.local.dir` unless it is `.agents/issues`. The work run fills the cache itself. `work.tracker` absent → stop and report, never guess.
 
 <skills-decision>
 
@@ -2078,8 +1560,7 @@ writes its `Decided` block, and a concurrent edit it replaced is reported.
 **Every controlled exit ends with one unit result**: one JSON object in one fenced `json` block under
 a `Unit result` heading, the last thing in the run's output — after the report, and after a
 `Decision records` section where the run prints one. A controlled exit is every end the unit reaches
-by its own rules — a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing, and that
-absence is itself what a consumer reads.
+by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
 
 ```json
 {
@@ -2096,101 +1577,83 @@ absence is itself what a consumer reads.
 }
 ```
 
-**Version 2**, and every result states it. The keys below are present on every result, whatever the
-outcome; fields may be added within a version, and a key changing meaning or disappearing, or a
-value of the vocabulary changing its name, is a new version. **A scalar that does not apply is `null`**, never left out, and no open question is an
-empty array.
+**Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
+no open question is an empty array. Fields may be added within a version; a key or value that changes
+its meaning or name is a new version.
 
-**Version 2 renamed the outcomes that are lifecycle keys**, with the keys: version 1's
-`reviewRequested`, `ready`, `needsHuman` and `done` are version 2's `awaitingReview`, `approved`,
-`escalated` and `accepted`, and nothing else changed. A consumer reads a version 1 result by that
-table, so a result an earlier copy wrote keeps its meaning; each version's values are valid only
-under the version the result states.
+| Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
+| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`   | `2`.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `station`   | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                       |
+| `issue`     | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                               |
+| `outcome`   | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                                                                                                                                                                 |
+| `recorded`  | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                                                                                                                                                              |
+| `branch`    | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                               |
+| `pr`        | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                                                                                                                                                               |
+| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                               |
+| `round`     | Every entry into review, the count `review-issue` compares to `hardCap`, read after the run's own transition: the `awaitingReview` label additions in the tracker's events; the `## AI review — round N` headings in a `local` issue file; the review's `changes-requested` verdicts on the artifact where the `awaitingReview` label is off. `null` for `refine`, or where it cannot be read. |
+| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                                                                                                                                                         |
 
-| Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| :---------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`   | `2`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `station`   | The unit that ran: `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                                                                                                           |
-| `issue`     | The issue, tracker-qualified — `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>` — because a Linear key is not a number. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                                                                                              |
-| `outcome`   | What the run ended in, from the vocabulary below.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `recorded`  | The refinement state a `refine` run recorded and read back beside its recommendation, by config key: `awaitingApproval`, once that write is confirmed ([Recorded](#recorded)). `null` where the run recorded none — the state off, the way back taken — and always `null` for `implement` and `review`, whose confirmed transition is their `outcome`.                                                                                                                                                |
-| `branch`    | The branch the work is on: the issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                                                                                                           |
-| `pr`        | The pull or merge request's web URL. `null` where there is none — under `branch:<name>`, or before one was opened.                                                                                                                                                                                                                                                                                                                                                                                    |
-| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>` it is this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                                                                                                                                 |
-| `round`     | The round count `review-issue` compares to `hardCap` — every entry into review — derived by that skill's own rule for this tracker and config, and read after the run's own transition: the `awaitingReview` label additions in the tracker's events on GitHub, GitLab and Linear; the `## AI review — round N` headings in a `local` issue file; the review's `changes-requested` verdicts on the artifact where the `awaitingReview` label is off. `null` for `refine`, or where it cannot be read. |
-| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records). Empty when there are none.                                                                                                                                                                                                                                                                                                                                                                                     |
+**A version 1 result** has other names for four outcomes: `reviewRequested`, `ready`, `needsHuman` and
+`done` are version 2's `awaitingReview`, `approved`, `escalated` and `accepted`. Each version's values
+are valid only under the version the result states.
 
 ### Outcomes
 
-**The outcome is what the run did with the issue — the hand-off, the verdict or why it stopped —
-never the lease it took.** A hand-off or a verdict is reported by its config key, and only once the
-unit confirmed it on the tracker — wrote it through the mechanism the tracker and config give that
-state, and read it back: the lifecycle label on GitHub, GitLab and Linear; the committed `state` of
-the issue file under `tracker: local`; and where the config turns a label off, the signal it names
-in its place — the bound pull or merge request for `awaitingReview`, the comment or Linear state for
-`blocked`. The key is the state the issue now stands in: `awaitingReview`, `changesRequested`,
-`approved`, `blocked`, `escalated` or `accepted`. A refinement's confirmed record stands beside its
-recommendation, in `recorded` ([Recorded](#recorded)).
-A lease — `implementing`, `reviewing` — is never an outcome: a run that ends holding one did not end under
-its own rules. **Giving a lease back is not an outcome either.** A run that restores the label it
-claimed the issue from, because it stopped before any hand-off or verdict, reports why it stopped —
-`skipped`, `gateUnavailable` or `error` — never the label it restored, so a config key always means
-this run handed the issue on or judged it. Every other end has a value of its own, none of them a
-config key, so a recommendation or a refusal is never read as a transition that happened:
+**A hand-off or a verdict is reported by its config key** — `awaitingReview`, `changesRequested`,
+`approved`, `blocked`, `escalated` or `accepted` — the state the issue now stands in. Report it only once
+it is **confirmed**: written through the mechanism the tracker and config give that state, and read back.
+That is the lifecycle label on GitHub, GitLab and Linear, the committed `state` of the issue file under
+`tracker: local`, and where a label is off the signal named in its place — the bound pull or merge
+request for `awaitingReview`, the comment or Linear state for `blocked`.
 
-| `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                                                      |
-| :---------------- | :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                                           |
-| `skipped`         | any                   | The run refused the issue: no hand-off, no verdict — a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                   |
-| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                                          |
-| `error`           | any                   | No hand-off or verdict, because the run failed before reaching one: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
-| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                                               |
-| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                                                                                                                                                                                    |
-| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                                                                                                                                                                                            |
-| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                                                                                                                                                                                            |
+**A lease is never an outcome, and neither is giving one back.** A run that restores the label it claimed
+the issue from, before any hand-off or verdict, reports why it stopped: `skipped`, `gateUnavailable` or
+`error`. Every end that is not a transition has a value of its own:
 
-**A review verdict names the head it judged**: a `review` result whose outcome is a verdict carries
-that full SHA in `head`, the same one the verdict comment names. `accepted` and `changesRequested` always
-judged a head. **An escalation raised before any head was judged** — the pull request could not be
-bound, such as two different pull requests attached to one Linear issue — is an `escalated` or
-`blocked` with `head: null`, and its report says why no head was judged. So a `review` `escalated`
-or `blocked` carries either the full SHA it judged or `null`, and `null` means no head was judged.
+| `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
+| :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
+| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                      |
+| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
+| `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
+| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |
+| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                                                                                                                                                             |
+| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                                                                                                                                                                     |
+| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                                                                                                                                                                     |
+
+**A review verdict carries in `head` the full SHA it judged**, the one its verdict comment names.
+`accepted` and `changesRequested` always have one. A review `escalated` or `blocked` raised before any
+head was judged, such as a pull request that could not be bound, has `head: null`, and its report says why.
 
 ### Recorded
 
-**A refinement keeps its recommendation as its outcome, and reports the state it recorded beside
-it.** A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body
-records `awaitingApproval` where the repo configures that state. That record is a transition the run
-confirmed on the tracker — written through the state's mechanism and read back, exactly as a
-hand-off is — so it is reported by its config key in `recorded`, while `outcome` still says what the
-pass recommends. `recorded: "awaitingApproval"` means the issue entered the approval inbox; `null`
-means it did not — the state is off, or the pass took its claim back — and a consumer never infers
-the record from the outcome. A record that did not read back is no record: that run reports `error`.
+A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
+`awaitingApproval` where the repo configures that state. Once that write is confirmed, it stands in
+`recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
+not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
+the record from the outcome. A record that did not read back makes the run an `error`.
 
 ### Open questions
 
 **Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
-defines it — never a shape of its own, and never a target of its own: it is the record the run
-exports, with the target that section gives it — the revision that holds the question, which after a
-write is the one the write produced, and the `proposal` of a question that exists only in a pending
-append. A record that also appears under a `Decision records` heading is the same record, byte for
-byte. **`answer` is always `null` here.** An approved answer lives in the brief — the issue body — and
-never in a result.
+defines it and with the target that section gives it: the revision that holds the question, after a write
+the one the write produced, and the `proposal` of a question that exists only in a pending append. A
+record also printed under a `Decision records` heading is the same, byte for byte. **`answer` is always
+`null` here**: an approved answer lives in the issue body, never in a result.
 
 ### A report, never state
 
-- **Written to the final output only.** A launcher may carry that output wherever it goes; the unit
-  itself writes no copy to the tracker, a comment, a file or a label.
-- **A consumer that finds the block missing, unparseable, of an unknown `version` or short of a key,
-  or breaking any rule its version states, treats the outcome as unknown and reads the tracker.** A
-  rule broken is a key of the wrong type, a value outside the vocabulary or not open to its
-  station, or a cross-field rule unmet — an `implement` or `review` result whose `recorded` is not
-  `null`, a `refine` `awaitingApproval` record beside an outcome other than `recommendReady` or
-  `awaitingAnswers`, a `review` `accepted` or `changesRequested` whose `head` is not a full SHA, a
-  `review` `escalated` or `blocked` whose `head` is neither a full SHA nor `null`, a `refine`
-  result with a `round`. A key the consumer does not know breaks nothing: fields may be added
-  within a version. The tracker stays the state; the result only reports what this run saw
-  and did, and it goes stale the moment anyone else acts on the issue.
+- **It goes to the final output only.** The unit writes no copy to the tracker, a comment, a file or a
+  label.
+- **A consumer reads the tracker instead where the block is missing, unparseable, of an unknown
+  `version`, short of a key, or breaks a rule of its version**: a key of the wrong type, a value outside
+  the vocabulary or not open to its station, an `implement` or `review` result whose `recorded` is not
+  `null`, a `refine` record beside an outcome other than `recommendReady` or `awaitingAnswers`, a `review`
+  head that breaks the rule above, a `refine` result with a `round`. The outcome is then unknown. A key
+  the consumer does not know breaks nothing.
+- **The tracker stays the state.** The result says what this run saw and did, and goes stale the moment
+  anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
 

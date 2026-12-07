@@ -708,6 +708,76 @@ describe('a shared branch paces its pushes around its review gates', () => {
   });
 });
 
+describe('a driver watches the counterpart in one call', () => {
+  /** Watch the review drain's lock for `seconds`, `nap` run in place of each sleep. */
+  const watch = (dir: string, seconds: string, nap: string) => {
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin/sleep'),
+      `#!/bin/sh\necho nap >>naps\n${nap}\n`,
+      { mode: 0o755 }
+    );
+    const done = spawnSync('sh', [SCRIPT, 'watch', 'review', seconds], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+    });
+    return [done.status, done.stdout.trim()];
+  };
+  const held = (dir: string) =>
+    spawnSync('sh', [SCRIPT, 'acquire', 'review', 'them'], { cwd: dir });
+  const OWNER = '.git/tituskirch-skills/work/review.lock/owner';
+
+  it('a new stamp ends it: the counterpart finished an issue', () => {
+    repo((dir) => {
+      held(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sed -i.bak 's/^refreshed=.*/refreshed=1/' ${OWNER}`),
+        [0, 'moved']
+      );
+    });
+  });
+
+  it('a released lock ends it, and an absent one never starts it', () => {
+    repo((dir) => {
+      held(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review them >/dev/null`),
+        [0, 'released']
+      );
+    });
+    repo((dir) => {
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
+      assert.ok(!existsSync(join(dir, 'naps')));
+    });
+  });
+
+  it('it comes back quiet once its seconds are over, and takes nothing', () => {
+    repo((dir) => {
+      held(dir);
+      const before = readFileSync(join(dir, OWNER), 'utf8');
+      assert.deepEqual(watch(dir, '0', ':'), [0, 'quiet']);
+      assert.equal(readFileSync(join(dir, OWNER), 'utf8'), before);
+    });
+  });
+
+  it('a call without a number of seconds, or a wait without a shared branch, is exit 2', () => {
+    repo((dir) => {
+      for (const args of [
+        ['watch', 'review'],
+        ['watch', 'review', 'soon'],
+        ['wait', 'tree', 'me', '42'],
+        ['wait', 'push:dev', 'me']
+      ])
+        assert.equal(
+          spawnSync('sh', [SCRIPT, ...args], { cwd: dir }).status,
+          2,
+          args.join(' ')
+        );
+    });
+  });
+});
+
 describe('the script runs under the shells a skill meets', () => {
   const shells = ['dash', 'bash', 'busybox'].filter(
     (shell) =>

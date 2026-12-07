@@ -84,6 +84,7 @@ export interface Paths {
   resolver: string;
   worklock: string;
   verifyRun: string;
+  workLoop: string;
   schema: string;
   configSkill: string;
   sizes: string;
@@ -108,6 +109,7 @@ export function paths(root: string): Paths {
     resolver: join(root, 'scripts', 'resolve-config.sh'),
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
+    workLoop: join(root, 'scripts', 'work-loop.sh'),
     schema: join(root, 'tituskirch-skills.schema.json'),
     configSkill: join(root, 'skills', 'meta', 'configure-tituskirch-skills'),
     sizes: join(root, 'scripts', 'skill-sizes.json')
@@ -602,6 +604,8 @@ const WORKLOCK_PATH = 'templates/worklock.sh';
 // …and so does the verification runner: the verify block names it, so every skill that
 // carries the block ships the script the block tells its reader to run.
 const VERIFY_RUN_PATH = 'templates/verify-run.sh';
+// …and the implement loop's fixed procedures, which its unit and its queue both run.
+const WORK_LOOP_PATH = 'templates/work-loop.sh';
 // Split one canonical source into ordered sections. All contracts share the same
 // marker validation; only verify composes its base and install sections.
 function sections(file: string, names: string[]): string[] {
@@ -710,6 +714,11 @@ function syncContracts(
       mention: VERIFY_RUN_PATH,
       name: 'verify-run.sh',
       body: readText(p.verifyRun)
+    },
+    {
+      mention: WORK_LOOP_PATH,
+      name: 'work-loop.sh',
+      body: readText(p.workLoop)
     }
   ];
   const mirrored = contracts(p);
