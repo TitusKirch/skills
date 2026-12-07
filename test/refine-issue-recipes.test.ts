@@ -68,6 +68,28 @@ const git = (cwd: string, ...args: string[]) => {
   return result.stdout.trim();
 };
 
+/**
+ * A `PATH` on which `tool` does `instead` for every call whose arguments hold `call`. There
+ * `real` is the tool itself, with the call's arguments.
+ */
+const broken = (
+  dir: string,
+  tool: string,
+  call = '',
+  instead = 'exit 1'
+): { PATH: string } => {
+  const bin = mkdtempSync(join(dir, 'bin-'));
+  const path = spawnSync('sh', ['-c', `command -v ${tool}`], {
+    encoding: 'utf8'
+  }).stdout.trim();
+  writeFileSync(
+    join(bin, tool),
+    `#!/bin/sh\nreal() { '${path}' "$@"; }\ncase "$*" in *'${call}'*) ${instead} ;; esac\nexec '${path}' "$@"\n`,
+    { mode: 0o755 }
+  );
+  return { PATH: `${bin}:${process.env.PATH}` };
+};
+
 /** A repository with an `origin`, cloned once, whose committed config grants the append. */
 function repo(config: Record<string, unknown>) {
   const base = mkdtempSync(join(tmpdir(), 'refine-grant-'));
@@ -339,18 +361,77 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  it('a config that is absent, broken or off grants nothing', () => {
+  it('a config that is absent or off grants nothing', () => {
     const r = repo(local);
     const file = join(r.main, '.tituskirch-skills.json');
-    for (const text of [
-      '{',
-      '{"work": false, "issue": {"tracker": "local"}}'
-    ]) {
-      writeFileSync(file, text);
-      assert.equal(r.granted(r.main), 'granted=false', text);
-    }
+    writeFileSync(file, '{"work": false, "issue": {"tracker": "local"}}');
+    assert.equal(r.granted(r.main), 'granted=false');
     rmSync(file);
     assert.equal(r.granted(r.main), 'granted=false');
+  });
+
+  it('a config that does not resolve stops the run, with no verdict', () => {
+    const r = repo(local);
+    writeFileSync(join(r.main, '.tituskirch-skills.json'), '{');
+    const done = run(r.main, ['grant']);
+    assert.equal(done.status, 12, 'the resolver’s own status');
+    assert.equal(done.stdout, '');
+  });
+
+  it('a config broken at the commit only is no consent there', () => {
+    const r = repo(local);
+    writeFileSync(join(r.main, '.tituskirch-skills.json'), '{');
+    r.commit(r.main, 'chore: break the config');
+    git(r.main, 'push', '-q');
+    r.write(r.main, local);
+    assert.equal(r.granted(r.main), 'granted=false');
+    assert.match(r.why(), /no config resolves at/);
+  });
+
+  it('an upstream whose tip is gone or was never fetched leaves the append pending', () => {
+    const linear = {
+      issue: { tracker: 'linear', linear: { workspace: 'acme' } },
+      work: { refine: { append: true } }
+    };
+    for (const config of [local, linear])
+      for (const never of [false, true]) {
+        const r = repo(config);
+        git(r.main, 'checkout', '-q', '-b', 'topic');
+        assert.equal(r.granted(r.main), 'granted=true', 'no upstream at all');
+        git(r.main, 'push', '-q', '-u', 'origin', 'topic');
+        assert.equal(r.granted(r.main), 'granted=true');
+        if (never)
+          git(
+            r.main,
+            'config',
+            'remote.origin.fetch',
+            '+refs/heads/main:refs/remotes/origin/main'
+          );
+        git(r.main, 'update-ref', '-d', 'refs/remotes/origin/topic');
+        assert.equal(r.granted(r.main), 'granted=false');
+        assert.match(r.why(), /origin.*topic/);
+        git(r.main, 'checkout', '-q', '--detach');
+        assert.equal(r.granted(r.main), 'granted=true', 'a detached HEAD');
+      }
+  });
+
+  it('a git read that fails is no verdict, and never the answer of another tree', () => {
+    const r = repo(local);
+    const linked = join(r.base, 'linked');
+    git(r.main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    for (const call of [
+      'worktree list',
+      'for-each-ref --contains',
+      'upstream',
+      'cat-file'
+    ]) {
+      const done = run(linked, ['grant'], '', broken(r.base, 'git', call));
+      assert.notEqual(done.status, 0, call);
+      assert.equal(done.stdout, '', call);
+    }
+    const done = run(linked, ['grant'], '', { TMPDIR: join(r.base, 'none') });
+    assert.notEqual(done.status, 0);
+    assert.equal(done.stdout, '');
   });
 
   it('a refusal names its cause, as the report has to', () => {
@@ -483,8 +564,10 @@ describe('the local append compares raw bytes at the read and at the read-back',
     const file = join(dir, '0001-a.md');
     assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the checkout is CRLF');
     const read = git(dir, 'hash-object', '--no-filters', '0001-a.md');
-    const append = (block = 'Decided (agent-decided):\n') =>
-      run(dir, ['append', '0001-a.md', read], block);
+    const append = (
+      block = 'Decided (agent-decided):\n',
+      env: Record<string, string> = {}
+    ) => run(dir, ['append', '0001-a.md', read], block, env);
     return { dir, file, read, append };
   }
 
@@ -506,21 +589,14 @@ describe('the local append compares raw bytes at the read and at the read-back',
 
   it('a line saved between the comparison and the append is kept and reported', () => {
     const w = crlf();
-    const bin = join(w.dir, 'bin');
-    mkdirSync(bin);
-    const real = spawnSync('sh', ['-c', 'command -v git'], {
-      encoding: 'utf8'
-    }).stdout.trim();
-    writeFileSync(
-      join(bin, 'git'),
-      `#!/bin/sh\n"${real}" "$@" || exit\n[ -e "$0.ran" ] || { touch "$0.ran"; printf 'A maintainer’s line.\\n' >> '${w.file}'; }\n`,
-      { mode: 0o755 }
-    );
-    const result = run(
-      w.dir,
-      ['append', '0001-a.md', w.read],
-      'Decided (agent-decided):\n',
-      { PATH: `${bin}:${process.env.PATH}` }
+    const result = w.append(
+      undefined,
+      broken(
+        w.dir,
+        'git',
+        'hash-object',
+        `real "$@" || exit; [ -e "$0.ran" ] || { touch "$0.ran"; printf 'A maintainer’s line.\\n' >> '${w.file}'; }; exit 0`
+      )
     );
     assert.equal(result.status, 3);
     assert.equal(result.stdout, '');
@@ -529,6 +605,76 @@ describe('the local append compares raw bytes at the read and at the read-back',
       readFileSync(w.file, 'utf8'),
       /The brief\.\r\nA maintainer’s line\.\n\nDecided \(agent-decided\):\n$/
     );
+  });
+
+  it('the block’s own bytes are appended, its blank last lines included', () => {
+    const w = crlf();
+    const before = readFileSync(w.file, 'utf8');
+    const result = w.append('Decided:\n\n\n');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(w.file, 'utf8'), `${before}\nDecided:\n\n\n`);
+    const open = crlf();
+    assert.equal(open.append('Decided:').status, 0);
+    assert.equal(readFileSync(open.file, 'utf8'), `${before}\nDecided:\n`);
+  });
+
+  it('a blank line that landed behind the block is other text', () => {
+    const w = crlf();
+    const result = w.append(
+      undefined,
+      broken(w.dir, 'cmp', '', `echo >> '${w.file}'; real "$@"; exit`)
+    );
+    assert.equal(result.status, 3);
+    assert.equal(result.stdout, '');
+  });
+
+  it('a step that fails before the write leaves the file as it was', () => {
+    const steps: [tool: string, call?: string, instead?: string][] = [
+      ['mktemp'],
+      ['cp'],
+      ['cp', '', 'real "$@"; exit 1'],
+      ['git', 'hash-object'],
+      // The second hash is the one it prints.
+      [
+        'git',
+        'hash-object',
+        '[ -e "$0.ran" ] && exit 1; touch "$0.ran"; real "$@"; exit'
+      ],
+      // Input that breaks off.
+      ['cat', '', "printf 'Deci'; exit 1"]
+    ];
+    for (const [tool, call, instead] of steps) {
+      const w = crlf();
+      const before = readFileSync(w.file, 'utf8');
+      const result = w.append(undefined, broken(w.dir, tool, call, instead));
+      assert.equal(result.status, 1, `${tool} ${instead}`);
+      assert.equal(result.stdout, '', tool);
+      assert.match(result.stderr, /nothing written/, tool);
+      assert.equal(readFileSync(w.file, 'utf8'), before, tool);
+    }
+  });
+
+  it('a write that failed or cannot be read back is no revision', () => {
+    const w = crlf();
+    const cut = w.append(
+      undefined,
+      broken(
+        w.dir,
+        'cat',
+        '',
+        `[ /dev/stdout -ef '${w.file}' ] && { printf '\\nDeci'; exit 1; }`
+      )
+    );
+    assert.equal(cut.status, 3);
+    assert.equal(cut.stdout, '');
+    assert.match(readFileSync(w.file, 'utf8'), /\nDeci$/);
+    const unread = crlf();
+    const result = unread.append(
+      undefined,
+      broken(unread.dir, 'cmp', '', 'exit 2')
+    );
+    assert.equal(result.status, 3);
+    assert.equal(result.stdout, '');
   });
 
   it('an empty block is no append', () => {
@@ -619,15 +765,15 @@ describe('local: taking the claim back after the append commits the state alone'
   const unclaim = (
     dir: string,
     after: string,
-    file = join(dir, '.agents/issues/0001-a.md')
+    file = join(dir, '.agents/issues/0001-a.md'),
+    env: Record<string, string> = {}
   ) => {
-    const done = run(dir, [
-      'unclaim',
+    const done = run(
       dir,
-      file,
-      after,
-      'chore: refine 0001 done'
-    ]);
+      ['unclaim', dir, file, after, 'chore: refine 0001 done'],
+      '',
+      env
+    );
     // Released is 0 and the hash; anything else names what a report has to say.
     assert.equal(done.status === 0, done.stdout !== '', done.stderr);
     return { ...done, stdout: done.stdout.trimEnd() };
@@ -660,6 +806,66 @@ describe('local: taking the claim back after the append commits the state alone'
       result.stdout,
       git(s.dir, 'hash-object', '--no-filters', s.file)
     );
+  });
+
+  it('a step that fails before the commit leaves the claim and the file as they were', () => {
+    for (const [tool, call] of [
+      ['mktemp', ''],
+      ['cp', ''],
+      ['awk', ''],
+      ['tail', ''],
+      ['wc', ''],
+      ['git', 'ls-files'],
+      ['git', 'ls-tree'],
+      ['git', 'hash-object'],
+      ['git', 'cat-file']
+    ] as const) {
+      // Without a final newline, so the copies are cut to length too.
+      const s = claimedStore({ body: '\nThe brief.' });
+      const before = readFileSync(s.file, 'utf8');
+      const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+      const result = unclaim(
+        s.dir,
+        after,
+        undefined,
+        broken(s.dir, tool, call)
+      );
+      assert.equal(result.status, 1, tool + call);
+      assert.match(result.stderr, /still carries refining/, tool + call);
+      assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim, tool + call);
+      assert.equal(readFileSync(s.file, 'utf8'), before, tool + call);
+    }
+  });
+
+  it('the hash printed is of the file it wrote, not of a later edit', () => {
+    const s = claimedStore();
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const edit = `real "$@" || exit; printf 'A maintainer’s line.\\n' >> '${s.file}'; exit 0`;
+    const result = unclaim(
+      s.dir,
+      after,
+      undefined,
+      broken(s.dir, 'mv', s.file, edit)
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const written = spawnSync('git', ['hash-object', '--stdin'], {
+      input: '---\nnumber: 1\n---\n\nThe brief.\n',
+      encoding: 'utf8'
+    }).stdout.trim();
+    assert.equal(result.stdout, written);
+  });
+
+  it('a commit that landed although git reported a failure is not called a standing claim', () => {
+    const s = claimedStore();
+    const after = git(s.dir, 'hash-object', '--no-filters', s.file);
+    const result = unclaim(
+      s.dir,
+      after,
+      undefined,
+      broken(s.dir, 'git', 'commit -q', 'real "$@"; exit 128')
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(git(s.dir, 'show', `HEAD:${s.rel}`), /refining/);
   });
 
   it('a file that moved since the read-back is left as it is', () => {
@@ -847,8 +1053,80 @@ describe('local: a stale claim is read against the revision the claim committed'
   const judge = (dir: string, file = join(dir, '.agents/issues/0001-a.md')) => {
     const done = run(dir, ['stale-brief', dir, file]);
     assert.equal(done.status, 0, done.stderr);
-    return { ...done, stdout: done.stdout.trimEnd() };
+    const [stdout, hash] = done.stdout.trimEnd().split(' ');
+    // The revision a stored brief was found in, and none beside another answer.
+    assert.equal(
+      hash,
+      stdout === 'stored'
+        ? git(dir, 'hash-object', '--no-filters', file)
+        : undefined
+    );
+    return { ...done, stdout, hash };
   };
+
+  it('a claim is taken back only from the revision its brief was found in', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const { hash = '' } = judge(s.dir);
+    const release = () =>
+      run(s.dir, ['unclaim', s.dir, s.file, hash, 'chore: refine 0001 done']);
+    const stored = readFileSync(s.file, 'utf8');
+    appendFileSync(s.file, 'A maintainer’s line.\n');
+    assert.equal(release().status, 1);
+    assert.equal(git(s.dir, 'rev-parse', 'HEAD'), s.claim);
+    writeFileSync(s.file, stored);
+    assert.equal(release().status, 0);
+  });
+
+  it('the hash is of the text that was judged, not of an edit saved meanwhile', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    const judged = git(s.dir, 'hash-object', '--no-filters', s.file);
+    for (const tool of ['awk', 'cmp', 'tail']) {
+      const before = readFileSync(s.file, 'utf8');
+      const done = run(
+        s.dir,
+        ['stale-brief', s.dir, s.file],
+        '',
+        broken(s.dir, tool, '', `echo x >> '${s.file}'`)
+      );
+      assert.equal(done.stdout, `stored ${judged}\n`, tool);
+      writeFileSync(s.file, before);
+    }
+  });
+
+  it('a step that fails is no answer', () => {
+    const s = claimedStore();
+    appendFileSync(s.file, `\n${decided(s.day)}\n`);
+    for (const [tool, call = ''] of [
+      ['mktemp'],
+      ['cp'],
+      ['awk'],
+      ['cmp'],
+      ['grep'],
+      ['head'],
+      ['tail'],
+      ['wc'],
+      ['git', 'ls-files'],
+      ['git', 'log'],
+      ['git', 'diff-tree'],
+      ['git', 'cat-file'],
+      ['git', 'hash-object']
+    ] as const) {
+      const done = run(
+        s.dir,
+        ['stale-brief', s.dir, s.file],
+        '',
+        broken(s.dir, tool, call, 'exit 2')
+      );
+      assert.equal(done.status, 1, `${tool} ${call}: ${done.stdout}`);
+      assert.equal(done.stdout, '', tool + call);
+    }
+    const gone = { TMPDIR: join(s.dir, 'none') };
+    const done = run(s.dir, ['stale-brief', s.dir, s.file], '', gone);
+    assert.equal(done.status, 1);
+    assert.equal(done.stdout, '');
+  });
 
   it('the file as the claim left it: no brief was stored', () => {
     const s = claimedStore();
@@ -1357,10 +1635,13 @@ describe('local: a stale claim is read against the revision the claim committed'
 });
 
 describe('the candidate list is the whole list or none', () => {
-  /** A forge CLI that answers the issue list page by page, then exits with `status`. */
+  /**
+   * A forge CLI that answers the issue list, then exits with `status`: `gh` every page in one
+   * call, `glab` the one asked for and `[]` past the last. A string is a page sent as it is.
+   */
   const candidates = (
     tracker: 'github' | 'gitlab',
-    pages: unknown[][],
+    pages: (unknown[] | string)[],
     { status = 0, labels = {} as Record<string, unknown> } = {}
   ) => {
     const dir = mkdtempSync(join(tmpdir(), 'refine-candidates-'));
@@ -1371,13 +1652,23 @@ describe('the candidate list is the whole list or none', () => {
       JSON.stringify({ work: { labels } })
     );
     pages.forEach((page, i) =>
-      writeFileSync(join(dir, `page-${i}.json`), JSON.stringify(page))
+      writeFileSync(
+        join(dir, `page-${i + 1}.json`),
+        typeof page === 'string' ? page : JSON.stringify(page)
+      )
     );
     const tool = tracker === 'github' ? 'gh' : 'glab';
     writeFileSync(
       join(dir, tool),
       `#!/bin/sh
 echo "$*" >> "${dir}/calls"
+case $0:$* in
+*glab:*--paginate*) cat "${dir}"/page-*.json; exit ${status} ;;
+*glab:*)
+  f="${dir}/page-$(echo "$*" | sed 's/.*[?&]page=\\([0-9]*\\).*/\\1/').json"
+  if [ -e "$f" ]; then exec cat "$f"; fi
+  echo '[]'; exit ${status} ;;
+esac
 q=.
 while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done
 for f in "${dir}"/page-*.json; do [ -e "$f" ] && jq -c "$q" "$f"; done
@@ -1430,7 +1721,7 @@ exit ${status}
       [row(4, ['bug'])]
     ]);
     assert.deepEqual(numbers(out), [1, 4]);
-    assert.match(out.calls, /--paginate .*issues\?state=opened&per_page=100/);
+    assert.match(out.calls, /issues\?state=opened&per_page=100/);
     assert.deepEqual(JSON.parse(out.stdout)[1], {
       number: 4,
       title: '#4',
@@ -1509,5 +1800,189 @@ exit ${status}
       assert.notEqual(out.status, 0);
       assert.equal(out.stdout, '');
     }
+  });
+
+  it('GitLab: a page that came back without a list yields no list', () => {
+    for (const page of [
+      '',
+      '\n',
+      '<html>',
+      '{"message":"x"}',
+      'null',
+      '[] []'
+    ]) {
+      const out = candidates('gitlab', [[row(1)], page, [row(3)]]);
+      assert.notEqual(out.status, 0, page);
+      assert.equal(out.stdout, '', page);
+    }
+  });
+});
+
+describe('the attended write is printed behind a re-read that has to succeed', () => {
+  const trackers = {
+    github: { tool: 'gh', view: 'issue view', field: 'body' },
+    gitlab: { tool: 'glab', view: 'issue view', field: 'description' }
+  };
+  /**
+   * The tracker file's printed block, run from a foreign repo. `answer` is what the forge CLI
+   * does on the re-read; a write leaves the bytes it was given in `sent`.
+   */
+  const write = (
+    tracker: keyof typeof trackers,
+    { read = '', preview = `${read}\nDecided:\n\n\n` as string | null } = {},
+    answer = '',
+    env: Record<string, string> = {}
+  ) => {
+    const { tool, view } = trackers[tracker];
+    const text = readFileSync(join(skill, `trackers/${tracker}.md`), 'utf8');
+    const block = [...text.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
+      .map((m) => m[1] ?? '')
+      .filter((code) => code.includes('"$read"'));
+    assert.equal(block.length, 1, tracker);
+    const dir = mkdtempSync(join(tmpdir(), 'refine-write-'));
+    dirs.push(dir);
+    git(dir, 'init', '-q');
+    writeFileSync(join(dir, 'read'), read);
+    if (preview !== null) writeFileSync(join(dir, 'new'), preview);
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin', tool),
+      `#!/bin/sh
+case "$*" in '${view} 7 '*) ${answer}
+exit ;; esac
+for last; do :; done
+case "$*" in
+'issue edit 7 --body-file '*) cp "$last" '${dir}/sent' ;;
+'api --method PUT projects/:id/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
+*) echo "unexpected call: $*" >&2; touch '${dir}/sent'; exit 1 ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+    const done = spawnSync(
+      'sh',
+      ['-c', `n=7 read='${dir}/read' new='${dir}/new'\n${block[0]}`],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+          ...env
+        }
+      }
+    );
+    const sent = readdirSync(dir).includes('sent')
+      ? readFileSync(join(dir, 'sent'), 'utf8')
+      : null;
+    return { ...done, sent };
+  };
+  const json = (value: unknown) =>
+    `cat <<'JSON'\n${JSON.stringify(value)}\nJSON`;
+
+  for (const tracker of ['github', 'gitlab'] as const) {
+    const { field } = trackers[tracker];
+
+    it(`${tracker}: an unmoved body is replaced by the preview, byte for byte`, () => {
+      for (const read of ['', 'A.', 'A.\r\n\n']) {
+        const done = write(tracker, { read }, json({ [field]: read }));
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.sent, `${read}\nDecided:\n\n\n`);
+      }
+    });
+
+    it(`${tracker}: a re-read that failed writes nothing, also over an empty body`, () => {
+      for (const answer of [
+        'exit 1',
+        `${json({ [field]: '' })}\nexit 1`,
+        ':',
+        json({ [field]: null }),
+        json({ error: { message: 'x' } }),
+        `printf '{"${field}":""'`
+      ]) {
+        const done = write(tracker, {}, answer);
+        assert.notEqual(done.status, 0, answer);
+        assert.equal(done.sent, null, answer);
+        assert.match(done.stderr, /nothing written/, answer);
+      }
+      const done = write(tracker, {}, json({ [field]: '' }), {
+        TMPDIR: '/nonexistent'
+      });
+      assert.notEqual(done.status, 0);
+      assert.equal(done.sent, null);
+    });
+
+    it(`${tracker}: a body that moved, by a last newline too, is left as it is`, () => {
+      for (const now of ['A.\n', 'B.', '']) {
+        const done = write(tracker, { read: 'A.' }, json({ [field]: now }));
+        assert.notEqual(done.status, 0, now);
+        assert.equal(done.sent, null, now);
+        assert.match(done.stderr, /nothing written/);
+      }
+    });
+
+    it(`${tracker}: a preview that cannot be read is no write`, () => {
+      const done = write(tracker, { preview: null }, json({ [field]: '' }));
+      assert.notEqual(done.status, 0);
+      assert.equal(done.sent, null);
+    });
+  }
+});
+
+describe('local: a printed block stops where its read fails', () => {
+  const local = readFileSync(join(skill, 'trackers/local.md'), 'utf8');
+  /** The printed block holding `part`, run from a foreign repo, then `then`. */
+  const block = (
+    s: ReturnType<typeof claimedStore>,
+    part: string,
+    then: string,
+    env: Record<string, string> = {}
+  ) => {
+    const code = [...local.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
+      .map((m) => m[1] ?? '')
+      .filter((text) => text.includes(part));
+    assert.equal(code.length, 1, part);
+    return spawnSync(
+      'sh',
+      [
+        '-c',
+        `skill='${skill}' main='${s.dir}' f='${s.file}' block='Decided:\n\n'\n${code[0]}\n${then}`
+      ],
+      { cwd: s.dir, encoding: 'utf8', env: { ...process.env, ...env } }
+    );
+  };
+
+  it('when the issue was filed: a history that cannot be read is not “never committed”', () => {
+    const s = claimedStore();
+    const then = 'echo "since=$since"';
+    assert.match(block(s, 'since=', then).stdout, /^since=\d{4}-/);
+    const failed = block(s, 'since=', then, broken(s.dir, 'git', 'log'));
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.stdout, '');
+    const untracked = { ...s, file: join(s.dir, '.agents/issues/0002-b.md') };
+    writeFileSync(untracked.file, 'B.\n');
+    assert.equal(block(untracked, 'since=', then).stdout, 'since=\n');
+  });
+
+  it('the append: the block’s bytes, its hash, and nothing after a failed read', () => {
+    const s = claimedStore();
+    const before = readFileSync(s.file, 'utf8');
+    const then = 'echo "$after"';
+    const failed = block(
+      s,
+      'read=$(',
+      then,
+      broken(s.dir, 'git', 'hash-object')
+    );
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.stdout, '');
+    assert.equal(readFileSync(s.file, 'utf8'), before);
+    const done = block(s, 'read=$(', then);
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(readFileSync(s.file, 'utf8'), `${before}\nDecided:\n\n\n`);
+    assert.equal(
+      done.stdout.trim(),
+      git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
   });
 });

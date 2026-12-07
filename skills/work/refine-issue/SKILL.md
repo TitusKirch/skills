@@ -119,7 +119,7 @@ Selected by `agents.refine-issue.consensus` in the resolved config, never by a r
 
 - **Only what both explicitly state they agree on is written as settled**, as **agent-decided** entries.
 - **What they still dispute, or both hold open, goes to the human** with both positions and no recommended option: attended through the engine, autonomous as collected questions.
-- **This run decides no point beyond what it states as a worker.** A worker that fails, or a draft that is not accepted after the last check round, ends the run with nothing written and the claim given back.
+- **This run decides no point beyond what it states as a worker.** An agreed entry that still differs after the last check round, and carries no pending id, goes to the human as disputed. A draft otherwise not accepted, or a worker that fails, ends the run with nothing written and the claim given back.
 - **Attended, the agreed block is written without a preview**, bound to the revision step 3 read: starting the run is the authority. The report lists every block written with its link. **Autonomous**, the autonomous mode's write rules hold unchanged.
 
 ### 7. Write the answers into the issue body
@@ -172,6 +172,5 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **No label of the implement or review loop**, neither applied nor removed, the approved one least of all. Beyond its own two states this run touches one label: `needsTriage`, removed only in an attended pass's `awaitingApproval` record.
 - **One issue per run.** Never touch siblings, never close, open, reassign or relabel anything beyond this issue's refinement states.
 - **Claim before reading, and leave nothing claimed.**
-- **Two workers or none.** A configured pair that cannot start ends the run before the issue is touched.
 - **Read-only towards the code.** It writes the issue body and its two refinement states: no branch, no PR, and no commit but a `local` tracker's state transition.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written to the issue; scan the drafted text and the session context for secrets and exclude them.

@@ -4,7 +4,7 @@ The **GitHub** branch of `refine-issue` — reached when `work.tracker` (falling
 
 - **Available** — `gh repo view --json nameWithOwner`.
 - **Read** — `gh issue view <n> --json title,body,comments,labels,createdAt,url`; the comments are part of the brief, judged by **Author authority** in `REFERENCE.md`.
-- **Candidates** — the `candidates` command of **Finding the candidates** (`REFERENCE.md`). GitHub ignores a label's case; `gh label list --limit 1000` (via the cache) resolves what the configured strings actually are.
+- **Candidates** — the `candidates` command of **Finding the candidates** (`REFERENCE.md`). GitHub ignores a label's case; `gh label list --limit 1000` (via the cache) resolves what the configured strings actually are; a list as long as its limit is cut off, so raise it.
 - **Duplicates** — `gh search issues --repo <owner>/<repo> --state open`.
 - **Refinement states** — each write of **The refinement states** (`REFERENCE.md`) is one `gh issue edit <n>` with these labels only, each where that state is configured, never `--body-file` in the same call, read back with `gh issue view <n> --json labels`:
 
@@ -24,12 +24,10 @@ The attended write, behind its compare:
 
 ```sh
 # $n the issue, $read the file holding the body exactly as the preview was built from it, $new
-# that body followed by the block. jq -j adds no trailing newline of its own.
-now=$(mktemp)
-gh issue view "$n" --json body | jq -j .body > "$now"
-if cmp -s "$read" "$now"; then
-  gh issue edit "$n" --body-file "$new"
-else
-  echo "the body moved since it was read — nothing written" >&2 # rebuild the preview
-fi
+# that body followed by the block. jq -s and `strings` refuse an answer without a body.
+now=$(mktemp) && json=$(gh issue view "$n" --json body) &&
+  printf '%s' "$json" | jq -sje '.[0].body | strings' > "$now" ||
+  { echo "the body could not be re-read, nothing written" >&2; exit 1; }
+cmp -s "$read" "$now" || { echo "the body moved, nothing written" >&2; exit 1; } # rebuild the preview
+gh issue edit "$n" --body-file "$new"
 ```

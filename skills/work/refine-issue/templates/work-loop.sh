@@ -50,13 +50,14 @@
 #       true | false: whether the committed config approves refinement's unattended append. On
 #       false, stderr says why.
 #   work-loop.sh append <issue file> <its hash as read>
-#       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved,
-#       nothing written. Exit 3: appended, but the file is not the revision read and the block.
+#       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
+#       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
+#       is not confirmed to be the revision read and the block.
 #   work-loop.sh unclaim <main tree> <issue file> <its hash after the append> <commit message>
 #       local: commits the `refining` line's removal alone, keeps the append uncommitted and
 #       prints the file's new hash. Exit 1: stderr says whether the claim is off.
 #   work-loop.sh stale-brief <main tree> <issue file>
-#       local: none | stored | human: what a crashed pass left behind its claim.
+#       local: none | stored <the file's hash> | human: what a crashed pass left behind its claim.
 #
 # A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
 # "no artifact". Exit 2 is a call it cannot serve.
@@ -783,9 +784,17 @@ candidates)
       --jq '.[] | select(.pull_request == null)
             | {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
   else
-    issues=$(glab api --paginate 'projects/:id/issues?state=opened&per_page=100') &&
-      issues=$(printf '%s' "$issues" | jq -sc 'if length == 0 or any(type != "array") then error("no issue list") else add[] end
-        | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
+    # Page by page up to the empty list behind the last one: `--paginate` exits 0 over a page
+    # that came back blank.
+    issues= page=0
+    while page=$((page + 1)); do
+      rows=$(glab api "projects/:id/issues?state=opened&per_page=100&page=$page") &&
+        rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no issue list") else .[0][] end
+          | {number: .iid, title, labels, createdAt: .created_at}') || { issues=unread; break; }
+      [ -n "$rows" ] || break
+      issues="$issues$rows
+"
+    done
   fi
   [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" '
@@ -802,6 +811,11 @@ grant)
     echo false
     exit 0
   }
+  unread() {
+    [ -z "$tmp" ] || rm -f "$tmp"
+    echo "work-loop: the grant could not be read: $1" >&2
+    exit 1
+  }
   resolver=$(dirname "$0")/resolve-config.sh
   # The keys that select where the ACTIVE tracker's append lands — and only those.
   dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
@@ -809,7 +823,8 @@ grant)
       elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
         team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
       else {} end'
-  working=$(sh "$resolver") && [ -n "$working" ] || refuse "no config resolves in the working tree"
+  working=$(sh "$resolver") || exit $?
+  [ -n "$working" ] || refuse "the working tree has no config"
   want=$(printf '%s' "$working" | jq -c "$dest") || refuse "the config names no destination"
   case $(printf '%s' "$want" | jq -r 'if .tracker == "linear" and .workspace == null then "unnamed" else .tracker end') in
   local | linear) ;;
@@ -819,13 +834,13 @@ grant)
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
   case $(printf '%s' "$want" | jq -r .tracker) in
-    local) gov=$(git worktree list --porcelain | sed -n '1s/^worktree //p') ;;
+    local) gov=$(git worktree list --porcelain) && gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p') ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
-  esac
+  esac && [ -n "$gov" ] || unread "no tree governs the write"
   # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
   # local the fetched origin tip of pr.base, the branch the store is written on, whether or
   # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
-  # last fetched. A local base whose origin tip cannot be read grants nothing.
+  # last fetched. A local base or a tracked branch whose origin tip is not there grants nothing.
   # A store commit is not a grant and does not void one: unpushed single-parent commits that
   # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
   # grant is read at the first commit below them. Git matches the store as a pathspec, so
@@ -833,17 +848,19 @@ grant)
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
   store=${store#./}; store=${store%/}
-  while [ -n "$store" ] && [ -n "$head" ] &&
-    [ -z "$(git -C "$gov" for-each-ref --contains "$head" refs/remotes/origin)" ] &&
-    ! git -C "$gov" rev-parse -q --verify "$head^2" > /dev/null &&
-    parent=$(git -C "$gov" rev-parse -q --verify "$head^") &&
+  pushed() {
+    on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
+    [ -n "$on" ]
+  }
+  while [ -n "$store" ] && [ -n "$head" ] && ! pushed "$head"; do
+    parent=$(git -C "$gov" log -1 --format=%P "$head") || unread "$head"
+    case $parent in '' | *' '*) break ;; esac
     git -C "$gov" diff-tree --quiet --no-commit-id -r "$head" -- \
-      ":(top)" ":(top,exclude,literal)$store/" > /dev/null; do
-    head=$parent
+      ":(top)" ":(top,exclude,literal)$store/" > /dev/null
+    case $? in 0) head=$parent ;; 1) break ;; *) unread "$head" ;; esac
   done
   [ -n "$head" ] || refuse "the tree that governs the write has no commit"
-  [ -n "$(git -C "$gov" for-each-ref --contains "$head" refs/remotes/origin)" ] ||
-    refuse "$head is on no branch of origin"
+  pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
   if [ "$(printf '%s' "$want" | jq -r .tracker)" = local ]; then
     # pr.base falls back to origin's default branch, as the store's own assert reads it.
@@ -854,15 +871,34 @@ grant)
       refuse "origin/$base is not there to read"
     revs="$revs $tip"
   fi
-  up=$(git -C "$gov" rev-parse --symbolic-full-name '@{upstream}' 2> /dev/null) || up=
-  case $up in refs/remotes/origin/*) revs="$revs $(git -C "$gov" rev-parse "$up")" ;; esac
+  # What the branch is configured to track, whether or not that ref is still there; a detached
+  # HEAD tracks nothing. A branch of origin outside the fetch refspec has no ref here at all.
+  branch=$(git -C "$gov" symbolic-ref -q HEAD)
+  case $? in 0) ;; 1) branch= ;; *) unread "the branch of HEAD" ;; esac
+  if [ -n "$branch" ]; then
+    up=$(git -C "$gov" for-each-ref --format='%(upstream)' "$branch") || unread "the upstream of $branch"
+    tracks() {
+      value=$(git -C "$gov" config --get "branch.${branch#refs/heads/}.$1")
+      [ $? -le 1 ] || unread "the upstream of $branch"
+    }
+    tracks merge; merge=$value
+    tracks remote
+    [ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
+    case $up in refs/remotes/origin/*)
+      tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") || refuse "$up, which $branch tracks, is not there to read"
+      revs="$revs $tip"
+      ;;
+    esac
+  fi
   # A default profile a commit does not define falls back to its base, so each commit has to
   # select the profile the working config selects, or its base grant answers for another one.
-  profile=$(sh "$resolver" --explain | jq -c .profile) && [ -n "$profile" ] || refuse "the selected profile cannot be read"
-  tmp=$(mktemp) || refuse "no temporary file"
+  profile=$(sh "$resolver" --explain) || exit $?
+  profile=$(printf '%s' "$profile" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
+  tmp=$(mktemp) || unread "no temporary file"
   for rev in $revs; do
-    git -C "$gov" show "$rev:.tituskirch-skills.json" > "$tmp" 2> /dev/null &&
-      committed=$(sh "$resolver" --repo "$gov" "$tmp") && [ -n "$committed" ] ||
+    blob=$(git -C "$gov" rev-parse -q --verify "$rev:.tituskirch-skills.json") || refuse "no config at $rev"
+    git -C "$gov" cat-file blob "$blob" > "$tmp" || unread "the config at $rev"
+    committed=$(sh "$resolver" --repo "$gov" "$tmp") && [ -n "$committed" ] ||
       refuse "no config resolves at $rev"
     [ "$(sh "$resolver" --explain --repo "$gov" "$tmp" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
@@ -878,30 +914,35 @@ grant)
 append)
   f=${1-} read=${2-}
   [ $# -eq 2 ] && [ -n "$f" ] && [ -n "$read" ] || usage
-  block=$(cat)
-  [ -n "$block" ] || usage
-  seen=$(mktemp) || exit 1
-  # Raw bytes, never through git's filters: in a CRLF checkout a filtered hash is of text that
-  # is not on disk. The file is opened for appending and never rewritten, so a line somebody
-  # saves after the comparison stays where they put it.
-  [ "$(git hash-object --no-filters "$f")" = "$read" ] || {
-    rm -f "$seen"
-    echo "work-loop: the issue file moved since it was read, nothing written" >&2
-    exit 1
+  tmp=$(mktemp -d) || { echo "work-loop: no scratch directory, nothing written" >&2; exit 1; }
+  stop() {
+    rm -rf "$tmp"
+    echo "work-loop: $2" >&2
+    exit "$1"
   }
-  size=$(wc -c < "$f")
-  printf '\n%s\n' "$block" >> "$f"
-  # Read back, from one copy so the hash printed is of the bytes checked: what precedes the
-  # block is still the revision read, and the block is whole.
-  cp "$f" "$seen"
-  if [ "$(head -c "$size" "$seen" | git hash-object --no-filters --stdin)" != "$read" ] ||
-    [ "$(tail -c +"$((size + 1))" "$seen")" != "$(printf '\n%s' "$block")" ]; then
-    rm -f "$seen"
-    echo "work-loop: text landed beside the block, or the block is not whole: report it" >&2
-    exit 3
-  fi
-  git hash-object --no-filters "$seen"
-  rm -f "$seen"
+  # Files, not variables: a substitution drops the newlines a text ends with.
+  { echo && cat; } > "$tmp/block" && last=$(tail -c 1 "$tmp/block") &&
+    { [ -z "$last" ] || echo >> "$tmp/block"; } && text=$(cat "$tmp/block") ||
+    stop 1 "the block could not be read, nothing written"
+  [ -n "$text" ] || { rm -rf "$tmp"; usage; }
+  # Raw bytes, never through git's filters: in a CRLF checkout a filtered hash is of text that
+  # is not on disk.
+  cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
+    stop 1 "the issue file could not be read, nothing written"
+  [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read, nothing written"
+  cat "$tmp/block" >> "$tmp/want" && after=$(git hash-object --no-filters "$tmp/want") ||
+    stop 1 "no scratch copy to check the append against, nothing written"
+  # The file is opened for appending and never rewritten, so a line somebody saves after the
+  # comparison stays where they put it.
+  cat "$tmp/block" >> "$f" || stop 3 "the append failed and may have left part of the block: report it"
+  cmp -s "$tmp/want" "$f"
+  case $? in
+  0) ;;
+  1) stop 3 "text landed beside the block, or the block is not whole: report it" ;;
+  *) stop 3 "the append could not be read back: report it" ;;
+  esac
+  rm -rf "$tmp"
+  printf '%s\n' "$after"
   ;;
 
 unclaim)
@@ -919,7 +960,7 @@ unclaim)
   # NUL-terminated, so a path git would display quoted (`core.quotePath`) is the path itself; literal,
   # so a store such as `issues[1]/` never matches the `issues1/` beside it.
   rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d) || { echo "no scratch directory, so the claim was not taken back — the issue still carries refining; report it" >&2; exit 1; }
   drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
     fm && /^---\r?$/ { fm = 0; print; next }
     fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
@@ -927,13 +968,13 @@ unclaim)
     END { exit n != 1 }'
   # awk ends its last line with a newline; a file that ended without one keeps ending without it.
   unstate() {
-    awk -v q="'" "$drop" "$1" > "$2" &&
-      { [ -z "$(tail -c 1 "$1")" ] || { head -c "$(($(wc -c < "$2") - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
+    awk -v q="'" "$drop" "$1" > "$2" && last=$(tail -c 1 "$1") &&
+      { [ -z "$last" ] || { size=$(wc -c < "$2") && head -c "$((size - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
   }
   # The whole index entry: mode, blob, stage and the assume-unchanged / skip-worktree tag.
   staged() { git -C "$main" ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0'; }
   # The permission bits as `ls` prints them; the scratch file took them from the working copy.
-  perm() { ls -ld "$1" | cut -c 1-10; }
+  perm() { bits=$(ls -ld "$1") && printf '%.10s' "$bits"; }
   if [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
     [ "$(git -C "$main" hash-object --no-filters "$tmp/seen")" = "$after" ] &&
     head=$(git -C "$main" rev-parse "HEAD:$rel") &&
@@ -943,19 +984,22 @@ unclaim)
     unstate "$tmp/head" "$tmp/committed" && unstate "$tmp/seen" "$tmp/working" &&
     # Beside the issue so the rename stays on one filesystem; a copy of it so its mode carries over.
     new=$(mktemp "$f.XXXXXX") && cp -p "$f" "$new" && cat "$tmp/working" > "$new" &&
+    released=$(git -C "$main" hash-object --no-filters "$new") &&
     blob=$(git -C "$main" hash-object -w --no-filters "$tmp/committed") &&
     GIT_INDEX_FILE="$tmp/index" git -C "$main" read-tree HEAD &&
     GIT_INDEX_FILE="$tmp/index" git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
-    GIT_INDEX_FILE="$tmp/index" git -C "$main" commit -q -m "$msg" >&2; then
+    # git can fail after the commit is made, so a failure is settled by what HEAD holds.
+    { GIT_INDEX_FILE="$tmp/index" git -C "$main" commit -q -m "$msg" >&2 ||
+      [ "$(git -C "$main" rev-parse "HEAD:$rel")" = "$blob" ]; }; then
     # Re-checked after the commit, whose hooks can run for as long as they like.
     if [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
       git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
       [ "$(git -C "$main" hash-object --no-filters "$f")" = "$after" ] &&
-      [ "$(perm "$f")" = "$(perm "$new")" ] && mv "$new" "$f"; then
+      now=$(perm "$f") && was=$(perm "$new") && [ "$now" = "$was" ] && mv "$new" "$f"; then
       new=
-      unclaimed=$(git -C "$main" hash-object --no-filters "$f")
+      unclaimed=$released
     else
-      echo "the claim was taken back in a commit, but the issue's staged or working copy changed meanwhile and was left as it is; report it" >&2
+      echo "the claim was taken back in a commit, but the issue's staged or working copy changed meanwhile, or could not be updated, and was left as it is; report it" >&2
     fi
   else
     echo "the claim was not taken back — the issue still carries refining; report it" >&2
@@ -970,11 +1014,37 @@ stale-brief)
   main=${1-} f=${2-}
   [ $# -eq 2 ] && [ -n "$main" ] && [ -n "$f" ] || usage
   # $main is the tracker's tree, $f the issue file that carries `state: 'refining'`.
-  found=human
-  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
-  claim=$(git -C "$main" log -1 --format=%H -- ":(top,literal)$rel")
-  day=$(git -C "$main" log -1 --format=%cs "$claim" 2> /dev/null)
-  tmp=$(mktemp -d)
+  unread() {
+    [ -z "$tmp" ] || rm -rf "$tmp"
+    echo "work-loop: the claim could not be judged: $1" >&2
+    exit 1
+  }
+  answer() {
+    rm -rf "$tmp"
+    printf '%s\n' "$1"
+    exit 0
+  }
+  # A check that says no leaves the claim to a human; one that could not run (above 1) says nothing.
+  holds() {
+    "$@"
+    case $? in 0) ;; 1) answer human ;; *) unread "$1 failed" ;; esac
+  }
+  # One object of the repository into a scratch file. One that is not there is a no.
+  object() {
+    id=$(git -C "$main" rev-parse -q --verify "$1")
+    case $? in 0) ;; 1) answer human ;; *) unread "$1" ;; esac
+    git -C "$main" cat-file blob "$id" > "$2" || unread "$1"
+  }
+  tmp=
+  tmp=$(mktemp -d) || unread "no scratch directory"
+  # One copy, judged and hashed, so an edit saved meanwhile is in neither.
+  cp "$f" "$tmp/seen" && seen=$(git -C "$main" hash-object --no-filters "$tmp/seen") || unread "$f"
+  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" && rel=$(tr -d '\0' < "$tmp/rel") ||
+    unread "the path of $f"
+  [ -n "$rel" ] || answer human
+  claim=$(git -C "$main" log -1 --format=%H -- ":(top,literal)$rel") || unread "the history of $rel"
+  [ -n "$claim" ] || answer human
+  day=$(git -C "$main" log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
   refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
   frontmatter='/^---\r?$/ { if (++d == 2) exit } d == 1'
   # What a claim may replace: no state (absent, empty or null), or awaitingApproval on a second pass.
@@ -1029,30 +1099,29 @@ stale-brief)
   # no other path and changed nothing else, the file's mode included; a later commit that kept
   # refining is an edit nobody can attribute. Compared as files, and by the last byte, which awk's
   # own final newline would hide.
-  if [ -n "$rel" ] && [ -n "$day" ] &&
-    git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
-    printf '%s\0' "$rel" | cmp -s - "$tmp/paths" &&
-    git -C "$main" diff-tree --no-commit-id -r --raw "$claim" | awk '{ exit substr($1, 2) != $2 }' &&
-    git -C "$main" cat-file blob "$claim:$rel" > "$tmp/claimed" &&
-    git -C "$main" cat-file blob "$claim^:$rel" > "$tmp/before" &&
-    awk "$frontmatter" "$tmp/claimed" | grep -Eq "$refining" &&
-    awk -v q="'" "$from" "$tmp/before" &&
+  git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
+    git -C "$main" diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
+    printf '%s\0' "$rel" > "$tmp/path" || unread "what $claim changed"
+  holds cmp -s "$tmp/path" "$tmp/paths"
+  holds awk '{ exit substr($1, 2) != $2 }' "$tmp/raw"
+  object "$claim:$rel" "$tmp/claimed"
+  object "$claim^:$rel" "$tmp/before"
+  awk "$frontmatter" "$tmp/claimed" > "$tmp/frontmatter" &&
     awk "$nostate" "$tmp/claimed" > "$tmp/claimed.body" && awk "$nostate" "$tmp/before" > "$tmp/before.body" &&
-    cmp -s "$tmp/claimed.body" "$tmp/before.body" &&
-    [ "$(tail -c 1 "$tmp/claimed")" = "$(tail -c 1 "$tmp/before")" ] &&
-    git -C "$main" cat-file --filters "$claim:$rel" > "$tmp/checkout" &&
-    size=$(wc -c < "$tmp/checkout") && tail -c +"$((size + 1))" "$f" > "$tmp/added" &&
-    awk "$unique" "$tmp/checkout" "$tmp/added"; then
-    if [ "$(git -C "$main" hash-object --no-filters "$f")" = "$(git -C "$main" hash-object --no-filters "$tmp/checkout")" ]; then
-      found=none
-    elif [ "$(head -c "$size" "$f" | git -C "$main" hash-object --no-filters --stdin)" = "$(git -C "$main" hash-object --no-filters "$tmp/checkout")" ] &&
-      [ "$(tail -c 1 "$f" | od -An -c | tr -d ' ')" = '\n' ] &&
-      awk -v day="$day" "$whole" "$tmp/added"; then
-      found=stored
-    fi
-  fi
-  rm -rf "$tmp"
-  printf '%s\n' "$found"
+    tail -c 1 "$tmp/claimed" > "$tmp/claimed.last" && tail -c 1 "$tmp/before" > "$tmp/before.last" &&
+    git -C "$main" cat-file --filters "$claim:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
+    head -c "$((size))" "$tmp/seen" > "$tmp/kept" && tail -c +"$((size + 1))" "$tmp/seen" > "$tmp/added" &&
+    tail -c 1 "$tmp/seen" > "$tmp/last" && echo > "$tmp/newline" || unread "the revision of $claim"
+  holds grep -Eq "$refining" "$tmp/frontmatter"
+  holds awk -v q="'" "$from" "$tmp/before"
+  holds cmp -s "$tmp/claimed.body" "$tmp/before.body"
+  holds cmp -s "$tmp/claimed.last" "$tmp/before.last"
+  holds awk "$unique" "$tmp/checkout" "$tmp/added"
+  holds cmp -s "$tmp/kept" "$tmp/checkout"
+  [ -s "$tmp/added" ] || answer none
+  holds cmp -s "$tmp/last" "$tmp/newline"
+  holds awk -v day="$day" "$whole" "$tmp/added"
+  answer "stored $seen"
   ;;
 
 *) usage ;;

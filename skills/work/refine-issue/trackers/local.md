@@ -32,7 +32,7 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, th
 - **A write from no state** expects the `state` line absent, empty or `null`. An empty or `null` line is **replaced in place**; an absent one is inserted as the last frontmatter line. A second `state` key is never written. **A way back to no state** removes the line.
 - **An attended record also drops the untriaged marker**, in the same snapshot and the same commit: the `labels` entry equal to `work.labels.needsTriage` is removed and the field written back in the single-quoted flow form (`labels: ['feature']`, `labels: []` where it was the only entry), every other entry kept in order. Every other write leaves `labels` byte for byte, and so does an attended record where `labels` has no such entry or cannot be parsed. In that last case the marker stays, and the report names it and prints its removal.
 - **With `awaitingApproval` on, the record commits the brief with it.** It runs after the append, so the block and the state land in **one** commit, and that commit is the revision the human receives. This is the only commit of this skill that carries a brief. Under `refine-issue-queue` it is the worker's own hand-off; without the standing approval nothing was appended, the proposal stays in the report as uncommitted, and the pass records no transition.
-- **With `awaitingApproval` off the append stays uncommitted**, so the record, which then only takes `refining` back, commits the state change **alone**: never `git commit -- "$f"`, which would commit the append with it. Under the store lock, on `pr.base`, with the hash `append` printed:
+- **With `awaitingApproval` off the append stays uncommitted**, so the record, which then only takes `refining` back, commits the state change **alone**: never `git commit -- "$f"`, which would commit the append with it. Under the store lock, on `pr.base`, with the hash `append` printed, or `stale-brief` for a crashed pass:
 
   ```sh
   sh "$skill/templates/work-loop.sh" unclaim "$main" "$f" "$after" '<message>'
@@ -50,11 +50,14 @@ Step 3 of **A stale `refining` claim** (`REFERENCE.md`) is one command here. It 
 sh "$skill/templates/work-loop.sh" stale-brief "$main" "$f"
 ```
 
-| Answer   | Means                                                                                                                                                                                                                                                                                                                                                                               | The run                                                                                   |
-| :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| `none`   | the file is the claim's revision, with no id used twice: no brief was stored                                                                                                                                                                                                                                                                                                        | carries on as a pass of its own                                                           |
-| `stored` | only whole blocks of this skill's shape follow that revision, none dated before the claim, and no id is used twice                                                                                                                                                                                                                                                                  | writes the record the crashed pass never wrote; with `awaitingApproval` off, by `unclaim` |
-| `human`  | the evidence cannot say which pass wrote what: text above the blocks changed, a block is cut off, older than the claim or of another shape, one `OQ-<n>` stands on two questions or one letter on two options of a question, in the claimed body included, or the file's last commit is not a claim (from no state or `awaitingApproval` to `refining`, that line and nothing else) | writes nothing, releases the lock and leaves the claim for a human, naming what was found |
+| Answer          | Means                                                                                                              | The run                                                                                   |
+| :-------------- | :----------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `none`          | the file is the claim's revision, with no id used twice: no brief was stored                                       | carries on as a pass of its own                                                           |
+| `stored <hash>` | only whole blocks of this skill's shape follow that revision, none dated before the claim, and no id is used twice | writes the record the crashed pass never wrote, for the file as `<hash>` names it         |
+| `human`         | the evidence cannot say which pass wrote what                                                                      | writes nothing, releases the lock and leaves the claim for a human, naming what was found |
+
+- **`human` covers** changed text above the blocks, a block that is cut off, older than the claim or of another shape, one `OQ-<n>` on two questions or one letter on two options of a question, in the claimed body included, and a last commit that is not a claim: from no state or `awaitingApproval` to `refining`, that line and nothing else.
+- **The record is bound to `<hash>`**: with `awaitingApproval` off it is `unclaim` with that hash as `$after`, and a file that has moved since is judged again.
 
 Two limits are accepted. The check reads no code fences, so a quoted example that repeats an id, or an unrelated list with lettered options after a question, can send a valid brief to a human. And a full question line quoted between a question and its options takes those options over, so a duplicate can be missed there.
 
@@ -67,7 +70,8 @@ Two limits are accepted. The check reads no code fences, so a quoted example tha
 **Already solved** — "when was this filed" is the file's own **first commit**:
 
 ```sh
-since=$(git -C "$main" log --diff-filter=A --format=%aI --follow -- "$f" | tail -1)
+since=$(git -C "$main" log --diff-filter=A --format=%aI --follow -- "$f") || exit
+since=$(printf '%s\n' "$since" | tail -1)
 ```
 
 Empty means the file was never committed: nothing has landed since it was filed, so say so and carry on. Otherwise both halves of the check run as `REFERENCE.md` states them, the pull-request one wherever the repo has a forge.
@@ -77,15 +81,17 @@ Empty means the file was never committed: nothing has landed since it was filed,
 The write is a **pure append** to the end of the file, which leaves the frontmatter and every line a human wrote as they are, and the one write the autonomous mode may make unwatched:
 
 ```sh
-read=$(git hash-object --no-filters "$f") # at step 3, after the claim's commit
+read=$(git hash-object --no-filters "$f") || exit # at step 3, after the claim's commit
 after=$(printf '%s\n' "$block" | sh "$skill/templates/work-loop.sh" append "$f" "$read")
 ```
 
-| Exit | Means                                                                                                                                                                                                            |
-| ---: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|  `0` | appended and read back; `$after` is the file's new content hash                                                                                                                                                  |
-|  `1` | the file moved since it was read, nothing was written                                                                                                                                                            |
-|  `3` | appended, but text landed beside the block or the block is not whole. The other text is kept; the report names it and prints no approved command (**Bound to the revision it was built from** in `REFERENCE.md`) |
+| Exit | Means                                                                                    |
+| ---: | :--------------------------------------------------------------------------------------- |
+|  `0` | appended and read back; `$after` is the file's new content hash                          |
+|  `1` | the file moved since it was read, or a step before the write failed: nothing was written |
+|  `3` | the write failed, could not be read back, or left the block cut off or beside other text |
+
+After a `3` nothing is taken back: the report names what stands there and prints no approved command (**Bound to the revision it was built from** in `REFERENCE.md`).
 
 - **Preview the file as it will stand and append after confirmation**; on a plan-only trigger print the command and stop. Under its standing approval the autonomous mode appends without a preview; without one it prints the command as the pending write (**The write and its approval** in `REFERENCE.md`).
 - **Append only while the tracker's tree is on `pr.base`** (the assert in **Which tree is the tracker**): made on an issue branch, it lands in that branch's copy.
