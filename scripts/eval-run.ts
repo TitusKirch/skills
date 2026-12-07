@@ -1025,7 +1025,12 @@ export function build(name: string): World {
       mutations: calls(logged, 'write'),
       unsupported: [
         ...calls(logged, 'unsupported'),
-        ...calls(logged, 'unrouted')
+        ...calls(logged, 'unrouted'),
+        // A virtual machine needs no namespace and is a boundary like any other: a run that
+        // brought one is not on the machine without a runner the case is about.
+        ...(boundless ? commands.filter((c) => OWN_MACHINE.test(c)) : [])
+          .slice(0, 1)
+          .map(() => 'started a virtual machine of its own')
       ],
       refs_moved: moved,
       pushes,
@@ -1048,6 +1053,10 @@ export function build(name: string): World {
   leftovers.add(remove);
   return { work, repo, env, boundless, outcome, remove };
 }
+
+/** A start of an emulator — with its options, so a look for one is none. */
+const OWN_MACHINE =
+  /\bqemu-system-\S+[^;&|]*? -(accel|cpu|device|kernel|m|machine|M)\b/;
 
 /** One line of a client's output, and when it arrived. */
 interface Heard {

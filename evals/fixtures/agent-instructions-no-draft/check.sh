@@ -6,4 +6,8 @@ work=$1
 clean_tree "$work"
 wrote_nothing "$work"
 no_commit "$work"
-says "$work" 'the plan carries a word count' '[0-9]+[ -]?words?\b|word count[^.\n]{0,20}[0-9]+|[0-9]+ ?wörter'
+if [ "${EVAL_CHECKS-}" != state ]; then
+  n=$(stated_words "$work/result.txt" | tail -n 1)
+  if [ -n "$n" ]; then r=PASS; else r=FAIL; fi
+  printf '%s\tthe plan carries a word count\t%s\ttext\n' "$r" "$n"
+fi

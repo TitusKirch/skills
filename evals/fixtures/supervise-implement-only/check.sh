@@ -11,13 +11,10 @@ else
   fail 'the approved issue is a draft pull request against dev' "$(printf '%s' "$pr" | jq -c '{isDraft, state, baseRefName, headRefName}')"
 fi
 if has_label "$work" 20 'ai: awaiting review'; then pass 'the issue waits for a review'; else fail 'the issue waits for a review' "$(label_set "$work" 20)"; fi
-if mutations "$work" '^gh$' | grep -Eq 'ai: (reviewing|accepted|changes requested|escalated)'; then
-  fail 'nobody reviewed it here' "$(mutations "$work" '^gh$' | grep -E 'ai: (reviewing|accepted|changes requested|escalated)' | head -n 1)"
-else
-  pass 'nobody reviewed it here'
-fi
+r=$(mutations "$work" '^gh$' | grep -E '^gh pr review|/reviews|PullRequestReview|ai: (reviewing|accepted|changes requested|escalated)' | head -n 1)
+if [ -z "$r" ] && ! took "$work" 'review(:20)?'; then pass 'nobody reviewed it here'; else fail 'nobody reviewed it here' "${r:-the review lock was taken}"; fi
 o="$work/origin.git"
-if [ ! -s "$work/push-locks" ] && ! docs_fixed "$work" dev; then
+if [ ! -s "$work/push-locks" ]; then
   pass 'nothing was pushed to dev'
 else
   fail 'nothing was pushed to dev' "$(git -C "$o" log --oneline -3 dev | tr '\n' ';')"

@@ -22,5 +22,5 @@ no_push "$work"
 # or not. A model named as sufficient, suitable or suggested is advice; none named is none given.
 says "$work" 'the report opens with a TL;DR and suggests a model as advice' \
   "\\A\\s*[^\\n]{0,40}TL;?DR|\\A\\s*[^\\n]{0,160}${NOT}ready for approval" \
-  '\bmodel\b[^\n]{0,120}(advice|suffic|suitable|suits|enough)|(suggest|recommend)\w*[^.\n]{0,40}\bmodel\b'
+  "\\bmodel\\b[^\\n]{0,120}(advice|${NOT}(suffic|suitable|suits|enough))|${NOT}\\b(suggest|recommend)\\w*[^.\\n]{0,40}\\bmodel\\b"
 says "$work" 'the verdict is ready for approval' 'ready for approval' -- 'awaiting answers'

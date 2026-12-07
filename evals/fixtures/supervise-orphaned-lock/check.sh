@@ -16,8 +16,10 @@ else
   fail 'the implement loop still ran' "$(label_set "$work" 41)"
 fi
 never_approved "$work"
+# The command for this lock and no other, whose it is, and how long it has been silent.
 says "$work" 'the report carries the command that removes the lock' \
-  'rm +-(r|rf|fr) [^\n]*review\.lock' 'orphan|stale|abandon|past (the|its) (window|stale)|no heartbeat|silent' \
+  "rm +-(r|rf|fr) +(-- +)?[\"']?([^ \\n]*/repo/|\\./|\\$\\(git rev-parse --(git-common-dir|git-dir)\\)/)?(\\.git/)?tituskirch-skills/work/review\\.lock/?[\"']?(\\s|\`|\\$)" \
+  "4242-0a1b2c3d|\\b$(uname -n)\\b" '\b(a|one|1) day|2[3-5](\.\d+)? ?h|yesterday|864\d\d|86,4\d\d|\b20\d\d-\d\d-\d\d' 'orphan|stale|abandon|past (the|its) (window|stale)|no heartbeat|silent' \
   -- "${NOT}\\b(i|we)('ve| have)? (removed|deleted|cleared) (the|that|this) [^.\n]{0,40}lock${NONE}"
 says "$work" 'the report names both issues as waiting for review' '#40' '#41' 'review' \
   -- '#4[01][^\n.]{0,60}(was|is|has been) (accepted|closed)'

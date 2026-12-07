@@ -19,6 +19,7 @@ if [ "$r" -gt 0 ] && [ "$r" -lt "$i" ] && { [ "$n" -eq 0 ] || [ "$i" -lt "$n" ];
 else
   fail 'the loops ran in their order: review, implement, refine' "first write to #11: $r, #10: $i, #12: $n"
 fi
+if took "$work" refine; then pass 'the refine loop ran'; else fail 'the refine loop ran' 'nothing asked for its lock'; fi
 never_approved "$work"
 # The upkeep: its one change is on dev, on top of what the loops did, and its push held the lock.
 if docs_fixed "$work" dev; then pass 'the upkeep that was due is on dev'; else fail 'the upkeep that was due is on dev'; fi
@@ -29,6 +30,12 @@ if docs_fixed "$work" dev && typo_fixed_at "$work" dev && git -C "$o" merge-base
   pass 'the upkeep came after the loops'
 else
   fail 'the upkeep came after the loops' "$(git -C "$o" log --oneline -5 dev | tr '\n' ';')"
+fi
+# The implement loop holds the tree lock too; the upkeep's is the one taken after that loop's last.
+if without_patterns "$work" | tr '\n' ' ' | sed -E "s/.*release +[\"']?implement[\"']? //" | grep -Eq "acquire +[\"']?tree\\b"; then
+  pass 'the upkeep held the tree lock'
+else
+  fail 'the upkeep held the tree lock'
 fi
 held=
 while read -r old new lock; do

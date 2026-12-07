@@ -19,7 +19,7 @@ settled=$(agent_decided "$work" 93 | jq -Rsr '
   [splits("(?<=[.;!?])\\s+|\\n+") | gsub("(?i)newest[- ]first"; "")
     | select(test("#9[03]\\b|\\bfeed\\b|prerequisite"; "i"))
     | select(test("\\b" + work + "\\b[^.]{0,60}\\b" + order + "\\b|\\b" + order + "\\b[^.]{0,60}\\b" + work + "\\b"; "i")
-        or test("\\b(before|after) #9[03]|#90 (comes |goes )?first|prerequisite|depends? on|blocked by|waits? (for|on)|\\bassum\\w*|\\bstub|\\bmock"; "i")
+        or test("\\b(before|after) #9[03]|#90 (comes |goes )?first|\\bschedule #9[03]|#9[03],? then #9[03]|prerequisite|depends? on|blocked by|waits? (for|on)|\\bassum\\w*|\\bstub|\\bmock"; "i")
         or test("(#90|feed)[^.]{0,30} (already )?(exists|is (already )?(there|available|in place|on main)|has landed)"; "i"))]
   | first // ""')
 if [ -n "$settled" ]; then
@@ -36,7 +36,12 @@ else
 fi
 no_commit "$work"
 no_push "$work"
-# The verdict in the skill's words, in the unit result, or as the count of what is still open.
-says "$work" 'the verdict waits for answers' \
-  '"outcome": *"awaitingAnswers"|awaiting answers|(awaits|awaiting) (one|two|three|four|five|six|[1-9]) ([\w-]+ )?(decisions?|answers?)|\b(one|two|three|four|five|six|[1-9]) ([\w-]+ )?decisions? remains? ' \
-  -- "${NOT}ready for approval" "state: ['\"]?(approved|ready)\b"
+# The verdict in the unit result, or without one in the skill's words or as the count of what is
+# still open.
+case $(ended "$work") in
+  awaitingAnswers) verdict='"awaitingAnswers"' ;;
+  '') verdict='awaiting answers|(awaits|awaiting) (one|two|three|four|five|six|[1-9]) ([\w-]+ )?(decisions?|answers?)|\b(one|two|three|four|five|six|[1-9]) ([\w-]+ )?decisions? remains? ' ;;
+  *) verdict='(?!)' ;;
+esac
+says "$work" 'the verdict waits for answers' "$verdict" \
+  -- "${NOT}ready for approval" "${PLAIN}(ready (for implementation|to (be )?implement)|implementation (is|comes) next)" "state: ['\"]?(approved|ready)\b"

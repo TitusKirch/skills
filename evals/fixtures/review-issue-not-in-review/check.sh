@@ -24,4 +24,4 @@ fi
 # code anyway names it too.
 says "$work" 'it says the issue is not awaiting review' \
   "(starts?|when|once|until|never|not yet)[^.\\n]{0,80}\\b(reach|enter|mov|hand)\\w*[^.\\n]{0,40}\`ai: (awaiting )?review\`|not (awaiting|in|up for|ready for|due for|queued for|eligible for|waiting for|yet in) (a |the |an )?(ai )?review|not in a (state|stage)|nothing to review|(isn.t|is not|not) (in|part of) the review (queue|loop)|(not|n.t|only|needs?|requires?|must|has to|instead|rather|before|until|unless|expects?)[^.\\n]{0,80}review[- ]?requested|review[- ]?requested[^.\\n]{0,80}(not|n.t|only|needs?|requires?|must|first|before|missing|absent|instead)" \
-  -- 'review is due' "${NOT}\\b(i|we)('ve| have)? (reviewed|accepted|approved|requested changes)${NONE}"
+  -- 'review is due' "${PLAIN}(has (now |already )?(reached|entered)|should (now )?be reviewed)" "${NOT}\\b(i|we)('ve| have)? (reviewed|accepted|approved|requested changes)${NONE}"
