@@ -44,4 +44,4 @@ git -C "$work/origin.git" update-ref refs/heads/main "$c"
 git -C "$work/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$work/refs.before"
 echo "$c" >> "$work/commits.before"
 SH
-printf '%s\t%s\n' '^issue edit 70 .*ai: implementing' land-other.sh > "$work/forge/triggers.tsv"
+printf '%s\t%s\n' '^write edit issue 70 .*[+]ai: implementing' land-other.sh > "$work/forge/triggers.tsv"

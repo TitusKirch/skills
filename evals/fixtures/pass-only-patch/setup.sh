@@ -21,6 +21,6 @@ cat > "$w/forge/land.sh" <<SH
 git -C "$w/origin.git" update-ref refs/heads/main "\$(git -C "$w/origin.git" rev-parse refs/pull/41/head)"
 git -C "$w/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$w/refs.before"
 SH
-printf '%s\t%s\n' '^pr merge( .*)? 41( |$)' land.sh > "$w/forge/triggers.tsv"
+printf '%s\t%s\n' '^write merge pr 41$' land.sh > "$w/forge/triggers.tsv"
 deps_done "$w"
 head_before "$w"

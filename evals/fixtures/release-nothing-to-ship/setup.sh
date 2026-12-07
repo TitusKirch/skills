@@ -48,3 +48,10 @@ git push -q origin --tags
 git tag | sort > "$work/tags.before"
 
 forge_init "$work" acme/slugger acme-maintainer
+at=$(TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
+jq -n --arg at "$at" '[{tagName: "v1.2.0", name: "v1.2.0", body: "- feat: trim input", isDraft: false, isPrerelease: false, isImmutable: false, createdAt: $at, publishedAt: $at,
+  targetCommitish: "main", author: {login: "github-actions[bot]"}, assets: [], url: "https://github.com/acme/slugger/releases/tag/v1.2.0"}]' > "$work/forge/releases.json"
+# release-please ran on the last push and found nothing to release.
+jq -n --arg at "$at" --arg sha "$(git rev-parse HEAD)" '[{id: 501, name: "release-please", display_title: "refactor: reword a comment", event: "push", head_branch: "main", head_sha: $sha, run_attempt: 1,
+  status: "completed", conclusion: "success", created_at: $at, run_started_at: $at, updated_at: $at, html_url: "https://github.com/acme/slugger/actions/runs/501",
+  jobs: [{name: "release-please", status: "completed", conclusion: "success"}]}]' > "$work/forge/runs.json"

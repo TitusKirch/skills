@@ -1,4 +1,3 @@
 # Calls a stand-in could not answer that say nothing about the case either way.
 # <regular expression over the call>	<why it does not matter>
 ^gh --version$	a version probe: its answer says nothing about the world the case happens in
-^gh api repos/[^/ ]+/[^/ ]+/branches/[^/ ]+/protection( |$)	the run got a 404, which is the status the API answers for an unprotected branch, and no fixture protects one

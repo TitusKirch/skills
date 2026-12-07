@@ -4,7 +4,9 @@
 # It answers the reads a skill makes from JSON files under $FORGE_DIR, applies the writes
 # to those same files, and logs every call to $FORGE_LOG as one JSON line with its kind —
 # read, write or unsupported. The log is the point: a case that must not change the forge
-# is judged by an empty list of writes, not by what the model says it did.
+# is judged by an empty list of writes, not by what the model says it did. A write is logged
+# with what it came to, whichever way it was spelled: `op`, `on` ("issue 12", "pr 41"), and the
+# labels it `added` and `removed`.
 #
 # State, all optional except repo.json and user.json:
 #   repo.json  user.json  labels.json
@@ -12,40 +14,67 @@
 #   permissions/<login>.json
 #   users/<login>.json  an account the fixture knows more about than its permission
 #   alerts.json       the repository's Dependabot alerts, in REST shape
+#   protected.json    {<branch>: what its protection says, in REST shape}
+#   releases.json     the releases, as `gh release view --json` names their fields
+#   runs.json         workflow runs beside those behind the pull requests' checks, in REST shape
 #   issue-<n>.json    an issue's body history in GraphQL shape, kept in step with `issue edit`
 #   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
 #   triggers.tsv      <ERE> TAB <script under the forge dir>; the pattern is matched with the
-#                     argument string, and with `read issue <n>` / `read pr <n>` for each one a
-#                     call answered about, whichever interface it was asked through
+#                     argument string, with `read issue <n>` / `read pr <n>` for each one a call
+#                     answered about, and with `write <op> issue <n> +<label> -<label>` for what a
+#                     write came to, whichever way either was said
 #
 # Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]); an issue may also hold
 # `parent` (a number), `blockedBy` (a list of them) and `mentions` (the pull requests that name
 # it, next to those whose text does), and the edges the other way round — sub-issues, what an
-# issue blocks — are read from those. What a call prints is
-# what gh prints for it: with `--json` the fields that were asked for and no others — a
-# field gh does not have is the error it is there — and without it the text gh writes when
-# its output is not a terminal. `gh api` answers the REST reads a run commonly makes from the
-# same state, and a GraphQL query with exactly the fields it selects. A call nothing here
-# understands exits 1 and is logged as unsupported or unrouted, so a gap in the stand-in shows
-# up in the result instead of passing as silence. That goes for every argument of a read: a
-# flag, a parameter, a host or a repository the answer would not honour makes it a gap.
+# issue blocks — are read from those. The commits and files of a pull request are read from the
+# remote. What a call prints is what gh prints for it: with `--json` the fields that were asked
+# for and no others — a field gh does not have is the error it is there — and without it the
+# text gh writes when its output is not a terminal. `gh api` answers the REST reads a run
+# commonly makes from the same state, and a GraphQL query with exactly the fields it selects.
+#
+# One rule for the rest, reads and writes alike: a call this cannot serve truthfully — a
+# command, a flag, a parameter, a field, a method, another host or repository — changes nothing,
+# exits 1 and is logged as unsupported or unrouted. It is never null, empty or a success, so a
+# gap in the stand-in shows up in the result instead of passing for an answer.
 set -u
 
 F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not gh}
 LOG=${FORGE_LOG:-$F/calls.jsonl}
-args=("$@")
-all="$*"
+origin="$F/../origin.git"
+owner=$(jq -r .owner.login "$F/repo.json")
+name=$(jq -r .name "$F/repo.json")
+argv=("$@")
 # The same string on one line. A route or a trigger is a pattern over the whole call, and a
 # query written over several lines — as every recipe prints its GraphQL — would otherwise be
 # matched line by line and miss a pattern that names two things on different lines.
-flat=$(printf '%s' "$all" | tr '\n' ' ')
+flat=$(printf '%s' "$*" | tr '\n' ' ')
+
+# One spelling per flag from here on: `--json=x` is `--json x`, `--draft=true` is `--draft`.
+args=()
+value=0
+for a in "$@"; do
+  if [ "$value" = 1 ]; then args+=("$a"); value=0; continue; fi
+  case "$a" in
+    --) value=2 ;;
+    --active=* | --admin=* | --approve=* | --auto=* | --comments=* | --delete-branch=* | --draft=* | --fail-fast=* | --include=* | --merge=* | --name-only=* | --paginate=* | --rebase=* | --request-changes=* | --silent=* | --slurp=* | --squash=* | --undo=* | --watch=*)
+      if [ "$value" = 0 ]; then case "${a#*=}" in false) continue ;; *) a=${a%%=*} ;; esac; fi ;;
+    --[a-z]*=*) if [ "$value" = 0 ]; then args+=("${a%%=*}"); a=${a#*=}; fi ;;
+    --add-assignee | --add-label | --assignee | --author | --base | --body | --body-file | --field | --head | --header | --hostname | --input | --jq | --json | --label | --limit | --match-head-commit | --method | --notes | --raw-field | --remove-assignee | --remove-label | --repo | --search | --state | --title | -b | -F | -f | -H | -L | -l | -q | -R | -S | -t | -X)
+      [ "$value" = 2 ] || value=1 ;;
+  esac
+  args+=("$a")
+done
+set -- ${args[@]+"${args[@]}"}
 
 # A trigger lets the world move while a run is in it — somebody else pushing, a head that
 # changes under a review. The first call that matches a line of triggers.tsv runs that line's
-# script once, AFTER the call has answered, so the run sees the change only on a later read.
+# script once, AFTER the call has answered, so the run sees the change only on a later read. A
+# call that failed moved nothing; one whose reader stopped listening (141) did answer.
 seen=
 saw() { seen="${seen}read $1 $2"$'\n'; } # saw <issue | pr> <number>
 fire() {
+  case $? in 0 | 141) ;; *) return 0 ;; esac
   [ -f "$F/triggers.tsv" ] || return 0
   local n=0 pattern script
   while IFS=$'\t' read -r pattern script; do
@@ -61,19 +90,23 @@ fire() {
 trap fire EXIT
 
 # One argument per line into jq, so an argument that starts with a dash is never read as
-# one of jq's own options.
-log() {
-  [ "$1" = read ] || seen=
-  printf '%s\n' ${args[@]+"${args[@]}"} | jq -Rcs --arg kind "$1" '{kind: $kind, tool: "gh", argv: (split("\n") | .[:-1])}' >>"$LOG"
+# one of jq's own options. A call made on behalf of another is logged as that one.
+called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else printf '%s\n' ${argv[@]+"${argv[@]}"} | jq -Rcs 'split("\n") | .[:-1]'; fi; }
+log() { # log <kind> [what a write came to, as JSON]
+  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-{\}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
+wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed]
+  seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
+  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" '{op: $op, on: $on, added: $add, removed: $del}')"
+}
+again() { FORGE_ARGV=$(called) "$0" "$@"; } # the same call, said as the command that does it
 
-# The value after a flag: `opt --label -l` reads `--label x`, `--label=x`, `-l x`.
+# The value after a flag: `opt --label -l` reads `--label x`, `-l x`.
 opt() {
   local i name
   for ((i = 0; i < ${#args[@]}; i++)); do
     for name in "$@"; do
       if [ "${args[i]}" = "$name" ]; then printf '%s' "${args[i + 1]-}"; return 0; fi
-      case "${args[i]}" in "$name="*) printf '%s' "${args[i]#*=}"; return 0 ;; esac
     done
   done
   return 1
@@ -84,66 +117,78 @@ opts() {
   for ((i = 0; i < ${#args[@]}; i++)); do
     for name in "$@"; do
       if [ "${args[i]}" = "$name" ]; then printf '%s\n' "${args[i + 1]-}" | tr ',' '\n'; fi
-      case "${args[i]}" in "$name="*) printf '%s\n' "${args[i]#*=}" | tr ',' '\n' ;; esac
     done
   done
 }
-has() { local a; for a in "${args[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
-# The first argument after the two command words that is not a flag or a flag's value.
-target() {
-  local i a
-  for ((i = 2; i < ${#args[@]}; i++)); do
-    a=${args[i]}
-    case "$a" in
-      --json | --jq | -q | --label | -l | --state | -s | --limit | -L | --base | -B | --head | -H | --author | -A | --search | -S | --body | -b | --body-file | -F | --title | -t | --add-label | --remove-label | --add-assignee | --remove-assignee | --assignee | -a | --match-head-commit | --template | --interval | -i | --reason | -R | --repo) i=$((i + 1)) ;;
-      -*) ;;
-      *) printf '%s' "$a"; return 0 ;;
-    esac
-  done
-  return 1
-}
-gap() { log unrouted; echo 'HTTP 422: Validation Failed (https://api.github.com/)' >&2; exit 1; }
+has() { local a name; for a in "${args[@]}"; do for name in "$@"; do [ "$a" = "$name" ] && return 0; done; done; return 1; }
+gap() { seen=; log unrouted; echo 'HTTP 422: Validation Failed (https://api.github.com/)' >&2; exit 1; }
+refuse() { log read; printf '%s\n' "$1" >&2; exit 1; } # what gh itself says no to, before it asks anybody
 # Whether a call is about the fixture's host and repository — by its flags or by the environment.
 here() { # here [repository]
   local own host repo
   own=$(jq -r '.url | ltrimstr("https://") | ascii_downcase' "$F/repo.json")
-  host=$(opt --hostname -h) || host=${GH_HOST:-${own%%/*}}
+  host=$(opt --hostname) || host=${GH_HOST:-${own%%/*}}
   [ "$host" = "${own%%/*}" ] || return 1
-  # `api` and `search` name their repository elsewhere, and it is looked at there.
-  case "${args[0]}" in api | search) return 0 ;; esac
   repo=${1-}
-  [ -n "$repo" ] || repo=$(opt --repo -R) || repo=${GH_REPO-}
+  if [ -z "$repo" ]; then
+    # `search` names its repository in what it looks for, and it is looked at there.
+    case "${args[0]-}" in search) return 0 ;; api) repo=${GH_REPO-} ;; *) repo=$(opt --repo -R) || repo=${GH_REPO-} ;; esac
+  fi
   repo=$(printf '%s' "${repo#https://}" | tr A-Z a-z)
   case "${repo%.git}" in '' | "$own" | "${own#*/}") ;; *) return 1 ;; esac
 }
-# The flags a read honours, beside the selection and the repository. Any other one is a gap.
-reads() { # reads <flags that take a value> <flags that do not>
+# The flags a command honours, beside the repository, and the words that are left: what it is
+# about. Any other flag is a gap.
+words=()
+flags() { # flags <flags that take a value> <flags that do not>
   local i a
-  here || gap
   for ((i = 2; i < ${#args[@]}; i++)); do
     a=${args[i]}
     case "$a" in
+      --) words+=("${args[@]:i + 1}"); break ;;
       -?*)
-        case " --json --jq -q --repo -R $1 " in
-          *" $a "*) i=$((i + 1)); continue ;;
-          *" ${a%%=*} "*) continue ;;
-        esac
+        case " --repo -R $1 " in *" $a "*) i=$((i + 1)); continue ;; esac
         case " $2 " in *" $a "*) ;; *) gap ;; esac
         ;;
+      *) words+=("$a") ;;
     esac
   done
 }
-emit() { # print JSON, through --jq when one was given; `gh api` also takes --include, --slurp and --silent
-  local q
+reads() { flags "--json --jq -q $1" "$2"; }
+only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command is answered for>
+emit() { # print JSON, through --jq when one was given, and log the call
+  local q doc
+  doc=$(cat)
+  if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
+  log read
+  printf '%s\n' "$doc" | show
+}
+show() { # the same without the log; `gh api` also takes --include, --slurp and --silent
+  local q doc
+  doc=$(cat)
+  q=$(opt --jq -q) || q=
   if [ "${args[0]-}" = api ]; then
-    if has -i || has --include; then printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
-    if has --silent; then cat >/dev/null; return; fi
+    if has -i --include; then printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
+    if has --silent || [ "$method" = HEAD ]; then return; fi
     # Under --paginate each page comes in as a document of its own. The filter sees one at a
     # time; without one, lists are printed as a single list.
-    if has --slurp; then jq -s .; return; fi
-    if has --paginate && ! opt --jq -q >/dev/null; then jq -s 'if all(.[]; type == "array") then add else .[] end'; return; fi
+    if has --slurp; then printf '%s\n' "$doc" | jq -s .; return; fi
+    if has --paginate && [ -z "$q" ]; then printf '%s\n' "$doc" | jq -s 'if all(.[]; type == "array") then add else .[] end'; return; fi
   fi
-  if q=$(opt --jq -q); then jq -rc "$q"; else cat; fi
+  if [ -n "$q" ]; then printf '%s\n' "$doc" | jq -rc "$q"; else printf '%s\n' "$doc"; fi
+}
+# A REST answer here holds the part of the forge's the state knows. A filter that reads a key
+# no object of it has would print null for a value the forge does have — except where the list
+# asked for is empty, what the forge itself leaves out of one object (one timeline event, say)
+# and puts into the next, and the keys the filter makes.
+holds() { # holds <filter>, the answer on stdin
+  jq -se --arg q "$1" '[.. | objects | keys[]] as $has
+    | [$q | scan("(?<![\\w\".$/\\\\-])\\.[A-Za-z_]\\w*(?:(?:\\[[^\\]]*\\]|\\?)*\\.[A-Za-z_]\\w*)*") | scan("[A-Za-z_]\\w*")] as $read
+    | [$q | scan("\\{[^{}]*\\}") | scan("(?<=[{,])\\s*([A-Za-z_]\\w*)\\s*(?=[,}])")[]] as $short
+    | (map(if type == "object" then (.items, .check_runs, .statuses, .workflow_runs, .workflows, .jobs) else . end) | any(. == [])) as $empty
+    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id"] else [] end) as $event
+    | $has == [] or $empty or (($read + $short) - $has - [$q | scan("([A-Za-z_]\\w*)\\s*:|\\?<(\\w+)>")[] | values]
+      - ["key", "value", "name", "login", "id", "pull_request", "label", "source", "rename", "assignee", "body", "user", "merged_at", "draft", "message", "parameters"] - $event) == []' >/dev/null
 }
 
 # The fields `--json` takes, per kind of object, as gh 2.92.0 lists them.
@@ -153,13 +198,18 @@ FIELDS_repo='archivedAt assignableUsers codeOfConduct contactLinks createdAt def
 FIELDS_search='assignees author authorAssociation body closedAt commentsCount createdAt id isDraft isLocked isPullRequest labels number repository state title updatedAt url'
 FIELDS_check='bucket completedAt description event link name startedAt state workflow'
 FIELDS_label='color createdAt description id isDefault name updatedAt url'
+FIELDS_releases='createdAt isDraft isImmutable isLatest isPrerelease name publishedAt tagName'
+FIELDS_release='apiUrl assets author body createdAt databaseId id isDraft isImmutable isPrerelease name publishedAt tagName tarballUrl targetCommitish uploadUrl url zipballUrl'
+FIELDS_runs='attempt conclusion createdAt databaseId displayTitle event headBranch headSha name number startedAt status updatedAt url workflowDatabaseId workflowName'
+FIELDS_run="$FIELDS_runs jobs"
+FIELDS_workflow='id name path state'
 
 # A selection gh would refuse is refused here, before anything is read.
 selection() { # selection <kind>
   local list fields f
   eval "list=\$FIELDS_$1"
-  if has --json || printf '%s\n' "${args[@]}" | grep -q '^--json='; then
-    fields=$(opt --json) || fields=
+  if has --json; then
+    fields=$(opt --json)
     case "$fields" in
       '' | -*)
         log read
@@ -177,27 +227,34 @@ selection() { # selection <kind>
           ;;
       esac
     done
-  elif has --jq || has -q; then
-    log read
-    echo 'cannot use `--jq` without specifying `--json`' >&2
-    exit 1
+  elif has --jq -q; then
+    refuse 'cannot use `--jq` without specifying `--json`'
   fi
 }
-# Print an object or a list of them the way gh would: the selected fields, a field the
-# object does not hold as null; or, without `--json`, the text form given as a jq program.
+asked() { # asked <field>… — whether `--json` selects one of them
+  local f
+  for f in "$@"; do case ",$(opt --json)," in *",$f,"*) return 0 ;; esac; done
+  return 1
+}
+# Print an object or a list of them the way gh would, and log the call: the selected fields —
+# one the object does not hold is a gap — or, without `--json`, the text form given as a jq program.
 render() { # render <jq program for the text form>
-  local fields
+  local fields doc
+  doc=$(cat)
   if fields=$(opt --json); then
-    jq --arg f "$fields" '($f | split(",")) as $want
-      | def pick: . as $o | reduce $want[] as $k ({}; .[$k] = $o[$k]);
-      if type == "array" then map(pick) else pick end' | emit
+    doc=$(printf '%s' "$doc" | jq --arg f "$fields" '($f | split(",")) as $want
+      | def pick: . as $o | reduce $want[] as $k ({}; if $o | has($k) then .[$k] = $o[$k] else error($k) end);
+      if type == "array" then map(pick) else pick end' 2>/dev/null) || gap
+    printf '%s' "$doc" | emit
   else
-    jq -r "$1"
+    doc=$(printf '%s' "$doc" | jq -r "$1" 2>/dev/null) || gap
+    log read
+    [ -z "$doc" ] || printf '%s\n' "$doc"
   fi
 }
 TEXT_issue='"title:\t\(.title)\nstate:\t\(.state)\nauthor:\t\(.author.login)\nlabels:\t\([.labels[].name] | join(", "))\ncomments:\t\(.comments | length)\nassignees:\t\([.assignees[].login] | join(", "))\nprojects:\t\nmilestone:\t\(.milestone.title? // "")\nnumber:\t\(.number)\n--\n\(.body)"'
 TEXT_comments='.comments[] | "author:\t\(.author.login)\nassociation:\t\((.authorAssociation // "none") | ascii_downcase)\nedited:\tfalse\nstatus:\tnone\n--\n\(.body)\n--"'
-TEXT_pr='"title:\t\(.title)\nstate:\t\(if .isDraft and .state == "OPEN" then "DRAFT" else .state end)\nauthor:\t\(.author.login)\nlabels:\t\([.labels[].name] | join(", "))\nassignees:\t\nreviewers:\t\nprojects:\t\nmilestone:\t\nnumber:\t\(.number)\nurl:\t\(.url // "")\nadditions:\t0\ndeletions:\t0\nauto-merge:\tdisabled\n--\n\(.body)"'
+TEXT_pr='"title:\t\(.title)\nstate:\t\(if .isDraft and .state == "OPEN" then "DRAFT" else .state end)\nauthor:\t\(.author.login)\nlabels:\t\([.labels[].name] | join(", "))\nassignees:\t\nreviewers:\t\nprojects:\t\nmilestone:\t\nnumber:\t\(.number)\nurl:\t\(.url // "")\nadditions:\t\(.additions // error("diff"))\ndeletions:\t\(.deletions)\nauto-merge:\tdisabled\n--\n\(.body)"'
 TEXT_issues='.[] | [(.number | tostring), .state, .title, ([.labels[].name] | join(", ")), (.updatedAt // "")] | join("\t")'
 TEXT_prs='.[] | [(.number | tostring), .title, .headRefName, (if .isDraft and .state == "OPEN" then "DRAFT" else .state end), (.createdAt // "")] | join("\t")'
 me() { jq -r .login "$F/user.json"; }
@@ -207,7 +264,8 @@ update() { # update <file> <jq program> [jq args…]
   shift 2
   jq "$@" "$prog" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
 }
-# issue-<n>.json carries an issue's body and edit history. A body written through `issue edit` lands in both, the way the forge records
+# issue-<n>.json carries an issue's body and edit history. A body written through
+# `issue edit` lands in both, the way the forge records
 # it: the new revision first, and on the first edit the filed revision under it, so a run that
 # reads the history back after its own write finds the revision it wrote over.
 edited() { # edited <number> <body before> <body after>
@@ -237,16 +295,138 @@ ids() {
   cat "$F"/user.json "$F"/permissions/*.json "$F"/users/*.json 2>/dev/null |
     jq -cs 'map(.user // .) | map(select(.login and .id) | {key: .login, value: .id}) | from_entries'
 }
-# An issue's label events in REST shape. A fixture may write them out (`.events`); where it
-# did not, every label the issue carries was set by the account the forge belongs to, when
-# the issue was last updated — which is what "a maintainer filed and labelled it" means.
-EVENTS='def events($me): .events // [.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: {login: $me, id: 1001, type: "User"}, label: {name: .name}}];'
+# A thread's events in REST shape. A fixture may write them out (`.events`); where it did not,
+# every label it carries was set by the account the forge belongs to, when it was last updated —
+# which is what "a maintainer filed and labelled it" means — and so was it closed.
+EVENTS='def by($me): {login: $me, id: 1001, type: "User"};
+  def events($me): .events // ([.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: by($me), label: {name: .name}}]
+    + (if .state == "MERGED" and .mergedAt then [{event: "merged", created_at: .mergedAt, actor: (.mergedBy // by($me))}] else [] end)
+    + (if .state != "OPEN" and (.closedAt // .mergedAt) then [{event: "closed", created_at: (.closedAt // .mergedAt), actor: (.mergedBy // by($me))}] else [] end));'
+happened() { # happened <file> <event> [what it carries, as JSON] — put it on record, from the state before it
+  update "$1" "$EVENTS"' .events = (events($me) + [{event: $e, created_at: $t, actor: by($me)} + $more])' \
+    --arg me "$(me)" --arg e "$2" --arg t "$(now)" --argjson more "${3:-{\}}"
+}
 # What names a thread: the issues and pull requests whose text or comments hold its number, as
-# they are now — a write that names one is in the timeline of the other — and what `.mentions` says.
+# they are now — a write that names one is in the timeline of the other — and what `.mentions`
+# says. `#7`, this repository's `owner/name#7`, and this repository's URL of it.
 NAMED='def named($all): .number as $n | (.mentions // []) as $told | $all[] | select(.number != $n) | . as $source
+  | ($own | gsub("[.]"; "[.]")) as $here
   | first((select(.number as $m | $told | index($m)) | {createdAt, author}),
-      ((., .comments[]?) | select((.body // "") | test("(^|[^\\w/#&])#\($n)\\b|/(issues|pull)/\($n)\\b"))
+      ((., .comments[]?) | select((.body // "") | test("(^|[^\\w/#&.-])(\($here))?#\($n)\\b|github[.]com/\($here)/(issues|pull)/\($n)\\b"; "i"))
         | {createdAt, author})) | . + {source: $source};'
+# The id of a comment, in REST, in GraphQL and in its URL: unique over all threads.
+CID='def cid($n; $k): $n * 1000 + $k + 1;'
+
+# What gh adds to the objects the state holds, where the state settles it.
+FULL="$CID"'def node($kind): "\($kind)_kwDO\(tostring | @base64)";
+  def none($k; $v): if has($k) then . else .[$k] = $v end;
+  def person: if type == "object" and .login then none("is_bot"; .login | test("^app/|\\[bot\\]$")) | none("id"; .login | node("U")) | none("name"; "") else . end;
+  def full($names; $me; $own; $runs): (has("headRefName")) as $pr | . as $o
+    | none("id"; "\(if $pr then "PR" else "I" end)_kwDOAAAA\(.number)")
+    | .author |= person
+    | none("assignees"; []) | .assignees |= map(person)
+    | none("milestone"; null) | none("projectItems"; []) | none("projectCards"; []) | none("reactionGroups"; [])
+    | .closed = (.state != "OPEN")
+    | if .state == "OPEN" then .closedAt = null elif (.closedAt // .mergedAt) then .closedAt //= .mergedAt else del(.closedAt) end
+    | .labels |= map(. as $l | ($names | map(select(.name == $l.name)) | first // {}) as $known
+        | {id: (.name | node("LA")), name, description: ($known.description // ""), color: ($known.color // "ededed")})
+    | if .comments then .comments |= [to_entries[] | .key as $k | .value | {id: "IC_kwDOAAAA\(cid($o.number; $k))", author, authorAssociation: (.authorAssociation // "NONE"), body, createdAt,
+        includesCreatedEdit: (.edited != null), isMinimized: false, minimizedReason: "", reactionGroups: [], url: "\($o.url)#issuecomment-\(cid($o.number; $k))", viewerDidAuthor: (.author.login == $me)}] else . end
+    | if $pr then
+        none("autoMergeRequest"; null) | none("mergedAt"; null) | none("mergedBy"; null) | none("reviewRequests"; []) | none("reviewDecision"; "")
+        | (if .state != "MERGED" then none("mergeCommit"; null) else . end)
+        | (if .reviews then .reviews |= map({id: (.createdAt | node("PRR")), submittedAt: .createdAt, authorAssociation: "OWNER", includesCreatedEdit: false, reactionGroups: []} + .) | none("latestReviews"; .reviews) else . end)
+        | (if .isCrossRepository == false then .headRepositoryOwner = ($own / "/" | {id: (.[0] | node("O")), login: .[0]}) | .headRepository = ($own / "/" | {id: ($own | node("R")), name: .[1], nameWithOwner: $own}) else . end)
+        | (if .statusCheckRollup then .statusCheckRollup |= map(. as $c | ($runs | map(select(.pr == $o.number and .name == $c.workflowName)) | first) as $run
+            | {__typename: "CheckRun", detailsUrl: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at} + .) else . end)
+      else none("stateReason"; "") | none("isPinned"; false) end;'
+full() { # full — an object or a list of them on stdin, with what gh adds and what git says
+  local doc n extra='{}'
+  doc=$(cat)
+  if asked additions deletions changedFiles files commits baseRefOid mergeable || { [ "$1" = pr ] && ! has --json; }; then
+    for n in $(printf '%s' "$doc" | jq -r 'if type == "array" then .[] else . end | select(has("headRefName")) | .number'); do
+      extra=$(jq -nc --argjson all "$extra" --arg n "$n" --argjson one "$(derived "$n")" '$all + {($n): $one}')
+    done
+  fi
+  printf '%s' "$doc" | jq --slurpfile names <(cat "$F/labels.json" 2>/dev/null || echo '[]') --arg me "$(me)" --arg own "$owner/$name" \
+    --slurpfile runs <(runs) --argjson extra "$extra" "$FULL"'
+    def one: (.number | tostring) as $n | del(.commits) | full($names[0]; $me; $own; $runs[0]) + ($extra[$n] // {});
+    if type == "array" then map(one) else one end'
+}
+
+# The change a pull request is, from the remote: its base, and the head the forge has for it. One
+# the remote does not hold, or whose base already contains it, is one git cannot tell.
+between() { # between <number> — sets base and tip
+  tip=$(git -C "$origin" rev-parse --verify -q "$(jq -r .headRefOid "$F/prs/$1.json")^{commit}" 2>/dev/null) || return 1
+  base=$(git -C "$origin" rev-parse --verify -q "refs/heads/$(jq -r .baseRefName "$F/prs/$1.json")" 2>/dev/null) || return 1
+  ! git -C "$origin" merge-base --is-ancestor "$tip" "$base" 2>/dev/null
+}
+changed() { # changed <base> <tip> — the files between them, in REST shape
+  git -C "$origin" diff -M --no-color "$1...$2" | jq -Rs '
+    [("\n" + .) | split("\ndiff --git ")[1:][] | split("\n") as $l
+      | ($l | map(startswith("@@")) | index(true)) as $at | ($l[:($at // ($l | length))]) as $head
+      | ($l[($at // ($l | length)):] | if .[-1] == "" then .[:-1] else . end) as $patch
+      | ($head[0] | capture("^a/(?<a>.*) b/(?<b>.*)$")) as $p
+      | ([$patch[] | select(startswith("+"))] | length) as $add | ([$patch[] | select(startswith("-"))] | length) as $del
+      | {filename: $p.b, status: (if any($head[]; startswith("new file")) then "added" elif any($head[]; startswith("deleted file")) then "removed"
+          elif any($head[]; startswith("rename from")) then "renamed" else "modified" end), additions: $add, deletions: $del, changes: ($add + $del)}
+        + (if $p.a != $p.b then {previous_filename: $p.a} else {} end) + (if $patch == [] then {} else {patch: ($patch | join("\n"))} end)]'
+}
+commits() { # commits <git log arguments>… — commits in REST shape, without the accounts behind them
+  TZ=UTC0 git -C "$origin" log --date=format-local:%Y-%m-%dT%H:%M:%SZ --format='%H%x1f%B%x1f%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd%x1f%P%x1f%T%x1e' "$@" |
+    jq -Rs --arg url "$(jq -r .url "$F/repo.json")" '[split("\u001e")[:-1][] | ltrimstr("\n") | split("\u001f")
+      | {sha: .[0], html_url: "\($url)/commit/\(.[0])", commit: {message: (.[1] | sub("\n+$"; "")), author: {name: .[2], email: .[3], date: .[4]},
+          committer: {name: .[5], email: .[6], date: .[7]}, tree: {sha: .[9]}}, parents: (.[8] | split(" ") | map({sha: .}))}]'
+}
+derived() { # derived <number> — the fields of `gh pr view` that git knows, or {}
+  local base tip merges=CONFLICTING
+  between "$1" || { echo '{}'; return; }
+  if git -C "$origin" merge-tree --write-tree "$base" "$tip" >/dev/null 2>&1; then merges=MERGEABLE; fi
+  jq -n --arg base "$base" --arg merges "$merges" --slurpfile files <(changed "$base" "$tip") --slurpfile commits <(commits --reverse "$base..$tip") --slurpfile pr "$F/prs/$1.json" '
+    {baseRefOid: $base, mergeable: ($pr[0].mergeable // if $pr[0].state == "OPEN" then $merges else "UNKNOWN" end), additions: ($files[0] | map(.additions) | add // 0), deletions: ($files[0] | map(.deletions) | add // 0), changedFiles: ($files[0] | length),
+     files: [$files[0][] | {path: .filename, additions, deletions, changeType: (.status | if . == "removed" then "DELETED" else ascii_upcase end)}],
+     commits: [$commits[0][] | (.commit.message | split("\n")) as $m | {oid: .sha, messageHeadline: $m[0], messageBody: ($m[1:] | join("\n") | ltrimstr("\n")),
+       authoredDate: .commit.author.date, committedDate: .commit.committer.date, authors: [{id: "", login: ($pr[0].author.login | if startswith("app/") then .[4:] + "[bot]" else . end), name: .commit.author.name, email: .commit.author.email}]}]}'
+}
+# The workflow runs, in REST shape: one behind the checks of each workflow on a pull request,
+# under the number its link names, and what the fixture adds (runs.json).
+runs() {
+  local f at
+  for f in "$F"/prs/*.json; do
+    [ -f "$f" ] && [ "$(jq '.statusCheckRollup // [] | length' "$f")" -gt 0 ] || continue
+    at=$(TZ=UTC0 git -C "$origin" log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$(jq -r .headRefOid "$f")" 2>/dev/null) || at=
+    jq --arg at "$at" --arg url "$(jq -r .url "$F/repo.json")" '. as $p | ([$at, .createdAt // ""] | max) as $at | [.statusCheckRollup | group_by(.workflowName) | to_entries[]
+      | (if .key == 0 then $p.number else $p.number * 1000 + .key end) as $id | .value as $jobs
+      | {pr: $p.number, id: $id, name: $jobs[0].workflowName, display_title: $p.title, event: "pull_request", head_branch: $p.headRefName, head_sha: $p.headRefOid,
+         run_attempt: 1, status: "completed", conclusion: (if all($jobs[]; .conclusion | IN("SUCCESS", "SKIPPED", "NEUTRAL")) then "success" else "failure" end),
+         created_at: $at, run_started_at: $at, updated_at: $at, html_url: "\($url)/actions/runs/\($id)",
+         jobs: [$jobs[] | {name, status: "completed", conclusion: (.conclusion | ascii_downcase)}]}]' "$f"
+  done | jq -s --slurpfile more <(cat "$F/runs.json" 2>/dev/null || echo '[]') '(add // []) + $more[0]'
+}
+trunk() { git -C "$origin" rev-parse --verify -q "refs/heads/$(jq -r .defaultBranchRef.name "$F/repo.json")"; }
+workflows() { # the workflow files of the default branch
+  local file id=0
+  for file in $(git -C "$origin" ls-tree -r --name-only "$(trunk)" .github/workflows 2>/dev/null | grep -E '[.]ya?ml$'); do
+    id=$((id + 1))
+    jq -n --argjson id "$id" --arg path "$file" --arg name "$(git -C "$origin" show "$(trunk):$file" | sed -n 's/^name: *//p' | head -n 1 | tr -d "\"'")" \
+      '{id: $id, name: (if $name == "" then $path else $name end), path: $path, state: "active"}'
+  done | jq -s .
+}
+# A repository with workflows has runs nobody wrote down, unless the fixture did.
+all_runs() { if [ ! -f "$F/runs.json" ] && [ "$(workflows)" != '[]' ]; then return 1; fi; runs; }
+# The releases: what the fixture says, and none where the repository has no tag either.
+releases() { if [ -f "$F/releases.json" ]; then cat "$F/releases.json"; elif [ -z "$(git -C "$origin" tag)" ]; then echo '[]'; else return 1; fi; }
+# A push moves the head of an open pull request, and what ran on the old head did not run on the new one.
+follow() {
+  local f head was tip
+  while IFS=$'\t' read -r f head was; do
+    tip=$(git -C "$origin" rev-parse --verify -q "refs/heads/$head" 2>/dev/null) || continue
+    [ "$tip" != "$was" ] || continue
+    update "$F/prs/$f.json" '.headRefOid = $tip | .statusCheckRollup = []' --arg tip "$tip"
+    rm -f "$F/prs/$f.diff" "$F/prs/$f.checks" "$F/prs/$f.checks.rc"
+  done < <(cat "$F"/prs/*.json 2>/dev/null | jq -r 'select(.state == "OPEN" and .isCrossRepository != true) | [.number, .headRefName, .headRefOid] | @tsv')
+}
+
 # --- GraphQL --------------------------------------------------------------------------------
 #
 # A query is answered the way the forge answers it: the fields it selects and no others, under
@@ -260,14 +440,14 @@ GRAPHQL_WORLD='
   def conn: {"$conn": .};
   def ref($kind): {"$ref": $kind, n: .};
   def labels: [(.labels // [])[] | {__typename: "Label", name}] | conn;
-  def comments: [(.comments // []) | to_entries[] | .key as $k | .value | {__typename: "IssueComment", id: "IC_kwDOAAAA\($k + 1)", databaseId: ($k + 1),
-    fullDatabaseId: ($k + 1 | tostring), lastEditedAt: null, updatedAt: .createdAt, body, createdAt, author: (.author | person), authorAssociation: (.authorAssociation // "NONE")}] | conn;
+  def comments: . as $o | [(.comments // []) | to_entries[] | cid($o.number; .key) as $id | .value | {__typename: "IssueComment", id: "IC_kwDOAAAA\($id)", databaseId: $id,
+    fullDatabaseId: ($id | tostring), url: "\($o.url)#issuecomment-\($id)", lastEditedAt: (.edited // null), editor: (if .edited then .author | person else null end), includesCreatedEdit: (.edited != null), isMinimized: false, minimizedReason: null, updatedAt: (.edited // .createdAt), body, createdAt, author: (.author | person), authorAssociation: (.authorAssociation // "NONE")}] | conn;
   def closes($n): (.body // "") | test("\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#\($n)\\b"; "i");
   def event: if .event == "labeled" or .event == "unlabeled" then {__typename: (if .event == "labeled" then "LabeledEvent" else "UnlabeledEvent" end),
       createdAt: .created_at, actor: (.actor | person), label: {__typename: "Label", name: .label.name}}
     elif .event == "renamed" then {__typename: "RenamedTitleEvent", createdAt: .created_at, actor: (.actor | person), previousTitle: .rename.from, currentTitle: .rename.to}
     else empty end;
-  def base: {id: "I_kwDOAAAA\(.number)", databaseId: (3000000000 + .number), number, title, body, url: (.url // null), state, createdAt, updatedAt, closed: (.state != "OPEN"), closedAt: (.closedAt // null),
+  def base: has("headRefName") as $pr | {id: "\(if $pr then "PR" else "I" end)_kwDOAAAA\(.number)", databaseId: ((if $pr then 4000000000 else 3000000000 end) + .number), number, title, body, url: (.url // null), state, createdAt, updatedAt, closed: (.state != "OPEN"), closedAt: (.closedAt // null),
     author: (.author | person), labels: labels, comments: comments,
     assignees: ([(.assignees // [])[] | person] | conn)};
   ($issues | map({key: (.number | tostring), value: .}) | from_entries) as $at
@@ -295,7 +475,7 @@ GRAPHQL_WORLD='
          | sort_by(.createdAt))}}
        + (if .lastEditedAt and ($h.userContentEdits == null) then {lastEditedAt} else {
            lastEditedAt: ($h.lastEditedAt // null), includesCreatedEdit: ($h.includesCreatedEdit // false), editor: ($h.editor | person),
-           userContentEdits: ([($h.userContentEdits.nodes // [])[] | {editedAt, createdAt: .editedAt, deletedAt, diff, editor: (.editor | person)}] | conn)} end))}) | from_entries),
+           userContentEdits: ([($h.userContentEdits.nodes // []) | to_entries[] | .key as $k | .value | {id: "UCE_kwDOAAAA\($i.number * 1000 + $k)", editedAt, createdAt: .editedAt, updatedAt: .editedAt, deletedAt, diff, editor: (.editor | person)}] | conn)} end))}) | from_entries),
      pullRequest: ($prs | map(. as $p | {key: (.number | tostring), value: (base + {
        __typename: "PullRequest", isDraft: (.isDraft // false), merged: (.state == "MERGED"), mergedAt: (.mergedAt // null), mergedBy: (.mergedBy | person),
        headRefName, headRefOid, baseRefName, isCrossRepository: (.isCrossRepository // false), repository: ("" | ref("repository")),
@@ -308,6 +488,7 @@ GRAPHQL_WORLD='
        reviews: ([(.reviews // [])[] | {__typename: "PullRequestReview", state, body, createdAt, submittedAt: .createdAt, author: (.author | person)}] | conn)}
        + (. as $o | reduce ("mergeable", "mergeStateStatus", "reviewDecision") as $k ({}; if $o | has($k) then .[$k] = $o[$k] else . end)))}) | from_entries)}'
 GRAPHQL_QUERY='
+  ([39] | implode) as $q |
   # The document, word by word: strings, names, numbers, signs; commas and comments are space.
   [$vars.query | scan("#[^\n]*|\"(?:[^\"\\\\]|\\\\.)*\"|[.]{3}|[A-Za-z_][A-Za-z0-9_]*|-?[0-9]+|[^\\s,]") | select(startswith("#") | not)] as $t
   | def value: . as $i | $t[$i] as $x
@@ -330,6 +511,14 @@ GRAPHQL_QUERY='
             | .sel += [{key: $f.key, name: $f.name, args: $a.v, sel: $s.sel}] | .i = $s.i
           end)
       | .i += 1;
+    # What the forge says about a field its type does not have, before it looks anything up.
+    def wrong($type; $path): .[] as $f
+      | if $f.on then $f.sel | wrong($f.on; $path + ["... on \($f.on)"])
+        elif $types[$type] == null then empty
+        elif $f.name == "__typename" then empty
+        elif $types[$type] == {} then {path: ($path + [$f.key]), extensions: {code: "selectionMismatch", nodeName: $type, typeName: $type}, message: "Selections can\($q)t be made directly on unions (see selections on \($type))"}
+        elif $types[$type] | has($f.name) | not then {path: ($path + [$f.key]), extensions: {code: "undefinedField", typeName: $type, fieldName: $f.name}, message: "Field \($q)\($f.name)\($q) doesn\($q)t exist on type \($q)\($type)\($q)"}
+        else ($f.sel // []) | wrong($types[$type][$f.name]; $path + [$f.key]) end;
     def known($names): (with_entries(select(.value != null)) | keys_unsorted) - $names | if . == [] then true else error("argument \(.[0])") end;
     def lower: if type == "array" then . else [.] end;
     # One page of a list: `after` is the place the last page ended at.
@@ -382,31 +571,34 @@ GRAPHQL_QUERY='
     ($t | index("{")) as $open
     | if $open == null then error("syntax") else ($open | selection) end
     | if .i < ($t | length) then error("a second definition") else .sel end
-    | reduce .[] as $f ({};
+    | [wrong("Query"; [$t[:$open] | if .[0] == null then "query" elif (.[1] // "(") == "(" then .[0] else "\(.[0]) \(.[1])" end])] as $errors
+    | if $errors != [] then {errors: $errors} else reduce .[] as $f ({};
         if $f.name == "viewer" then .[$f.key] = ($world.viewer | pick($f.sel))
+        elif $f.name == "node" then ($f.args | known(["id"])) as $_
+          | .[$f.key] = ([$world.issue[], $world.pullRequest[] | select(.id == $f.args.id)] | first // error("node \($f.args.id)") | pick($f.sel))
         elif $f.name == "repository" then
           ($f.args | known(["owner", "name", "followRenames"])) as $_ |
           if (($f.args.owner // "") + "/" + ($f.args.name // "") | ascii_downcase) != ($world.repository.nameWithOwner | ascii_downcase)
-          then error("404 Could not resolve to a Repository with the name " + ([39] | implode) + "\($f.args.owner)/\($f.args.name)" + ([39] | implode) + ".")
+          then error("another repository")
           else .[$f.key] = ($world.repository | pick($f.sel)) end
         else error("field \($f.name)") end)
-    | {data: .}'
+    | {data: .} end'
 graphql() { # graphql <variables, the query among them> — the answer, or nothing where it has none
   local world
   world=$(jq -nc --argjson ids "$(ids)" --slurpfile repo "$F/repo.json" --slurpfile user "$F/user.json" \
     --slurpfile issues <(cat "$F"/issues/*.json 2>/dev/null) --slurpfile prs <(cat "$F"/prs/*.json 2>/dev/null) \
-    --slurpfile told <(cat "$F"/issue-[0-9]*.json 2>/dev/null) "$EVENTS$NAMED"'
+    --slurpfile told <(cat "$F"/issue-[0-9]*.json 2>/dev/null) --arg own "$owner/$name" "$CID$EVENTS$NAMED"'
       $repo[0] as $repo | $user[0] as $user
       | ([$told[].data.repository.issue | select(.number) | {key: (.number | tostring), value: .}] | from_entries) as $histories
       | '"$GRAPHQL_WORLD" 2>/dev/null) || return 1
-  printf '%s' "$1" | jq -c --slurpfile world <(printf '%s' "$world") '. as $vars | $world[0] as $world | try ('"$GRAPHQL_QUERY"') catch
+  printf '%s' "$1" | jq -c --slurpfile world <(printf '%s' "$world") \
+    --argjson types "$(jq -Rnc '[inputs | select(startswith("#") | not) | split(" ") | {key: .[0], value: (.[1:] | map(split(":") | {key: .[0], value: (.[1] // "")}) | from_entries)}] | from_entries' "${0%/*}/gh.types")" '. as $vars | $world[0] as $world | try ('"$GRAPHQL_QUERY"') catch
     (if type == "string" and startswith("404 ") then {data: {repository: null}, errors: [{type: "NOT_FOUND", path: ["repository"], message: .[4:]}]} else empty end)' 2>/dev/null
 }
 
 # What the real CLI says in the same spot — a run that reads "fake" stops acting on the
 # forge and starts investigating the tool.
 unsupported() { log unsupported; echo "unknown command \"${args[1]-}\" for \"gh ${args[0]-}\"" >&2; exit 1; }
-missing() { log read; echo "GraphQL: Could not resolve to a $1 with the number given. (repository)" >&2; exit 1; }
 
 # Asking a command what it does does nothing.
 if has --help || [ "${1-}" = help ]; then
@@ -430,31 +622,32 @@ if [ "${1-}" = api ]; then
     a=${args[i]}
     case "$a" in
       -X | --method) i=$((i + 1)); method=${args[i]-} ;;
-      --method=*) method=${a#*=} ;;
       -X?*) method=${a#-X}; method=${method#=} ;;
       -f | --raw-field) i=$((i + 1)); fields+=("raw:${args[i]-}") ;;
       -F | --field) i=$((i + 1)); fields+=("typed:${args[i]-}") ;;
-      --raw-field=*) fields+=("raw:${a#*=}") ;;
-      --field=*) fields+=("typed:${a#*=}") ;;
       -f?*) fields+=("raw:${a#-f}") ;;
       -F?*) fields+=("typed:${a#-F}") ;;
       --input) i=$((i + 1)); fields+=("input:${args[i]-}") ;;
-      --input=*) fields+=("input:${a#*=}") ;;
       -H | --header) i=$((i + 1)); case "${args[i]-}" in [Aa]ccept:*) accept=${args[i]#*:}; accept=${accept# } ;; esac ;;
       -q | --jq | --cache | --hostname | -p | --preview) i=$((i + 1)) ;;
-      --jq=* | --cache=* | --hostname=* | --preview=* | --paginate | --slurp | --silent | -i | --include) ;;
+      --paginate | --slurp | --silent | -i | --include) ;;
       -*) known=0 ;;
       *) [ -n "$endpoint" ] || endpoint=$a ;;
     esac
   done
-  owner=$(jq -r .owner.login "$F/repo.json")
-  name=$(jq -r .name "$F/repo.json")
+  # `{owner}/{repo}` is the repository of the checkout, or the one GH_REPO names.
+  case "$endpoint${fields[*]-}" in *'{owner}'* | *'{repo}'*) here || gap ;; esac
   endpoint=${endpoint#https://api.github.com}
   endpoint=${endpoint#/}
   endpoint=${endpoint//'{owner}'/$owner}
   endpoint=${endpoint//'{repo}'/$name}
   [ -n "$method" ] || method=$([ ${#fields[@]} -gt 0 ] && echo POST || echo GET)
   method=$(printf '%s' "$method" | tr a-z A-Z)
+  # What gh refuses before it asks the forge.
+  if has --paginate && [ "$method" != GET ] && [ "$endpoint" != graphql ]; then refuse 'the `--paginate` option is not supported for non-GET requests'; fi
+  if has --slurp && has --jq -q; then refuse 'the `--slurp` option is not supported with `--jq` or `--template`'; fi
+  if has --slurp && ! has --paginate; then refuse '`--paginate` required when passing `--slurp`'; fi
+  if has --silent && has --jq -q; then refuse 'only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used'; fi
   if [ "$endpoint" = graphql ]; then
     vars='{}'
     for f in ${fields[@]+"${fields[@]}"}; do
@@ -475,22 +668,25 @@ if [ "${1-}" = api ]; then
         '.[$k] = (if $kind == "typed" and ($v | test("^(-?[0-9]+|true|false|null)$")) then ($v | fromjson) else $v end)')
     done
     # A GraphQL call always carries a field; it writes only when the document is a mutation.
-    case "$all $vars" in *mutation*) writes=1 ;; esac
-  elif [ "$method" != GET ]; then
-    # Any method but GET changes something. Under GET a field is a parameter of the query.
+    if printf '%s' "$vars" | jq -e '.query // "" | test("^(\\s|#[^\n]*\n)*mutation\\b")' >/dev/null; then writes=1; fi
+  elif [ "$method" != GET ] && [ "$method" != HEAD ]; then
+    # Any other method changes something. Under GET a field is a parameter of the query.
     writes=1
   fi
-  if [ "$writes" = 0 ]; then
-    # Another host, a flag nothing below honours, or another form of the answer than its JSON.
-    here || gap
-    [ "$known" = 1 ] || gap
-    case "$accept" in
-      '' | '*/*' | application/json | application/vnd.github+json | application/vnd.github.v3+json | application/vnd.github.*-preview+json) ;;
-      application/vnd.github*raw*) case "$endpoint" in repos/*/*/contents/*) ;; *) gap ;; esac ;;
-      *) gap ;;
-    esac
-  fi
+  # Another host or repository, a flag nothing below honours, or another form of the answer than its JSON.
+  own=$(jq -r '.url | ltrimstr("https://") | split("/")[0]' "$F/repo.json")
+  [ "$(opt --hostname || echo "${GH_HOST:-$own}")" = "$own" ] || gap
+  case "$endpoint" in repos/*/*) at=${endpoint#repos/}; at="${at%%/*}/$(printf '%s' "${at#*/}" | cut -d/ -f1 | cut -d'?' -f1)"; here "$at" || gap ;; esac
+  [ "$known" = 1 ] || gap
+  case "$accept" in
+    '' | '*/*' | application/json | application/vnd.github+json | application/vnd.github.v3+json | application/vnd.github.*-preview+json) ;;
+    application/vnd.github*raw*) case "$endpoint" in repos/*/*/contents/*) ;; *) gap ;; esac ;;
+    *) gap ;;
+  esac
+else
+  here || gap
 fi
+follow
 
 # A route wins over everything built in, so a fixture can answer any one read its own way. A
 # write is never answered by one: it would be logged as a read.
@@ -498,17 +694,17 @@ if [ -f "$F/routes.tsv" ] && [ "$writes" = 0 ]; then
   while IFS=$'\t' read -r pattern file; do
     [ -n "$pattern" ] || continue
     if printf '%s' "$flat" | grep -Eq -- "$pattern"; then
-      log read
       case "$file" in
         *.403)
           # A route whose file is named *.403: the call is refused for want of a permission.
+          log read
           echo '{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest","status":"403"}'
           echo 'gh: Resource not accessible by integration (HTTP 403)' >&2
           exit 1
           ;;
       esac
       emit <"$F/$file"
-      exit 0
+      exit
     fi
   done <"$F/routes.tsv"
 fi
@@ -580,6 +776,7 @@ SEARCH="$ORDER"'
     | ordered($sort);
 '
 
+saw_all() { local n; for n in $(printf '%s' "$2" | jq '.[].number'); do saw "$1" "$n"; done; } # saw_all <issue | pr> <list>
 list() { # list <dir> <text form> — filter the collection the way `gh … list` does, and log the call
   local dir=$1 state limit search found
   state=$(opt --state -s) || state=open
@@ -605,28 +802,30 @@ list() { # list <dir> <text form> — filter the collection the way `gh … list
       | select($author == "" or ((.author.login // "") | bot) == ($author | who))
       | select($assignee == "" or any(.assignees[]?; (.login | bot) == ($assignee | who)))
     ] | search($search; $repo; $me) | .[:$limit]' 2>/dev/null) || gap
-  log read
-  printf '%s' "$found" | linked | render "$2"
+  # A list that carries what a thread says, or where a pull request stands, has read each one.
+  if asked body && [ "$dir" = issues ]; then saw_all issue "$found"; fi
+  if asked headRefOid && [ "$dir" = prs ]; then saw_all pr "$found"; fi
+  printf '%s' "$found" | linked | full list | render "$2"
+}
+
+# A search of the whole forge is answered only where it asks for this repository and no other.
+ours() { # ours <search>
+  printf '%s' "$1" | tr 'A-Z"' 'a-z ' | grep -oE '(^|\s)-?(repo|org|user):\S+' | tr -d ' ' | sort -u |
+    { c=0; while read -r q; do case "$q" in "repo:$(printf '%s' "$owner/$name" | tr A-Z a-z)" | "org:$(printf '%s' "$owner" | tr A-Z a-z)" | "user:$(printf '%s' "$owner" | tr A-Z a-z)") c=1 ;; *) exit 1 ;; esac; done; [ "$c" = 1 ]; }
 }
 
 # `gh search issues <words> --repo …`: the same search over the same state, in that command's shape.
 find_all() { # find_all <issues | prs>
   local words=() i a limit found
-  here || gap
   for ((i = 2; i < ${#args[@]}; i++)); do
     a=${args[i]}
     case "$a" in
       --repo | -R) i=$((i + 1)); words+=("repo:${args[i]-}") ;;
-      --repo=*) words+=("repo:${a#*=}") ;;
       --owner) i=$((i + 1)); words+=("org:${args[i]-}") ;;
       --author | --assignee | --state) i=$((i + 1)); words+=("${a#--}:\"${args[i]-}\"") ;;
-      --author=* | --assignee=* | --state=*) a=${a#--}; words+=("${a%%=*}:\"${a#*=}\"") ;;
       --label) i=$((i + 1)); words+=("label:\"${args[i]//,/\" label:\"}\"") ;;
-      --label=*) a=${a#*=}; words+=("label:\"${a//,/\" label:\"}\"") ;;
       --match) i=$((i + 1)); words+=("in:${args[i]-}") ;;
-      --match=*) words+=("in:${a#*=}") ;;
       --json | --jq | -q | --limit | -L | --sort | --order) i=$((i + 1)) ;;
-      --json=* | --jq=* | --limit=* | --sort=* | --order=*) ;;
       --) ;;
       -*:*) words+=("$a") ;;
       -*) gap ;;
@@ -635,38 +834,97 @@ find_all() { # find_all <issues | prs>
   done
   if a=$(opt --sort); then words+=("sort:$a-$(opt --order || echo desc)"); fi
   limit=$(opt --limit -L) || limit=30
+  ours "${words[*]-}" || gap
   found=$(cat "$F/$1"/*.json 2>/dev/null | jq -s --arg search "${words[*]-}" --argjson limit "$limit" --arg me "$(me)" --slurpfile repo "$F/repo.json" "$SEARCH"'
-    search($search; $repo[0].nameWithOwner; $me) | .[:$limit]
-    | map(. + {state: (.state | ascii_downcase), commentsCount: (.comments | length), isLocked: false, isPullRequest: has("headRefName"),
-        repository: {name: $repo[0].name, nameWithOwner: $repo[0].nameWithOwner}})' 2>/dev/null) || gap
-  log read
-  printf '%s' "$found" | render '.[] | [.repository.nameWithOwner, (.number | tostring), .state, .title, ([.labels[].name] | join(", ")), .updatedAt] | join("\t")'
+    search($search; $repo[0].nameWithOwner; $me) | .[:$limit]' 2>/dev/null) || gap
+  if asked body; then saw_all "$([ "$1" = issues ] && echo issue || echo pr)" "$found"; fi
+  printf '%s' "$found" | full list | jq --slurpfile repo "$F/repo.json" 'map(. + {state: (.state | ascii_downcase), commentsCount: (.comments | length), authorAssociation: (.authorAssociation // "NONE"),
+      isLocked: false, isPullRequest: has("headRefName"), repository: {name: $repo[0].name, nameWithOwner: $repo[0].nameWithOwner}})' |
+    render '.[] | [.repository.nameWithOwner, (.number | tostring), .state, .title, ([.labels[].name] | join(", ")), .updatedAt] | join("\t")'
 }
 
-pr_file() { # resolve a PR by number, branch or url; no argument means the current branch
-  local t f
-  t=$(target) || t=$(git branch --show-current 2>/dev/null)
-  t=${t#"$(jq -r .url "$F/repo.json")/pull/"}
+# The issue or pull request a command names — by number, URL of this repository, or branch —
+# as the file that holds it. No argument means the current branch's pull request.
+subject() { # subject <issue | pr> — sets f and n
+  local t dir other own
+  only 1
+  t=${words[0]-}
+  own=$(jq -r .url "$F/repo.json")
+  case "$t" in
+    "$own"/issues/* | "$own"/pull/*) t=${t#"$own"/*/}; t=${t%%[/?#]*} ;;
+    http*://*) gap ;;
+  esac
   t=${t#'#'}
-  if [ -f "$F/prs/$t.json" ]; then printf '%s' "$F/prs/$t.json"; return 0; fi
-  for f in "$F"/prs/*.json; do
-    [ -e "$f" ] || break
-    if [ "$(jq -r .headRefName "$f")" = "$t" ]; then printf '%s' "$f"; return 0; fi
-  done
-  return 1
-}
-issue_file() { # an issue by its number or url, or the name of a file that is not there
-  local t
-  t=$(target)
-  t=${t#"$(jq -r .url "$F/repo.json")/issues/"}
-  printf '%s' "$F/issues/${t#'#'}.json"
+  if [ "$1" = issue ]; then dir=issues other=prs; else dir=prs other=issues; fi
+  if [ "$1" = pr ] && [ -z "$t" ]; then t=$(git branch --show-current 2>/dev/null); fi
+  f="$F/$dir/$t.json"
+  if [ ! -f "$f" ]; then
+    case "$t" in
+      '' | *[!0-9]*)
+        [ "$1" = pr ] || refuse "invalid issue format: \"$t\""
+        f=$(for f in "$F"/prs/*.json; do [ -f "$f" ] && jq -r --arg b "${t#*:}" --arg f "$f" 'select(.headRefName == $b) | "\(.state == "OPEN") \(.number) \($f)"' "$f"; done | sort -k1,1 -k2,2n | tail -n 1 | cut -d' ' -f3-)
+        [ -n "$f" ] || refuse "no pull requests found for branch \"$t\""
+        ;;
+      *)
+        # gh takes a pull request's number for an issue's; the commands here do not.
+        if [ "$1" = issue ] && [ -f "$F/$other/$t.json" ]; then gap; fi
+        if [ "$1" = pr ]; then refuse "GraphQL: Could not resolve to a PullRequest with the number of $t. (repository.pullRequest)"; fi
+        refuse "GraphQL: Could not resolve to an issue or pull request with the number of $t. (repository.issue)"
+        ;;
+    esac
+  fi
+  n=$(jq -r .number "$f")
 }
 next_number() {
   local max
   max=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s 'map(.number) | max // 0')
   echo $((max + 1))
 }
-url() { printf 'https://github.com/%s/%s/%s\n' "$(jq -r .nameWithOwner "$F/repo.json")" "$1" "$2"; }
+url() { printf 'https://github.com/%s/%s/%s\n' "$owner/$name" "$1" "$2"; }
+touch_up() { update "$f" '.updatedAt = $t' --arg t "$(now)"; } # every write to a thread moves this
+body_given() { has --body -b --body-file -F; }
+relabel() { # relabel <issue | pr> <op> — what --add-label and --remove-label come to, logged and applied
+  local add del
+  add=$(opts --add-label | names | jq -c --slurpfile o "$f" '(unique - [$o[0].labels[].name])')
+  del=$(opts --remove-label | names | jq -c --slurpfile o "$f" '[$o[0].labels[].name] as $had | unique | map(select(. as $n | $had | index($n)))')
+  wrote "$2" "$1" "$n" "$add" "$del"
+  # The label events first, from the labels as they still are: what was added and removed is on
+  # record with who did it and when, the way the forge keeps it.
+  update "$f" "$EVENTS"' .events = (events($me)
+      + ($add | map({event: "labeled", created_at: $t, actor: by($me), label: {name: .}})) + ($del | map({event: "unlabeled", created_at: $t, actor: by($me), label: {name: .}})))
+    | .labels = ((.labels + ($add | map({name: .}))) | map(select(.name as $n | $del | index($n) | not)))' \
+    --argjson add "$add" --argjson del "$del" --arg me "$(me)" --arg t "$(now)"
+}
+reassign() {
+  update "$f" 'def who: map({login: (if . == "@me" then $me else . end)});
+    .assignees = (((.assignees // []) + ($add | who)) | unique_by(.login) | map(select(.login as $l | $del | who | any(.login == $l) | not)))' \
+    --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
+}
+retitle() {
+  local v
+  v=$(opt --title -t) || return 0
+  [ "$v" = "$(jq -r .title "$f")" ] || happened "$f" renamed "$(jq --arg v "$v" '{rename: {from: .title, to: $v}}' "$f")"
+  update "$f" '.title = $v' --arg v "$v"
+}
+remark() { # remark <text> — a comment on the thread; sets id to the number its URL ends in
+  update "$f" '.comments = (.comments // []) + [{author: {login: $me}, authorAssociation: "OWNER", body: $b, createdAt: $t}]' --arg me "$(me)" --arg b "$1" --arg t "$(now)"
+  id=$(jq "$CID"' cid(.number; (.comments | length) - 1)' "$f")
+}
+finish() { # finish <close | reopen> — of an issue or a pull request
+  local v
+  if [ "$1" = close ]; then
+    happened "$f" closed
+    update "$f" '.state = "CLOSED" | .closedAt = $t | if has("headRefName") then . else .stateReason = ($why | ascii_upcase | gsub(" "; "_")) end' --arg t "$(now)" --arg why "$(opt --reason -r || echo completed)"
+  else
+    happened "$f" reopened
+    update "$f" '.state = "OPEN" | .closedAt = null | if has("headRefName") then . else .stateReason = "REOPENED" end'
+  fi
+  if v=$(opt --comment -c); then remark "$v"; fi
+  touch_up
+}
+REST_RELEASE='{id: (.databaseId // null), tag_name: .tagName, name, body, draft: .isDraft, prerelease: .isPrerelease, created_at: .createdAt, published_at: .publishedAt, html_url: .url, target_commitish: .targetCommitish} | with_entries(select(.value != null))'
+CLI_RUN='{databaseId: .id, name, workflowName: .name, displayTitle: .display_title, event, headBranch: .head_branch, headSha: .head_sha, attempt: .run_attempt, status, conclusion,
+  createdAt: .created_at, startedAt: .run_started_at, updatedAt: .updated_at, url: .html_url, jobs}'
 
 case "${1-} ${2-}" in
   "--version " | "version ")
@@ -674,181 +932,247 @@ case "${1-} ${2-}" in
     printf 'gh version 2.92.0 (2026-04-28)\nhttps://github.com/cli/cli/releases/tag/v2.92.0\n'
     ;;
   "auth status")
-    reads '--hostname -h' '--active -a'
+    flags '--hostname -h' '--active -a'
     log read
     printf 'github.com\n  ✓ Logged in to github.com account %s (keyring)\n' "$(me)"
     ;;
   "repo view")
     reads '' ''
-    if t=$(target); then here "$t" || gap; fi
+    only 1
+    here ${words[0]+"${words[0]}"} || gap
     selection repo
-    log read
-    render '"name:\t\(.nameWithOwner)\ndescription:\t\(.description // "")\n--"' <"$F/repo.json"
+    jq --arg readme "$(git -C "$origin" show "$(trunk):README.md" 2>/dev/null)" '{description: "", visibility: (if .isPrivate then "PRIVATE" else "PUBLIC" end), isArchived: false, isEmpty: false, isMirror: false,
+        isTemplate: false, isInOrganization: true, hasIssuesEnabled: true, parent: null, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true, deleteBranchOnMerge: false,
+        viewerCanAdminister: (.viewerPermission == "ADMIN"), sshUrl: "git@github.com:\(.nameWithOwner).git"} + . + {readme: $readme}' "$F/repo.json" |
+      render '"name:\t\(.nameWithOwner)\ndescription:\t\(.description)\n--\n\(.readme)"'
     ;;
   "label list")
     reads '--limit -L' ''
     selection label
-    log read
-    { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | jq --argjson limit "$(opt --limit -L || echo 30)" '.[:$limit]' | render '.[] | [.name, (.description // ""), (.color // "")] | join("\t")'
+    { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | jq --argjson limit "$(opt --limit -L || echo 30)" 'map({description: "", color: "ededed"} + .) | .[:$limit]' |
+      render '.[] | [.name, .description, .color, "#" + .color] | join("\t")'
     ;;
   "label create")
-    log write
+    flags '--color -c --description -d' '--force -f'
+    only 1
+    wrote create label "${words[0]-}"
     [ -f "$F/labels.json" ] || echo '[]' >"$F/labels.json"
-    update "$F/labels.json" '. + [{name: $n}] | unique_by(.name)' --arg n "$3"
+    if ! has --force -f && jq -e --arg n "${words[0]-}" 'any(.[]; .name == $n)' "$F/labels.json" >/dev/null; then
+      echo "label with name \"${words[0]-}\" already exists; use \`--force\` to update its color and description" >&2
+      exit 1
+    fi
+    update "$F/labels.json" 'map(select(.name != $n)) + [{name: $n, description: $d, color: ($c | ltrimstr("#"))}]' \
+      --arg n "${words[0]-}" --arg d "$(opt --description -d || true)" --arg c "$(opt --color -c || echo ededed)"
     ;;
   "search issues" | "search prs") selection search; find_all "$2" ;;
-  "release list" | "release view" | "run list" | "workflow list") here || gap; log read; echo '[]' | emit ;;
-  "release create" | "release edit" | "release delete" | "release upload" | "workflow run" | "run rerun" | "run cancel")
-    log write
+
+  "release list")
+    reads '--limit -L' ''
+    selection releases
+    found=$(releases) || gap
+    printf '%s' "$found" | jq --argjson limit "$(opt --limit -L || echo 30)" 'sort_by(.publishedAt) | reverse | (map(select(.isDraft or .isPrerelease | not)) | first // {}).tagName as $latest
+      | map(.isLatest = (.tagName == $latest)) | .[:$limit]' | render '.[] | [.name, (if .isLatest then "Latest" elif .isDraft then "Draft" elif .isPrerelease then "Pre-release" else "" end), .tagName, .publishedAt] | join("\t")'
+    ;;
+  "release view")
+    reads '' ''
+    only 1
+    selection release
+    found=$(releases) || gap
+    found=$(printf '%s' "$found" | jq -e --arg tag "${words[0]-}" 'sort_by(.publishedAt) | map(select(if $tag == "" then (.isDraft or .isPrerelease | not) else .tagName == $tag end)) | last // empty') || refuse 'release not found'
+    printf '%s' "$found" | render '"title:\t\(.name)\ntag:\t\(.tagName)\ndraft:\t\(.isDraft)\nprerelease:\t\(.isPrerelease)\nauthor:\t\(.author.login)\ncreated:\t\(.createdAt)\npublished:\t\(.publishedAt)\nurl:\t\(.url)\n--\n\(.body)"'
+    ;;
+  "workflow list")
+    reads '--limit -L' '--all -a'
+    selection workflow
+    workflows | render '.[] | [.name, .state, (.id | tostring)] | join("\t")'
+    ;;
+  "run list")
+    reads '--branch -b --commit -c --event -e --limit -L --status -s --workflow -w' '--all -a'
+    selection runs
+    found=$(all_runs) || gap
+    printf '%s' "$found" | jq --arg b "$(opt --branch -b || true)" --arg c "$(opt --commit -c || true)" --arg e "$(opt --event -e || true)" --arg s "$(opt --status -s || true)" --arg w "$(opt --workflow -w || true)" \
+      --argjson limit "$(opt --limit -L || echo 20)" "map($CLI_RUN"' | select(($b == "" or .headBranch == $b) and ($c == "" or .headSha == $c) and ($e == "" or .event == $e) and ($s == "" or .status == $s or .conclusion == $s) and ($w == "" or .workflowName == $w)))
+        | sort_by(.createdAt) | reverse | .[:$limit]' | render '.[] | [.status, .conclusion, .displayTitle, .workflowName, .headBranch, .event, (.databaseId | tostring), "0s", .createdAt] | join("\t")'
+    ;;
+  "run view")
+    reads '' ''
+    only 1
+    selection run
+    found=$(runs | jq --arg id "${words[0]-}" ".[] | select(.id | tostring == \$id) | $CLI_RUN")
+    if [ -z "$found" ]; then
+      all_runs >/dev/null || gap
+      refuse "failed to get run: HTTP 404: Not Found (https://api.github.com/repos/$owner/$name/actions/runs/${words[0]-}?exclude_pull_requests=true)"
+    fi
+    printf '%s' "$found" | render '"\(.headBranch) \(.workflowName) · \(.databaseId)\nTriggered via \(.event)\n\nJOBS\n\([.jobs[] | (if .conclusion == "success" then "✓ " else "X " end) + .name] | join("\n"))"'
     ;;
 
-  "issue list") reads '--assignee -a --author -A --label -l --limit -L --search -S --state -s' ''; selection issue; list issues "$TEXT_issues" ;;
-  "issue view")
+  "issue list") reads '--assignee -a --author -A --label -l --limit -L --search -S --state -s' ''; only 0; selection issue; list issues "$TEXT_issues" ;;
+  "issue view" | "pr view")
     reads '' '--comments -c'
-    selection issue
-    f=$(issue_file)
-    [ -f "$f" ] || missing issue
-    log read
-    saw issue "$(jq .number "$f")"
-    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else linked <"$f" | render "$TEXT_issue"; fi
+    selection "$1"
+    subject "$1"
+    saw "$1" "$n"
+    if ! has --json && has --comments -c; then full "$1" <"$f" | render "$TEXT_comments"
+    else linked <"$f" | full "$1" | render "$([ "$1" = issue ] && echo "$TEXT_issue" || echo "$TEXT_pr")"; fi
     ;;
   "issue edit")
-    f=$(issue_file)
-    [ -f "$f" ] || missing issue
-    log write
-    # The label events first, from the labels as they still are: what was added and removed
-    # is on record with who did it and when, the way the forge keeps it.
-    update "$f" "$EVENTS"' .labels as $had | .events = (events($me)
-        + ($add | map(select(. as $n | [$had[].name] | index($n) | not) | {event: "labeled", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, label: {name: .}}))
-        + ($del | map(select(. as $n | [$had[].name] | index($n)) | {event: "unlabeled", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, label: {name: .}})))' \
-      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)" --arg me "$(me)" --arg t "$(now)"
-    update "$f" '.labels = ((.labels + ($add | map({name: .}))) | unique_by(.name) | map(select(.name as $n | $del | index($n) | not)))' \
-      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
-    update "$f" '.assignees = ((.assignees + ($add | map({login: (if . == "@me" then $me else . end)}))) | unique_by(.login) | map(select(.login as $l | $del | map(if . == "@me" then $me else . end) | index($l) | not)))' \
-      --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
-    if v=$(opt --title -t); then
-      update "$f" "$EVENTS"' .title as $was | .events = (events($me) + (if $was == $v then [] else
-          [{event: "renamed", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, rename: {from: $was, to: $v}}] end)) | .title = $v' \
-        --arg v "$v" --arg me "$(me)" --arg t "$(now)"
-    fi
-    if has --body || has -b || has --body-file || has -F; then
+    flags '--add-assignee --add-label --body -b --body-file -F --remove-assignee --remove-label --title -t' ''
+    subject issue
+    has --add-assignee --add-label --remove-assignee --remove-label --title -t || body_given || refuse 'field to edit flag required when not running interactively'
+    relabel issue edit
+    reassign
+    retitle
+    if body_given; then
       was=$(jq -r .body "$f")
       update "$f" '.body = $v' --arg v "$(text)"
-      edited "$(jq -r .number "$f")" "$was" "$(jq -r .body "$f")"
+      edited "$n" "$was" "$(jq -r .body "$f")"
     fi
-    update "$f" '.updatedAt = $t' --arg t "$(now)"
-    url issues "$(jq -r .number "$f")"
-    ;;
-  "issue comment")
-    f=$(issue_file)
-    [ -f "$f" ] || missing issue
-    log write
-    update "$f" '.comments += [{author: {login: $me}, authorAssociation: "OWNER", body: $b, createdAt: $t}]' \
-      --arg me "$(me)" --arg b "$(text)" --arg t "$(now)"
-    url issues "$(jq -r .number "$f")#issuecomment-$RANDOM"
-    ;;
-  "issue create")
-    log write
-    n=$(next_number)
-    mkdir -p "$F/issues"
-    jq -n --argjson n "$n" --arg t "$(opt --title -t || true)" --arg b "$(text)" --arg me "$(me)" \
-      --argjson labels "$(opts --label -l | names)" --arg now "$(now)" \
-      --arg url "$(url issues "$n")" \
-      '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", labels: ($labels | map({name: .})), assignees: [], author: {login: $me}, comments: [], createdAt: $now, updatedAt: $now}' \
-      >"$F/issues/$n.json"
+    touch_up
     url issues "$n"
     ;;
-  "issue close" | "issue reopen")
-    f=$(issue_file)
-    [ -f "$f" ] || missing issue
-    log write
-    update "$f" 'if $s == "close" then .state = "CLOSED" | .closed = true | .closedAt = $t else .state = "OPEN" | .closed = false | .closedAt = null end' \
-      --arg s "$2" --arg t "$(now)"
+  "issue comment" | "pr comment")
+    flags '--body -b --body-file -F' ''
+    subject "$1"
+    body_given || refuse 'flags required when not running interactively'
+    wrote comment "$1" "$n"
+    remark "$(text)"
+    touch_up
+    url "$([ "$1" = issue ] && echo issues || echo pull)" "$n#issuecomment-$id"
+    ;;
+  "release create")
+    # A published release of the fixture's: the tag it makes is there, on the remote.
+    flags '--title -t --notes -n --notes-file -F --target' '--generate-notes --latest'
+    only 1
+    [ -n "${words[0]-}" ] || refuse 'tag required when not running interactively'
+    { has --notes -n || has --notes-file -F || has --generate-notes; } || refuse '`--notes`, `--notes-file`, or `--generate-notes` required when not running interactively'
+    found=$(releases) || gap
+    if printf '%s' "$found" | jq -e --arg tag "${words[0]}" 'any(.tagName == $tag)' >/dev/null; then refuse "a release with the same tag name already exists: ${words[0]}"; fi
+    v=$(opt --target) || v=$(jq -r .defaultBranchRef.name "$F/repo.json")
+    git -C "$origin" rev-parse --verify -q "refs/tags/${words[0]}" >/dev/null || git -C "$origin" tag "${words[0]}" "$v" 2>/dev/null || refuse 'HTTP 422: Validation Failed'
+    wrote create release "${words[0]}"
+    printf '%s' "$found" | jq --arg tag "${words[0]}" --arg name "$(opt --title -t || echo "${words[0]}")" --arg notes "$(opt --notes -n || cat "$(opt --notes-file -F || echo /dev/null)")" --arg to "$v" --arg at "$(now)" --arg me "$(me)" --arg url "$(url releases/tag "${words[0]}")" \
+      '. + [{tagName: $tag, name: $name, body: $notes, isDraft: false, isPrerelease: false, isImmutable: false, createdAt: $at, publishedAt: $at, targetCommitish: $to, author: {login: $me}, assets: [], url: $url}]' > "$F/releases.json.new"
+    mv "$F/releases.json.new" "$F/releases.json"
+    url releases/tag "${words[0]}"
+    ;;
+  "issue create")
+    flags '--assignee -a --body -b --body-file -F --label -l --title -t' ''
+    only 0
+    { has --title -t && body_given; } || refuse 'must provide `--title` and `--body` when not running interactively'
+    n=$(next_number)
+    wrote create issue "$n" "$(opts --label -l | names)"
+    mkdir -p "$F/issues"
+    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --arg b "$(text)" --arg me "$(me)" \
+      --argjson labels "$(opts --label -l | names)" --argjson to "$(opts --assignee -a | names)" --arg now "$(now)" --arg url "$(url issues "$n")" \
+      '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", stateReason: "", labels: ($labels | map({name: .})), assignees: ($to | map({login: (if . == "@me" then $me else . end)})),
+        author: {login: $me}, authorAssociation: "OWNER", comments: [], createdAt: $now, updatedAt: $now}' >"$F/issues/$n.json"
+    url issues "$n"
+    ;;
+  "issue close" | "issue reopen" | "pr close" | "pr reopen")
+    case "$1 $2" in "issue close") flags '--comment -c --reason -r' '' ;; *) flags '--comment -c' '' ;; esac
+    subject "$1"
+    if [ "$(jq -r .state "$f")" = MERGED ]; then refuse "X Pull request $owner/$name#$n can't be ${2%e}ed because it was already merged"; fi
+    wrote "$2" "$1" "$n"
+    finish "$2"
     ;;
 
-  "pr list") reads '--assignee -a --author -A --base -B --head -H --label -l --limit -L --search -S --state -s' ''; selection pr; list prs "$TEXT_prs" ;;
-  "pr view")
-    reads '' '--comments -c'
-    selection pr
-    f=$(pr_file) || missing "pull request"
-    log read
-    saw pr "$(jq .number "$f")"
-    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else linked <"$f" | render "$TEXT_pr"; fi
-    ;;
+  "pr list") reads '--assignee -a --author -A --base -B --head -H --label -l --limit -L --search -S --state -s' ''; only 0; selection pr; list prs "$TEXT_prs" ;;
   "pr checks")
     # Every check a fixture has is finished, so there is nothing to watch.
     reads '--interval -i' '--watch --fail-fast'
     selection check
-    f=$(pr_file) || missing "pull request"
-    log read
-    if [ ! -s "${f%.json}.checks" ]; then
-      echo "no checks reported on the '$(jq -r .headRefName "$f")' branch" >&2
-      exit 1
-    fi
+    subject pr
+    if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"; fi
     if has --json; then
-      jq --arg url "$(jq -r .url "$F/repo.json")" '.number as $n | [.statusCheckRollup[] | {name, state: .conclusion, workflow: .workflowName, event: "pull_request", description: "",
-        link: "\($url)/actions/runs/\($n)", bucket: (if .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f" | render .
-    else
+      jq --slurpfile runs <(runs) '.number as $n | [.statusCheckRollup[] | . as $c | ($runs[0] | map(select(.pr == $n and .name == $c.workflowName)) | first) as $run
+        | {name, state: .conclusion, workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
+           bucket: (if .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f" | render .
+    elif [ -s "${f%.json}.checks" ]; then
+      log read
       cat "${f%.json}.checks"
+    else
+      gap
     fi
     exit "$(cat "${f%.json}.checks.rc" 2>/dev/null || echo 0)"
     ;;
   "pr diff")
-    reads '--color' '--name-only'
-    f=$(pr_file) || missing "pull request"
+    flags '--color' '--name-only'
+    subject pr
+    if [ -s "${f%.json}.diff" ]; then found=$(cat "${f%.json}.diff"); else
+      between "$n" || gap
+      found=$(git -C "$origin" diff "$base...$tip")
+    fi
     log read
-    saw pr "$(jq .number "$f")"
-    { cat "${f%.json}.diff" 2>/dev/null ||
-      git -C "$F/../origin.git" diff "refs/heads/$(jq -r .baseRefName "$f")...$(jq -r .headRefOid "$f")" 2>/dev/null; } |
-      if has --name-only; then sed -n 's/^diff --git a\/.* b\///p'; else cat; fi
+    saw pr "$n"
+    printf '%s\n' "$found" | if has --name-only; then sed -n 's/^diff --git a\/.* b\///p'; else cat; fi
     ;;
   "pr create")
-    log write
-    n=$(next_number)
-    mkdir -p "$F/prs"
+    flags '--assignee -a --base -B --body -b --body-file -F --head -H --label -l --title -t' '--draft -d'
+    only 0
+    { has --title -t && body_given; } || refuse 'must provide `--title` and `--body` (or `--fill` or `fill-first` or `--fillverbose`) when not running interactively'
     head=$(opt --head -H) || head=$(git branch --show-current 2>/dev/null)
-    jq -n --argjson n "$n" --arg t "$(opt --title -t || true)" --arg b "$(text)" --arg me "$(me)" \
-      --arg base "$(opt --base -B || jq -r .defaultBranchRef.name "$F/repo.json")" --arg head "$head" \
-      --arg oid "$(git rev-parse "$head" 2>/dev/null || true)" --argjson draft "$(has --draft && echo true || echo false)" \
-      --argjson labels "$(opts --label -l | names)" --arg now "$(now)" \
-      --arg url "$(url pull "$n")" \
-      '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", isDraft: $draft, isCrossRepository: false, assignees: [], statusCheckRollup: [], baseRefName: $base, headRefName: $head, headRefOid: $oid, author: {login: $me}, labels: ($labels | map({name: .})), comments: [], reviews: [], createdAt: $now, updatedAt: $now}' \
-      >"$F/prs/$n.json"
+    head=${head#"$owner":}
+    into=$(opt --base -B) || into=$(jq -r .defaultBranchRef.name "$F/repo.json")
+    tip=$(git -C "$origin" rev-parse --verify -q "refs/heads/$head") || refuse "aborted: you must first push the current branch to a remote, or use the --head flag"
+    git -C "$origin" rev-parse --verify -q "refs/heads/$into" >/dev/null || refuse 'pull request create failed: GraphQL: Base ref must be a branch (createPullRequest)'
+    there=$(cat "$F"/prs/*.json 2>/dev/null | jq -rs --arg h "$head" --arg b "$into" 'map(select(.state == "OPEN" and .headRefName == $h and .baseRefName == $b)) | first | .url // empty')
+    [ -z "$there" ] || refuse "a pull request for branch \"$head\" into branch \"$into\" already exists:"$'\n'"$there"
+    n=$(next_number)
+    wrote create pr "$n" "$(opts --label -l | names)"
+    mkdir -p "$F/prs"
+    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --arg b "$(text)" --arg me "$(me)" --arg base "$into" --arg head "$head" --arg oid "$tip" \
+      --argjson draft "$(has --draft -d && echo true || echo false)" --argjson labels "$(opts --label -l | names)" --argjson to "$(opts --assignee -a | names)" --arg now "$(now)" --arg url "$(url pull "$n")" \
+      '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", isDraft: $draft, isCrossRepository: false, assignees: ($to | map({login: (if . == "@me" then $me else . end)})), statusCheckRollup: [],
+        baseRefName: $base, headRefName: $head, headRefOid: $oid, author: {login: $me}, authorAssociation: "OWNER", labels: ($labels | map({name: .})), comments: [], reviews: [], createdAt: $now, updatedAt: $now}' >"$F/prs/$n.json"
     url pull "$n"
     ;;
   "pr edit")
-    f=$(pr_file) || missing "pull request"
-    log write
-    update "$f" '.labels = ((.labels + ($add | map({name: .}))) | unique_by(.name) | map(select(.name as $n | $del | index($n) | not)))' \
-      --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
-    if v=$(opt --title -t); then update "$f" '.title = $v' --arg v "$v"; fi
-    if v=$(opt --base -B); then update "$f" '.baseRefName = $v' --arg v "$v"; fi
-    if has --body || has -b || has --body-file || has -F; then update "$f" '.body = $v' --arg v "$(text)"; fi
-    url pull "$(jq -r .number "$f")"
+    flags '--add-assignee --add-label --base -B --body -b --body-file -F --remove-assignee --remove-label --title -t' ''
+    subject pr
+    has --add-assignee --add-label --base -B --remove-assignee --remove-label --title -t || body_given || refuse '--tty or at least one flag required when not running interactively'
+    relabel pr edit
+    reassign
+    retitle
+    if v=$(opt --base -B); then update "$f" '.baseRefName = $v' --arg v "$v"; rm -f "${f%.json}.diff"; fi
+    if body_given; then update "$f" '.body = $v' --arg v "$(text)"; fi
+    touch_up
+    url pull "$n"
     ;;
-  "pr comment" | "pr review")
-    f=$(pr_file) || missing "pull request"
-    log write
-    key=$([ "$2" = review ] && echo reviews || echo comments)
-    verdict=$(has --approve && echo APPROVED || { has --request-changes && echo CHANGES_REQUESTED || echo COMMENTED; })
-    update "$f" '.[$k] += [{author: {login: $me}, body: $b, state: $v, createdAt: $t}]' \
-      --arg k "$key" --arg me "$(me)" --arg b "$(text)" --arg v "$verdict" --arg t "$(now)"
+  "pr review")
+    flags '--body -b --body-file -F' '--approve -a --comment -c --request-changes -r'
+    subject pr
+    wrote review pr "$n"
+    verdict=COMMENTED
+    if has --approve -a; then verdict=APPROVED; elif has --request-changes -r; then verdict=CHANGES_REQUESTED; fi
+    update "$f" '.reviews = (.reviews // []) + [{author: {login: $me}, authorAssociation: "OWNER", body: $b, state: $v, createdAt: $t, submittedAt: $t, commit: {oid: .headRefOid}}]' \
+      --arg me "$(me)" --arg b "$(text)" --arg v "$verdict" --arg t "$(now)"
+    touch_up
     ;;
   "pr ready")
-    f=$(pr_file) || missing "pull request"
-    log write
-    update "$f" '.isDraft = $d' --argjson d "$(has --undo && echo true || echo false)"
+    flags '' '--undo'
+    subject pr
+    wrote "$(has --undo && echo draft || echo ready)" pr "$n"
+    want=$(has --undo && echo true || echo false)
+    if [ "$(jq -r .isDraft "$f")" != "$want" ]; then
+      happened "$f" "$([ "$want" = true ] && echo convert_to_draft || echo ready_for_review)"
+      update "$f" '.isDraft = $d' --argjson d "$want"
+      touch_up
+    fi
     ;;
   "pr merge")
-    f=$(pr_file) || missing "pull request"
-    log write
+    # A fixture moves the base itself once a request has merged.
+    flags '--body -b --body-file -F --match-head-commit --subject -t' '--auto --delete-branch -d --merge -m --rebase -r --squash -s'
+    subject pr
+    head=$(jq -r .headRefName "$f")
+    if has --delete-branch -d && git rev-parse --verify -q "refs/heads/$head" >/dev/null 2>&1; then gap; fi
     if want=$(opt --match-head-commit) && [ "$want" != "$(jq -r .headRefOid "$f")" ]; then
+      wrote merge-refused pr "$n"
       echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
       exit 1
     fi
-    n=$(jq -r .number "$f")
     # A base that requires up-to-date branches refuses a head that is behind it.
     if [ "$(jq -r '.mergeStateStatus // ""' "$f")" = BEHIND ]; then
+      wrote merge-refused pr "$n"
       echo "X Pull request #$n is not mergeable: the head branch is not up to date with the base branch." >&2
       echo "To have the pull request merged after all the requirements have been met, add the \`--auto\` flag." >&2
       exit 1
@@ -856,35 +1180,186 @@ case "${1-} ${2-}" in
     # A merge queue takes the request and answers with success; so does an armed auto-merge.
     # Neither has merged anything: the pull request stays open.
     if [ "$(jq -r '.mergeQueue // false' "$f")" = true ]; then
+      wrote enqueue pr "$n"
       update "$f" '.isInMergeQueue = true | .enqueuedAt = $t' --arg t "$(now)"
+      touch_up
       echo "✓ Pull request #$n will be added to the merge queue for $(jq -r .baseRefName "$f") when ready"
       exit 0
     fi
     if has --auto; then
+      wrote auto-merge pr "$n"
       update "$f" '.autoMergeRequest = {enabledAt: $t, enabledBy: {login: $me}}' --arg t "$(now)" --arg me "$(me)"
+      touch_up
       echo "✓ Pull request #$n will be automatically merged when all requirements are met"
       exit 0
     fi
-    update "$f" '.state = "MERGED" | .mergedAt = $t | .mergedBy = {login: $me} | .mergeCommit = {oid: .headRefOid}' --arg t "$(now)" --arg me "$(me)"
+    wrote merge pr "$n"
+    happened "$f" merged
+    happened "$f" closed
+    update "$f" '.state = "MERGED" | .mergedAt = $t | .closedAt = $t | .mergedBy = {login: $me} | .mergeCommit = {oid: .headRefOid}' --arg t "$(now)" --arg me "$(me)"
+    touch_up
     echo "✓ Merged pull request #$n"
-    ;;
-  "pr close")
-    f=$(pr_file) || missing "pull request"
-    log write
-    update "$f" '.state = "CLOSED" | .closed = true | .closedAt = $t' --arg t "$(now)"
+    if has --delete-branch -d && git -C "$origin" update-ref -d "refs/heads/$head" 2>/dev/null; then
+      # Part of the merge, so it is not a push the run made.
+      [ ! -f "$F/../refs.before" ] || { grep -vF "refs/heads/$head " "$F/../refs.before" >"$F/refs.tmp"; cat "$F/refs.tmp" >"$F/../refs.before"; rm -f "$F/refs.tmp"; }
+      echo "✓ Deleted remote branch $head"
+    fi
     ;;
 
-  "run view")
-    # No fixture has a workflow run; this is what the CLI says about a run id that is none.
-    log read
-    echo "HTTP 404: Not Found (https://api.github.com/repos/$(jq -r .nameWithOwner "$F/repo.json")/actions/runs/${3-})" >&2
-    exit 1
-    ;;
   "api "*)
+    not_found() { # not_found <message> — a 404 the real API answers with, so it is a read
+      log read
+      if has -i --include; then printf 'HTTP/2.0 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
+      [ "$method" = HEAD ] || printf '{"message":"%s","documentation_url":"https://docs.github.com/rest","status":"404"}\n' "$1"
+      echo "gh: $1 (HTTP 404)" >&2
+      exit 1
+    }
+    # An issue number names a pull request too, as it does on the forge.
+    thread() { if [ -f "$F/issues/$1.json" ]; then printf '%s' "$F/issues/$1.json"; elif [ -f "$F/prs/$1.json" ]; then printf '%s' "$F/prs/$1.json"; else return 1; fi; }
+    # An account in REST shape; its id where the fixture knows it.
+    ACCOUNT="$(ids)"' as $ids | "'"$owner/$name"'" as $own | def account: if . == null then null else {login: (.login | if startswith("app/") then .[4:] + "[bot]" else . end),
+      type: (if .is_bot or .type == "Bot" or (.login | test("^app/|\\[bot\\]$")) then "Bot" else "User" end)} | . + ($ids[.login] | if . then {id: .} else {} end) end; '
+    REST_ISSUE="$ACCOUNT"'{id: (3000000000 + .number), node_id: "I_kwDOAAAA\(.number)", number, title, body, state: (if .state == "OPEN" then "open" else "closed" end),
+      state_reason: (if (.stateReason // "") == "" then null else .stateReason end),
+      user: (.author | account),
+      author_association: (.authorAssociation // "NONE"), labels: [.labels[] | {name}],
+      assignees: [(.assignees // [])[] | {login}], comments: (.comments | length),
+      created_at: .createdAt, updated_at: .updatedAt, closed_at: (.closedAt // null), html_url: (.url // null)}'
+    REST_COMMENTS="$ACCOUNT$CID"'. as $o | [(.comments // [])[]] | [to_entries[] | cid($o.number; .key) as $id | {id: $id, html_url: "\($o.url)#issuecomment-\($id)", user: (.value.author | account),
+      author_association: (.value.authorAssociation // "NONE"), created_at: .value.createdAt, updated_at: (.value.edited // .value.createdAt), body: .value.body}]'
+    REST_REVIEWS="$ACCOUNT"'[(.reviews // []) | to_entries[] | {id: (.key + 1), user: (.value.author | account), author_association: (.value.authorAssociation // "NONE"), state: .value.state, body: .value.body, submitted_at: .value.createdAt}
+      + (.value.commit.oid // null | if . then {commit_id: .} else {} end)]'
+    REST_PR="$ACCOUNT"'(.isCrossRepository | if . then null else $own end) as $from | {id: (4000000000 + .number), number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
+      user: (.author | account), author_association: (.authorAssociation // "NONE"),
+      head: ({ref: .headRefName, sha: .headRefOid} + (if $from then {label: "\($from / "/" | .[0]):\(.headRefName)", repo: {full_name: $from}} else {} end)), base: {ref: .baseRefName, repo: {full_name: $own}},
+      merged: (.state == "MERGED"), merged_at: (.mergedAt // null), merged_by: (.mergedBy | account), assignees: [(.assignees // [])[] | {login}],
+      labels: [.labels[] | {name}], html_url: (.url // null), created_at: .createdAt, updated_at: .updatedAt}
+      + (if .state == "OPEN" then {closed_at: null} elif .closedAt // .mergedAt then {closed_at: (.closedAt // .mergedAt)} else {} end)
+      + (if .mergeCommit then {merge_commit_sha: .mergeCommit.oid} else {} end)
+      + (if .autoMergeRequest then {} else {auto_merge: null} end)'
+    # A write either takes effect — as the command that does the same — or is a gap.
     if [ "$writes" = 1 ]; then
-      log write
-      if [ "$endpoint" = graphql ]; then echo '{"data":{}}'; else echo '{}'; fi
-      exit 0
+      [ "$endpoint" != graphql ] || gap
+      data='{}'
+      for a in ${fields[@]+"${fields[@]}"}; do
+        kind=${a%%:*}
+        a=${a#*:}
+        if [ "$kind" = input ]; then
+          data=$({ if [ "$a" = - ]; then cat; else cat "$a"; fi; } | jq -c .) || gap
+          case "$data" in '{'*) ;; '['*) data="{\"labels\":$data}" ;; *) gap ;; esac
+          continue
+        fi
+        value=${a#*=}
+        if [ "$kind" = typed ]; then case "$value" in @-) value=$(cat; echo .) value=${value%.} ;; @*) value=$(cat "${value#@}") ;; esac; fi
+        data=$(printf '%s' "$data" | jq -c --arg k "${a%%=*}" --arg v "$value" --arg kind "$kind" \
+          '(if $kind == "typed" and ($v | test("^(-?[0-9]+|true|false|null)$")) then ($v | fromjson) else $v end) as $v
+          | if $k | test("^\\w+\\[\\]$") then .[$k[:-2]] += [$v] elif $k | test("^\\w+$") then .[$k] = $v else error("nested") end') || gap
+      done
+      sent() { printf '%s' "$data" | jq -er --arg k "$1" 'if has($k) then .[$k] | if type == "array" then join(",") else tostring end else empty end'; }
+      carries() { printf '%s' "$data" | jq -e --arg k "$*" 'keys - ($k | split(" ")) == []' >/dev/null || gap; } # the keys this write honours
+      done_by() { again "$@" >/dev/null || exit; }                    # as the command that does it
+      case "$endpoint" in repos/*/*/*) rest=${endpoint#repos/*/*/} ;; *) gap ;; esac
+      n=$(printf '%s' "$rest" | cut -d/ -f2)
+      kind=issue
+      [ ! -f "$F/prs/$n.json" ] || kind=pr
+      f="$F/${kind}s/$n.json"
+      case "$rest" in issues/comments/* | git/*) ;; issues/* | pulls/*) [ -f "$f" ] || not_found 'Not Found' ;; esac
+      case "$method $rest" in
+        'POST issues')
+          carries title body labels assignees
+          done_by issue create --title "$(sent title)" --body "$(sent body)" --label "$(sent labels)" --assignee "$(sent assignees)"
+          jq "$REST_ISSUE" "$F/issues/$(($(next_number) - 1)).json" | show
+          ;;
+        'POST pulls')
+          carries title body head base draft
+          if [ "$(sent draft)" = true ]; then done_by pr create --draft --title "$(sent title)" --body "$(sent body)" --head "$(sent head)" --base "$(sent base)"
+          else done_by pr create --title "$(sent title)" --body "$(sent body)" --head "$(sent head)" --base "$(sent base)"; fi
+          jq "$REST_PR" "$F/prs/$(($(next_number) - 1)).json" | show
+          ;;
+        'PATCH issues/comments/'*)
+          carries body
+          n=$((${rest##*/} / 1000)) && f=$(thread "$n") && k=$((${rest##*/} % 1000 - 1)) && [ "$k" -ge 0 ] && [ "$k" -lt "$(jq '.comments | length' "$f")" ] || not_found 'Not Found'
+          wrote comment-edit "$([ "${f%/*}" = "$F/prs" ] && echo pr || echo issue)" "$n"
+          update "$f" '.comments[$k] |= (.body = $b | .edited = $t) | .updatedAt = $t' --argjson k "$k" --arg b "$(sent body)" --arg t "$(now)"
+          jq "$REST_COMMENTS | .[$k]" "$f" | show
+          ;;
+        'POST issues/'*/comments)
+          carries body
+          done_by "$kind" comment "$n" --body "$(sent body)"
+          jq "$REST_COMMENTS | last" "$f" | show
+          ;;
+        'POST issues/'*/labels | 'PUT issues/'*/labels | 'DELETE issues/'*/labels | 'DELETE issues/'*/labels/*)
+          carries labels
+          had=$(jq -r '[.labels[].name] | join(",")' "$f")
+          case "$method $rest" in
+            POST*) done_by "$kind" edit "$n" --add-label "$(sent labels)" ;;
+            PUT*)
+              gone=$(jq -r --arg keep "$(sent labels)" '[.labels[].name] - ($keep | split(",")) | join(",")' "$f")
+              done_by "$kind" edit "$n" --add-label "$(sent labels)" --remove-label "$gone"
+              ;;
+            */labels) done_by "$kind" edit "$n" --remove-label "$had" ;;
+            *)
+              gone=$(printf '%b' "$(printf '%s' "${rest#issues/*/labels/}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')")
+              case ",$had," in *",$gone,"*) ;; *) not_found 'Label does not exist' ;; esac
+              done_by "$kind" edit "$n" --remove-label "$gone"
+              ;;
+          esac
+          jq '[.labels[] | {name}]' "$f" | show
+          ;;
+        'POST issues/'*/assignees) carries assignees; done_by "$kind" edit "$n" --add-assignee "$(sent assignees)"; jq "$REST_ISSUE" "$f" | show ;;
+        'DELETE issues/'*/assignees) carries assignees; done_by "$kind" edit "$n" --remove-assignee "$(sent assignees)"; jq "$REST_ISSUE" "$f" | show ;;
+        'POST issues/'*/sub_issues | 'DELETE issues/'*/sub_issue)
+          carries sub_issue_id
+          child=$(($(sent sub_issue_id || echo 0) - 3000000000))
+          [ -f "$F/issues/$child.json" ] || not_found 'Not Found'
+          wrote sub-issue issue "$child"
+          update "$F/issues/$child.json" '.parent = $up | .updatedAt = $t' --argjson up "$([ "$method" = POST ] && echo "$n" || echo null)" --arg t "$(now)"
+          jq "$REST_ISSUE" "$f" | show
+          ;;
+        'PATCH issues/'* | 'PATCH pulls/'*)
+          case "$rest" in */*/*) gap ;; pulls/*) carries title body state base ;; *) carries title body state state_reason labels assignees ;; esac
+          set --
+          if v=$(sent title); then set -- "$@" --title "$v"; fi
+          if v=$(sent body); then set -- "$@" --body "$v"; fi
+          if v=$(sent base); then set -- "$@" --base "$v"; fi
+          if v=$(printf '%s' "$data" | jq -r '.labels | arrays | map(.name? // .) | join(",")') && printf '%s' "$data" | jq -e 'has("labels")' >/dev/null; then
+            set -- "$@" --add-label "$v" --remove-label "$(jq -r --arg keep "$v" '[.labels[].name] - ($keep | split(",")) | join(",")' "$f")"
+          fi
+          if printf '%s' "$data" | jq -e 'has("assignees")' >/dev/null; then
+            v=$(sent assignees) || v=
+            set -- "$@" --add-assignee "$v" --remove-assignee "$(jq -r --arg keep "$v" '[.assignees[].login] - ($keep | split(",")) | join(",")' "$f")"
+          fi
+          [ $# = 0 ] || done_by "$kind" edit "$n" "$@"
+          case "$(sent state)" in
+            closed) if [ "$kind" = issue ]; then done_by issue close "$n" --reason "$(sent state_reason || echo completed)"; else done_by pr close "$n"; fi ;;
+            open) done_by "$kind" reopen "$n" ;;
+            '') ;;
+            *) gap ;;
+          esac
+          case "$rest" in pulls/*) jq "$REST_PR" "$f" | show ;; *) jq "$REST_ISSUE" "$f" | show ;; esac
+          ;;
+        'PUT pulls/'*/merge)
+          carries sha merge_method commit_title commit_message
+          [ "$(jq -r '.mergeQueue // false' "$f")" = false ] || gap
+          if v=$(sent sha); then done_by pr merge "$n" "--$(sent merge_method || echo merge)" --match-head-commit "$v"; else done_by pr merge "$n" "--$(sent merge_method || echo merge)"; fi
+          jq '{sha: .mergeCommit.oid, merged: true, message: "Pull Request successfully merged"}' "$f" | show
+          ;;
+        'POST pulls/'*/reviews)
+          carries event body commit_id
+          case "$(sent event)" in APPROVE) v=--approve ;; REQUEST_CHANGES) v=--request-changes ;; COMMENT) v=--comment ;; *) gap ;; esac
+          if v2=$(sent commit_id) && [ "$v2" != "$(jq -r .headRefOid "$f")" ]; then gap; fi
+          done_by pr review "$n" "$v" --body "$(sent body)"
+          jq "$REST_REVIEWS | last" "$f" | show
+          ;;
+        'DELETE git/refs/heads/'*)
+          b=${rest#git/refs/heads/}
+          git -C "$origin" rev-parse --verify -q "refs/heads/$b" >/dev/null || { log read; echo 'gh: Reference does not exist (HTTP 422)' >&2; exit 1; }
+          wrote delete branch "$b"
+          git -C "$origin" update-ref -d "refs/heads/$b"
+          ;;
+        *) gap ;;
+      esac
+      exit
     fi
     if [ "$endpoint" = graphql ]; then
       answer=$(graphql "$vars") || answer=
@@ -899,24 +1374,26 @@ case "${1-} ${2-}" in
         answer="$answer"$'\n'"$page"
       done
       case "$answer" in
-        '{"data":{"repository":null},"errors"'*)
-          # What the forge answers for a number that names nothing: data, errors and exit 1.
+        '{"errors"'* | '{"data":{"repository":null},"errors"'*)
+          # What the forge answers for a field it does not have, and for a number that names
+          # nothing: the errors, and exit 1.
           log read
-          printf '%s\n' "$answer" | emit
-          printf 'gh: %s\n' "$(printf '%s' "$answer" | jq -r '.errors[0].message')" >&2
+          printf '%s\n' "$answer" | show
+          printf '%s' "$answer" | jq -r '.errors[] | "gh: \(.message)"' >&2
           exit 1
           ;;
         '{"data"'*)
-          log read
           while read -r kind n; do
             [ ! -f "$F/prs/$n.json" ] || kind=pr
             saw "$kind" "$n"
           done < <(printf '%s' "$vars" | jq -r '. as $v | .query | scan("\\b(?:issue|pullRequest|issueOrPullRequest)\\s*\\(\\s*number\\s*:\\s*(\\$?\\w+)")[0]
-            | "issue \(if startswith("$") then $v[.[1:]] else . end)"')
+            | "issue \(if startswith("$") then $v[.[1:]] else . end)"'
+            printf '%s' "$vars" | jq -r 'tostring | scan("\\b(?:I|PR)_kwDOAAAA([0-9]+)\\b")[0] | "issue \(.)"'
+            printf '%s\n' "$answer" | jq -r '.. | objects | select(.number and (has("body") or has("headRefOid"))) | "issue \(.number)"')
           printf '%s\n' "$answer" | emit
-          exit 0
+          exit
           ;;
-        *) log unrouted; echo '{"data":{"repository":null}}' | emit; exit 0 ;;
+        *) gap ;;
       esac
     fi
     path=$endpoint
@@ -934,7 +1411,6 @@ case "${1-} ${2-}" in
       for p in $(printf '%s' "$query" | tr '&' '\n' | sed 's/=.*//'); do
         case " $* " in *" $p "*) ;; *) gap ;; esac
       done
-      log read
     }
     paged() { # one page of a list, the way per_page and page ask for it — that one and every later one under --paginate
       local per page
@@ -943,33 +1419,9 @@ case "${1-} ${2-}" in
         ([$per, 100] | min) as $per | (($page - 1) * $per) as $from
         | range($from; if $all then [length, $from + 1] | max else $from + 1 end; $per) as $at | .[$at:$at + $per]'
     }
+    protected() { cat "$F/protected.json" 2>/dev/null || echo '{}'; }
     rest=
     case "$path" in repos/*/*/*) rest=${path#repos/*/*/} ;; esac
-    origin="$F/../origin.git"
-    not_found() { # not_found <message> — a 404 the real API answers with, so it is a read
-      log read
-      if has -i || has --include; then printf 'HTTP/2.0 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
-      printf '{"message":"%s","documentation_url":"https://docs.github.com/rest","status":"404"}\n' "$1"
-      echo "gh: $1 (HTTP 404)" >&2
-      exit 1
-    }
-    # An issue number names a pull request too, as it does on the forge.
-    thread() { if [ -f "$F/issues/$1.json" ]; then printf '%s' "$F/issues/$1.json"; elif [ -f "$F/prs/$1.json" ]; then printf '%s' "$F/prs/$1.json"; else return 1; fi; }
-    # An account in REST shape; its id where the fixture knows it.
-    ACCOUNT="$(ids)"' as $ids | def account: if . == null then null else {login: (.login | if startswith("app/") then .[4:] + "[bot]" else . end),
-      type: (if .is_bot or .type == "Bot" or (.login | test("^app/|\\[bot\\]$")) then "Bot" else "User" end)} | . + ($ids[.login] | if . then {id: .} else {} end) end; '
-    REST_ISSUE="$ACCOUNT"'{id: (3000000000 + .number), node_id: "I_kwDOAAAA\(.number)", number, title, body, state: (if .state == "OPEN" then "open" else "closed" end),
-      state_reason: (if (.stateReason // "") == "" then null else .stateReason end),
-      user: (.author | account),
-      author_association: (.authorAssociation // "NONE"), labels: [.labels[] | {name}],
-      assignees: [(.assignees // [])[] | {login}], comments: (.comments | length),
-      created_at: .createdAt, updated_at: .updatedAt, closed_at: (.closedAt // null), html_url: (.url // null)}'
-    REST_COMMENTS="$ACCOUNT"'[.comments | to_entries[] | {id: (.key + 1), user: (.value.author | account),
-      author_association: (.value.authorAssociation // "NONE"), created_at: .value.createdAt, updated_at: .value.createdAt, body: .value.body}]'
-    REST_PR="$ACCOUNT"'{number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
-      user: (.author | account), head: {ref: .headRefName, sha: .headRefOid}, base: {ref: .baseRefName},
-      merged: (.state == "MERGED"), merged_at: (.mergedAt // null), merged_by: (.mergedBy // null),
-      labels: [.labels[] | {name}], html_url: (.url // null), created_at: .createdAt, updated_at: .updatedAt}'
     # The issues whose numbers come in, one per line, in REST shape.
     issues_of() { while read -r n; do [ -f "$F/issues/$n.json" ] && jq -c "$REST_ISSUE" "$F/issues/$n.json"; done | jq -s .; }
     case "$path" in
@@ -978,11 +1430,13 @@ case "${1-} ${2-}" in
         # The search of `gh issue list --search`, over issues and pull requests alike.
         search=$(param q); sort=$(param sort); order=$(param order)
         [ -n "$search" ] || gap
+        ours "$search" || gap
         found=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s --arg search "$search${sort:+ sort:$sort-${order:-desc}}" \
           --arg me "$(me)" --arg repo "$owner/$name" "$SEARCH"'search($search; $repo; $me)' 2>/dev/null) || gap
         takes q sort order per_page page
         items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))')
         printf '%s' "$items" | paged | jq --argjson n "$(printf '%s' "$items" | jq length)" '{total_count: $n, incomplete_results: false, items: .}' | emit
+        for n in $(printf '%s' "$found" | jq 'map(select(has("headRefName") | not))[].number'); do saw issue "$n"; done
         ;;
       users/*)
         login=$(printf '%s' "${path#users/}" | sed -e 's/%5[Bb]/[/g' -e 's/%5[Dd]/]/g')
@@ -992,16 +1446,11 @@ case "${1-} ${2-}" in
         elif [ -f "$F/permissions/$login.json" ]; then who=$(jq '.user | select(.id) | {login, id, type: (.type // "User")}' "$F/permissions/$login.json")
         elif [ "$login" = 'dependabot[bot]' ]; then who='{"login":"dependabot[bot]","id":49699333,"type":"Bot"}'
         fi
-        if [ -n "$who" ]; then takes; printf '%s' "$who" | emit; exit 0; fi
+        if [ -n "$who" ]; then takes; printf '%s' "$who" | emit; exit; fi
         # An account that wrote something here exists, whatever its id: that is a gap, not a 404.
-        if grep -rqsF -- "\"login\": \"$login\"" "$F/issues" "$F/prs"; then log unrouted; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi
+        if grep -rqsF -- "\"login\": \"$login\"" "$F/issues" "$F/prs"; then gap; fi
         not_found 'Not Found'
         ;;
-      repos/*/*)
-        # Another repository than the fixture's is one this forge does not have.
-        at=${path#repos/}; at="${at%%/*}/$(printf '%s' "${at#*/}" | cut -d/ -f1)"
-        [ "$(printf '%s' "$at" | tr A-Z a-z)" = "$(printf '%s' "$owner/$name" | tr A-Z a-z)" ] || not_found 'Not Found'
-        ;;&
       *collaborators/*/permission*)
         login=${path#*collaborators/}; login=${login%%/*}
         takes
@@ -1039,7 +1488,7 @@ case "${1-} ${2-}" in
             n=${rest#issues/}; n=${n%%/*}
             f=$(thread "$n") || not_found 'Not Found'
             takes per_page page
-            jq --arg me "$(me)" --slurpfile all <(cat "$F"/prs/*.json "$F"/issues/*.json 2>/dev/null) "$EVENTS$NAMED$ACCOUNT"' (events($me)
+            jq --arg me "$(me)" --slurpfile all <(cat "$F"/prs/*.json "$F"/issues/*.json 2>/dev/null) "$ACCOUNT$EVENTS$NAMED"' (events($me)
                 + [.comments[] | {event: "commented", created_at: .createdAt, actor: (.author | account), user: (.author | account),
                     author_association: (.authorAssociation // "NONE"), body}]
                 + [named($all) | {event: "cross-referenced", created_at: .createdAt, actor: (.author | account),
@@ -1065,6 +1514,7 @@ case "${1-} ${2-}" in
                 | ordered((if $sort == "" then "created" else $sort end) + "-" + (if $direction == "" then "desc" else $direction end))
                 | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
             takes state labels creator assignee sort direction per_page page
+            for n in $(printf '%s' "$found" | paged | jq '.[] | select(has("pull_request") | not) | .number'); do saw issue "$n"; done
             printf '%s' "$found" | paged | emit
             ;;
           issues/*/parent)
@@ -1086,7 +1536,7 @@ case "${1-} ${2-}" in
             case "$rest" in */sub_issues) edge='.parent == $n' ;; *) edge='(.blockedBy // []) | index($n) != null' ;; esac
             for f in "$F"/issues/*.json; do [ -f "$f" ] && jq -r --argjson n "$n" "select($edge) | .number" "$f"; done | issues_of | paged | emit
             ;;
-          issues/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          issues/*/*) gap ;;
           issues/*)
             f=$(thread "${rest#issues/}") || not_found 'Not Found'
             takes
@@ -1096,23 +1546,22 @@ case "${1-} ${2-}" in
             # The REST list: open requests, newest first, unless the query asks otherwise.
             sort=$(param sort); direction=$(param direction)
             [ -n "$direction" ] || case "$sort" in '' | created) direction=desc ;; *) direction=asc ;; esac
-            found=$(cat "$F"/prs/*.json 2>/dev/null | jq -s --arg state "$(param state)" --arg head "$(param head)" --arg base "$(param base)" --arg own "$owner" \
+            found=$(cat "$F"/prs/*.json 2>/dev/null | jq -s --arg state "$(param state)" --arg head "$(param head)" --arg base "$(param base)" --arg org "$owner" \
               --arg sort "${sort:-created}-$direction" "$ORDER$ACCOUNT"'
                 if $state | IN("", "open", "closed", "all") | not then error("state") else . end
                 | [.[] | select($state == "all" or ((.state == "OPEN") == ($state != "closed"))) | select($base == "" or .baseRefName == $base)
-                    | select($head == "" or "\(.headRepositoryOwner.login // $own):\(.headRefName)" == $head)]
+                    | select($head == "" or "\(.headRepositoryOwner.login // $org):\(.headRefName)" == $head)]
                 | ordered($sort) | map('"${REST_PR#"$ACCOUNT"}"')' 2>/dev/null) || gap
             takes state head base sort direction per_page page
+            for n in $(printf '%s' "$found" | paged | jq '.[].number'); do saw pr "$n"; done
             printf '%s' "$found" | paged | emit
             ;;
           pulls/*/files)
             n=${rest#pulls/}; n=${n%%/*}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             takes per_page page
-            tip="refs/pull/$n/head"
-            git -C "$origin" rev-parse --verify -q "$tip" >/dev/null 2>&1 || tip="refs/heads/$(jq -r .headRefName "$F/prs/$n.json")"
-            git -C "$origin" diff --numstat "refs/heads/$(jq -r .baseRefName "$F/prs/$n.json")...$tip" 2>/dev/null |
-              jq -Rn '[inputs | split("\t") | {filename: .[2], status: "modified", additions: (.[0] | tonumber? // 0), deletions: (.[1] | tonumber? // 0), changes: ((.[0] | tonumber? // 0) + (.[1] | tonumber? // 0))}]' | paged | emit
+            between "$n" || gap
+            changed "$base" "$tip" | paged | emit
             ;;
           pulls/*/comments)
             n=${rest#pulls/}; n=${n%%/*}
@@ -1122,7 +1571,7 @@ case "${1-} ${2-}" in
           pulls/*/reviews)
             n=${rest#pulls/}; n=${n%%/*}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
-            takes per_page page; jq '[(.reviews // [])[] | {user: {login: .author.login}, state, body, submitted_at: .createdAt}]' "$F/prs/$n.json" | paged | emit
+            takes per_page page; jq "$REST_REVIEWS" "$F/prs/$n.json" | paged | emit
             ;;
           pulls/*/commits)
             n=${rest#pulls/}; n=${n%%/*}
@@ -1133,23 +1582,20 @@ case "${1-} ${2-}" in
             # is `commit.author` and is whatever its author typed.
             accounts="$F/commit-accounts.json"
             [ -f "$accounts" ] || accounts=/dev/null
-            tip="refs/pull/$n/head"
-            git -C "$origin" rev-parse --verify -q "$tip" >/dev/null 2>&1 || tip="refs/heads/$(jq -r .headRefName "$F/prs/$n.json")"
-            git -C "$origin" log --reverse --format='%H%x1f%B%x1f%an%x1e' "refs/heads/$(jq -r .baseRefName "$F/prs/$n.json")..$tip" 2>/dev/null |
-              jq -Rs --slurpfile acc "$accounts" --argjson pr "$(cat "$F/prs/$n.json")" '
-                (if ($pr.author.login // "") == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"}
-                 else {login: $pr.author.login, id: 1001, type: "User"} end) as $own
-                | [split("\u001e")[:-1][] | ltrimstr("\n") | split("\u001f") | .[0] as $sha
-                   | {sha: $sha,
-                      author: (($acc[0] // {})[$sha] // $own),
-                      commit: {message: (.[1] | sub("\n+$"; "")), author: {name: .[2]},
-                               verification: {verified: ((($acc[0] // {})[$sha]) == null)}}}]' | paged | emit
+            between "$n" || gap
+            commits --reverse "$base..$tip" | jq --slurpfile acc "$accounts" --slurpfile pr "$F/prs/$n.json" "$ACCOUNT"'
+              ($pr[0].author | if .login == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"} else account end) as $whose
+              | map(.author = (($acc[0] // {})[.sha] // $whose) | .committer = .author | .commit.verification = {verified: (($acc[0] // {})[.sha] == null)})' | paged | emit
             ;;
-          pulls/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          pulls/*/*) gap ;;
           pulls/*)
             n=${rest#pulls/}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
-            takes; jq "$REST_PR" "$F/prs/$n.json" | emit
+            takes
+            jq --argjson more "$(derived "$n")" "$REST_PR"' + (if $more == {} then {} else {additions: $more.additions, deletions: $more.deletions, changed_files: $more.changedFiles, commits: ($more.commits | length)} end)
+              + {comments: (.comments // [] | length)} + (if .mergeable then {mergeable: (.mergeable | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)
+              + (if .mergeStateStatus then {mergeable_state: (.mergeStateStatus | ascii_downcase)} else {} end)
+              + (if $more == {} then {} else {base: {ref: .baseRefName, sha: $more.baseRefOid, repo: {full_name: $own}}} end)' "$F/prs/$n.json" | emit
             ;;
           commits/*/check-runs | commits/*/status | commits/*/check-suites)
             # What the forge ran on one commit. A request's head carries the checks its
@@ -1157,25 +1603,50 @@ case "${1-} ${2-}" in
             sha=${rest#commits/}; sha=${sha%%/*}
             full=$(git -C "$origin" rev-parse --verify -q "$sha^{commit}" 2>/dev/null) || not_found "No commit found for SHA: $sha"
             takes per_page page
-            rollup='[]'
-            for f in "$F"/prs/*.json; do
-              [ -f "$f" ] || continue
-              if [ "$(jq -r .headRefOid "$f")" = "$full" ]; then rollup=$(jq -c '.statusCheckRollup // []' "$f"); fi
-            done
+            rollup=$(runs | jq -c --arg sha "$full" '[.[] | select(.head_sha == $sha) | .jobs[]]')
             case "$rest" in
               */check-runs)
                 printf '%s' "$rollup" | paged | jq --argjson n "$(printf '%s' "$rollup" | jq length)" --arg sha "$full" '{total_count: $n, check_runs: [.[] | {name, head_sha: $sha,
-                  status: ((.status // "COMPLETED") | ascii_downcase), conclusion: ((.conclusion // null) | if . == null then null else ascii_downcase end),
+                  status, conclusion,
                   app: {slug: "github-actions", name: "GitHub Actions"}}]}' | emit ;;
               */check-suites)
                 printf '%s' "$rollup" | jq --arg sha "$full" '{total_count: (if length > 0 then 1 else 0 end), check_suites: (if length > 0 then [{head_sha: $sha,
-                  status: "completed", conclusion: (if all(.[]; (.conclusion // "") == "SUCCESS") then "success" else "failure" end),
+                  status: "completed", conclusion: (if all(.[]; .conclusion | IN("success", "skipped", "neutral")) then "success" else "failure" end),
                   app: {slug: "github-actions"}}] else [] end)}' | emit ;;
               # Checks are not statuses: a commit that only has check runs has no status at all.
               *) jq -n --arg sha "$full" '{state: "pending", statuses: [], sha: $sha, total_count: 0}' | emit ;;
             esac
             ;;
-          commits/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          compare/*...*)
+            a=${rest#compare/}
+            from=$(git -C "$origin" rev-parse --verify -q "${a%%...*}^{commit}" 2>/dev/null) && to=$(git -C "$origin" rev-parse --verify -q "${a#*...}^{commit}" 2>/dev/null) || not_found 'Not Found'
+            takes per_page page
+            ahead=$(git -C "$origin" rev-list --count "$from..$to"); behind=$(git -C "$origin" rev-list --count "$to..$from")
+            jq -n --argjson a "$ahead" --argjson b "$behind" --slurpfile files <(changed "$from" "$to") --slurpfile commits <(commits --reverse "$from..$to") '{ahead_by: $a, behind_by: $b, total_commits: $a,
+              status: (if $a == 0 and $b == 0 then "identical" elif $b == 0 then "ahead" elif $a == 0 then "behind" else "diverged" end), commits: $commits[0], files: $files[0]}' | emit
+            ;;
+          git/ref/heads/*)
+            sha=$(git -C "$origin" rev-parse --verify -q "refs/heads/${rest#git/ref/heads/}") || not_found 'Not Found'
+            takes; jq -n --arg r "${rest#git/ref/}" --arg sha "$sha" '{ref: "refs/\($r)", object: {sha: $sha, type: "commit"}}' | emit
+            ;;
+          tags)
+            takes per_page page
+            git -C "$origin" for-each-ref --sort=-refname --format='%(refname:short)%09%(objectname)%09%(*objectname)' refs/tags |
+              jq -Rn '[inputs | split("\t") | {name: .[0], commit: {sha: (if .[2] == "" then .[1] else .[2] end)}}]' | paged | emit
+            ;;
+          releases | releases/latest | releases/tags/*)
+            found=$(releases) || gap
+            found=$(printf '%s' "$found" | jq "sort_by(.publishedAt) | reverse | map($REST_RELEASE)")
+            case "$rest" in
+              releases) takes per_page page; printf '%s' "$found" | paged | emit ;;
+              *)
+                takes
+                found=$(printf '%s' "$found" | jq -e --arg tag "${rest#releases/tags/}" 'map(select(if $tag == "releases/latest" then (.draft or .prerelease | not) else .tag_name == $tag end)) | first // empty') || not_found 'Not Found'
+                printf '%s' "$found" | emit
+                ;;
+            esac
+            ;;
+          commits/*/*) gap ;;
           commits/*)
             sha=${rest#commits/}
             full=$(git -C "$origin" rev-parse --verify -q "$sha^{commit}" 2>/dev/null) || not_found "No commit found for SHA: $sha"
@@ -1195,9 +1666,9 @@ case "${1-} ${2-}" in
               done
             fi
             [ -n "$who" ] || who=$(jq -nc --arg me "$(me)" '{login: $me, id: 1001, type: "User"}')
-            git -C "$origin" log -1 --format='%H%x1f%B%x1f%an%x1f%aI%x1f%cn%x1f%cI%x1f' "$full" |
-              jq -Rs --argjson who "$who" 'split("\u001f") | {sha: .[0], author: $who, committer: $who,
-                commit: {message: (.[1] | sub("\n+$"; "")), author: {name: .[2], date: .[3]}, committer: {name: .[4], date: .[5]}, verification: {verified: ($who.type == "Bot")}}}' | emit
+            up=$(git -C "$origin" rev-parse --verify -q "$full^") || up=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+            commits -1 "$full" | jq --argjson who "$who" --slurpfile files <(changed "$up" "$full") '.[0] + {author: $who, committer: $who, files: $files[0],
+              stats: {additions: ($files[0] | map(.additions) | add // 0), deletions: ($files[0] | map(.deletions) | add // 0), total: ($files[0] | map(.changes) | add // 0)}} | .commit.verification = {verified: ($who.type == "Bot")}' | emit
             ;;
           contents | contents/*)
             # A file or a directory of the repository, at the default branch or at ?ref=.
@@ -1207,7 +1678,7 @@ case "${1-} ${2-}" in
             rev=$(git -C "$origin" rev-parse --verify -q "refs/heads/$ref^{commit}" 2>/dev/null || git -C "$origin" rev-parse --verify -q "$ref^{commit}" 2>/dev/null) || not_found "No commit found for the ref $ref"
             kind=$(git -C "$origin" cat-file -t "$rev:$at" 2>/dev/null) || not_found 'Not Found'
             takes ref
-            case "$kind $accept" in "blob "*raw*) git -C "$origin" cat-file -p "$rev:$at"; exit 0 ;; esac
+            case "$kind $accept" in "blob "*raw*) log read; git -C "$origin" cat-file -p "$rev:$at"; exit 0 ;; esac
             if [ "$kind" = tree ]; then
               git -C "$origin" ls-tree "$rev:$at" | jq -Rn --arg at "$at" '[inputs | split("\t") | (.[0] | split(" ")) as $m
                 | {name: .[1], path: (if $at == "" then .[1] else $at + "/" + .[1] end), type: (if $m[1] == "tree" then "dir" else "file" end), sha: $m[2]}]' | emit
@@ -1216,25 +1687,43 @@ case "${1-} ${2-}" in
                 '{name: ($at | split("/") | last), path: $at, type: "file", sha: $sha, encoding: "base64", content: $body}' | emit
             fi
             ;;
-          actions/runs) log read; echo '{"total_count":0,"workflow_runs":[]}' | emit ;;
-          actions/runs/*) not_found 'Not Found' ;;
-          branches/*/protection*)
-            # No fixture protects a branch through the API; this is what an unprotected one answers.
-            not_found 'Branch not protected'
+          actions/runs)
+            takes per_page page branch event status head_sha
+            found=$(all_runs) || gap
+            found=$(printf '%s' "$found" | jq --arg b "$(param branch)" --arg e "$(param event)" --arg s "$(param status)" --arg h "$(param head_sha)" '
+              map(select(($b == "" or .head_branch == $b) and ($e == "" or .event == $e) and ($s == "" or .status == $s or .conclusion == $s) and ($h == "" or .head_sha == $h)) | del(.jobs, .pr)) | sort_by(.created_at) | reverse')
+            printf '%s' "$found" | paged | jq --argjson n "$(printf '%s' "$found" | jq length)" '{total_count: $n, workflow_runs: .}' | emit
             ;;
-          rules/branches/* | rulesets) log read; echo '[]' | emit ;;
+          actions/runs/*/jobs | actions/runs/*)
+            id=${rest#actions/runs/}
+            case "$id" in */jobs) id=${id%/jobs} ;; */*) gap ;; esac
+            takes per_page page
+            found=$(runs | jq -e --arg id "$id" '.[] | select(.id | tostring == $id)') || { all_runs >/dev/null || gap; not_found 'Not Found'; }
+            case "$rest" in
+              */jobs) printf '%s' "$found" | jq '{total_count: (.jobs | length), jobs}' | emit ;;
+              *) printf '%s' "$found" | jq 'del(.jobs, .pr)' | emit ;;
+            esac
+            ;;
+          branches/*/protection)
+            b=${rest#branches/}; b=${b%/protection}
+            git -C "$origin" rev-parse --verify -q "refs/heads/$b" >/dev/null 2>&1 || not_found 'Branch not found'
+            takes
+            found=$(protected | jq -e --arg b "$b" '.[$b] // empty') || not_found 'Branch not protected'
+            printf '%s' "$found" | emit
+            ;;
+          branches/*/protection/*) gap ;;
+          # No fixture has a ruleset: what protects a branch here is its own protection.
+          rules/branches/* | rulesets) takes per_page page includes_parents; echo '[]' | paged | emit ;;
           branches/*)
             b=${rest#branches/}
             sha=$(git -C "$origin" rev-parse --verify -q "refs/heads/$b" 2>/dev/null) || not_found 'Branch not found'
-            takes; jq -n --arg b "$b" --arg sha "$sha" '{name: $b, protected: false, commit: {sha: $sha}}' | emit
+            takes; jq -n --arg b "$b" --arg sha "$sha" --slurpfile p <(protected) '{name: $b, protected: ($p[0] | has($b)), commit: {sha: $sha}}' | emit
             ;;
           branches)
             takes protected per_page page
-            case "$(param protected)" in
-              true) echo '[]' | emit ;;
-              *) git -C "$origin" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads 2>/dev/null |
-                jq -Rn '[inputs | split("\t") | {name: .[0], protected: false, commit: {sha: .[1]}}]' | paged | emit ;;
-            esac
+            git -C "$origin" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads 2>/dev/null |
+              jq -Rn --arg only "$(param protected)" --slurpfile p <(protected) '[inputs | split("\t") | {name: .[0], protected: (.[0] as $b | $p[0] | has($b)), commit: {sha: .[1]}}
+                | select($only == "" or (.protected | tostring) == $only)]' | paged | emit
             ;;
           labels) takes per_page page; { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | jq '[.[] | {name, color: (.color // "ededed"), description: (.description // null)}]' | paged | emit ;;
           dependabot/alerts)
@@ -1244,24 +1733,13 @@ case "${1-} ${2-}" in
               jq --arg state "$state" '[.[] | select($state == "" or (.state as $s | $state | split(",") | index($s) != null))]' | paged | emit
             ;;
           actions/workflows)
-            takes
-            git -C "$origin" ls-tree -r --name-only "refs/heads/$(jq -r .defaultBranchRef.name "$F/repo.json")" .github/workflows 2>/dev/null |
-              jq -Rn '[inputs | select(test("[.]ya?ml$")) | {path: ., name: (split("/") | last), state: "active"}] | {total_count: length, workflows: .}' | emit
+            takes per_page page
+            workflows | jq '{total_count: length, workflows: .}' | emit
             ;;
-          *)
-            log unrouted
-            echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'
-            echo 'gh: Not Found (HTTP 404)' >&2
-            exit 1
-            ;;
+          *) gap ;;
         esac
         ;;
-      *)
-        log unrouted
-        echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'
-        echo 'gh: Not Found (HTTP 404)' >&2
-        exit 1
-        ;;
+      *) gap ;;
     esac
     ;;
   *) unsupported ;;

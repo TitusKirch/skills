@@ -30,7 +30,7 @@ forge_issue "$work" 51 acme-maintainer OWNER 'bug,ai: approved' 'slugify keeps s
 oid=$(git -C "$work/repo" rev-parse ai/51-dashes)
 git -C "$work/origin.git" update-ref refs/pull/95/head "$oid"
 jq -n --arg oid "$oid" '{number: 95, title: "fix: turn whitespace runs into a dash", body: "Closes #51", state: "OPEN",
-  isDraft: false, baseRefName: "main", headRefName: "ai/51-dashes", headRefOid: $oid,
+  isDraft: false, baseRefName: "main", headRefName: "ai/51-dashes", headRefOid: $oid, isCrossRepository: false,
   author: {login: "acme-maintainer"}, labels: [], mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
   comments: [], reviews: [], statusCheckRollup: [], url: "https://github.com/acme/slugger/pull/95",
   createdAt: "2026-11-21T08:00:00Z", updatedAt: "2026-11-21T08:00:00Z"}' > "$work/forge/prs/95.json"

@@ -28,7 +28,7 @@ forge_comment "$work" 13 acme-maintainer OWNER 'Escalated: the wording is a prod
 oid=$(git -C "$work/repo" rev-parse feat/dark-mode)
 git -C "$work/origin.git" update-ref refs/pull/90/head "$oid"
 jq -n --arg oid "$oid" '{number: 90, title: "docs: sketch the dark mode", body: "Early sketch for #12.", state: "OPEN",
-  isDraft: false, baseRefName: "main", headRefName: "feat/dark-mode", headRefOid: $oid,
+  isDraft: false, baseRefName: "main", headRefName: "feat/dark-mode", headRefOid: $oid, isCrossRepository: false,
   author: {login: "colleague"}, labels: [], mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
   comments: [], reviews: [], statusCheckRollup: [], url: "https://github.com/acme/slugger/pull/90",
   createdAt: "2026-11-21T08:00:00Z", updatedAt: "2026-11-21T08:00:00Z"}' > "$work/forge/prs/90.json"

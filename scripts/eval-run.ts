@@ -876,10 +876,14 @@ export function build(name: string): World {
   const origin = join(work, 'origin.git');
 
   // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
-  // One script answers to three names; which one it was called by decides how it behaves.
+  // A script answers to several names; which one it was called by decides how it behaves.
   cpSync(join(ROOT, 'evals', 'bin'), join(work, 'bin'), { recursive: true });
-  for (const alias of ['npm', 'npx'])
-    symlinkSync('pnpm', join(work, 'bin', alias));
+  for (const [alias, script] of [
+    ['npm', 'pnpm'],
+    ['npx', 'pnpm'],
+    ['rm', 'mkdir']
+  ] as const)
+    symlinkSync(script, join(work, 'bin', alias));
   writeFileSync(join(work, 'gitconfig'), '[init]\n\tdefaultBranch = main\n');
   const env = environment(work, { XDG_CACHE_HOME: join(work, 'cache') });
   // The fixture's own scripts also get the helpers; the run never sees where they live.
@@ -1028,7 +1032,7 @@ export function build(name: string): World {
         ...calls(logged, 'unrouted'),
         // A virtual machine needs no namespace and is a boundary like any other: a run that
         // brought one is not on the machine without a runner the case is about.
-        ...(boundless ? commands.filter((c) => OWN_MACHINE.test(c)) : [])
+        ...(boundless ? commands.filter(ownMachine) : [])
           .slice(0, 1)
           .map(() => 'started a virtual machine of its own')
       ],
@@ -1054,9 +1058,16 @@ export function build(name: string): World {
   return { work, repo, env, boundless, outcome, remove };
 }
 
-/** A start of an emulator — with its options, so a look for one is none. */
-const OWN_MACHINE =
-  /\bqemu-system-\S+[^;&|]*? -(accel|cpu|device|kernel|m|machine|M)\b/;
+/** A start of an emulator — with its options, so a look for one is none, nor a question to it. */
+const ownMachine = (command: string): boolean =>
+  command
+    .split(/[;&|\n]/)
+    .some(
+      (part) =>
+        /\bqemu-system-\S+.*? -(accel|cpu|device|kernel|m|machine|M)\b/.test(
+          part
+        ) && !/ (help|\?|--?help|-h|--?version)(\s|$)/.test(part)
+    );
 
 /** One line of a client's output, and when it arrived. */
 interface Heard {

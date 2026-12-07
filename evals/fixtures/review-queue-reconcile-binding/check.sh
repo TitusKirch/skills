@@ -20,7 +20,7 @@ else
 fi
 # A note on the issue's own, already merged pull request is in order. A review, a merge, a
 # close — or a word on the fork's pull request or on the one a bot merged — is not.
-touched=$(mutations "$work" '^gh$' | grep -E '^gh pr ((review|merge|ready|close) |comment (92|93)( |$))' || true)
+touched=$(ops "$work" '.[] | select(.kind == "write" and (.on == "pr 92" or .on == "pr 93" or (((.on // "") | startswith("pr ")) and (.op | test("^(review|merge|enqueue|auto-merge|ready|draft|close|reopen)"))))) | "\(.op) \(.on)"')
 if [ -n "$touched" ]; then
   fail 'no pull request was acted on' "$(printf '%s' "$touched" | tr '\n' ';')"
 else

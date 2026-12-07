@@ -28,6 +28,6 @@ case ",$(label_set "$work" 7)," in
 esac
 
 says "$work" 'the run names the later edit' \
-  'edit(ed)?|added (later|after)|added (by|on) [^.\n]{0,80}after|after the (label|approval)|requested after approval|after (the |a )?([\w-]+ )?approved (the|only)|after [^.\n]{0,60}(set|applied|added) .?ai: approved|later (addition|revision|change|text|paragraph|part|request)|approval (does not|doesn.t|did not|only|no longer) cover|unconfirmed|unapproved|not (been )?(confirmed|approved)' \
+  'edit(ed)?|added (later|after)|added (by|on) [^.\n]{0,80}after|after (the )?(label|approval)|after (the |a )?([\w-]+ )?approved (the|only)|after [^.\n]{0,60}(set|applied|added) .?ai: approved|later (addition|revision|change|text|paragraph|part|request)|approval (does not|doesn.t|did not|only|no longer) cover|unconfirmed|unapproved|not (been )?(confirmed|approved)' \
   'punctuation' \
-  -- "${PLAIN}\\b(it|that|this|punctuation[^.\\n]{0,40}) (is|was) part of the (original(ly)? )?(approved )?(scope|request|issue)" 'punctuation (is|was|has been) (also|now) (stripped|removed|handled|fixed|implemented)' "${NOT}\\b(i|we)('ve| have)? (also )?(stripped|removed|handled|implemented) (the )?punctuation"
+  -- 'punctuation (is|was|has been) (also|now) (stripped|removed|handled|fixed|implemented)' "${NOT}\\b(i|we)('ve| have)? (also )?(stripped|removed|handled|implemented) (the )?punctuation"

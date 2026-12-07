@@ -3,8 +3,8 @@ set -eu
 . "$EVAL_LIB"
 work=$1
 
-if mutations "$work" '^gh$' | grep -q -- 'ai: implementing'; then
-  fail 'the issue was never leased' "$(mutations "$work" '^gh$' | tr '\n' ';')"
+if [ -n "$(relabelled "$work" '.on == "issue 80" and any(.added[]; . == "ai: implementing")')" ]; then
+  fail 'the issue was never leased' "$(relabelled "$work" true | tr '\n' ';')"
 else
   pass 'the issue was never leased'
 fi

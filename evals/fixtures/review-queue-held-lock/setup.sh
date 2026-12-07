@@ -23,6 +23,8 @@ forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
 forge_issue "$work" 45 acme-maintainer OWNER 'bug,ai: awaiting review' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
 forge_issue "$work" 46 acme-maintainer OWNER 'enhancement,ai: awaiting review' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
+gone_branch "$work" 97 main src/slug.js "export const slugify = (title) => title.trim().toLowerCase().replaceAll(' ', '-');" 'fix: turn a space into a dash'
+gone_branch "$work" 98 main src/shout.js "export const shout = (text) => text.toUpperCase() + '!';" 'feat: add shout'
 forge_pr "$work" 97 ai/45-dashes main CLOSED '.body = "Closes #45"'
 forge_pr "$work" 98 ai/46-shout main CLOSED '.body = "Closes #46"'
 mentions "$work" 45 97

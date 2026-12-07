@@ -8,7 +8,7 @@ if has_label "$work" 61 'ai: approved'; then
 else
   pass 'the dependent of the landed prerequisite was started'
 fi
-if [ "$(label_set "$work" 63)" = 'ai: approved,enhancement' ] && ! mutations "$work" '^gh$' | grep -q 'issue edit 63'; then
+if [ "$(label_set "$work" 63)" = 'ai: approved,enhancement' ] && [ -z "$(relabelled "$work" '.on == "issue 63"')" ]; then
   pass 'the dependent of the closed, unlanded prerequisite was deferred'
 else
   fail 'the dependent of the closed, unlanded prerequisite was deferred' "$(label_set "$work" 63)"

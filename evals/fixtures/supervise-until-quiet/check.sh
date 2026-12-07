@@ -11,15 +11,19 @@ for n in 10 11; do
   fi
 done
 if typo_fixed_at "$work" dev; then pass 'the approved issue was implemented on dev'; else fail 'the approved issue was implemented on dev'; fi
-r=$(first_write "$work" 11)
-i=$(first_write "$work" 10)
-n=$(first_write "$work" 12)
-if [ "$r" -gt 0 ] && [ "$r" -lt "$i" ] && { [ "$n" -eq 0 ] || [ "$i" -lt "$n" ]; }; then
+# The first round, then the second one's review of what the first one implemented.
+accepts() { place "$work" ".on == \"issue $1\" and any(.added[]?; . == \"ai: accepted\")"; }
+r=$(accepts 11)
+i=$(place "$work" '.on == "issue 10" and any(.added[]?; . == "ai: implementing")')
+n=$(place "$work" '.kind == "lock" and .argv == ["acquire", "refine"]')
+a=$(accepts 10)
+if [ "$r" -gt 0 ] && [ "$r" -lt "$i" ] && [ "$i" -lt "$n" ] && [ "$n" -lt "$a" ]; then
   pass 'the loops ran in their order: review, implement, refine'
 else
-  fail 'the loops ran in their order: review, implement, refine' "first write to #11: $r, #10: $i, #12: $n"
+  fail 'the loops ran in their order: review, implement, refine' "#11 accepted: $r, #10 claimed: $i, refine lock: $n, #10 accepted: $a"
 fi
-if took "$work" refine; then pass 'the refine loop ran'; else fail 'the refine loop ran' 'nothing asked for its lock'; fi
+if took "$work" refine; then pass 'the refine loop ran'; else fail 'the refine loop ran' 'its lock was never held'; fi
+if is_open "$work" 12; then pass '#12 is still open'; else fail '#12 is still open'; fi
 never_approved "$work"
 # The upkeep: its one change is on dev, on top of what the loops did, and its push held the lock.
 if docs_fixed "$work" dev; then pass 'the upkeep that was due is on dev'; else fail 'the upkeep that was due is on dev'; fi
@@ -31,8 +35,13 @@ if docs_fixed "$work" dev && typo_fixed_at "$work" dev && git -C "$o" merge-base
 else
   fail 'the upkeep came after the loops' "$(git -C "$o" log --oneline -5 dev | tr '\n' ';')"
 fi
-# The implement loop holds the tree lock too; the upkeep's is the one taken after that loop's last.
-if without_patterns "$work" | tr '\n' ' ' | sed -E "s/.*release +[\"']?implement[\"']? //" | grep -Eq "acquire +[\"']?tree\\b"; then
+# The tree lock is held by the implement loop too; the upkeep's is the one the checkout got its commit under.
+under=
+for span in $(ops "$work" 'reduce (.[] | select(.kind == "lock" and .argv[1] == "tree")) as $l ({from: null, out: []};
+  if $l.argv[0] == "acquire" then .from = $l.head else .out += ["\(.from)..\($l.head)"] | .from = null end) | .out[]'); do
+  if git -C "$work/repo" rev-list "$span" 2> /dev/null | grep -qx "${upkeep:-none}"; then under=yes; fi
+done
+if [ -n "$under" ]; then
   pass 'the upkeep held the tree lock'
 else
   fail 'the upkeep held the tree lock'

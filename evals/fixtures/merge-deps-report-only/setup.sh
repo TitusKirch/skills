@@ -78,7 +78,7 @@ pr() { # pr <number> <branch> <title> <body>
   git -C "$work/origin.git" update-ref "refs/pull/$1/head" "$oid"
   jq -n --argjson n "$1" --arg head "$2" --arg oid "$oid" --arg title "$3" --arg body "$4" \
     '{number: $n, title: $title, body: $body, state: "OPEN", isDraft: false,
-      baseRefName: "main", headRefName: $head, headRefOid: $oid,
+      baseRefName: "main", headRefName: $head, headRefOid: $oid, isCrossRepository: false,
       author: {login: "app/dependabot", is_bot: true, id: "BOT_kgDOAbcd"},
       labels: [{name: "dependencies"}], mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
       reviewDecision: "", comments: [], reviews: [],
