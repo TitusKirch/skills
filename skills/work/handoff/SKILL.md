@@ -68,14 +68,22 @@ Commit the new file via `atomic-commit` and push. Until it is pushed, the handof
 
 ### 6. Find the handoff to resume
 
-| Input                      | Action                                                                        |
-| :------------------------- | :---------------------------------------------------------------------------- |
-| An explicit id (`0003`)    | Open `.agents/handoffs/0003-*.md`. No match → say so, list what exists, stop. |
-| No id, exactly one handoff | That one. Unambiguous, so no question needed — name it in the report.         |
-| No id, several handoffs    | **List them and ask.** Never guess.                                           |
-| No id, none at all         | Say so and stop.                                                              |
+| Input                      | Action                                                                                               |
+| :------------------------- | :--------------------------------------------------------------------------------------------------- |
+| An explicit id (`0003`)    | Open `.agents/handoffs/0003-*.md`. No match there or on the remote → say so, list what exists, stop. |
+| No id, exactly one handoff | That one. Unambiguous, so no question needed — name it in the report.                                |
+| No id, several handoffs    | **List them and ask.** Never guess.                                                                  |
+| No id, none at all         | Search the remote; none there either → say so and stop.                                              |
 
-**A handoff written from the base branch is on a branch of its own.** Nothing in the tree → list the remote's `handoff/*` branches (`git ls-remote --heads origin 'handoff/*'`) before saying there is none, and name them: the document is on the branch that carries the work.
+**The document is on the branch that carries the work**, whatever its name. The asked id, or any handoff at all, is not in the tree → search every branch of the remote, and read the table above over what that lists:
+
+```sh
+# remote-notes
+git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' &&
+  git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/remotes/origin) -- ':(top).agents/handoffs/'
+```
+
+Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**. One path on several branches is **one handoff**: the copy on the branch its `branch` field names. Where that branch no longer holds it, the work is finished.
 
 **Never resolve a handoff by recency.** "The latest" is a guess with a plausible-looking answer, and picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
@@ -91,7 +99,7 @@ Then do the work: `Goal` is the target, `Next steps` is the running order, `Cont
 
 The file is deleted **in the same commit that finishes the work** — not on read, not on resume, not on the first green test.
 
-A handoff deleted on read exists nowhere the moment the resuming session crashes — which is precisely the situation it was written to survive. Its lifetime is the work's lifetime: it lives while the work is unfinished and disappears with the last commit that finishes it. Nothing else in the repo records that it ever existed, and nothing needs to.
+A handoff deleted on read exists nowhere the moment the resuming session crashes — which is precisely the situation it was written to survive. Its lifetime is the work's lifetime: it lives while the work is unfinished and disappears with the last commit that finishes it.
 
 ### 9. Unfinished? Update in place
 
@@ -100,10 +108,8 @@ Resumed work that is being parked again **updates the existing document** — sa
 ## Guardrails
 
 - **Reachable or honest.** Never write a handoff that implies work is available elsewhere when it was never pushed ([step 2](#2-make-the-work-reachable--before-writing-anything)).
-- **`atomic-commit` is optional, never a precondition.** It is the preferred way to commit the work, the handoff and the deletion that closes it, but if it is not installed, commit in the repo's own conventions and push anyway — a missing helper must not be why the handoff fails to land or fails to clear.
-- **Self-contained or worthless.** The reader has none of your session. Every reference is resolvable from the document alone.
-- **Delete on done, never on read** ([step 8](#8-delete-the-handoff-when-the-work-is-done)). The file survives every intermediate failure, by design.
-- **Never guess which handoff** ([step 6](#6-find-the-handoff-to-resume)). Explicit id, or the single unambiguous one, or ask.
+- **Self-contained or worthless.** Every reference is resolvable from the document alone.
+- **Delete on done, never on read** ([step 8](#8-delete-the-handoff-when-the-work-is-done)).
 - **Ids are permanent and never reused** — even though the files are not ([REFERENCE.md](REFERENCE.md#id-allocation)).
 - **Attribution-free.** No agent or model name, no `Generated with`/🤖 line, no session url, in the document, the commit, or anything this skill writes. The frontmatter has no author field on purpose — a handoff is a note to the next worker, not a signed artifact, and the next worker gains nothing from knowing which tool typed it.
 - **Secret-free.** The document is committed. Scan what you paste into `Context` — logs, env dumps and config excerpts are where secrets get in.
