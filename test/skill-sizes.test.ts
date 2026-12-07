@@ -1,0 +1,262 @@
+// The size budget, run through the generator the way `pnpm skills:check` and
+// `pnpm skills:sync` run it, against the registry fixture.
+
+import { test, describe, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { registry, type Registry } from './helpers.ts';
+import { main } from '../scripts/gen-skills.ts';
+
+interface Sizes {
+  total: number;
+  aboveLimit: Record<string, number>;
+  blocks: Record<string, number>;
+  skills: Record<string, { skillMd: number; markdown: number }>;
+}
+
+const boxes: Registry[] = [];
+after(() => boxes.forEach((b) => b.cleanup()));
+
+/** A fixture tree whose sizes are recorded and whose check is green. */
+const settled = () => {
+  const box = registry();
+  boxes.push(box);
+  main(['--write'], box.root);
+  const file = join(box.root, 'scripts', 'skill-sizes.json');
+  return {
+    check: () => main(['--check'], box.root),
+    sync: () => main(['--write'], box.root),
+    put: (path: string, text: string) => {
+      mkdirSync(dirname(join(box.root, path)), { recursive: true });
+      writeFileSync(join(box.root, path), text);
+    },
+    read: (path: string) => readFileSync(join(box.root, path), 'utf8'),
+    drop: (path: string) =>
+      rmSync(join(box.root, path), { recursive: true, force: true }),
+    sizes: () => JSON.parse(readFileSync(file, 'utf8')) as Sizes,
+    edit: (change: (sizes: Sizes) => void) => {
+      const sizes = JSON.parse(readFileSync(file, 'utf8')) as Sizes;
+      change(sizes);
+      writeFileSync(file, `${JSON.stringify(sizes, null, 2)}\n`);
+    }
+  };
+};
+
+describe('a skill may not grow past its recorded size', () => {
+  test('added Markdown fails the check, naming the skill and the bytes', () => {
+    const box = settled();
+    assert.equal(box.check().code, 0);
+
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+    const run = box.check();
+
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /skills\/repo\/alpha: .*\+50\b/);
+  });
+
+  test('text a config or any other mirrored block adds is counted at its source, not in the host', () => {
+    const box = settled();
+    const alpha = box.sizes().skills['repo/alpha'];
+
+    const source = box.read('scripts/config-block.md');
+    box.put(
+      'scripts/config-block.md',
+      `${source.trimEnd()}${'x'.repeat(20)}\n`
+    );
+    const run = box.sync();
+
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /scripts\/config-block\.md .*\+20\b/);
+    assert.deepEqual(box.sizes().skills['repo/alpha'], alpha);
+  });
+
+  test('bytes count, in every folder of the skill but evals/', () => {
+    const box = settled();
+    const { markdown } = box.sizes().skills['repo/alpha']!;
+
+    box.put('skills/repo/alpha/evals/case.md', 'x'.repeat(500));
+    box.put('skills/repo/alpha/templates/data.txt', 'x'.repeat(500));
+    assert.equal(box.check().code, 0);
+
+    box.put('skills/repo/alpha/DESIGN.md', 'ü');
+    box.put('skills/repo/alpha/trackers/github.md', '—');
+    const run = box.check();
+    assert.equal(run.code, 1);
+    assert.match(
+      run.stderr,
+      new RegExp(`is ${markdown + 5} bytes.*\\(\\+5\\)`)
+    );
+  });
+});
+
+describe('a recorded size only ever goes down by itself', () => {
+  test('a shorter skill fails the check until a sync records it, and the total follows', () => {
+    const box = settled();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 50;
+      sizes.total += 50;
+    });
+    assert.equal(box.check().code, 0);
+    const before = box.sizes();
+
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(20));
+    const run = box.check();
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /out of sync: scripts\/skill-sizes\.json/);
+
+    assert.equal(box.sync().code, 0);
+    const after = box.sizes();
+    assert.equal(
+      after.skills['repo/alpha']!.markdown,
+      before.skills['repo/alpha']!.markdown - 30
+    );
+    assert.equal(after.total, before.total - 30);
+    assert.equal(box.check().code, 0);
+  });
+
+  test('a sync records no growth, reports it and fails', () => {
+    const box = settled();
+    const before = box.sizes();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+
+    const run = box.sync();
+
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /skills\/repo\/alpha: .*\(\+50\)/);
+    assert.deepEqual(box.sizes(), before);
+  });
+});
+
+describe('the total pays for every growth', () => {
+  const grown = () => {
+    const box = settled();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 50;
+      sizes.total += 50;
+    });
+    return box;
+  };
+
+  test('a raise offset by a cut in the same change passes and keeps the total', () => {
+    const box = grown();
+    const { total } = box.sizes();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(10));
+    box.put('skills/repo/beta/REFERENCE.md', 'x'.repeat(40));
+
+    assert.equal(box.sync().code, 1);
+    assert.equal(box.sizes().total, total);
+    box.edit((sizes) => {
+      sizes.skills['repo/beta']!.markdown += 40;
+    });
+
+    assert.equal(box.check().code, 0);
+    assert.equal(box.sizes().total, total);
+  });
+
+  test('a raise without a cut fails, naming the shortfall', () => {
+    const box = settled();
+    const { total } = box.sizes();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 50;
+    });
+
+    const run = box.check();
+
+    assert.equal(run.code, 1);
+    assert.match(
+      run.stderr,
+      new RegExp(`add up to ${total + 50} bytes, 50 over the total of ${total}`)
+    );
+  });
+
+  test('a new skill is recorded by the sync, and pays in full', () => {
+    const box = grown();
+    const text =
+      '---\nname: delta\ndescription: A fourth skill.\n---\n\n# delta\n';
+    box.put('skills/repo/delta/SKILL.md', text);
+
+    const unpaid = box.sync();
+    assert.equal(unpaid.code, 1);
+    assert.match(unpaid.stderr, /, 58 over the total of/);
+    assert.deepEqual(box.sizes().skills['repo/delta'], {
+      skillMd: 58,
+      markdown: 58
+    });
+
+    box.drop('skills/work/gamma');
+    assert.equal(box.sync().code, 0);
+    assert.equal(box.sizes().skills['work/gamma'], undefined);
+    assert.equal(box.check().code, 0);
+  });
+});
+
+describe('a SKILL.md stays under 20,000 counted bytes', () => {
+  /** alpha's SKILL.md at `size` counted bytes, its growth and the total already raised. */
+  const alphaAt = (size: number) => {
+    const box = settled();
+    const was = box.sizes().skills['repo/alpha']!.skillMd;
+    const text = box.read('skills/repo/alpha/SKILL.md');
+    const to = (next: number) => {
+      box.put(
+        'skills/repo/alpha/SKILL.md',
+        `${text.trimEnd()}\n${'x'.repeat(next - was)}`
+      );
+      box.edit((sizes) => {
+        const alpha = sizes.skills['repo/alpha']!;
+        sizes.total += next - alpha.markdown;
+        sizes.skills['repo/alpha'] = { skillMd: next, markdown: next };
+      });
+    };
+    to(size);
+    return { ...box, to };
+  };
+
+  test('19,999 passes and 20,000 does not, paid for or not', () => {
+    const box = alphaAt(19_999);
+    assert.equal(box.check().stderr, '');
+
+    box.to(20_000);
+    const run = box.check();
+    assert.equal(run.code, 1);
+    assert.match(
+      run.stderr,
+      /skills\/repo\/alpha\/SKILL\.md is 20000 counted bytes.*under 20000/
+    );
+  });
+
+  test('one already above may shrink and not grow', () => {
+    const box = alphaAt(21_000);
+    box.edit((sizes) => {
+      sizes.aboveLimit['repo/alpha'] = 21_000;
+    });
+    assert.equal(box.check().stderr, '');
+
+    box.to(21_001);
+    const run = box.check();
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /21001 counted bytes.*only shrink.*21000/);
+
+    box.to(20_500);
+    assert.equal(box.check().code, 1);
+    assert.equal(box.sync().code, 0);
+    assert.equal(box.sizes().aboveLimit['repo/alpha'], 20_500);
+  });
+
+  test('one that came under the limit stays under it', () => {
+    const box = alphaAt(21_000);
+    box.edit((sizes) => {
+      sizes.aboveLimit['repo/alpha'] = 21_000;
+    });
+
+    box.to(19_000);
+    assert.equal(box.sync().code, 0);
+
+    assert.deepEqual(box.sizes().aboveLimit, {});
+    box.to(20_000);
+    assert.equal(box.check().code, 1);
+  });
+});

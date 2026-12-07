@@ -23,6 +23,10 @@ Files named here are the source of truth — read them, don't trust a summary.
 
 **Never hand-edit a generated artifact:** the root `README.md` skills table, each `skills/<category>/README.md`, `.claude-plugin/plugin.json`, `skills.sh.json`'s groupings, and every mirrored block (`<skills-config>`, `<skills-authority>`, `<skills-verify>`, `<skills-worklock>`, `<skills-plan>`, `<skills-tldr>`, `<skills-forge>`, `<skills-decision>`, `<skills-result>`) and every `templates/resolve-config.sh` / `templates/worklock.sh` / `templates/verify-run.sh`. Edit the source — `scripts/*-block.md`, `scripts/resolve-config.sh`, `scripts/worklock.sh`, `scripts/verify-run.sh`, or the skill's frontmatter — then sync. Which skills carry which block is pinned in `test/isolation.test.ts`; a new category needs an entry in `CATEGORIES` in `scripts/gen-skills.ts`.
 
+## Skill size
+
+`scripts/skill-sizes.json` records every skill's size, and `pnpm skills:check` fails on growth. A skill grows only where the same change cuts as much elsewhere; `pnpm skills:sync` lowers the numbers, and only a paid-for raise of one recorded size is entered by hand. **Raising `total`, the 20,000-byte `SKILL.md` limit or an `aboveLimit` entry needs a human-approved issue that names the increase**; in a review, such a raise without it is a blocking `requirement` finding. No cut covers it → take the shortfall in bytes to the maintainer. Rules: [Size](skills/README.md#size).
+
 ## Tooling traps
 
 - **pnpm only** — `packageManager` in `package.json` pins it; every pnpm setting lives in `pnpm-workspace.yaml` — an `.npmrc` setting other than auth/registry is silently ignored.

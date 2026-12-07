@@ -235,7 +235,7 @@ What changes for a thin skill, and what does not:
 
 ## Adding a new skill
 
-Create `<category>/<skill-name>/SKILL.md` per the frontmatter contract above — in the full shape unless it meets the [thin criterion](#two-shapes-full-and-thin), and using an existing skill of that shape as a structural reference — then run `pnpm skills:sync` to regenerate the root [`README.md`](../README.md) skills table, the category's `README.md`, the `skills` array in [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) and the groupings in [`skills.sh.json`](../skills.sh.json) — never hand-edit any of them. Full workflow: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+Create `<category>/<skill-name>/SKILL.md` per the frontmatter contract above — in the full shape unless it meets the [thin criterion](#two-shapes-full-and-thin), and using an existing skill of that shape as a structural reference — then run `pnpm skills:sync` to regenerate the root [`README.md`](../README.md) skills table, the category's `README.md`, the `skills` array in [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) and the groupings in [`skills.sh.json`](../skills.sh.json) — never hand-edit any of them. The new skill's [size](#size) has to be paid for in the same change. Full workflow: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Known deviations / open by design
 
@@ -248,6 +248,28 @@ A few skills depart from the layout above on purpose, and one frontmatter questi
 - **"Invoke manually only" means an explicit request, not a slash command.** A user who writes "clean up our ADR log" has asked for the task as clearly as `/prune-adrs` would, so these skills set no client switch that limits them to a named invocation (`disable-model-invocation`, Codex's `allow_implicit_invocation`, OpenCode's `opencode/autoinvoke`). What "manual" forbids is the skill starting **unasked** — on a push, a stale lockfile, a feature that looks done.
 - **Which client versions carry a promise is stated in the root README's per-client table, nowhere else.** A promise exists only where a probe runs: OpenCode at the version `scripts/toolchain-versions.json` pins, Claude Code for reading `AGENTS.md` from v2.1.277, Codex's execution policy and the `skills` installer where their CLI is installed. OpenCode V2 and Cursor are supported as documented, and the table says so rather than implying a test.
 - **A direct push to `dev` is checked after it lands, not before.** The work loop's `branch:dev` mode commits straight to the integration branch; CI's `push: dev` trigger then checks it on the server, so a break is visible but not prevented. The local `pnpm verify` stays the gate that runs before the push, and only the newest of rapid pushes gets a result, because the older run is cancelled — the head the rollup PR carries.
+
+## Size
+
+Every skill's text costs tokens on each run, so [`scripts/skill-sizes.json`](../scripts/skill-sizes.json) records how large each one is, and `pnpm skills:check` fails when one grows past its record.
+
+**What counts.** A skill's size is the UTF-8 bytes of all Markdown in its folder, `DESIGN.md` included and `evals/` left out. `SKILL.md` is also recorded on its own (`skillMd` beside `markdown`). A mirrored block counts once, at its source in `scripts/` (`blocks`), and not in the skills that carry it. `total` is the sum of `blocks` and every `markdown`.
+
+**A cut is recorded by the sync.** `pnpm skills:sync` lowers the recorded sizes and the total to what is there, and the check fails until it has. It never raises a number; it only adds an entry for a new skill or block and drops one that is gone.
+
+**A growth is paid for in the same change:**
+
+1. Cut at least as much elsewhere. Any cut that keeps the required behaviour counts, a shorter wording of an existing rule included.
+2. Run `pnpm skills:sync`. It records the cuts and reports what still grew, and it keeps the total while a growth is open.
+3. Raise the grown skill's recorded size by hand to the reported one, and run the sync again. The raise and the cuts that pay for it then show side by side in the file's diff.
+
+If an earlier sync of the same change already lowered the total, setting it back to at most the value the change started from is not a raise. Where no cut covers the addition, take the shortfall in bytes, which the check names, to the maintainer.
+
+**A new skill pays for its full size** in the same way. Its `SKILL.md` has to be under the limit below, and the sizes it lands with are its record.
+
+**A `SKILL.md` stays under 20,000 counted bytes** — the 5,000 tokens the spec recommends, at an estimated four bytes per token — because it is loaded whole on every trigger. An existing one may grow only below that. The ones that were at or above it when the sizes were first recorded are listed in `aboveLimit` and may only shrink, also where the growth is paid for elsewhere.
+
+**Raising the total, the 20,000-byte limit or an `aboveLimit` entry, or adding one, needs an issue the maintainer approved that names the increase in bytes.** That holds for a new skill too. A review reports such a raise without that approval as a blocking `requirement` finding. Anyone, an agent included, may propose a raise of one recorded size that is fully paid for, through ordinary review.
 
 ## The reference pointer
 

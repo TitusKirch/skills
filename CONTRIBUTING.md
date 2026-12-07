@@ -24,8 +24,11 @@ pnpm install   # also wires the husky hooks
 
 1. Create `skills/<category>/<skill-name>/SKILL.md` — category `repo/`, `work/`, `docs/` or `meta/`; frontmatter contract in [`skills/README.md`](skills/README.md). Bundled templates and scripts stay in the same folder.
 2. Run `pnpm skills:sync` — it regenerates the README table, the category README, `.claude-plugin/plugin.json` and `skills.sh.json`. Never hand-edit them; `pnpm skills:check` fails on drift.
-3. Try it with `pnpm skills:link`, then run `pnpm verify`.
-4. Commit as `feat(<skill-name>): add skill`.
+3. Pay for its size: the total of all skills may not rise, so shorten as much elsewhere, or have the increase named in an approved issue. Its `SKILL.md` stays under 20,000 bytes.
+4. Try it with `pnpm skills:link`, then run `pnpm verify`.
+5. Commit as `feat(<skill-name>): add skill`.
+
+**Changing a skill follows the same rule:** `pnpm skills:check` fails when one grows past the size in `scripts/skill-sizes.json`. How to record a cut and pay for a growth: [Size](skills/README.md#size).
 
 ## Checks
 
