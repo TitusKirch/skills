@@ -1002,7 +1002,7 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 - **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it.
 - **A passing job is no passed run**: until the run is over, it is `pending`.
 - **A workflow without a draft gate ran for real on the draft**, so its finished run counts too. A failure counts whenever it ran, and so does every check outside a workflow.
-- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending` until a later one passes without a skip.
+- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
 - **Checks that are not marked required count too.**
 
 **A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight.

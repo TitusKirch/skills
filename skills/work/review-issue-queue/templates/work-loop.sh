@@ -551,9 +551,10 @@ ci)
   rows=$(printf '%s' "$checks" | jq -c 'arrays | map(
     select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")
     | .id = if (.workflow // "") == "" then null else ((.link // "" | capture("/actions/runs/(?<id>[0-9]+)").id) // null) end)' 2>/dev/null) || rows=
-  # Red is red, whenever it ran and whatever else can be read.
+  [ "$ready" != unreadable ] || rows=
+  # Red is red, whenever it ran and whatever its run would say.
   ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
-  if [ -z "$ci" ] && [ -n "$rows" ] && [ "$ready" != unreadable ]; then
+  if [ -z "$ci" ] && [ -n "$rows" ]; then
     # {run id: {created_at, status, conclusion}}, a run that cannot be read left out. A job can
     # start long after its run, and a re-run keeps the draft state its run was created with, so
     # only the run's creation says which side of the un-draft a row is on. A job behind `needs`
@@ -572,16 +573,12 @@ printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --arg
   # newest row of a name.
   | map(select(.bucket == "skipping")) as $skips
   | map(.run = if .id == null then {} else $runs[.id] end) as $rows   # null: not readable
-  # A run that passed and skipped nothing makes up for an earlier one, cancelled for example.
-  | ($rows | map(select(.run.conclusion == "success" and (.id as $i | all($skips[]; .id != $i))))) as $full
   | ($rows | map(select(
       # `skipping` is a job declining to answer, never an answer. Its run may still give one.
       (.bucket != "skipping" or (.id != null and .run.status != "completed"))
       and (.id == null or .run == null or $flip == ""
         or .run.created_at >= $flip                                # this round’s own run
         or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
-      and (. as $r | .run.status != "completed" or all($full[];
-        .workflow != $r.workflow or .event != $r.event or .run.created_at <= $r.run.created_at))
     ))) as $counted
   # Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
   | if any($want[]; . as $w | all($counted[]; .workflow != $w or .id == null)) then "missing"

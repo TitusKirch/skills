@@ -139,7 +139,7 @@ describe('review-issue reads CI against what was expected, never the first green
       config = {},
       runs = 'success' as Runs | [draft: Runs, ready: Runs]
     } = {}
-  ): { ci: string; left: number | null; ready: string } {
+  ): { ci: string; left: number | null; ready: string; log: string } {
     const [draft, ready] = Array.isArray(runs) ? runs : [runs, runs];
     const states: [string, Runs][] = [
       [BEFORE, draft],
@@ -176,7 +176,7 @@ describe('review-issue reads CI against what was expected, never the first green
       ])
     );
     assert.equal(done.status, 0, done.stderr);
-    return JSON.parse(done.stdout);
+    return { ...JSON.parse(done.stdout), log: done.stderr };
   }
   const reading = (rows: Row[], expected: string[], flip = FLIP) =>
     poll(rows, expected, { flip }).ci;
@@ -294,22 +294,6 @@ describe('review-issue reads CI against what was expected, never the first green
     }
   });
 
-  it('a cancelled run is made up for only by a later run of the workflow that passed and skipped nothing', () => {
-    const cancelled = row('CI', 'cancel', BEFORE);
-    const later = (
-      rows: Row[],
-      runs: [string, string] = ['cancelled', 'success']
-    ) => poll([cancelled, ...rows], ['CI'], { flip: '', runs }).ci;
-    const pass = row('CI', 'pass', AFTER);
-    assert.equal(later([pass]), 'green');
-    assert.equal(later([pass], ['cancelled', 'in_progress']), 'pending');
-    assert.equal(later([pass], ['in_progress', 'success']), 'pending');
-    assert.equal(later([pass, row('CI', 'skipping', AFTER)]), 'pending');
-    assert.equal(later([row('B', 'pass', AFTER)]), 'pending');
-    const target = row('CI', 'pass', AFTER, 'pull_request_target');
-    assert.equal(later([target]), 'pending');
-  });
-
   it('a check without a run of its own does not stand for an expected workflow', () => {
     // What a job reports through the checks API carries the workflow’s name and no run.
     const report = {
@@ -337,10 +321,15 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(lost([failed, push], [], [null, null]), 'red');
     assert.equal(lost([ci, push], ['CI'], [null, 'success']), 'green');
     assert.equal(lost([failed, ci], ['CI'], ['success', null]), 'red');
-    assert.equal(poll([failed, ci], ['CI'], { flip: null }).ci, 'red');
     assert.equal(lost([ci], ['CI', 'B'], ['success', null]), 'missing');
     const open = app('pending', AFTER);
     assert.equal(lost([open, ci], ['CI'], ['success', null]), 'pending');
+  });
+
+  it('a visible failure is red without reading any run', () => {
+    const rows = [row('CI', 'fail', AFTER), row('B', 'pass', BEFORE)];
+    const { ci, log } = poll(rows, ['CI', 'B'], { runs: null });
+    assert.deepEqual([ci, log], ['red', '']); // a read that fails is logged
   });
 
   it('nothing expected and nothing reported is none, not green', () => {
@@ -377,8 +366,14 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(reading([skipped, app('pass', BEFORE)], []), 'green');
   });
 
-  it('a cancelled run is waited through', () => {
+  it('a cancelled run is waited through, whatever a later run passed', () => {
     assert.equal(reading([row('CI', 'cancel', AFTER)], ['CI']), 'pending');
+    const rows = [row('CI', 'cancel', BEFORE), row('CI', 'pass', AFTER)];
+    for (const flip of [FLIP, ''])
+      assert.equal(
+        poll(rows, ['CI'], { flip, runs: ['cancelled', 'success'] }).ci,
+        'pending'
+      );
   });
 
   it('a pull request without any check, which gh reports as an error, is an empty list', () => {
@@ -397,10 +392,11 @@ describe('review-issue reads CI against what was expected, never the first green
   it('checks or a timeline that cannot be read are unreadable, never none or green', () => {
     assert.equal(poll(null, []).ci, 'unreadable');
     assert.equal(poll('exit 1', []).ci, 'unreadable');
-    assert.equal(
-      poll([row('CI', 'pass', AFTER)], ['CI'], { flip: null }).ci,
-      'unreadable'
-    );
+    for (const bucket of ['pass', 'fail'])
+      assert.equal(
+        poll([row('CI', bucket, AFTER)], ['CI'], { flip: null }).ci,
+        'unreadable'
+      );
   });
 
   it('the deadline counts from the later of the un-draft and the head’s commit', () => {
