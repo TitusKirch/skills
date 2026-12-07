@@ -58,27 +58,25 @@ base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base
 # …and where the forge CLI is available and origin/HEAD is unset:
 [ -n "$base" ] || base=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null)
 
-# Package manager — the lockfile is the fact; the pin is only the version.
-#   pnpm-lock.yaml → pnpm · package-lock.json → npm · bun.lock/bun.lockb → bun · yarn.lock → yarn
-#   composer.lock → composer · Cargo.lock → cargo
+# Package manager of package.json — its lockfile, else its pin. Each other manifest has its
+# own: composer.json → composer, Cargo.toml → cargo.
 pm=
-for probe in pnpm-lock.yaml:pnpm package-lock.json:npm bun.lock:bun bun.lockb:bun \
-             yarn.lock:yarn composer.lock:composer Cargo.lock:cargo; do
+for probe in pnpm-lock.yaml:pnpm package-lock.json:npm bun.lock:bun bun.lockb:bun yarn.lock:yarn; do
   [ -f "${probe%%:*}" ] || continue
   pm=${probe#*:}; break
 done
-jq -r '.packageManager // empty' package.json 2>/dev/null   # the pinned version, where one exists
+pin=$(jq -r '.packageManager // empty' package.json 2>/dev/null)   # name@version
+[ -n "$pm" ] || pm=${pin%%@*}
 
-# Gate command — the root key, then the script the manifest declares.
-# Take the script's KEY and prefix the package manager; never take its VALUE.
+# Gate command — the root key, then a declared script, run by its own manifest's manager.
+# Take the script's KEY; never take its VALUE. Empty: the table's next fallback.
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
-if [ -z "$verify" ]; then
-  key=$(jq -er '.scripts | if has("verify") then "verify"
-                           elif has("check") then "check"
-                           elif has("test")  then "test"
-                           else empty end' package.json 2>/dev/null) || key=
-  [ -n "$key" ] && [ -n "$pm" ] && verify="$pm run $key"
-fi
+declares() { jq -e --arg k "$2" '.scripts | has($k)' "$1" >/dev/null 2>&1; }
+for key in verify check test; do
+  [ -z "$verify" ] || break
+  if declares package.json "$key"; then verify=${pm:+$pm run $key}; break; fi
+  if declares composer.json "$key"; then verify="composer run $key"; fi
+done
 
 # Intake routes — one row per template, plus the contact links.
 grep -l . .github/ISSUE_TEMPLATE/*.yml 2>/dev/null   # then read each file's `name:` and `description:`
@@ -86,7 +84,7 @@ grep -l . .github/ISSUE_TEMPLATE/*.yml 2>/dev/null   # then read each file's `na
 
 **The gate fallback reads the script's name, never its body** — the one trap in this table, because `jq '.scripts.verify'` returns the value and looks right until you read it. The value is the **expansion** (`pnpm check && pnpm skills:check && pnpm typecheck && pnpm test`): a string no contributor types, that restates the manifest into the guide, and that goes stale the moment the script composes one command more. It is the [never transcribe a file](SKILL.md#style-rules) rule, hit on the single row the guide most needs correct — and this is the path **every repo without a config** takes, so it is the common case, not a corner. The two branches must also agree in kind: `.verify` yields a runnable command, so the fallback has to yield one too.
 
-`<pm> run <key>` is always valid; pnpm, bun and yarn also accept the shorthand `<pm> <key>` for a name that collides with no built-in. Prefer whichever form the repo's own workflows and docs already type — that is another derivation, not a style choice. Composer repos read `composer.json`'s `scripts` the same way (`composer <key>`); a Cargo repo with no such manifest falls to `cargo test --locked`; and where no manifest declares one, the [table's](#derivation-table) next fallback is the command CI runs, then asking.
+`<pm> run <key>` is always valid; pnpm, bun and yarn also accept the shorthand `<pm> <key>` for a name that collides with no built-in. Prefer whichever form the repo's own workflows and docs already type — that is another derivation, not a style choice. A Cargo repo with no such manifest falls to `cargo test --locked`; and where no manifest declares one, the [table's](#derivation-table) next fallback is the command CI runs, then asking.
 
 A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?template=<file>`; a `config.yml` contact link carries its own `url` verbatim.
 
