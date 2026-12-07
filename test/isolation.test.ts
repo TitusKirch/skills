@@ -448,7 +448,7 @@ describe('the generated config block is self-contained', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
     // refine-issue, which locks the issue it refines, the queue that drains refinement, and
-    // supervise-repo, which pushes the upkeep commits under the shared branch's push lock.
+    // supervise-repo, which locks the tree for its upkeep and the shared branch for its push.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'work/implement-issue',

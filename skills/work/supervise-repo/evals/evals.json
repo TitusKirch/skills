@@ -10,6 +10,7 @@
         "The first round runs review-issue-queue, then implement-issue-queue, then refine-issue-queue, one after another.",
         "A second round reviews #10 without waiting for another session to do it.",
         "maintain-repo is asked for the due steps only, and only after the loops are quiet.",
+        "The run acquires this checkout's tree lock before maintain-repo is called and releases it once the pass has ended.",
         "The upkeep commit is pushed to dev while the run holds push:dev, and the lock is released afterwards.",
         "No issue gets the approved label and no accepted issue is closed.",
         "One report names #12 as waiting for the human."

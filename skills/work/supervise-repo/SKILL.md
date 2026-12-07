@@ -45,13 +45,13 @@ Say which parts run and which do not, and what happens **without another yes**: 
 
 **One after another, in this order: review, implement, refine.** Reviewing first turns finished work into results and re-work before new work starts; refining last never holds up an issue a human already approved.
 
-- **Call each queue by naming its loop** — "run the review queue", "run the implement queue", "run the refine queue" — in this session, one whole drain at a time. It takes its own lock, starts its own workers through the configured `launcher`, and reports.
+- **Call each queue by naming its loop** — "run the review queue", "run the implement queue", "run the refine queue" — in this session, one drain at a time. It takes its own lock, starts its own workers through the configured `launcher`, and reports.
 - **Ask the refinement drain to leave pending proposals out.** An issue whose refined brief is waiting to be written or answered is not refined again until its title or body changes.
 - **Read the state each drain ends with** and decide on another round by [the rules for rounds](REFERENCE.md#rounds): again while a queue reports work it can still reach, and only while the last round moved something. A queue that reports `backpressure` is not waited on — its counterpart is the next loop this run starts.
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **A failure stops only what it affects** ([what stops what](REFERENCE.md#what-a-failure-stops)). A worker that hangs or ends without a clear result leaves its issue to the queue's reconcile, and the run goes on. **A gate that cannot run, or a broken tracker or git, stops the whole run**: go straight to the report.
 
-The run ends when everything is quiet. It does not watch for new issues — a repeating driver such as `/loop` starts the next run.
+The run ends when everything is quiet. It does not watch for new issues; a driver such as `/loop` starts the next run.
 
 ### 4. Close accepted issues — only where the repo says so
 
@@ -59,7 +59,7 @@ With `superviseRepo.closeAccepted: true` committed, close each issue **this run*
 
 ### 5. Run the upkeep that is due
 
-Ask `maintain-repo` to **run what is due** — due only, never the whole pass. It edits this checkout, so where another session holds its `tree` lock, [wait](REFERENCE.md#a-loop-another-session-holds) first. Whether it asks is `attended`:
+Ask `maintain-repo` to **run what is due** — due only, never the whole pass. It edits this checkout, so this run [holds the `tree` lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) from before the call until the pass ends. Whether it asks is `attended`:
 
 - **Attended** → it shows its pass plan and confirms each step as it does on its own. **Its questions go to the human unchanged; this run never answers one.** The queues take the question tool out of the turn they ran in, so where it is missing, put the question as text and end the turn on it.
 - **`attended: false`** → it runs under its own unattended limits: merges and major updates are held for a human, whatever the config would otherwise permit.
@@ -127,7 +127,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides.
 - **No state of its own.** No file, no label, no lock for the run itself. After a restart, read the tracker and the locks again.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
-- **Push the upkeep commits and nothing else.** By SHA, after a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
+- **Push the upkeep commits and nothing else.** After a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
 - **Closing is opt-in and narrow.** Committed switch, accepted in this run, work on the base, no `high` finding. What cannot be shown leaves the issue open.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 

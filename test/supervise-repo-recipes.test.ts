@@ -179,6 +179,20 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
     assert.equal(c.remote(), before);
   });
 
+  it('publishes the last upkeep commit, never a commit that came after its gate', () => {
+    const c = checkout();
+    const dir = '.agents/issues';
+    c.commit(`${dir}/0001-x.md`);
+    const first = c.commit('a.md');
+    c.commit(`${dir}/0002-y.md`);
+    const mine = c.commit('b.md');
+    const later = c.commit(`${dir}/0003-z.md`);
+    const r = push(c, [first, mine], { dir });
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.equal(c.remote(), mine);
+    assert.equal(c.git('rev-parse', 'dev'), later);
+  });
+
   it('waits behind a review’s gate and pushes once it is released', () => {
     const c = checkout();
     c.lock('acquire', 'gate:dev', 'review-1', '7');
@@ -280,7 +294,12 @@ describe('an accepting verdict decides whether its issue may be closed', () => {
       { version: 2, findings: [] },
       { version: 1 },
       { version: 1, findings: [finding('severe')] },
-      { version: 1, findings: [{ kind: 'style' }] }
+      { version: 1, findings: [{ kind: 'style' }] },
+      { version: 1, findings: [{ ...finding('low'), kind: undefined }] },
+      { version: 1, findings: [{ ...finding('low'), kind: 'other' }] },
+      { version: 1, findings: [{ ...finding('low'), blocking: undefined }] },
+      { version: 1, findings: [{ ...finding('low'), blocking: 'false' }] },
+      { version: 1, findings: [{ ...finding('low'), id: '' }] }
     ])
       assert.match(
         judge(verdict(record)),

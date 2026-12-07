@@ -1,6 +1,6 @@
 # supervise-repo — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow: when another round runs, what a failure stops, the push of the upkeep commits, and the closing of accepted issues.
+Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
@@ -140,11 +140,11 @@ One **round** runs the loops that take part, in the order review, implement, ref
 | `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
 | nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
 
-**Another round needs a reason and progress.** The reason is a row above that says so, or an issue this round moved into another loop's input — an implementation handed to review, a review handed back. Progress is at least one issue that the round moved to another state, or that reached a worker of that loop for the first time in this run. **A round without progress ends the loops**, whatever the states say: a queue whose issues are all deferred, skipped or under somebody's lock reports the same thing every time.
+**Another round needs a reason and progress.** The reason is a row above that says so, or an issue this round moved into another loop's input — an implementation handed to review, a review handed back. Progress is at least one issue that the round moved to another state, or that reached a worker of that loop for the first time in this run. **A round without progress ends the loops**, whatever the states say.
 
-**Refinement runs in the first round, and again only while it reports `work remaining` itself.** Neither other loop feeds it, so a further pass would hand the same issues to a worker again.
+**Refinement runs in the first round, and again only while it reports `work remaining` itself.** Neither other loop feeds it.
 
-**The states are read, not stored.** What this run keeps in its head is which issues reached a worker, which were accepted and which commits the upkeep made, and it uses that for nothing but the rules on this page. After a restart the tracker and the locks are read again, and an issue accepted before the restart is an older accepted issue.
+**The states are read, not stored.** This run remembers only which issues reached a worker, which were accepted and which commits the upkeep made. After a restart the tracker and the locks are read again, and an issue accepted before it is an older accepted issue.
 
 ### A loop another session holds
 
@@ -168,10 +168,16 @@ printf '%s\n' "$said"
 ```
 
 - **Released** → start a round.
-- **Still held** → its holder is re-stamping it, so it is alive: call again, however long that takes.
+- **Still held** → its holder is alive: call again, however long that takes.
 - **Orphaned** → nobody re-stamped it for `work.lock.staleAfter`. The loop is left out of this run, and the report carries the lock's path, owner, age and the removal command the script printed. Removing it is a person's call.
 
-This is the only waiting between drains. The counterpart of a loop this run drives is never waited for: it is run.
+### The upkeep holds the tree lock
+
+`maintain-repo` takes no lock. Before calling it, run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in the checkout it edits:
+
+- **`0`** → run the pass. `heartbeat tree "$run" upkeep` before each of its steps; `12` there stops the pass.
+- **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
+- **Release it once the pass has ended**, however it ended, and before the push, which writes no file.
 
 ## What a failure stops
 
@@ -182,14 +188,14 @@ This is the only waiting between drains. The counterpart of a loop this run driv
 | A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
 | A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
 | A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** Every later worker would meet the same machine. No further loop, no upkeep, no push, no closing; then the report.                                     |
+| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
 | **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
 
 ## Pushing the upkeep commits
 
-`maintain-repo` commits and never pushes; the push is this skill's. Its approval is what the repo committed — `work.branch: branch:<pr.base>` says that agents' commits go straight to that branch, `maintainRepo.schedule` that the upkeep runs — together with the request that started this run. It needs nothing else, attended or not.
+`maintain-repo` commits and never pushes; the push is this skill's. Its approval, attended or not, is what the repo committed — `work.branch: branch:<pr.base>` sends agents' commits straight to that branch, `maintainRepo.schedule` runs the upkeep — and the request that started this run.
 
-**Only after a green gate.** `maintain-repo` commits a step only once its gate was green on exactly that tree, so the newest commit of the pass is a tree that passed — also where a later step then stopped on red, since that step's changes were never committed. A pass that stopped **because of a commit** — one that took part of the changes, or one the pass did not make — leaves a tree no gate has seen: push nothing and report it.
+**Only after a green gate.** `maintain-repo` commits a step only once its gate was green on exactly that tree, so the push ends at **the newest commit of the pass** — also where a later step stopped on red. A pass that stopped **because of a commit** — one that took part of the changes, or one the pass did not make — leaves a tree no gate has seen: push nothing and report it.
 
 ```sh
 # upkeep-push:begin
@@ -205,10 +211,12 @@ stay() {
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
 git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
-head=$(git rev-parse -q --verify "refs/heads/$base") || stay "there is no local $base"
-ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "the commits ahead of origin/$base could not be listed"
-[ -n "$ahead" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
+ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$base") || stay "$base could not be read"
+# The newest commit of the pass is the tree its gate passed; what came after it stays local.
+head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
+[ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
+ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "$head could not be read"
 dir=${dir#./}; dir=${dir%/}
 for c in $ahead; do
   printf '%s\n' "$own" | grep -qxF "$c" && continue
@@ -234,7 +242,6 @@ case $got in
 10) echo waiting; printf '%s\n' "$said"; exit 10 ;;
 *) stay "the push lock could not be taken: $said" ;;
 esac
-# By SHA, so what is published is what was checked above, whatever the branch does meanwhile.
 refusal=$(git push -q origin "$head:refs/heads/$base" 2>&1) || stay "the push was refused: $refusal"
 lock release "push:$base" "$run" >/dev/null
 echo "pushed $head"
@@ -243,7 +250,7 @@ echo "pushed $head"
 
 - **Exit 10** → a review's gate is running on the branch. Call it again: its place in the line is kept, no new gate starts meanwhile, and after one `work.lock.staleAfter` the push goes ahead and the output names the gates it overtook, for the report.
 - **Exit 1** → the commits stay on the local branch. Report the reason, the commits, and that pushing them is the user's. **Nothing is rebased, merged or forced to get them out**: a rebase would make a tree the gate never saw.
-- **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep included. A `local` tracker's store commits are the exception, as they are for an implementer's push.
+- **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep included. Only a `local` tracker's store commits **before** the newest upkeep commit go along; later ones wait for the next push.
 - **A run that ends while waiting gives its place back**: `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
 ## Closing accepted issues
@@ -286,7 +293,7 @@ if close_approval; then echo true; else echo false; fi
 
 An open pull request, a base that cannot be read, and an unset `pr.base` all leave the issue open.
 
-**3. The accepting verdict records no finding of severity `high`.** It is the newest verdict on the issue or on its bound pull request by an author with authority. Binding, authority and the record's shape are **Binding the pushed artifact** in `implement-issue`'s REFERENCE, and **Author authority** and **The findings record** in `review-issue`'s — both installed, since this run's review drain needed them. A hint counts like a blocker here: severity is the impact, not whether it blocked.
+**3. The accepting verdict records no finding of severity `high`.** It is the newest verdict on the issue or on its bound pull request by an author with authority. Binding, authority and the record's shape are **Binding the pushed artifact** in `implement-issue`'s REFERENCE, and **Author authority** and **The findings record** in `review-issue`'s. A hint counts like a blocker here: severity is the impact, not whether it blocked.
 
 ````sh
 # close-verdict:begin
@@ -296,7 +303,9 @@ An open pull request, a base that cannot be read, and an unset `pr.base` all lea
 printf '%s' "$body" | jq -Rsr --arg head "$head" '
   def skip: until(length == 0 or .[0] != ""; .[1:]);
   def usable: type == "object" and .version == 1 and (.findings | type == "array" and all(.[];
-    type == "object" and (.severity | IN("high", "medium", "low")) and (.id | type == "string")));
+    type == "object" and (.kind | IN("gate", "requirement", "severe", "hardening", "style"))
+    and (.severity | IN("high", "medium", "low")) and (.blocking | type == "boolean")
+    and (.id | type == "string" and test("\\A[a-z0-9-]+/[a-z0-9-]+\\z"))));
   ([splits("\n") | sub("\\s+$"; "")] | skip) as $text
   | ($text[1:] | skip) as $under
   | ($under[1:] | skip) as $at
@@ -324,7 +333,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 | `linear` | `save_issue` with the issue's id and the state `work.linear.states.done` names. Not mapped → the issue stays where it is and the report says so once; a state name is never guessed |
 | `local`  | There is no close: `state: 'accepted'` is already terminal. The report says once that the switch does nothing here                                                                  |
 
-A close that fails leaves that issue open and is reported. It is not a reason to stop, unless the tracker itself is down.
+A close that fails leaves that issue open and is reported; only a tracker that is down stops the run.
 
 ## The report
 
@@ -344,4 +353,4 @@ changed something, 2 commits pushed. 5 things need you — first the two escalat
 - **Left as it is** — issues that are deferred, withheld or held for a worker; an indeterminate worker's issue and its terminal; accepted issues that stayed open, with the reason; a proposal from an earlier run whose issue has not changed, with the date of that pass and that asking `refine-issue` for the issue directly prints a new one.
 - **Not run** — each loop that was switched off, not set up, not installed or held, one line each with what changes that.
 
-The queues' own reports were shown as they ran. This one merges them by issue — an issue that went through three drains is one line — and repeats no detail that needs nobody.
+This report merges the queues' own by issue: one that went through three drains is one line.

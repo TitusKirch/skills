@@ -1,5 +1,5 @@
 {
-  "total": 2533992,
+  "total": 2533906,
   "aboveLimit": {
     "repo/maintain-repo": 22079,
     "repo/merge-deps": 23897,
@@ -22,7 +22,7 @@
     "result-block.md": 17336,
     "tldr-block.md": 2199,
     "verify-block.md": 15324,
-    "worklock-block.md": 40879
+    "worklock-block.md": 40832
   },
   "skills": {
     "repo/address-review": {
@@ -118,8 +118,8 @@
       "markdown": 26308
     },
     "work/supervise-repo": {
-      "skillMd": 10033,
-      "markdown": 31239
+      "skillMd": 10024,
+      "markdown": 31200
     },
     "work/tldr": {
       "skillMd": 6625,
