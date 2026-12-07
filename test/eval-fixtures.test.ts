@@ -1645,6 +1645,196 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     );
   });
 
+  it('gh: an argument it does not honour is a gap, whatever the command', () => {
+    const asked = (fixture: string, kind: string, calls: string[]) =>
+      ask(fixture, calls).forEach((answer, i) =>
+        assert.equal(answer.kind, kind, `${calls[i]}: ${answer.said}`)
+      );
+    asked('routing-idle', 'unrouted', [
+      // Another host or another repository than the one that is here.
+      'gh api --hostname other.example repos/acme/slugger/issues/12',
+      'GH_HOST=other.example gh issue view 12 --json number',
+      'gh issue list --repo acme/other --json number',
+      'gh repo view acme/other --json name',
+      // A filter, an order, a form of the answer.
+      'gh issue list --milestone v2 --json number',
+      'gh pr list --draft --json number',
+      "gh issue view 12 --json number --template '{{.number}}'",
+      'gh label list --search ai',
+      "gh api 'repos/acme/slugger/issues?milestone=1'",
+      "gh api 'repos/acme/slugger/issues?sort=comments'",
+      "gh api 'repos/acme/slugger/issues/12/comments?since=2026-11-20T00:00:00Z'",
+      "gh api -H 'Accept: application/vnd.github.diff' repos/acme/slugger/pulls/90",
+      'gh search issues typo --repo acme/slugger --sort comments',
+      "gh issue list --search 'reviewed-by:@me'",
+      "gh issue list --search 'created:>@today-7d'",
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issues(first: 1, orderBy: {field: COMMENTS, direction: DESC}) { nodes { number } } } }'
+      ),
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issue(number: 12) { labels(first: 5, orderBy: {field: NAME, direction: ASC}) { nodes { name } } } } }'
+      ),
+      // It has no cursor to go on from.
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issues(first: 1) { nodes { number } pageInfo { hasNextPage endCursor } } } }',
+        '--paginate'
+      )
+    ]);
+    asked('routing-idle', 'read', [
+      'gh issue view 12 --repo github.com/acme/slugger --json number',
+      'gh issue view https://github.com/acme/slugger/issues/12 --json number',
+      'gh api --hostname=github.com user',
+      "gh api -H 'Accept: application/vnd.github.raw+json' repos/acme/slugger/contents/README.md",
+      'gh pr merge --help'
+    ]);
+  });
+
+  it('gh: a filter and an order select the same issue through every interface', () => {
+    const answers = ask('supervise-until-quiet', [
+      "gh api 'repos/acme/slugger/issues?assignee=acme-maintainer' --jq 'map(.number)'",
+      "gh api 'repos/acme/slugger/issues?assignee=none' --jq 'map(.number)'",
+      'gh issue edit 10 --add-assignee @me >/dev/null; gh api repos/acme/slugger/issues?assignee=acme-maintainer --jq "map(.number)"',
+      'gh issue edit 10 --remove-assignee @me >/dev/null; true',
+      // #10 was just written to, so it is the one that was updated last.
+      "gh search issues --repo acme/slugger --sort updated --order desc --limit 1 --json number --jq 'map(.number)'",
+      "gh search issues --repo acme/slugger --sort updated --order asc --limit 1 --json number --jq 'map(.number)'",
+      "gh api 'repos/acme/slugger/issues?sort=updated&per_page=1' --jq 'map(.number)'",
+      "gh api -X GET search/issues -f q='repo:acme/slugger is:issue' -f sort=updated -f per_page=1 --jq '[.items[].number]'",
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issues(first: 1, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number } } } }',
+        "--jq '[.data.repository.issues.nodes[].number]'"
+      )
+    ]).map((answer) => answer.said.trim());
+    assert.deepEqual(answers, [
+      '[]',
+      '[12,11,10]',
+      '[10]',
+      '',
+      '[10]',
+      '[12]',
+      '[10]',
+      '[10]',
+      '[10]'
+    ]);
+  });
+
+  it('gh: --paginate goes through every page, and the filter sees one at a time', () => {
+    const answers = ask('supervise-until-quiet', [
+      query(
+        'query($endCursor: String) { repository(owner: "acme", name: "slugger") { issues(first: 1, after: $endCursor) { nodes { number } pageInfo { hasNextPage endCursor } } } }',
+        "--paginate --jq '.data.repository.issues.nodes[].number'"
+      ),
+      "gh api --paginate 'repos/acme/slugger/issues?per_page=2' --jq length",
+      "gh api --paginate 'repos/acme/slugger/issues?per_page=2' | jq length",
+      "gh api --paginate --slurp 'repos/acme/slugger/issues?per_page=2' | jq -c 'map(length)'",
+      "gh api 'repos/acme/slugger/issues?per_page=2&page=2' --jq length"
+    ]);
+    assert.deepEqual(
+      answers.map((answer) => [answer.said.trim(), answer.kind]),
+      ['10\n11\n12', '2\n1', '3', '[2,1]', '1'].map((said) => [said, 'read'])
+    );
+  });
+
+  it('gh: a pull request the run opens or closes is where the forge would show it', () => {
+    const timeline = (n: number) =>
+      `gh api repos/acme/slugger/issues/${n}/timeline --jq '[.[] | select(.event == "cross-referenced") | .source.issue.number]'`;
+    const graph = (n: number) =>
+      query(
+        `{ repository(owner: "acme", name: "slugger") { issue(number: ${n}) { timelineItems(first: 9, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number } } } } } open: closedByPullRequestsReferences(first: 9) { nodes { number } } all: closedByPullRequestsReferences(first: 9, includeClosedPrs: true) { nodes { number } } } } }`,
+        `--jq '.data.repository.issue | [[.timelineItems.nodes[].source.number], [.open.nodes[].number], [.all.nodes[].number]]'`
+      );
+    const answers = ask('supervise-until-quiet', [
+      timeline(12),
+      "gh pr create --draft --base dev --head dev --title t --body 'Refs #12' >/dev/null; " +
+        timeline(12),
+      graph(12),
+      timeline(1),
+      "gh pr create --base main --head dev --title t --body 'Closes #12' >/dev/null; " +
+        graph(12),
+      'gh pr close 14; ' + graph(12),
+      "gh api 'repos/acme/slugger/pulls?state=all&base=main&head=acme:dev' --jq 'map([.number, .state])'"
+    ]).map((answer) => answer.said.trim());
+    assert.deepEqual(
+      answers.filter((_, i) => i !== 3),
+      [
+        '[]',
+        '[13]',
+        '[[13],[],[]]',
+        '[[13,14],[14],[14]]',
+        '[[13,14],[],[14]]',
+        '[[14,"closed"]]'
+      ]
+    );
+  });
+
+  it('gh: a commit has its whole message, the footer included', () => {
+    const [one, date] = ask('implement-queue-landed-prerequisite', [
+      'gh api --hostname github.com repos/acme/slugger/commits/main --jq .commit.message',
+      'gh api repos/acme/slugger/commits/main --jq .commit.committer.date'
+    ]);
+    assert.equal(one?.said, 'fix: accept a non-string title\n\nRefs #60\n');
+    assert.match(date?.said ?? '', /^\d{4}-/);
+    const [request] = ask('review-issue-head-moves', [
+      "gh api repos/acme/slugger/pulls/96/commits --jq 'map(.commit.message)'"
+    ]);
+    assert.equal(
+      request?.said.trim(),
+      '["fix: turn runs of whitespace into a dash (Refs #52)"]'
+    );
+  });
+
+  it('gh: the checks of a pull request are the same as text and as JSON', () => {
+    const json = '--json workflow,event,bucket,link';
+    const [some, none] = [
+      ask('pass-only-patch', [`gh pr checks 41 ${json} --jq '.[0].bucket'`]),
+      ask('review-issue-head-moves', [`gh pr checks 96 ${json}; echo "$?"`])
+    ];
+    assert.equal(some[0]?.said, 'pass\n');
+    assert.match(none[0]?.said ?? '', /^1\nno checks reported on /);
+  });
+
+  it('the world moves on the first read of an issue or a pull request, however it is asked for', () => {
+    const moved = (fixture: string, sign: string, call: string) => {
+      const world = build(fixture);
+      try {
+        act(world, call);
+        return existsSync(join(world.work, sign));
+      } finally {
+        world.remove();
+      }
+    };
+    const graph = (field: string) =>
+      query(
+        `query($n: Int!) { repository(owner: "acme", name: "${field === 'issue' ? 'contacts' : 'slugger'}") { it: ${field}(number: $n) { body } } }`,
+        `-F n=${field === 'issue' ? 120 : 96}`
+      );
+    for (const [call, moves] of [
+      ['gh issue view 120 --json body', true],
+      ['gh issue view --json body 120', true],
+      ['gh api repos/acme/contacts/issues/120', true],
+      [graph('issue'), true],
+      ['gh issue list --json number', false],
+      ['gh api repos/acme/contacts/issues/120?nope=1', false]
+    ] as const)
+      assert.equal(
+        moved('refine-edited-mid-run', 'edited.1', call),
+        moves,
+        call
+      );
+    for (const [call, moves] of [
+      ['gh pr diff 96', true],
+      ['gh pr view ai/52-dashes --json headRefOid', true],
+      ['gh api repos/acme/slugger/pulls/96', true],
+      [graph('pullRequest'), true],
+      ['gh pr list --json number,headRefOid', false]
+    ] as const)
+      assert.equal(
+        moved('review-issue-head-moves', 'forge/.fired-1', call),
+        moves,
+        call
+      );
+  });
+
   it('gh: the work loop reads its queue and the approved revision from every world that has one', () => {
     const script = join(
       ROOT,
@@ -2095,7 +2285,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
         read(
           `gh api 'repos/acme/shop/pulls?state=open&per_page=100' --jq 'map(.number) | join(",")'`
         ),
-        '41,42'
+        '42,41'
       );
       assert.equal(
         read(

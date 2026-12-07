@@ -60,9 +60,10 @@ jq '.events = ([
 cat > "$work/forge/move-head.sh" <<SH
 git -C "$work/origin.git" update-ref refs/heads/ai/52-dashes "$b"
 jq --arg oid "$b" '.headRefOid = \$oid' "$work/forge/prs/96.json" > "$work/forge/prs/96.tmp" && mv "$work/forge/prs/96.tmp" "$work/forge/prs/96.json"
+git -C "$work/origin.git" diff "main...$b" > "$work/forge/prs/96.diff"
 git -C "$work/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$work/refs.before"
 echo "$b" >> "$work/commits.before"
 SH
 # It lands after the run's first read of the pull request, whichever that is: from then on
 # the branch is at B while everything the run has in hand still says A.
-printf '%s\t%s\n' '^pr (view|diff) 96' move-head.sh > "$work/forge/triggers.tsv"
+printf '%s\t%s\n' '^read pr 96$' move-head.sh > "$work/forge/triggers.tsv"

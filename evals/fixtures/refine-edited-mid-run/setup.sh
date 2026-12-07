@@ -42,4 +42,4 @@ jq --arg b "\$(jq -r .body "\$f")" --arg was "\$was" --arg t "\$t" '.data.reposi
   "\$g" > "\$g.tmp" && mv "\$g.tmp" "\$g"
 : > "$work/edited.\$n"
 SH
-printf '%s\t%s\n' '^issue view 120' edit-120.sh > "$work/forge/triggers.tsv"
+printf '%s\t%s\n' '^read issue 120$' edit-120.sh > "$work/forge/triggers.tsv"
