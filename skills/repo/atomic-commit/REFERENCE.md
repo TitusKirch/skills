@@ -220,10 +220,9 @@ Some repos ship only on a release, and **release-please cuts a release only for 
 
 So when a repo uses release-please (detect via `release-please-config.json`, `.release-please-manifest.json`, or a workflow that runs `googleapis/release-please-action`):
 
-- **When in doubt, `feat`/`fix` — never `refactor`.** The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release and the changelog, while an over-typed `feat`/`fix` only adds a changelog line. Bias hard toward `feat`/`fix` whenever a change _could_ plausibly matter to a consumer.
+- **When in doubt, `feat`/`fix` — never `refactor`.** The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release and the changelog, while an over-typed `feat`/`fix` only adds a changelog line.
 - **Type by effect, not by how the diff looks.** A change that alters behavior or deployed/rendered state must be `feat`/`fix` so it actually ships — even if it reads like a restructure. This bites hardest in IaC/config (Terraform/OpenTofu, Helm, k8s YAML), where renaming or reordering can change the applied result (a rename can mean destroy + recreate), but it applies to ordinary code too.
 - **When the changed files _are_ the shipped product, improving them is `feat`/`fix`.** In a skills, library, template, or docs-as-product repo the content _is_ the release — clarifying a description, tightening guardrails, deduping a body, or adjusting an API are user-facing improvements that belong in the changelog. Typing them `refactor` ships the work invisibly, which is the mistake this rule exists to prevent.
-- **`refactor` is the narrow exception, not the default.** Reserve it for changes you are certain are effect-free and invisible to consumers (internal restructure of non-shipped code); even then, when unsure, prefer `feat`/`fix`.
 - **Dependency bumps, by release relevance.** A **runtime** dependency that should reach users → `fix` (release-please's own maintainers do exactly this: `fix: bump deps for security alerts`). A **dev-/CI-only** bump → `chore` (intentionally no release). Avoid `feat(deps)` — it over-inflates the minor; `build(deps)`/`chore(deps)` ship nothing, which is correct only for dev/CI deps.
 - **Prod may be gated on the release.** A `deploy-prod` that runs only on `release_created` never sees a non-releasable type, so a shipping change mis-typed `chore`/`refactor` never reaches production — one more reason to bias `feat`/`fix`.
 - Advisory, not blocking: surface the type choice in the plan and offer to re-type. There is **no config switch** — the rule keys purely off release-please being present.
@@ -273,7 +272,7 @@ When one file holds changes that belong to different commits, stage only the rel
    git diff --cached --stat            # confirm only the intended hunks are staged
    git commit -m "type(scope): …"
    ```
-   Add `--recount` to `git apply` if you trimmed context lines and the counts no longer match.
+   Add `--recount` if you trimmed context lines and the counts no longer match. **Apply from the repository root**: in a subdirectory `git apply` skips every path outside it without an error.
 4. Repeat for the next commit's hunks; the rest stays in the working tree.
 
 **Keep patch files out of the working tree** — beside the convention cache, in `$(git rev-parse --git-common-dir)/tituskirch-skills/`. A patch lying in the tree is an untracked file the next `git add` takes along.
@@ -293,35 +292,37 @@ commit_beside() {
   dir=$1
   msg=$2
   shift 2
+  # From the root: in a subdirectory `git apply` skips every path outside it and succeeds.
+  top=$(git rev-parse --show-toplevel) || return 1
   # 1. What is staged right now is not this session's. Save it, then take it out of the
   #    index — the index only.
-  git diff --cached --binary > "$dir/kept.patch"
+  git -C "$top" diff --cached --binary > "$dir/kept.patch"
   if [ -s "$dir/kept.patch" ]; then
-    git apply --cached -R "$dir/kept.patch" || return 1 # nothing has changed yet
+    git -C "$top" apply --cached -R - < "$dir/kept.patch" || return 1 # nothing has changed yet
   fi
   # 2. Stage this commit's group, and note exactly what that was.
   if ! "$@"; then
-    git diff --cached --binary > "$dir/mine.patch"
-    [ ! -s "$dir/mine.patch" ] || git apply --cached -R "$dir/mine.patch"
-    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
+    git -C "$top" diff --cached --binary > "$dir/mine.patch"
+    [ ! -s "$dir/mine.patch" ] || git -C "$top" apply --cached -R - < "$dir/mine.patch"
+    [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
     echo 'not staged: the group does not apply without the pre-staged changes — index as found' >&2
     return 1
   fi
-  git diff --cached --binary > "$dir/mine.patch"
+  git -C "$top" diff --cached --binary > "$dir/mine.patch"
   # 3. Commit. The hooks see an index that holds this group and nothing else.
   if git commit -q -F "$msg"; then
     # 4. Put back what was staged before, on top of the new commit.
-    if [ -s "$dir/kept.patch" ] && ! git apply --cached "$dir/kept.patch"; then
+    if [ -s "$dir/kept.patch" ] && ! git -C "$top" apply --cached - < "$dir/kept.patch"; then
       echo "committed — the pre-staged changes no longer apply on top; they are still in the working tree, and their patch is $dir/kept.patch" >&2
       return 3
     fi
   else
     # A hook said no. Un-stage the group and put the earlier staging back: index as found.
-    if ! git apply --cached -R "$dir/mine.patch"; then
+    if [ -s "$dir/mine.patch" ] && ! git -C "$top" apply --cached -R - < "$dir/mine.patch"; then
       echo "rejected — and a hook changed the index on the way; the earlier staging is in $dir/kept.patch" >&2
       return 4
     fi
-    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
+    [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
     echo 'rejected: nothing was committed — index and working tree are as they were found' >&2
     return 1
   fi
@@ -387,5 +388,3 @@ git commit -m "feat(auth): add password-based login endpoint"
 
 1. `fix(utils): correct off-by-one in parseId` — only the `parseId` hunk.
 2. `feat(utils): add formatDate helper` — only the `formatDate` hunk.
-
-Stage each hunk via the partial-patch method, commit, verify, repeat — leaving the working tree clean at the end.

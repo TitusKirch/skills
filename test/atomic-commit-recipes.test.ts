@@ -6,6 +6,7 @@
 // config". The same cache never aged what it had read off the history. The header limit
 // was written down as 72 where the preset enforces 100. And the hunk recipe committed with
 // a plain `git commit`, which takes the whole index — somebody else's staged hunk with it.
+// Its replacement did the same from a subdirectory, where `git apply` skips what is outside.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -274,6 +275,59 @@ describe("a commit beside somebody else's staging", () => {
       'retry.js'
     );
     assert.equal(w.changes(w.git('diff', '--cached')), staged);
+  });
+
+  describe('from a subdirectory', () => {
+    /** `foreign` at the root staged by somebody else, `sub/mine` changed by this session. */
+    const nested = (prefix: string) => {
+      const { dir, git } = repository(prefix);
+      mkdirSync(join(dir, 'sub'));
+      mkdirSync(join(dir, '.git', 'tituskirch-skills'));
+      writeFileSync(join(dir, 'foreign'), 'one\n');
+      writeFileSync(join(dir, 'sub', 'mine'), 'one\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'chore: initial');
+      writeFileSync(join(dir, 'foreign'), 'two\n');
+      git('add', 'foreign');
+      writeFileSync(join(dir, 'sub', 'mine'), 'two\n');
+      const before = git('diff', '--cached');
+      // The patch directory relative to the subdirectory, as `--git-common-dir` prints it there.
+      const call = (staging: string) =>
+        spawnSync(
+          'sh',
+          [
+            '-c',
+            `${beside}\nd=../.git/tituskirch-skills\necho 'feat: mine' > "$d/msg"\ncommit_beside "$d" "$d/msg" ${staging}`
+          ],
+          { cwd: join(dir, 'sub'), encoding: 'utf8' }
+        );
+      return { dir, git, before, call };
+    };
+
+    it('commits the group alone and leaves a file outside it staged', () => {
+      const w = nested('beside-sub-');
+      const done = w.call('git add mine');
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(
+        w.git('show', '--format=', '--name-only', 'HEAD').trim(),
+        'sub/mine'
+      );
+      assert.equal(w.git('diff', '--cached'), w.before);
+    });
+
+    it('puts the index back after a rejected commit and after an empty group', () => {
+      const w = nested('beside-sub-hook-');
+      const empty = w.call('true');
+      assert.equal(empty.status, 1, empty.stderr);
+      assert.equal(w.git('diff', '--cached'), w.before);
+      const hook = join(w.dir, '.git', 'hooks', 'commit-msg');
+      writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+      chmodSync(hook, 0o755);
+      const rejected = w.call('git add mine');
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.equal(w.git('diff', '--cached'), w.before);
+      assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
+    });
   });
 
   it('refuses hunks that touch the same lines, and puts the index back', () => {
