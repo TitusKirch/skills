@@ -184,46 +184,51 @@ Two consequences worth stating outright:
 ### Back it up first
 
 ```bash
-run="$(git rev-parse --git-common-dir)/tituskirch-skills/write-gitignore"
-mkdir -p "$run"
-cp .gitignore "$run/gitignore.before"
+# behaviour-backup:begin
+dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)/tituskirch-skills/write-gitignore"
+mkdir -p "$dir" && run=$(mktemp -d "$dir/run.XXXXXX") && cp .gitignore "$run/gitignore.before" || exit 1
+echo "$run"
+# behaviour-backup:end
 ```
 
-Under the **git common dir**, so it is never committed, never staged, and survives a worktree being removed — the same place every other skill here keeps disposable state. It is named in the report, because it is the way back.
+Under the **git common dir**, so it is never committed, never staged, and survives a worktree being removed. **One directory per migration**, because every worktree shares that dir. The printed path is `$run` in every command below and for the restore; the report names it, because it is the way back.
 
 ### Two snapshots, not one
 
+Run this before the migration with `when=before`, and after it with `when=after`:
+
 ```bash
-# Each command runs in its own process, so the derived path is recomputed here
-# rather than inherited from the block above.
-run="$(git rev-parse --git-common-dir)/tituskirch-skills/write-gitignore"
-
+# behaviour-snapshot:begin
 # A — what git ignores that it does not track
-git ls-files --others --ignored --exclude-standard --directory > "$run/ignored.before"
+git ls-files --others --ignored --exclude-standard --directory > "$run/ignored.$when" || exit 1
 
-# B — tracked files an ignore rule now matches (latent: git keeps tracking them)
-git ls-files -z | git check-ignore --no-index --stdin --verbose > "$run/tracked.before" || true
+# B — tracked files an ignore rule matches (latent: git keeps tracking them), one "path, rule" per line
+git ls-files -z > "$run/files" || exit 1
+git check-ignore --no-index -z --stdin --verbose < "$run/files" > "$run/rules" || [ $? -eq 1 ] || exit 1
+jq -rRs 'split("\u0000") as $f | range(0; ($f | length) - 1; 4) | $f[.:. + 4]
+  | select(.[2] | startswith("!") | not) | [.[3], .[0] + ": " + .[2]] | @tsv' \
+  "$run/rules" > "$run/tracked.$when" || exit 1
+# behaviour-snapshot:end
 ```
 
-Repeat both after the migration into `*.after`, then:
+Then:
 
 ```bash
-run="$(git rev-parse --git-common-dir)/tituskirch-skills/write-gitignore"
-
 diff -u "$run/ignored.before" "$run/ignored.after"
 diff -u "$run/tracked.before" "$run/tracked.after"
 ```
 
-**Both halves are needed.** Snapshot A catches the common case — a file that used to be ignored and now is not, or the reverse. Snapshot B catches the one A cannot see: a pattern that now matches a file git is **already tracking**. Git keeps tracking it, so nothing appears to change today; the change surfaces later, on a fresh clone or the next `git add`, as a file that will not stage.
+**Both halves are needed.** A catches a file that used to be ignored and now is not, or the reverse. B catches what A cannot see: a pattern that now matches a file git is **already tracking**. Nothing appears to change today; it surfaces later as a file that will not stage once it is untracked or re-created.
 
-`git check-ignore --no-index` is what makes B work: without it, check-ignore refuses to report on tracked paths at all. `--verbose` prints the matching pattern, which is the _reason_ the report has to carry.
+`--no-index` is what makes check-ignore report tracked paths at all, and its exit 1 only means no rule matched. A `!` rule leaves its path unignored, so B drops it.
 
 ### Reading the diff
 
-Every changed line is reported **with the pattern responsible**, taken from B's verbose output or from the plan's own record of what changed. Then:
+Every changed line is reported **with the pattern responsible**, taken from B's lines or from the plan's own record of what changed. Then:
 
+- **A path on both sides of B is no flip.** Only the rule that matches it changed.
 - **Expected flips are still reported.** Recovering a smothered exception un-ignores files on purpose; that is a success, and it appears here as a diff. Say which change caused it.
-- **An unexplained flip stops the run.** A path whose status changed and no proposed change accounts for it means the migration did something nobody agreed to. Restore from `gitignore.before` and report it.
+- **An unexplained flip stops the run.** A path whose status changed and no proposed change accounts for it means the migration did something nobody agreed to. Restore from `$run/gitignore.before` and report it.
 - **No change is a result**, and it is stated in those words rather than by an absent section.
 
 ## The version rule

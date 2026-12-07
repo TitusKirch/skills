@@ -22,6 +22,7 @@ allowed-tools:
   - Bash(grep:*)
   - Bash(jq:*)
   - Bash(mkdir:*)
+  - Bash(mktemp:*)
   - Bash(cp:*)
   - Bash(diff:*)
 ---
@@ -125,18 +126,7 @@ fix  .vscode           smothers !.vscode/extensions.json +2 — remove, vscode@v
 
 **Mandatory in migrate mode, and worth it wherever free-zone lines were removed.** `.idea` and `.idea/*` are different patterns to git, and a smothered exception changes what is ignored without looking suspicious in a pattern list — so the question is never "does the new file look right", it is **"does git ignore the same things"**.
 
-```bash
-run="$(git rev-parse --git-common-dir)/tituskirch-skills/write-gitignore"
-mkdir -p "$run"
-cp .gitignore "$run/gitignore.before"
-
-# snapshot A, before the migration — repeat into ignored.after once it is done
-git ls-files --others --ignored --exclude-standard --directory > "$run/ignored.before"
-
-diff -u "$run/ignored.before" "$run/ignored.after"
-```
-
-Two snapshots, taken before the migration and again after: **what git ignores that it does not track**, and **which tracked files an ignore rule now matches**. Diff both. Anything that flipped is reported **with its reason** — the pattern that changed and why — and the backup under the git common dir is the way back. Full recipe, including the tracked-file half: [Behaviour verification](REFERENCE.md#behaviour-verification).
+Two snapshots, taken before the migration and again after: **what git ignores that it does not track**, and **which tracked files an ignore rule now matches**. Diff both. Anything that flipped is reported **with its reason** — the pattern that changed and why — and the backup taken before the first write is the way back. Backup and snapshots, as commands: [Behaviour verification](REFERENCE.md#behaviour-verification).
 
 A flip is not automatically wrong: recovering a smothered `!.vscode/extensions.json` is exactly the point, and it shows up here as a file no longer ignored. What is forbidden is a flip **nobody saw**.
 
