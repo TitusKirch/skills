@@ -13,7 +13,7 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue:
 
   ```sh
-  sh templates/work-loop.sh approved gitlab <iid> approved
+  sh "$skill/templates/work-loop.sh" approved gitlab <iid> approved
   ```
 
   The first line is the approval, the second every change of the description since. A non-zero exit is a failed read, not a verdict.

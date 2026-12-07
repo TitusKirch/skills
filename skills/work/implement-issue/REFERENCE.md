@@ -1,6 +1,6 @@
 # implement-issue / implement-issue-queue — Reference
 
-Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-issue-queue` (the drain). One tracker per repo, chosen by config, with one recipe each under `trackers/`. Reuses the `issue` skill's config file and catalog cache. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo; a **failed read exits non-zero and is never a verdict**.
+Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-issue-queue` (the drain). One tracker per repo, chosen by config, with one recipe each under `trackers/`. Reuses the `issue` skill's config file and catalog cache. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
 
@@ -128,7 +128,7 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 
 ### Reading the skill keys — three states, not two
 
-`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two [optional calls](#optional-skill-calls) drive. `sh templates/work-loop.sh skill <key>` prints it, and prints nothing for an explicit `null` or `false`:
+`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two [optional calls](#optional-skill-calls) drive. `sh "$skill/templates/work-loop.sh" skill <key>` prints it, and prints nothing for an explicit `null` or `false`:
 
 | What it prints                                                      | The call                                                                                                                          |
 | :------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
@@ -695,7 +695,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it.** Read the revision the label approved ([which revision](#which-revision-the-label-approved)) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh templates/work-loop.sh worker`:
+**The implement queue picks the worker per issue, immediately before it starts it.** Read the revision the label approved ([which revision](#which-revision-the-label-approved)) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -706,7 +706,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 **A held issue is not worked, and nothing is written for it**: no lock, lease, label, assignee or comment. It leaves this run's queue, is not eligible for the [queue state](#queue-state), and is reported with the reason and what clears it — a `hard` worker in the config, or the brief corrected and approved again. Nothing falls back to `run`.
 
-**An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error. A direct run picks nothing.
+**An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error.
 
 ### Under `hc`: run, wait, read
 
@@ -867,7 +867,7 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 **A commit is this issue's** (`branch:<name>`, where no pull request exists) when its footer carries the issue's reference line:
 
 ```sh
-sh templates/work-loop.sh issue-range <name> <tracker> <reference> [<since>] [<store dir>]
+sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<since>] [<store dir>]
 ```
 
 It prints the range on `origin/<name>` oldest first, so fetch before; the **last line is the issue head**, and nothing printed is no range. `<reference>` is the number (`github`, `gitlab`), the key (`linear`) or the issue file's repo-relative path (`local`, with the store directory). `<since>` is the head the previous verdict named. Only a line of the message's **last paragraph, all trailers**, binds — `Refs #42`, `Refs ENG-42` (or the bare key earlier copies wrote), `Refs <path>` — never a mention in the subject or body. Under `tracker: local` a **store commit**, which touches nothing outside the store, is a transition and not the work. The age guard reads the head's commit time (`git log -1 --format=%cI <sha>`).
@@ -885,7 +885,7 @@ It prints the range on `origin/<name>` oldest first, so fetch before; the **last
 | **May this issue be worked?** (eligibility)         | the **lifecycle label** |
 | **What is the work?** (scope, requirements, extent) | the **body**            |
 
-**The label is operative.** A body line contradicting it — "do not implement yet", "intentionally **not** marked `ai: approved`" — is **stale text**, never a veto and never a silent block. Do the work and **surface the conflict** in the report and on the issue, so a human can correct the wrong side. Requirements that are genuinely ambiguous still exit to `blocked`, on the **substance** of the work.
+**The label is operative.** A body line contradicting it — "do not implement yet", "intentionally **not** marked `ai: approved`" — is **stale text**, never a veto and never a silent block. Do the work and **surface the conflict** in the report and at the [feedback destination](#feedback-destination), so a human can correct the wrong side. Requirements that are genuinely ambiguous still exit to `blocked`, on the **substance** of the work.
 
 ### Which revision the label approved
 
@@ -909,7 +909,7 @@ Where the body and a comment by equally authorized authors disagree:
 
 - **A newer body edit supersedes an older comment**, and a comment that argues, proposes or annotates loses to the body however recent.
 - **One exception: a comment that explicitly revises a named earlier decision** ("this revises the comment above", "decided instead") stands until the body names it back. A newer body that restates the rejected premise and is silent about the revision is the stale text.
-- **Either way, surface it**: both statements, their timestamps and which one the run followed, in the report and on the issue.
+- **Either way, surface it**: both statements, their timestamps and which one the run followed, in the report and at the [feedback destination](#feedback-destination).
 - **Escalate only** where two statements each explicitly revise the other, or where following the survivor would change the work **materially** and nothing tells which was meant.
 
 ### A human's `Decided` block on an in-flight issue
@@ -928,7 +928,7 @@ A human may settle a question after the loop picked the issue up, by appending a
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
 
 ```sh
-sh templates/work-loop.sh keep-work <name> <path-safe ref> [<store dir, under tracker: local>]
+sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> [<store dir, under tracker: local>]
 ```
 
 It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
@@ -971,7 +971,7 @@ An entry the body carries and the record does not list is one the implementer ne
 
 ## Feedback destination
 
-The **lifecycle label** always stays on the issue. The **round-by-round output** — the verdict and its rationale, the implementer's `blocked` reason, a surfaced [contradiction](#label-vs-body-precedence) — goes where `work.feedback` says. `sh templates/work-loop.sh feedback` prints the mode; unset, it follows `work.branch`: `worktree` → `pr`, `branch:<name>` → `issue`.
+The **lifecycle label** always stays on the issue. The **round-by-round output** — the verdict and its rationale, the implementer's `blocked` reason, a surfaced [contradiction](#label-vs-body-precedence) — goes where `work.feedback` says. `sh "$skill/templates/work-loop.sh" feedback` prints the mode; unset, it follows `work.branch`: `worktree` → `pr`, `branch:<name>` → `issue`.
 
 | Mode    | The round-by-round output goes to | The issue keeps                                                |
 | :------ | :-------------------------------- | :------------------------------------------------------------- |
@@ -1004,7 +1004,7 @@ Under `worktree` the pull request's **draft state says whether the review believ
 
 **Once ready, always ready**: a CI failure routes `changesRequested`, and the re-work pushes onto a ready PR and gets CI directly. Under `branch:<name>` there is no pull request and none of this applies.
 
-**A repo that wants to spend CI only on finished work owes its workflows two things**, and either alone is useless: a **gate** that declines to run while `github.event.pull_request.draft` is true, and **`ready_for_review` in the trigger's `types`**, which the default types lack. A workflow with other triggers (`push`, `schedule`) guards on `github.event_name` explicitly so that those keep running. Without a gate, CI runs on every push and the mechanic is inert, not wrong.
+**A repo that wants to spend CI only on finished work owes its workflows two things**: a **gate** that declines to run while `github.event.pull_request.draft` is true, and **`ready_for_review` in the trigger's `types`**, which the default types lack. A workflow with other triggers (`push`, `schedule`) guards on `github.event_name` explicitly so that those keep running. Without a gate, CI runs on every push and the mechanic is inert, not wrong.
 
 **A gate on the job reports `skipping` rows on a draft; a gate on the trigger reports nothing.** A `skipping` row is never a pass, so the review discards them, and every row from a run that started before the un-draft.
 
@@ -1023,7 +1023,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 **GitHub** — one call:
 
 ```sh
-sh templates/work-loop.sh select     # {"truncated":…,"withheld":[…],"queue":[…]}
+sh "$skill/templates/work-loop.sh" select     # {"truncated":…,"withheld":[…],"queue":[…]}
 ```
 
 It applies the label, contradiction and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
@@ -1043,7 +1043,7 @@ for label; do
     [ "$(printf '%s' "$page" | jq length)" = 100 ]
   do n=$((n + 1)); done
 done
-printf '%s' "$pages" | sh templates/work-loop.sh partition
+printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 # gitlab-queue:end
 ```
 
@@ -1063,7 +1063,7 @@ printf '%s' "$pages" | sh templates/work-loop.sh partition
 
 ## The single-flight lock
 
-Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider. So drains, direct runs and the two loops all run beside each other.
+Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider.
 
 | Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
 | :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
@@ -1075,14 +1075,14 @@ Three things collide inside one clone: two **drains** of one loop, two **workers
 
 `<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
 
-**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh).** A run never spells the steps out by hand:
+**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
 
 ```sh
-run=$(sh templates/worklock.sh id)                       # ONCE per run; a literal in every later command
-sh templates/worklock.sh acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
-sh templates/worklock.sh heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
-sh templates/worklock.sh release   implement:42 "$run"   # 0 released · 12 not this run's
-sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 11 orphaned
+run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
+sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
+sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
+sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
+sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
 ```
 
 **Branch on the exit status, never on the text.** `2` is a call the script cannot serve. For a lock another run holds it also prints what a report has to name: the path, the owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=`.
@@ -1116,9 +1116,9 @@ sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 
 3. Install from the lockfile and carry on from the issue lock, as a parallel worker does. The report names the tree's path.
 4. As the last step, after releasing that tree's lock, **remove the tree** from the tree the run started in: only when it is clean and its work is on the remote, never with `--force`. Otherwise it stays, and the report names it.
 
-**Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh templates/worklock.sh heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
+**Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
 
-**Held or orphaned is a matter of the last heartbeat.** The script says `held` while the record was stamped within `work.lock.staleAfter` seconds (default 14400, four hours), and `orphaned` after that. It probes no process, because no process spans a run. The window must be longer than the longest single step between two heartbeats, which is the implementation itself. A record the script cannot parse counts as a live holder: report the shape found, since nothing else will bring a human to it.
+**Held or orphaned is a matter of the last heartbeat.** The script says `held` while the record was stamped within `work.lock.staleAfter` seconds (default 14400, four hours), and `orphaned` after that. The window must be longer than the longest single step between two heartbeats, which is the implementation itself. A record the script cannot parse counts as a live holder: report the shape found, since nothing else will bring a human to it.
 
 **An orphaned lock is still held, and no run removes it on its own.** Two runs reclaiming one lock can both end up inside, and a suspended holder can come back. Report it as **probably orphaned**, with its `host`, `run`, `issue`, age, path and the removal command the script prints. Unattended, a drain skips that issue and goes on, and a drain or tree lock stops the run as above. An **attended** run may offer the removal, runs it only on an explicit yes, and then acquires again, which can still lose to another run.
 
@@ -1138,7 +1138,7 @@ sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 
 
 ### The shared-branch gate lock
 
-A review's verdict needs the branch tip its gate ran on, and every push to `<name>` moves that tip. This lock keeps the two apart. It applies to **every** gate and push on a `branch:<name>` target, sequential, parallel and direct alike, and never under `worktree`.
+A review's verdict needs the branch tip its gate ran on, and every push to `<name>` moves it. This lock applies to **every** gate and push on a `branch:<name>` target, sequential, parallel and direct alike, and never under `worktree`.
 
 | Side                           | Taken                                                                              | `held` (10) means                                                                     | Released                                                            |
 | :----------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------------------------ |
@@ -1150,11 +1150,11 @@ Several gates hold it at once, and so do several pushes, which the remote settle
 **Wait with one call**, about nine minutes at most:
 
 ```sh
-sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
+sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn · 10 still held
 ```
 
 - **Before every call, the first included, `heartbeat` this run's other locks.** `12` ends the run before it waits or pushes.
-- **On `10` with `left=` not 0**, call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **On `10` with `left=` not 0**, call again with the printed `began=` value as one more argument. A held-back push stays unpublished in its tree, under its `implementing` lease.
 - **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
 - **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
@@ -1191,7 +1191,7 @@ Each queue's final step names the queue's state as exactly one of these, so that
 
 ### The bound is the counterpart's heartbeat, not a round count
 
-Waiting is worth something only while somebody produces this loop's input. Read the **counterpart's** lock: its drain lock (`review` for the implement loop, `implement` for the review loop) **or any of its issue locks**, since a direct run holds only that one. It is readable when any one is, advancing when any one's `refreshed` advances, and absent only when there is none.
+Read the **counterpart's** lock: its drain lock (`review` for the implement loop, `implement` for the review loop) **or any of its issue locks**, since a direct run holds only that one. It is readable when any one is, advancing when any one's `refreshed` advances, and absent only when there is none.
 
 | Counterpart lock                                       | Tracker                                                                  | Verdict                                       | Action                                                                  |
 | :----------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------- | :---------------------------------------------------------------------- |
@@ -1205,7 +1205,7 @@ Waiting is worth something only while somebody produces this loop's input. Read 
 
 ### How long to wait — `work.loop.mode`
 
-The table above decides **whether** to wait; the mode only how long. It saves turns and tokens, not wall-clock.
+The table above decides **whether** to wait; the mode only how long.
 
 | `work.loop.mode`   | Waits                                                                                                                                                         |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1215,10 +1215,10 @@ The table above decides **whether** to wait; the mode only how long. It saves tu
 
 The empty query right after a finished issue never counts as an empty check for the backoff.
 
-**`auto` blocks in one call**, on a local file every worktree of the clone shares:
+**`auto` blocks in one call**:
 
 ```sh
-sh templates/worklock.sh watch review <work.loop.maxWait>   # the COUNTERPART: its drain and issue locks
+sh "$skill/templates/worklock.sh" watch review <work.loop.maxWait>   # the COUNTERPART: its drain and issue locks
 ```
 
 `moved` and `released` → query the tracker. `quiet` → `maxWait` is over: query, and decide by the table again. `absent`, and `unreadable` (a lock without a stamp) → wait as `adaptive` does.
@@ -1242,7 +1242,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
 - **`worktree`** cuts `ai/<ref>-<slug>` off `pr.base`. [`queueBranch`](#queue-branch) changes only that name and the PR's base.
-- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex). A refactoring batch overlaps by construction.
+- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex).
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
 - **A worktree is removed once its work is on the remote**, by the drain, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**, and `git worktree prune`. Gitignored files do not block that. A tree that fails either test **stays**, and the report names its path.
@@ -1264,7 +1264,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 **Resolve the base immediately before opening each issue PR**, never once per drain, since the branch can appear mid-drain:
 
 ```sh
-base=$(sh templates/work-loop.sh queue-base <pr.base>)
+base=$(sh "$skill/templates/work-loop.sh" queue-base <pr.base>)
 ```
 
 | Open `ai/queue-*` PRs of this repo into `pr.base` | The issue PR's base                                |
@@ -1274,7 +1274,7 @@ base=$(sh templates/work-loop.sh queue-base <pr.base>)
 | more than one (`ambiguous` on stderr)             | `pr.base`, **and named in the report**             |
 | the list could not be read (non-zero exit)        | none: **stop before opening the PR** and report it |
 
-**Never correct a base after opening.** The workflow moving it is the design working. Report the base that was **set**.
+**Never correct a base after opening.** Report the base that was **set**.
 
 **The CI saving is the repo's to make**: it exists only where the repo's workflows do not run for a PR against `ai/queue-*`. Never promise it.
 

@@ -17,7 +17,7 @@ answer means.
 
 ## The single-flight lock
 
-Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider. So drains, direct runs and the two loops all run beside each other.
+Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider.
 
 | Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
 | :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
@@ -29,14 +29,14 @@ Three things collide inside one clone: two **drains** of one loop, two **workers
 
 `<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
 
-**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh).** A run never spells the steps out by hand:
+**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
 
 ```sh
-run=$(sh templates/worklock.sh id)                       # ONCE per run; a literal in every later command
-sh templates/worklock.sh acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
-sh templates/worklock.sh heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
-sh templates/worklock.sh release   implement:42 "$run"   # 0 released · 12 not this run's
-sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 11 orphaned
+run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
+sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
+sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
+sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
+sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
 ```
 
 **Branch on the exit status, never on the text.** `2` is a call the script cannot serve. For a lock another run holds it also prints what a report has to name: the path, the owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=`.
@@ -70,9 +70,9 @@ sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 
 3. Install from the lockfile and carry on from the issue lock, as a parallel worker does. The report names the tree's path.
 4. As the last step, after releasing that tree's lock, **remove the tree** from the tree the run started in: only when it is clean and its work is on the remote, never with `--force`. Otherwise it stays, and the report names it.
 
-**Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh templates/worklock.sh heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
+**Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
 
-**Held or orphaned is a matter of the last heartbeat.** The script says `held` while the record was stamped within `work.lock.staleAfter` seconds (default 14400, four hours), and `orphaned` after that. It probes no process, because no process spans a run. The window must be longer than the longest single step between two heartbeats, which is the implementation itself. A record the script cannot parse counts as a live holder: report the shape found, since nothing else will bring a human to it.
+**Held or orphaned is a matter of the last heartbeat.** The script says `held` while the record was stamped within `work.lock.staleAfter` seconds (default 14400, four hours), and `orphaned` after that. The window must be longer than the longest single step between two heartbeats, which is the implementation itself. A record the script cannot parse counts as a live holder: report the shape found, since nothing else will bring a human to it.
 
 **An orphaned lock is still held, and no run removes it on its own.** Two runs reclaiming one lock can both end up inside, and a suspended holder can come back. Report it as **probably orphaned**, with its `host`, `run`, `issue`, age, path and the removal command the script prints. Unattended, a drain skips that issue and goes on, and a drain or tree lock stops the run as above. An **attended** run may offer the removal, runs it only on an explicit yes, and then acquires again, which can still lose to another run.
 
@@ -92,7 +92,7 @@ sh templates/worklock.sh judge     implement:42          # 0 free · 10 held · 
 
 ### The shared-branch gate lock
 
-A review's verdict needs the branch tip its gate ran on, and every push to `<name>` moves that tip. This lock keeps the two apart. It applies to **every** gate and push on a `branch:<name>` target, sequential, parallel and direct alike, and never under `worktree`.
+A review's verdict needs the branch tip its gate ran on, and every push to `<name>` moves it. This lock applies to **every** gate and push on a `branch:<name>` target, sequential, parallel and direct alike, and never under `worktree`.
 
 | Side                           | Taken                                                                              | `held` (10) means                                                                     | Released                                                            |
 | :----------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------------------------ |
@@ -104,11 +104,11 @@ Several gates hold it at once, and so do several pushes, which the remote settle
 **Wait with one call**, about nine minutes at most:
 
 ```sh
-sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
+sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn · 10 still held
 ```
 
 - **Before every call, the first included, `heartbeat` this run's other locks.** `12` ends the run before it waits or pushes.
-- **On `10` with `left=` not 0**, call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **On `10` with `left=` not 0**, call again with the printed `began=` value as one more argument. A held-back push stays unpublished in its tree, under its `implementing` lease.
 - **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
 - **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.

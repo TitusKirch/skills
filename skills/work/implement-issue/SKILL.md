@@ -81,7 +81,7 @@ A tree that has turned dirty since step 4 is not this run's to build on: take th
 **Re-read the issue body and its comments each run**, held to the approved revision. The body is the **scope**; eligibility was the label's:
 
 - A body line contradicting the label ("early idea", "not `ai: approved`") is stale text: **do the work and surface the conflict** in the report and at the [feedback destination](REFERENCE.md#feedback-destination) ([label vs body](REFERENCE.md#label-vs-body-precedence)).
-- A newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Name both statements, their timestamps and the one followed ([body vs comment](REFERENCE.md#body-vs-comment-precedence)).
+- A newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Name both statements, their timestamps and the one followed in the report and at the feedback destination ([body vs comment](REFERENCE.md#body-vs-comment-precedence)).
 
 **A re-work reads the review feedback first**, on the PR **and** on the issue, and addresses exactly its **blocking** findings, then the body. Each gets the **smallest behaviour change that removes it**, across every demonstrated instance of the defect, test first where a test can reach it. A **hint** never blocks: `work.review.hints.duringRound` makes it `optional` (default), `required` or `ignore`d ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
 
@@ -130,7 +130,7 @@ Until the **push** succeeds the issue stays `implementing`.
 
 - **Lease before work, push before hand-off.** Never implement an issue not flipped to `implementing`, and never flip to `awaitingReview` what is not on the remote.
 - **Only this issue.** Never touch sibling issues, never merge, never close anything you were not asked to.
-- **Never review your own work**, and never set `accepted` or `changes-requested`.
+- **Never review your own work.**
 - **Stateless & resumable.** Read state from the tracker + git every run; carry nothing between runs.
 - **Every optional call has a stated fallback, and the report names the one taken** ([REFERENCE.md](REFERENCE.md#optional-skill-calls)). A missing commit or PR helper never leaves verified work unpushed; a missing conflict skill is `blocked`. A named skill no other skill may drive is a config error that takes the same fallback.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in branches, commits, PRs or comments; scan the change and context for secrets and exclude them.

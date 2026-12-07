@@ -2,16 +2,16 @@
 
 The **GitHub** branch of the work loop — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-- **Lifecycle** — labels are flat (`ai: approved` …); flip with `gh issue edit <n> --add-label <x> --remove-label <y>`, assign with `--add-assignee`.
+- **Lifecycle** — labels are flat (`ai: approved` …), and GitHub ignores their case: `AI: Approved` is the same label. Flip with `gh issue edit <n> --add-label <x> --remove-label <y>`, assign with `--add-assignee`.
 - **Dependencies** — `blockedBy` / `parent`, GraphQL-only (see **Dependency ordering** in `REFERENCE.md`).
 - **Mutex** — the `mutex: <group>` label convention (GitHub has no order-free relation); read straight off the labels `gh issue list --json …,labels` already returns, so it costs no extra call (**Parallel-batch mutex** in `REFERENCE.md`).
-- **Eligible** — `sh templates/work-loop.sh select` (**Selection query** in `REFERENCE.md`).
+- **Eligible** — `sh "$skill/templates/work-loop.sh" select` (**Selection query** in `REFERENCE.md`).
 - **PR link** — `Closes #<n>` in the PR body links the PR to the issue, and auto-closes it on merge **into the default branch only**. With a non-default `pr.base` (e.g. `dev`) that merge fires neither, so the keyword is **traceability, not the route to `accepted`** (**Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now** in `REFERENCE.md`).
 - **Reconcile** — find an issue's pull request through the issue's timeline and bind it before using it (**Binding the pushed artifact** in `REFERENCE.md`). `closedByPullRequestsReferences` is **not** the lookup: it stays empty for a pull request merged into a non-default base.
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read before the claim by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue:
 
   ```sh
-  sh templates/work-loop.sh approved github <n> approved
+  sh "$skill/templates/work-loop.sh" approved github <n> approved
   ```
 
   The verdict decides what the run works from:

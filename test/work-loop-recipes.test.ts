@@ -24,6 +24,7 @@ import { build, type World } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
+const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
 /** A resolved config as the repo's committed file, for a command that reads it there. */
 function configured(dir: string, config: unknown): void {
@@ -2022,6 +2023,16 @@ describe('the implement loop selects what its labels say, in working order', () 
       numbers(select({ ...gate, approved: 'PRÊT' }, rows.slice(4))),
       { withheld: [], queue: [5] }
     );
+    assert.deepEqual(
+      numbers(
+        select({ ...gate, blocked: 'BLOQUÉ', needsTriage: 'À TRIER' }, [
+          row(1, 'ready', 'Bloqué'),
+          row(2, 'ready', 'à trier'),
+          row(3, 'ready')
+        ])
+      ),
+      { withheld: [2], queue: [3] }
+    );
   });
 
   it('both inputs off is a config problem, never an empty queue', () => {
@@ -2091,10 +2102,7 @@ cat "$label-$page"
       );
       const done = spawnSync(
         'sh',
-        [
-          '-c',
-          `set -- ready back\n${recipe.replace('templates/work-loop.sh', join(ROOT, WORK_LOOP))}`
-        ],
+        ['-c', `skill='${IMPLEMENT}'\nset -- ready back\n${recipe}`],
         {
           cwd: dir,
           encoding: 'utf8',
@@ -2125,6 +2133,132 @@ cat "$label-$page"
       assert.notEqual(status, 0, broken);
       assert.equal(out, '', broken);
     }
+  });
+});
+
+describe('a printed helper command runs from the repository being worked on', () => {
+  const work = join(ROOT, 'skills/work');
+  const HELPER = /\bsh [^\s`]*templates\/(?:work-loop|worklock)\.sh/;
+  /** What a run puts into each blank; an optional argument stays out. */
+  const blanks: Record<string, string> = {
+    '<iid>': '7',
+    '<key>': 'diagnoseWith',
+    '<n>': '7',
+    '<name>': 'dev',
+    '<path-safe ref>': '7',
+    '<pr.base>': 'dev',
+    '<ref>': '7',
+    '<reference>': '7',
+    '<run>': 'r1',
+    '<tracker>': 'github',
+    '<work.loop.maxWait>': '1'
+  };
+
+  /** Every fenced block and inline command of a skill that calls one of the two scripts. */
+  const printed = (skill: string) =>
+    readdirSync(join(work, skill), { encoding: 'utf8', recursive: true })
+      .filter((file) => file.endsWith('.md') && !file.startsWith('evals'))
+      .flatMap((file) => {
+        const text = readFileSync(join(work, skill, file), 'utf8');
+        const fence = /^ *```(?:sh|bash)\n([\s\S]*?)^ *```$/gm;
+        return [
+          ...[...text.matchAll(fence)].map((m) => m[1] ?? ''),
+          ...[
+            ...text
+              .replace(/^ *```[\s\S]*?^ *```$/gm, '')
+              .matchAll(/`([^`\n]+)`/g)
+          ].map((m) => m[1] ?? '')
+        ]
+          .filter((command) => HELPER.test(command))
+          .map((command) => ({ file, command }));
+      });
+
+  for (const skill of [
+    'implement-issue',
+    'implement-issue-queue',
+    'review-issue',
+    'review-issue-queue',
+    'refine-issue',
+    'refine-issue-queue'
+  ])
+    it(`${skill}: every one, with only its blanks filled in`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'consumer-'));
+      try {
+        const git = (...args: string[]) =>
+          spawnSync(
+            'git',
+            ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+            {
+              cwd: dir
+            }
+          );
+        git('init', '-q', '-b', 'dev');
+        git('commit', '-q', '--allow-empty', '-m', 'init');
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        mkdirSync(join(dir, 'bin'));
+        for (const tool of ['gh', 'glab'])
+          writeFileSync(
+            join(dir, 'bin', tool),
+            "#!/bin/sh\ncase $* in */timeline*) ;; *) echo '[]' ;; esac\n",
+            { mode: 0o755 }
+          );
+        const commands = printed(skill);
+        assert.ok(commands.length > 0, 'no printed command found');
+        for (const { file, command } of commands) {
+          const filled = command
+            .replace(/ \[<[^\]]*\]/g, '')
+            .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
+          const done = spawnSync(
+            'sh',
+            [
+              '-c',
+              `skill='${join(work, skill)}' run=r1 text=brief\nset -e -- ready\n${filled}`
+            ],
+            {
+              cwd: dir,
+              input: '',
+              encoding: 'utf8',
+              env: {
+                ...bare(dir),
+                PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+              }
+            }
+          );
+          // 12 is an answer: this run holds no such lock.
+          assert.ok(
+            done.status === 0 || done.status === 12,
+            `${file}: ${command}\nexit ${done.status}: ${done.stderr}`
+          );
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+});
+
+describe('review-issue counts the rounds of a label whose case differs', () => {
+  it('every entry into review, and no other label', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
+    );
+    const recipe = /^rounds=\n[\s\S]*?^fi$/m.exec(text)?.[0];
+    assert.ok(recipe, 'no round count recipe');
+    const name = 'ai: review requested';
+    const [rounds] = against(
+      `${recipe}\necho "$rounds"`,
+      'gh',
+      {
+        'timeline-1': [labelled('1', 'runner', 'labeled', name)],
+        'timeline-2': [
+          labelled('2', 'runner', 'unlabeled', name),
+          labelled('3', 'runner', 'labeled', name),
+          labelled('4', 'runner', 'labeled', `${name} again`)
+        ]
+      },
+      "owner=o repo=r n=7 review='AI: Review Requested'"
+    );
+    assert.equal(rounds, 2);
   });
 });
 
@@ -2206,6 +2340,27 @@ esac
         .approved,
       'current'
     );
+  });
+
+  it('GitHub: a case-only difference from the configured label approves, on a re-work and a re-run too', () => {
+    for (const [config, name] of [
+      ['AI: READY', 'ai: ready'],
+      ['PRÊT (C++)', 'Prêt (c++)']
+    ] as const)
+      for (const key of ['approved', 'changesRequested']) {
+        const on = labelled(set, 'maintainer', 'labeled', name);
+        const off = labelled(taken, 'runner', 'unlabeled', config);
+        const verdict = (how: string, events: unknown[]) =>
+          ask(how, events, { [key]: config }).approved;
+        assert.equal(verdict(key, [on]), 'current', `${key}: ${config}`);
+        assert.equal(verdict(key, [on, off]), 'none', `${key}: ${config}`);
+        assert.equal(verdict('rerun', [on, off]), 'current', config);
+        assert.equal(
+          verdict(key, [{ ...on, label: { name: `${name} later` } }]),
+          'none',
+          'only the case may differ'
+        );
+      }
   });
 
   it('only a re-run reads past the claim that took the label off', () => {

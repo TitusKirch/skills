@@ -53,7 +53,7 @@ partition() {
   jq -sc --argjson c "$resolved" --arg ready "$ready" \
     --arg working "$working" --arg blocked "$blocked" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" '
-    def is($l): if type == "object" then (.name | ascii_downcase) == ($l | ascii_downcase) else . == $l end;
+    def is($l): if type == "object" then (.name | test("\\A\\Q\($l)\\E\\z"; "i")) else . == $l end;
     def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
     (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
       // ["urgent", "high", "medium", "low"]) as $ladder
@@ -136,7 +136,8 @@ approved_revision() {
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
     jq -sc --arg want "$label" --arg rerun "${rerun-}" '
-      map(select(.name == $want or ($rerun != "" and .name == $rerun)))
+      def is($l): $l != "" and (.name | test("\\A\\Q\($l)\\E\\z"; "i")); # GitHub ignores case
+      map(select(is($want) or is($rerun)))
       | if $rerun != "" then map(select(.event == "labeled")) else . end
       | sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }

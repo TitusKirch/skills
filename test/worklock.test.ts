@@ -787,6 +787,23 @@ describe('a driver watches the counterpart in one call', () => {
     });
   });
 
+  it('a worker that starts during the wait counts, beside a drain or another worker', () => {
+    for (const there of ['review', 'review:7'])
+      repo((dir) => {
+        spawnSync('sh', [SCRIPT, 'acquire', there, 'them'], { cwd: dir });
+        assert.deepEqual(
+          watch(
+            dir,
+            '600',
+            `[ "$(wc -l <naps)" -lt 2 ] || sh '${SCRIPT}' acquire review:8 other >/dev/null`
+          ),
+          [0, 'moved'],
+          there
+        );
+        assert.equal(readFileSync(join(dir, 'naps'), 'utf8'), 'nap\nnap\n');
+      });
+  });
+
   it('a lock without a readable stamp is no heartbeat to wait on, and one beside it still is', () => {
     repo((dir) => {
       mkdirSync(join(dir, OWNER, '..'), { recursive: true });

@@ -278,25 +278,24 @@ judge)
 
 watch)
   deadline=$(($(date +%s) + run))
-  set -- "$lock"
-  case $name in implement | review | refine) set -- "$lock" "$base/$name"/*.lock ;; esac
-  # One line per lock with a readable stamp: the stamp, then the path.
+  # One line per lock with a readable stamp: the stamp, then the path. The locks are listed
+  # anew on every call, so a worker that starts during the wait counts too.
   stamps() {
-    for one; do
+    for one in "$lock" "$base/$name"/*.lock; do
       owner=$one/owner
       at=$(field refreshed)
       case $at in '' | *[!0-9]*) ;; *) printf '%s %s\n' "$at" "$one" ;; esac
     done
   }
-  before=$(stamps "$@")
+  before=$(stamps)
   if [ -z "$before" ]; then
-    for one; do [ ! -d "$one" ] || { echo unreadable; exit 0; }; done
+    for one in "$lock" "$base/$name"/*.lock; do [ ! -d "$one" ] || { echo unreadable; exit 0; }; done
     echo absent
     exit 0
   fi
   while left=$((deadline - $(date +%s))) && [ "$left" -gt 0 ]; do
     if [ "$left" -lt 10 ]; then sleep "$left"; else sleep 10; fi
-    now=$(stamps "$@")
+    now=$(stamps)
     [ "$now" != "$before" ] || continue
     # Fewer lines: one of them is gone.
     if [ "$(printf '%s' "$now" | grep -c .)" -lt "$(printf '%s' "$before" | grep -c .)" ]; then echo released; else echo moved; fi
