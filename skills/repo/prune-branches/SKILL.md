@@ -14,7 +14,6 @@ allowed-tools:
   - Bash(git cherry:*)
   - Bash(git merge-base:*)
   - Bash(git for-each-ref:*)
-  - Bash(git rev-list:*)
   - Bash(git rev-parse:*)
   - Bash(git reflog:*)
   - Bash(git worktree list:*)
