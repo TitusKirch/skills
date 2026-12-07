@@ -29,6 +29,9 @@
 # step's baseline; held does not, but it is the point a held step's clock restarts from, so the
 # same held work does not wake a worker again; failed and declined change nothing.
 #
+# Only a schedule committed at HEAD makes a step due. An uncommitted edit can drop a step or
+# lengthen its interval; a step, a shorter interval or a base it adds waits for the commit.
+#
 # The check reads the local clock, the log and git history — never the forge, never a registry.
 # A scheduled step is due on first use, when its interval has elapsed since its reference run,
 # or when a committed change to one of its relevant paths landed on the maintenance base after
@@ -195,6 +198,7 @@ done || exit 11
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || unknown "not inside a git repository"
 log="$common/tituskirch-skills/maintain-repo/runs.log"
 
+named=$base
 [ -n "$base" ] || base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 [ -n "$base" ] || unknown "no maintenance base: pr.base is not set and no --base was given"
 case $base in *"$tab"* | *[[:space:]]*) unknown "the base name holds whitespace: $base" ;; esac
@@ -263,6 +267,28 @@ fi
 
 now=$(date +%s)
 
+# The config as committed at HEAD, `{}` where there is none. A default profile HEAD does not
+# define falls back to its base config, so another selection than this run's commits nothing.
+committed='{}'
+if git cat-file -e HEAD:.tituskirch-skills.json 2>/dev/null; then
+  top=$(git rev-parse --show-toplevel) && tmp=$(mktemp) || unknown "the committed config could not be read"
+  git show HEAD:.tituskirch-skills.json >"$tmp" &&
+    committed=$(sh "$here/resolve-config.sh" --repo "$top" "$tmp") &&
+    theirs=$(sh "$here/resolve-config.sh" --explain --repo "$top" "$tmp") &&
+    ours=$(sh "$here/resolve-config.sh" --explain) &&
+    same=$(printf '%s %s' "$theirs" "$ours" | jq -s '.[0].profile == .[1].profile')
+  got=$?
+  rm -f "$tmp"
+  [ "$got" -eq 0 ] || unknown "the committed config could not be resolved"
+  [ "$same" = true ] || committed='{}'
+fi
+# The interval HEAD schedules a step at on this base, empty for none.
+committed_days() {
+  printf '%s' "$committed" | jq -r --arg s "$1" --arg base "$base" --arg named "$named" '
+    select($named != "" or .pr.base? == $base)
+    | .maintainRepo.schedule?[$s]?.days? | numbers | select(. >= 1 and . == floor)'
+}
+
 when() {
   date -u -d "@$1" '+%Y-%m-%d %H:%MZ' 2>/dev/null ||
     date -u -r "$1" '+%Y-%m-%d %H:%MZ' 2>/dev/null ||
@@ -302,7 +328,11 @@ for s in $(printf '%s\n' "$schedule" | awk '{ print $1 }'); do
 $(read_log "$s")
 EOT
   state="not due" reason=
-  if [ "$rt" = - ]; then
+  approved=$(committed_days "$s") || unknown "the committed schedule could not be read"
+  [ "${approved:-0}" -le "$days" ] || days=$approved
+  if [ -z "$approved" ]; then
+    reason="not committed for $base — a draft is never due"
+  elif [ "$rt" = - ]; then
     state=due reason="first use — no completed run on $base in this clone"
   elif [ $((now - rt)) -ge $((days * 86400)) ]; then
     state=due reason="interval of $days d elapsed"

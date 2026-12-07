@@ -115,7 +115,7 @@ One word per step, the same in the plan and in the report:
 
 ## Schedule
 
-Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) is the whole mechanism: the run log, the due check, and the one writer of the log.
+Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) is the whole mechanism.
 
 ```sh
 # $skill is this skill's own directory. Run from inside the repo; --base defaults to pr.base.
@@ -135,7 +135,7 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 
 ### The steps and what makes them due
 
-A scheduled step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (its `steps`), and the repo's tests hold the two together.
+**Only the schedule committed at `HEAD`**, under this run's profile and for its base, makes a step due. An uncommitted edit can drop a step or lengthen its interval; what it adds, `status` shows as not committed. Such a step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (its `steps`), and the repo's tests hold the two together.
 
 | Step                          | Relevant paths                                                                                                             |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -151,7 +151,7 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 
 ### The run log
 
-**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. A new clone has no history, so every scheduled step is due there on first use. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about what it already saw. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id. A line recorded under a step's old name — `tituskirch-skills-config` — still counts for the step it became, `configure-tituskirch-skills`; the config and `record` take the new name only.
+**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about what it already saw. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id. A line recorded under a step's old name — `tituskirch-skills-config` — still counts for the step it became, `configure-tituskirch-skills`; the config and `record` take the new name only.
 
 **A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither `false` nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. So is **a key the schema does not know** — a misspelt `schedules`, a second key beside `days`, a step name with a stray space — held against the schema on the JSON itself and named as written, never dropped, ignored or trimmed into a step the catalogue knows. `check`, `status` and `record` all end there, and `record` writes nothing. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
 
@@ -166,7 +166,7 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 | **held** as a whole — unattended, not installed, switched off, worker unavailable | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
 | **skipped — not asked for**                                                       | not recorded     | —        | —                                                                                             |
 
-A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held. **Held work is recorded once**, shown in the status and in the report, and delivered nowhere else.
+A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held.
 
 ### Unattended
 

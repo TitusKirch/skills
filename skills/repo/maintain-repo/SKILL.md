@@ -51,7 +51,7 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 | "run what is due", "due only", "nur was fällig ist" — or a scheduler's call | **due only**    | the pass, with exactly the steps the check names as due; every other step **skipped — not asked for** |
 | "run update-deps now", "force write-docs"                                   | **forced step** | the pass, with that one step, due or not                                                              |
 
-**The check needs no model.** [`templates/schedule.sh`](templates/schedule.sh) `check` reads the local clock, the [run log](REFERENCE.md#the-run-log) and git history — never the forge, never a registry — and exits `0` due, `10` nothing to act on, anything else unknown. A loop or scheduler runs it and starts an agent **on `0` only**; that agent is then asked for **due only**. With no schedule it says so and asks for no run.
+**The check needs no model.** [`templates/schedule.sh`](templates/schedule.sh) `check` reads the local clock, the [run log](REFERENCE.md#the-run-log) and git history — never the forge, never a registry — and exits `0` due, `10` nothing to act on, anything else unknown. **Only what the config at `HEAD` schedules is ever due**; an uncommitted edit only narrows that. A loop or scheduler runs it and starts an agent **on `0` only**; that agent is then asked for **due only**. With no schedule it says so and asks for no run.
 
 **The run log belongs to this clone**: in the git common dir, shared by its worktrees, scoped to the maintenance base, never committed. A due-only or forced run **records every step it attempted**, right after it ends — `sh "$skill/templates/schedule.sh" record <step> <outcome>` with the outcome mapped as [the run log](REFERENCE.md#the-run-log) says — and nothing for one it did not attempt. A completed or checked-and-unchanged run advances the step's baseline; a failed, declined or held one does not. A check that ends **unknown** — a corrupt log, no base, a schedule it cannot read — stops the mode before any step: it is reported, never treated as nothing due, and a corrupt log never as a missing one.
 
@@ -169,7 +169,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due. A scheduler asking for **due only** after the check exited `0` is such a request — the schedule it reads is one a human committed.
-- **The schedule is opt-in and narrows only.** Only scheduled steps take part in status and due-only; the ordinary pass ignores the schedule and the log. Unattended, merges and majors are held, whatever a config key would otherwise permit.
+- **The schedule is opt-in and narrows only.** Unattended, merges and majors are held, whatever a config key would otherwise permit.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
 - **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A worker does not answer it either: a launcher that cannot reach the human cannot run an attended step. A limit the request states is the exception in one direction only: it narrows.
 - **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
