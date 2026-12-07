@@ -53,10 +53,10 @@ All reads. Nothing here writes.
 
 ```sh
 # instruction-inventory:begin
-# Every instruction file of any client, root and nested: three listings, one status each.
-# Each is a single `git ls-files` call, which this skill may run without asking.
+# Every instruction file of any client, root and nested: three listings, then what changed.
+# Each is a single git call, which this skill may run without asking.
 
-# In a commit. The mode comes first: 120000 is a link — a pointer to wherever
+# Tracked. The mode comes first: 120000 is a link — a pointer to wherever
 # `readlink <path>` says, not a copy.
 git ls-files --cached --stage -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
   ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
@@ -80,6 +80,9 @@ git ls-files --others --ignored --exclude-standard -- ':(glob)**/AGENTS.md' ':(g
   ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
   ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
   ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+
+# A tracked file named here holds text no commit has — with an `A`, all of it.
+git status --porcelain --untracked-files=no
 # instruction-inventory:end
 
 # The budget is measured, before and after — and BEFORE the file exists, from the text
@@ -89,16 +92,15 @@ wc -w <<'DRAFT'
 …the planned file, as the plan shows it…
 DRAFT
 
-# Gate command — the root key, then the script the manifest declares.
-# Take the script's KEY and prefix the package manager; never take its VALUE.
+# Gate command — the root key, then a declared script, run by its own manifest's manager.
+# Take the script's KEY; never take its VALUE. Empty: the table's next fallback.
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
-if [ -z "$verify" ]; then
-  key=$(jq -er '.scripts | if has("verify") then "verify"
-                           elif has("check") then "check"
-                           elif has("test")  then "test"
-                           else empty end' package.json 2>/dev/null) || key=
-  [ -n "$key" ] && [ -n "$pm" ] && verify="$pm run $key"
-fi
+declares() { jq -e --arg k "$2" '.scripts | has($k)' "$1" >/dev/null 2>&1; }
+for key in verify check test; do
+  [ -z "$verify" ] || break
+  if declares package.json "$key"; then verify=${pm:+$pm run $key}; break; fi
+  if declares composer.json "$key"; then verify="composer run $key"; fi
+done
 
 # status-scan:begin
 # A search aid for "What never goes in": the wording of that table, and nothing more.
@@ -109,7 +111,7 @@ grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|ea
 
 **Above the repo is not git's to list.** Look for a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` in each directory from the repo's parent upwards: one there counts for Claude Code as one in the repo does, and no migrate job can remove it.
 
-**`$pm` is the package manager the lockfile names** — `pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn, `composer.lock` → composer, `Cargo.lock` → cargo. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
+**`$pm` is the package manager of `package.json`** — the one its lockfile names (`pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn), else its `packageManager` pin. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
 **The scan is an optional search aid, and it finds candidates, not verdicts.** It knows the wording of the table — "early stage", "may change", "is migrating" — and no more: a status note needs none of these words ("we will revisit this", "this section is a draft"), and a rule may hold one of them. "Use the currently checked-out branch" and "Temporary files go in `tmp/`" are rules, which is why `currently` and `temporary` are not on the list. So read each hit in its sentence, and read the whole file whether or not anything hit: what is measured is the file that results, not what the pattern caught.
 
@@ -159,13 +161,13 @@ One file states the repo's rules; every other repo-wide instruction file is a se
 | A path-scoped rule — `.cursor/rules/**/*.mdc` with globs, `.claude/rules/*.md` with `paths`, `.github/instructions/*.instructions.md` with `applyTo` | **Stay** — report one that repeats the root file                                                                                       | **Stays.** Its scope is information `AGENTS.md` cannot carry                                                                                                                                  |
 | `AGENTS.override.md` — **tracked**                                                                                                                   | **Reported**, not folded                                                                                                               | **Stays, and is named first in the report**: while it exists, Codex reads it **instead of** the `AGENTS.md` beside it, for everyone who clones the repo. Removing it is a decision to ask for |
 | A **local** file in no commit — `CLAUDE.local.md`, an `AGENTS.override.md` nobody committed                                                          | **Not folded** — its content is one person's                                                                                           | **Left alone.** Deleted only on a yes that names it: git cannot bring it back. Report it where it changes what a client loads ([below](#a-file-can-switch-the-root-file-off))                 |
-| A **repo-wide** file in no commit — a `CLAUDE.md` that was never added                                                                               | **Fold where the request names it** — classified like any other, and what is personal or secret stays out. Not named → ask whose it is | **Kept.** It is as unrecoverable as a local file: deleted only on a yes that names it, never on the plan's yes                                                                                |
+| A **repo-wide** file in no commit — a `CLAUDE.md` that was never added                                                                               | **Fold where the request names it** — classified like any other, and what is personal or secret stays out. Not named → ask whose it is | **Kept.** Deleted only on a yes that names it, like a local file                                                                                                                              |
 | A `CLAUDE.md` **above the repo**                                                                                                                     | **Not read**                                                                                                                           | **Not this repo's.** Reported: while it exists, Claude Code does not read this repo's `AGENTS.md` by default                                                                                  |
 | A `CLAUDE.md` that is one import line, or a symlink **to** `AGENTS.md`                                                                               | Nothing to fold                                                                                                                        | **A pointer, not a copy.** Stays where a client needs it; removed only on its own yes                                                                                                         |
 | `AGENTS.md` that is a symlink **to** `CLAUDE.md` (or another client's file)                                                                          | **Fold** the target's                                                                                                                  | The link is replaced by a real `AGENTS.md` holding the result — **before** the target is touched, so no step leaves a link pointing at nothing                                                |
 | Any other client's file, and any name not in this table — `.rules`, `AGENT.md`, `.clinerules`, `.windsurfrules`                                      | **Not folded**                                                                                                                         | **Left in place**, named in the gap report. An unknown name is not a deletion order                                                                                                           |
 
-**Whose file it is comes from git, not from its name.** The [inventory](#recipes) says for each file whether it is tracked, untracked, ignored, a link and where to, or above the repo — and the row follows from that: an `AGENTS.override.md` is a shared file in one repo and a private one in the next, and a `CLAUDE.md` nobody ever committed is as unrecoverable as a `CLAUDE.local.md`. Where that cannot be settled — a file modified but never staged, a link whose target is outside the repo — the file is held and asked about.
+**Whose file it is comes from git, not from its name.** The [inventory](#recipes) says for each file whether it is tracked, changed, untracked, ignored, a link and where to, or above the repo — and the row follows from that: an `AGENTS.override.md` is a shared file in one repo and a private one in the next. A file only the index holds is in no commit, and one with uncommitted changes goes only on a yes that names it. Where that cannot be settled — a link whose target is outside the repo — the file is held and asked about.
 
 **Folding is classifying.** Nothing is copied across wholesale: every statement of a folding file goes through [What earns a line](SKILL.md#what-earns-a-line) and [What never goes in](SKILL.md#what-never-goes-in), and the plan lists what does not come along. A file is deleted only when each of its statements has a place in the plan — kept, dropped with a reason, or held.
 
@@ -191,7 +193,7 @@ Anything more than that line makes it a second file again.
 
 ### A file can switch the root file off
 
-- While a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` exists **in the working directory or any directory above it**, Claude Code does not read `AGENTS.md` by default. That includes one above the repo, which no migrate job can remove. The way out is the client's _Project instructions_ setting, which loads both.
+- While a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` exists **in the working directory or any directory above it**, Claude Code does not read `AGENTS.md` by default. The client's _Project instructions_ setting loads both.
 - While an `AGENTS.override.md` exists in a directory, Codex reads it there **instead of** `AGENTS.md`.
 
 This skill touches neither; it reports each, with what it switches off and for whom.
