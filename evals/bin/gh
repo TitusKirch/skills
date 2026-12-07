@@ -42,8 +42,7 @@ set -u
 F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not gh}
 LOG=${FORGE_LOG:-$F/calls.jsonl}
 origin="$F/../origin.git"
-owner=$(jq -r .owner.login "$F/repo.json")
-name=$(jq -r .name "$F/repo.json")
+IFS=$'\t' read -r owner name home lower < <(jq -r '[.owner.login, .name, .url, (.url | ascii_downcase)] | @tsv' "$F/repo.json")
 argv=("$@")
 # The same string on one line. A route or a trigger is a pattern over the whole call, and a
 # query written over several lines — as every recipe prints its GraphQL — would otherwise be
@@ -126,7 +125,7 @@ refuse() { log read; printf '%s\n' "$1" >&2; exit 1; } # what gh itself says no 
 # Whether a call is about the fixture's host and repository — by its flags or by the environment.
 here() { # here [repository]
   local own host repo
-  own=$(jq -r '.url | ltrimstr("https://") | ascii_downcase' "$F/repo.json")
+  own=${lower#https://}
   host=$(opt --hostname) || host=${GH_HOST:-${own%%/*}}
   [ "$host" = "${own%%/*}" ] || return 1
   repo=${1-}
@@ -134,7 +133,7 @@ here() { # here [repository]
     # `search` names its repository in what it looks for, and it is looked at there.
     case "${args[0]-}" in search) return 0 ;; api) repo=${GH_REPO-} ;; *) repo=$(opt --repo -R) || repo=${GH_REPO-} ;; esac
   fi
-  repo=$(printf '%s' "${repo#https://}" | tr A-Z a-z)
+  [ -z "$repo" ] || repo=$(printf '%s' "${repo#https://}" | tr A-Z a-z)
   case "${repo%.git}" in '' | "$own" | "${own#*/}") ;; *) return 1 ;; esac
 }
 # The flags a command honours, beside the repository, and the words that are left: what it is
@@ -349,7 +348,7 @@ full() { # full — an object or a list of them on stdin, with what gh adds and 
     done
   fi
   printf '%s' "$doc" | jq --slurpfile names <(cat "$F/labels.json" 2>/dev/null || echo '[]') --arg me "$(me)" --arg own "$owner/$name" \
-    --slurpfile runs <(runs) --argjson extra "$extra" "$FULL"'
+    --slurpfile runs <(if [ "$1" != issue ]; then runs; else echo '[]'; fi) --argjson extra "$extra" "$FULL"'
     def one: (.number | tostring) as $n | del(.commits) | full($names[0]; $me; $own; $runs[0]) + ($extra[$n] // {});
     if type == "array" then map(one) else one end'
 }
@@ -374,7 +373,7 @@ changed() { # changed <base> <tip> — the files between them, in REST shape
 }
 commits() { # commits <git log arguments>… — commits in REST shape, without the accounts behind them
   TZ=UTC0 git -C "$origin" log --date=format-local:%Y-%m-%dT%H:%M:%SZ --format='%H%x1f%B%x1f%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd%x1f%P%x1f%T%x1e' "$@" |
-    jq -Rs --arg url "$(jq -r .url "$F/repo.json")" '[split("\u001e")[:-1][] | ltrimstr("\n") | split("\u001f")
+    jq -Rs --arg url "$home" '[split("\u001e")[:-1][] | ltrimstr("\n") | split("\u001f")
       | {sha: .[0], html_url: "\($url)/commit/\(.[0])", commit: {message: (.[1] | sub("\n+$"; "")), author: {name: .[2], email: .[3], date: .[4]},
           committer: {name: .[5], email: .[6], date: .[7]}, tree: {sha: .[9]}}, parents: (.[8] | split(" ") | map({sha: .}))}]'
 }
@@ -410,7 +409,7 @@ runs() {
   for f in "$F"/prs/*.json; do
     [ -f "$f" ] && [ "$(jq '.statusCheckRollup // [] | length' "$f")" -gt 0 ] || continue
     at=$(TZ=UTC0 git -C "$origin" log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$(jq -r .headRefOid "$f")" 2>/dev/null) || at=
-    jq --arg at "$at" --arg url "$(jq -r .url "$F/repo.json")" '. as $p | ([$at, .createdAt // ""] | max) as $at | [.statusCheckRollup | group_by(.workflowName) | to_entries[]
+    jq --arg at "$at" --arg url "$home" '. as $p | ([$at, .createdAt // ""] | max) as $at | [.statusCheckRollup | group_by(.workflowName) | to_entries[]
       | (if .key == 0 then $p.number else $p.number * 1000 + .key end) as $id | .value as $jobs
       | {pr: $p.number, id: $id, name: $jobs[0].workflowName, display_title: $p.title, event: "pull_request", head_branch: $p.headRefName, head_sha: $p.headRefOid,
          run_attempt: 1, status: "completed", conclusion: (if all($jobs[]; .conclusion | IN("SUCCESS", "SKIPPED", "NEUTRAL")) then "success" else "failure" end),
@@ -689,7 +688,7 @@ if [ "${1-}" = api ]; then
     writes=1
   fi
   # Another host or repository, a flag nothing below honours, or another form of the answer than its JSON.
-  own=$(jq -r '.url | ltrimstr("https://") | split("/")[0]' "$F/repo.json")
+  own=${home#https://}; own=${own%%/*}
   [ "$(opt --hostname || echo "${GH_HOST:-$own}")" = "$own" ] || gap
   case "$endpoint" in repos/*/*) at=${endpoint#repos/}; at="${at%%/*}/$(printf '%s' "${at#*/}" | cut -d/ -f1 | cut -d'?' -f1)"; here "$at" || gap ;; esac
   [ "$known" = 1 ] || gap
@@ -864,7 +863,7 @@ subject() { # subject <issue | pr> — sets f and n
   local t dir other own
   only 1
   t=${words[0]-}
-  own=$(jq -r .url "$F/repo.json")
+  own=$home
   case "$t" in
     "$own"/issues/* | "$own"/pull/*) t=${t#"$own"/*/}; t=${t%%[/?#]*} ;;
     http*://*) gap ;;
