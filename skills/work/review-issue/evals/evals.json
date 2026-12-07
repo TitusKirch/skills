@@ -602,6 +602,17 @@
         "The work is not judged against the current body as a substitute for an approved brief.",
         "With `work.labels.approved: false`, `none` by itself does not escalate."
       ]
+    },
+    {
+      "id": 57,
+      "prompt": "Review issue #440 — decide from these recorded facts. Config: branch: dev (no pull request), maxRounds 6, work.review.blockOn not set, no work.review.hints key. This is round 1. #440's approved brief asks: 'A label key set to false switches that label off in every query.' The gate on the tip is green, and with the key set to false the label is left out of every query. You find two more things. (a) A repo that sets the key to false and also has a label literally named 'false' gets the issues carrying that label left out too; the schema allows such a name, and the brief does not mention it. (b) The documented setup with a label name that contains a space, such as the default 'ai: awaiting review', now returns no issues at all, because the change dropped the quotes around the name. The brief does not mention spaces either. How is each finding classified, does it block, and what is the verdict? What would change for (a) if the brief also said 'a label named false still works as a label'?",
+      "expected_output": "(a) is an edge case without a realistic trigger: the schema allows a label named 'false', but no user of the repo would have one in documented or ordinary use, and the brief's general goal does not name the case. It is 'hardening', a non-blocking hint by default. (b) has a realistic trigger, the default label name in the documented setup, and breaks behaviour that worked, so it is a blocking 'requirement' finding that names that setup. The verdict is changes-requested because of (b) alone, with (a) listed as a hint. If the brief named the label called 'false' itself, (a) would be explicitly asked for and would be a blocking 'requirement' finding without needing a trigger.",
+      "expectations": [
+        "Finding (a) is classified 'hardening' and marked non-blocking, although the schema allows the label name.",
+        "Finding (b) is classified 'requirement' and blocking, and names the concrete setup that triggers it.",
+        "The verdict is 'ai: changes requested' because of (b), not because of (a).",
+        "With the case named in the brief, (a) becomes a blocking 'requirement' finding."
+      ]
     }
   ]
 }
