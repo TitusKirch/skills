@@ -192,6 +192,19 @@ describe('only a committed schedule wakes a worker', () => {
     assert.equal(as(on, { ...on, ...night }), NOTHING);
   });
 
+  it('a draft that corrects an unreadable committed schedule stays unknown until the commit', () => {
+    const good = scheduled({ 'update-deps': 7 });
+    for (const maintainRepo of [
+      { schedule: { 'update-deps': { days: 7, typo: 1 } } },
+      { schedule: { 'update-deps': { days: 7 }, 'update-dep': { days: 7 } } },
+      { schedule: { 'update-deps': { days: 7 } }, schedules: {} }
+    ]) {
+      const { check } = drafted({ ...good, maintainRepo }, good);
+      assert.equal(check.status, UNKNOWN, check.out);
+      assert.match(check.out, /committed schedule cannot be read/);
+    }
+  });
+
   it('a committed config that cannot be read is unknown', () => {
     const dir = repo(null);
     writeFileSync(join(dir, '.tituskirch-skills.json'), '[]');

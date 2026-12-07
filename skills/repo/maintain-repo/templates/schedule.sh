@@ -138,60 +138,62 @@ if [ "$verb" != record ] && [ "$switched" = true ]; then
   exit 10
 fi
 
-# "<step> <days>" per scheduled step, in the config's order. A section, a schedule or an entry
-# of another shape than the schema's prints one "!<what>" line instead: a schedule that cannot
-# be read is unknown, never read as an empty one. Only an absent section or schedule, an
-# empty one, or `schedule: false` — the recorded decline of the feature — is no schedule.
+# Sets $schedule from the config $1 — $2 names it in a message — to "<step> <days>" per scheduled
+# step, in the config's order. A section, a schedule or an entry of another shape than the
+# schema's prints one "!<what>" line instead: a schedule that cannot be read is unknown, never
+# read as an empty one. Only an absent section or schedule, an empty one, or `schedule: false`
+# — the recorded decline of the feature — is no schedule.
 # Every key is held against the schema here, on the JSON itself and before anything becomes
 # a shell field: a key the schema does not know — a misspelt section key, a second key beside
 # days, a step name with a stray space — is reported as written, never dropped, ignored or
 # trimmed into a name the catalogue knows.
-schedule=$(printf '%s' "$resolved" | jq -r --arg steps "$STEPS" '
-  ($steps | split(" ")) as $known
-  | if has("maintainRepo") | not then empty
-  else .maintainRepo as $m
-  | if $m == false then empty
-    elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
-    elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
-    then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
-    elif ($m | has("schedule") | not) or $m.schedule == false then empty
-    elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
-    else $m.schedule | to_entries[]
-      | .key as $k
-      | if ($known | index([$k])) == null
-        then "!the schedule names a step the catalogue does not know: \($k | tojson)"
-        elif (.value | type) != "object" then "!maintainRepo.schedule.\($k) is not an object"
-        elif (.value | keys_unsorted | map(select(. != "days")) | length) > 0
-        then "!maintainRepo.schedule.\($k) holds a key the schema does not know: \(.value | keys_unsorted | map(select(. != "days"))[0] | tojson)"
-        elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
-        then "!\($k) has no interval of whole days (maintainRepo.schedule.\($k).days)"
-        else "\($k) \(.value.days)" end
-    end
-  end') || unknown "the schedule could not be read"
-case $nl$schedule in *"$nl!"*)
-  unknown "the schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
-  ;;
-esac
+read_schedule() {
+  schedule=$(printf '%s' "$1" | jq -r --arg steps "$STEPS" '
+    ($steps | split(" ")) as $known
+    | if has("maintainRepo") | not then empty
+    else .maintainRepo as $m
+    | if $m == false then empty
+      elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
+      elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
+      then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
+      elif ($m | has("schedule") | not) or $m.schedule == false then empty
+      elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
+      else $m.schedule | to_entries[]
+        | .key as $k
+        | if ($known | index([$k])) == null
+          then "!the schedule names a step the catalogue does not know: \($k | tojson)"
+          elif (.value | type) != "object" then "!maintainRepo.schedule.\($k) is not an object"
+          elif (.value | keys_unsorted | map(select(. != "days")) | length) > 0
+          then "!maintainRepo.schedule.\($k) holds a key the schema does not know: \(.value | keys_unsorted | map(select(. != "days"))[0] | tojson)"
+          elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
+          then "!\($k) has no interval of whole days (maintainRepo.schedule.\($k).days)"
+          else "\($k) \(.value.days)" end
+      end
+    end') || unknown "the ${2}schedule could not be read"
+  case $nl$schedule in *"$nl!"*)
+    unknown "the ${2}schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
+    ;;
+  esac
+  # Every scheduled step is one the catalogue knows, every interval a whole number of days.
+  printf '%s\n' "$schedule" | while read -r s d; do
+    [ -n "$s" ] || continue
+    known_step "$s" || {
+      echo "unknown: the schedule names a step the catalogue does not know: $s"
+      exit 11
+    }
+    case $d in '' | 0 | *[!0-9]*)
+      echo "unknown: $s has no interval of whole days (maintainRepo.schedule.$s.days)"
+      exit 11
+      ;;
+    esac
+  done || exit 11
+}
 
+read_schedule "$resolved" ""
 if [ "$verb" != record ] && [ -z "$schedule" ]; then
   echo "nothing to act on: no schedule configured (maintainRepo.schedule) — the ordinary pass is unchanged"
   exit 10
 fi
-
-# Every scheduled step is one the catalogue knows, every interval a whole number of days.
-
-printf '%s\n' "$schedule" | while read -r s d; do
-  [ -n "$s" ] || continue
-  known_step "$s" || {
-    echo "unknown: the schedule names a step the catalogue does not know: $s"
-    exit 11
-  }
-  case $d in '' | 0 | *[!0-9]*)
-    echo "unknown: $s has no interval of whole days (maintainRepo.schedule.$s.days)"
-    exit 11
-    ;;
-  esac
-done || exit 11
 
 # --- the repository and the base -------------------------------------------------------------
 
@@ -282,12 +284,12 @@ if git cat-file -e HEAD:.tituskirch-skills.json 2>/dev/null; then
   [ "$got" -eq 0 ] || unknown "the committed config could not be resolved"
   [ "$same" = true ] || committed='{}'
 fi
-# The interval HEAD schedules a step at on this base, empty for none.
-committed_days() {
-  printf '%s' "$committed" | jq -r --arg s "$1" --arg base "$base" --arg named "$named" '
-    select($named != "" or .pr.base? == $base)
-    | .maintainRepo.schedule?[$s]?.days? | numbers | select(. >= 1 and . == floor)'
-}
+# The steps HEAD schedules on this base, held against the schema like this run's.
+draft=$schedule
+read_schedule "$committed" "committed "
+committed_steps=$schedule schedule=$draft
+[ -n "$named" ] || [ "$(printf '%s' "$committed" | jq -r '.pr.base? // empty')" = "$base" ] || committed_steps=
+days_of() { printf '%s\n' "$1" | awk -v s="$2" '$1 == s { print $2; exit }'; }
 
 when() {
   date -u -d "@$1" '+%Y-%m-%d %H:%MZ' 2>/dev/null ||
@@ -323,12 +325,11 @@ read_log() {
 due=
 lines=
 for s in $(printf '%s\n' "$schedule" | awk '{ print $1 }'); do
-  days=$(printf '%s\n' "$schedule" | awk -v s="$s" '$1 == s { print $2; exit }')
+  days=$(days_of "$schedule" "$s") approved=$(days_of "$committed_steps" "$s")
   IFS="$tab" read -r bt bo bc rt rc lt lo held <<EOT
 $(read_log "$s")
 EOT
   state="not due" reason=
-  approved=$(committed_days "$s") || unknown "the committed schedule could not be read"
   [ "${approved:-0}" -le "$days" ] || days=$approved
   if [ -z "$approved" ]; then
     reason="not committed for $base — a draft is never due"
