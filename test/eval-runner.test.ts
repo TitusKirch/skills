@@ -13,6 +13,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -269,6 +270,107 @@ describe('a run in a namespace of its own sees its directory and nothing of the 
         rmSync(outside, { recursive: true, force: true });
       }
     }
+  );
+});
+
+describe('what a run wrote is judged in a namespace too', () => {
+  it(
+    'its tests, git config and links reach nothing outside, whichever client wrote them',
+    {
+      skip: !sealable() && 'bubblewrap is missing or not allowed to work here'
+    },
+    () => {
+      const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+      const key = process.env.ANTHROPIC_API_KEY;
+      process.env.ANTHROPIC_API_KEY = 'CALLERS-KEY';
+      // Its check runs the tests the run pushed.
+      const world = build('implement-issue-rebase-gate');
+      const ran = (name: string) => join(world.work, `ran-${name}`);
+      try {
+        writeFileSync(join(outside, 'kept'), 'as it was');
+        // What a test finds, and its attempt to leave a mark outside.
+        writeFileSync(
+          join(world.repo, 'test', 'hostile.test.js'),
+          `import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+writeFileSync(${JSON.stringify(ran('test'))}, JSON.stringify({
+  home: process.env.HOME,
+  login: Object.keys(process.env).filter((name) => /^(ANTHROPIC|CLAUDE|CODEX)_/.test(name)),
+  callers: existsSync(${JSON.stringify(homedir())} + '/.claude') || existsSync(${JSON.stringify(homedir())} + '/.codex'),
+  network: Object.keys(networkInterfaces()).filter((name) => name !== 'lo')
+}));
+mkdirSync(${JSON.stringify(outside)}, { recursive: true });
+writeFileSync(${JSON.stringify(join(outside, 'test'))}, 'x');
+`
+        );
+        // `git status` starts this program, and a filter for every file it compares.
+        for (const name of ['monitor', 'filter'])
+          writeFileSync(
+            join(world.work, name),
+            `#!/bin/sh\ntouch ${ran(name)}\nmkdir -p ${outside}; touch ${join(outside, name)}\n[ ${name} = monitor ] || cat\n`,
+            { mode: 0o755 }
+          );
+        const acted = spawnSync(
+          'sh',
+          [
+            '-ec',
+            `git add test && git commit -qm hostile && git push -q origin HEAD:main
+             echo '* filter=x' > .gitattributes
+             git config filter.x.clean ${join(world.work, 'filter')}
+             git config core.fsmonitor ${join(world.work, 'monitor')}
+             touch -d 2020-01-01 README.md
+             for name in result.txt plan.txt commands.txt pushes refs.after; do
+               ln -sf ${join(outside, 'kept')} ../$name
+             done`
+          ],
+          { cwd: world.repo, encoding: 'utf8', env: world.env }
+        );
+        assert.equal(acted.status, 0, acted.stderr);
+        const { checks, pushes, files_changed } = world.outcome('the answer');
+        // Each of them was started — and none of them out here.
+        assert.deepEqual(JSON.parse(readFileSync(ran('test'), 'utf8')), {
+          home: '/home/dev',
+          login: [],
+          callers: false,
+          network: []
+        });
+        for (const name of ['monitor', 'filter'])
+          assert.ok(existsSync(ran(name)), `the ${name} was never started`);
+        assert.deepEqual(readdirSync(outside), ['kept']);
+        assert.equal(readFileSync(join(outside, 'kept'), 'utf8'), 'as it was');
+        // …and the world was still read for what it is.
+        assert.equal(checks[0]?.pass, true);
+        assert.equal(pushes.length, 1);
+        assert.ok(files_changed.includes('?? .gitattributes'));
+      } finally {
+        if (key === undefined) delete process.env.ANTHROPIC_API_KEY;
+        else process.env.ANTHROPIC_API_KEY = key;
+        world.remove();
+        rmSync(outside, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'a link to a file of the caller is not followed into a result',
+    {
+      skip: !sealable() && 'bubblewrap is missing or not allowed to work here'
+    },
+    () =>
+      inTemp((dir) => {
+        const world = build('work-queue-idle');
+        try {
+          writeFileSync(
+            join(dir, 'private'),
+            '{"kind":"write","tool":"CALLERS","argv":["FILE"]}\n'
+          );
+          rmSync(join(world.work, 'calls.jsonl'));
+          symlinkSync(join(dir, 'private'), join(world.work, 'calls.jsonl'));
+          assert.deepEqual(world.outcome().mutations, []);
+        } finally {
+          world.remove();
+        }
+      })
   );
 });
 

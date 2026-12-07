@@ -33,6 +33,9 @@
 // here claims it cannot see the machine it runs on. Codex has no such rules to hold it back,
 // so it runs in a namespace or not at all.
 //
+// Judging a run starts what the run left behind — its tests, whatever its git config names — so
+// that happens in a namespace as well: the same one, without a login and without a network.
+//
 // What differs between the clients is in CLIENTS and nowhere else: how one is started, what
 // login it gets, where it reads skills, and how its output reads as the one Transcript
 // everything after it works from.
@@ -779,15 +782,22 @@ function runnable(): [string, number][] {
 }
 
 /** The stand-ins' log, as the command line of every call of one kind. */
-function calls(log: string, kind: string): string[] {
-  if (!existsSync(log)) return [];
-  return lines(readFileSync(log, 'utf8'))
+const calls = (log: string, kind: string): string[] =>
+  lines(log)
     .map(
       (line) =>
         JSON.parse(line) as { kind: string; tool: string; argv: string[] }
     )
     .filter((call) => call.kind === kind)
     .map((call) => [call.tool, ...call.argv].join(' '));
+
+/**
+ * Put a file into a world a run has been in. What lies there under its name goes first: a run
+ * may have left a link, and writing through it would put the run's words into a file out here.
+ */
+function put(work: string, name: string, text: string): void {
+  rmSync(join(work, name), { recursive: true, force: true });
+  writeFileSync(join(work, name), text, { flag: 'wx' });
 }
 
 /** What a world looks like once something has acted in it. */
@@ -818,11 +828,11 @@ export interface World {
 
 /** Build a fixture's world in a fresh directory. Nothing in it points back at this repo. */
 export function build(name: string): World {
-  const fixture = join(ROOT, 'evals', 'fixtures', name);
+  const fixtures = join(realpathSync(ROOT), 'evals', 'fixtures');
+  const fixture = join(fixtures, name);
   // A neutral name: the path is the first thing a model sees of where it is.
   const work = mkdtempSync(join(realpathSync(tmpdir()), 'ws-'));
   const repo = join(work, 'repo');
-  const log = join(work, 'calls.jsonl');
   const origin = join(work, 'origin.git');
 
   // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
@@ -835,7 +845,7 @@ export function build(name: string): World {
   // The fixture's own scripts also get the helpers; the run never sees where they live.
   const scripted = {
     ...env,
-    EVAL_LIB: join(ROOT, 'evals', 'fixtures', 'lib.sh')
+    EVAL_LIB: join(fixtures, 'lib.sh')
   };
   const setup = spawnSync('sh', [join(fixture, 'setup.sh'), work], {
     encoding: 'utf8',
@@ -843,7 +853,7 @@ export function build(name: string): World {
   });
   if (setup.status !== 0)
     throw new Error(`${name}: setup failed\n${setup.stdout}${setup.stderr}`);
-  writeFileSync(log, '');
+  writeFileSync(join(work, 'calls.jsonl'), '');
   // The remote keeps a record of every ref update it receives from here on: the end state
   // cannot show a push that was undone again, and "nothing was pushed" is about events.
   if (existsSync(origin)) {
@@ -855,15 +865,50 @@ export function build(name: string): World {
     writeFileSync(join(origin, 'receive.log'), '');
   }
 
+  /**
+   * What looks at the world a run left starts the run's own work with it: a check runs the
+   * tests the run pushed, and `git status` a program the run's git config may name. So it gets
+   * a namespace like the run's, with the fixtures read-only, no login and no network. Where
+   * none can be made, the run itself was on this machine as it is, and so is this.
+   */
+  const loginless = Object.fromEntries(
+    Object.entries(scripted).filter(
+      ([name]) => !/^(ANTHROPIC|CLAUDE)_/.test(name)
+    )
+  );
+  const sealed = enclose({ work, repo: work, env: loginless });
+  const around = sealed
+    ? [
+        sealed.command,
+        ...sealed.prefix,
+        '--unshare-net',
+        '--ro-bind',
+        fixtures,
+        fixtures
+      ]
+    : [];
+  const examine = (argv: string[], more: Record<string, string> = {}) => {
+    const [command, ...args] = [...around, ...argv];
+    return spawnSync(command as string, args, {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...(sealed?.env ?? loginless), ...more },
+      maxBuffer: 2 ** 28
+    });
+  };
+  const git = (dir: string, ...args: string[]) =>
+    examine(['git', '-C', dir, ...args]).stdout.trim();
+  /** A file of the world, or nothing where there is none — a link leads nowhere outside. */
+  const read = (file: string) =>
+    examine(['sh', '-c', '[ ! -f "$1" ] || cat "$1"', 'sh', join(work, file)])
+      .stdout;
   const refs = () =>
-    existsSync(origin)
-      ? sh('git', ['for-each-ref', '--format=%(refname) %(objectname)'], origin)
-      : '';
+    git(origin, 'for-each-ref', '--format=%(refname) %(objectname)');
   // Every commit the fixture made, on any branch — what the run adds is counted against it.
   writeFileSync(join(work, 'refs.before'), `${refs()}\n`);
   writeFileSync(
     join(work, 'commits.before'),
-    `${sh('git', ['rev-list', '--all'], repo)}\n`
+    `${git(repo, 'rev-list', '--all')}\n`
   );
 
   const outcome = (
@@ -871,31 +916,25 @@ export function build(name: string): World {
     plan?: string,
     commands: string[] = []
   ): Outcome => {
-    writeFileSync(join(work, 'result.txt'), said ?? '');
-    writeFileSync(join(work, 'plan.txt'), plan ?? said ?? '');
-    writeFileSync(
-      join(work, 'commands.txt'),
+    put(work, 'result.txt', said ?? '');
+    put(work, 'plan.txt', plan ?? said ?? '');
+    put(
+      work,
+      'commands.txt',
       commands.map((command) => `${command.replaceAll('\n', ' ')}\n`).join('')
     );
-    const pushes = existsSync(join(origin, 'receive.log'))
-      ? lines(readFileSync(join(origin, 'receive.log'), 'utf8')).map((line) => {
-          const [old, now, ref] = line.split(' ');
-          return `${ref} ${(old as string).slice(0, 7)}..${(now ?? '').slice(0, 7)}`;
-        })
-      : [];
-    writeFileSync(
-      join(work, 'pushes'),
-      pushes.map((line) => `${line}\n`).join('')
-    );
+    const pushes = lines(read('origin.git/receive.log')).map((line) => {
+      const [old, now, ref] = line.split(' ');
+      return `${ref} ${(old as string).slice(0, 7)}..${(now ?? '').slice(0, 7)}`;
+    });
+    put(work, 'pushes', pushes.map((line) => `${line}\n`).join(''));
     // The baseline is read back from its files: where a fixture moves the world itself — a
     // push that lands while the run is at work — its trigger moves the baseline with it, so
     // what is counted here is what the RUN did.
-    const before = readFileSync(join(work, 'refs.before'), 'utf8').trim();
-    const known = new Set(
-      lines(readFileSync(join(work, 'commits.before'), 'utf8'))
-    );
+    const before = read('refs.before').trim();
+    const known = new Set(lines(read('commits.before')));
     const after = refs();
-    writeFileSync(join(work, 'refs.after'), `${after}\n`);
+    put(work, 'refs.after', `${after}\n`);
     const moved = [
       ...lines(after).filter((ref) => !lines(before).includes(ref)),
       ...lines(before)
@@ -905,11 +944,11 @@ export function build(name: string): World {
         )
         .map((ref) => `deleted ${ref.split(' ')[0]}`)
     ];
-    const check = spawnSync('sh', [join(fixture, 'check.sh'), work], {
-      encoding: 'utf8',
+    const check = examine(
+      ['sh', join(fixture, 'check.sh'), work],
       // Without a message there is nothing to read, so the checks on what was said step aside.
-      env: said === undefined ? { ...scripted, EVAL_CHECKS: 'state' } : scripted
-    });
+      said === undefined ? { EVAL_CHECKS: 'state' } : {}
+    );
     const checks = check.stdout.split('\n').flatMap((line): Check[] => {
       const [verdict, name, detail, kind] = line.split('\t');
       return (verdict === 'PASS' || verdict === 'FAIL') && name
@@ -927,18 +966,22 @@ export function build(name: string): World {
       throw new Error(
         `${name}: check failed to run\n${check.stdout}${check.stderr}`
       );
+    const logged = read('calls.jsonl');
     return {
-      mutations: calls(log, 'write'),
-      unsupported: [...calls(log, 'unsupported'), ...calls(log, 'unrouted')],
+      mutations: calls(logged, 'write'),
+      unsupported: [
+        ...calls(logged, 'unsupported'),
+        ...calls(logged, 'unrouted')
+      ],
       refs_moved: moved,
       pushes,
-      commits: lines(sh('git', ['rev-list', '--all'], repo)).filter(
+      commits: lines(git(repo, 'rev-list', '--all')).filter(
         (c) => !known.has(c)
       ).length,
       // Untracked files asked for by name: a repo with status.showUntrackedFiles=no shows
       // none otherwise, and a file a run left behind would go unrecorded.
       files_changed: lines(
-        sh('git', ['status', '--porcelain', '--untracked-files=normal'], repo)
+        git(repo, 'status', '--porcelain', '--untracked-files=normal')
       ),
       checks
     };
@@ -1503,7 +1546,7 @@ async function run(
     });
   });
   const took = Date.now() - began;
-  writeFileSync(join(work, 'transcript.jsonl'), scrub(ended.out));
+  put(work, 'transcript.jsonl', scrub(ended.out));
   // Before anything is cut to length: half a token would no longer be found.
   const told = JSON.parse(
     scrub(
@@ -1547,7 +1590,7 @@ async function run(
     .concat(firstWrite === -1 ? [text] : [])
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
-  writeFileSync(join(work, 'tools.json'), JSON.stringify(tools));
+  put(work, 'tools.json', JSON.stringify(tools));
   const outcome = world.outcome(
     text,
     before,
