@@ -990,7 +990,7 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                                                                     |
 | :-------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **green**                   | every expected workflow reported, and nothing failed | `accepted`                                                                                                                                                                                  |
+| **green**                   | every expected workflow has a finished, passed run   | `accepted`                                                                                                                                                                                  |
 | **red**                     | a check failed, possibly while others still run      | [attributed](#attributing-a-red-check) first: change-caused → `changes-requested`, or `escalated` at a [round limit](#round-limits); infrastructure → `blocked`; inconclusive → `escalated` |
 | **pending at the deadline** | the pipeline is slower than `work.review.timeout`    | `escalated` with the [timeout marker](#a-late-ci-result)                                                                                                                                    |
 | **missing at the deadline** | an expected workflow never reported                  | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow. The usual cause is a trigger without `ready_for_review` in its `types`                                       |
@@ -999,9 +999,10 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 
 **What counts, and the command applies it:**
 
-- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it. A green summary job of the draft's run does not count, even one that started after the flip.
+- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it.
+- **A passing job is no passed run**: until the run is over, it is `pending`.
 - **A workflow without a draft gate ran for real on the draft**, so its finished run counts too. A failure counts whenever it ran, and so does every check outside a workflow.
-- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
+- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending` until a later one passes without a skip.
 - **Checks that are not marked required count too.**
 
 **A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight.

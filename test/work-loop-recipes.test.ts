@@ -126,6 +126,9 @@ describe('review-issue reads CI against what was expected, never the first green
   const app = (bucket: string, startedAt: string) =>
     row('', bucket, startedAt, '');
 
+  /** What the API says of a run: its conclusion once it is over, else its status; `null` fails. */
+  type Runs = string | null;
+
   /** The whole answer of one poll; `flip` is the newest un-draft, '' where there was none. */
   function poll(
     checks: Row[] | null | string,
@@ -134,9 +137,14 @@ describe('review-issue reads CI against what was expected, never the first green
       flip = FLIP as string | null,
       head = BEFORE as string | null,
       config = {},
-      runs = 'completed' as string | null
+      runs = 'success' as Runs | [draft: Runs, ready: Runs]
     } = {}
   ): { ci: string; left: number | null; ready: string } {
+    const [draft, ready] = Array.isArray(runs) ? runs : [runs, runs];
+    const states: [string, Runs][] = [
+      [BEFORE, draft],
+      [AFTER, ready]
+    ];
     const flips = [
       [{ event: 'ready_for_review', created_at: '2026-11-25T10:00:00Z' }],
       [{ event: 'labeled', created_at: AFTER }],
@@ -154,10 +162,17 @@ describe('review-issue reads CI against what was expected, never the first green
           head === null ? null : [{ commit: { committer: { date: head } } }]
         ],
         ['pr checks', Array.isArray(checks) ? [checks] : checks],
-        ...[BEFORE, AFTER].map((at): [string, unknown[] | null] => [
-          `repos/o/r/actions/runs/${Date.parse(at)} --hostname ghe.example.com`,
-          runs === null ? null : [{ created_at: at, status: runs }]
-        ])
+        ...states.map(([at, state]): [string, unknown[] | null] => {
+          const over = ['success', 'failure', 'cancelled', 'skipped'];
+          return [
+            `repos/o/r/actions/runs/${Date.parse(at)} --hostname ghe.example.com`,
+            state === null
+              ? null
+              : over.includes(state)
+                ? [{ created_at: at, status: 'completed', conclusion: state }]
+                : [{ created_at: at, status: state, conclusion: null }]
+          ];
+        })
       ])
     );
     assert.equal(done.status, 0, done.stderr);
@@ -240,16 +255,92 @@ describe('review-issue reads CI against what was expected, never the first green
   it('a pass of a draft’s run that is not over counts only once nothing can be skipped any more', () => {
     const draft = (bucket: string, runs: string) =>
       poll([row('CI', bucket, BEFORE)], ['CI'], { runs }).ci;
-    assert.equal(draft('pass', 'in_progress'), 'missing');
+    assert.equal(draft('pass', 'in_progress'), 'pending');
     assert.equal(draft('pending', 'in_progress'), 'pending');
     assert.equal(draft('fail', 'in_progress'), 'red');
-    assert.equal(draft('pass', 'completed'), 'green');
+    assert.equal(draft('pass', 'success'), 'green');
   });
 
-  it('a run whose creation cannot be read is unreadable, and is needed only after an un-draft', () => {
-    const rows = [row('CI', 'pass', AFTER)];
-    assert.equal(poll(rows, ['CI'], { runs: null }).ci, 'unreadable');
-    assert.equal(poll(rows, ['CI'], { runs: null, flip: '' }).ci, 'green');
+  it('a passing job is no pass of its run until that run is over', () => {
+    const draft = [row('CI', 'skipping', BEFORE), row('CI', 'pass', BEFORE)];
+    const at = (rows: Row[], state: string, flip = FLIP) =>
+      poll(rows, ['CI'], { flip, runs: ['success', state] }).ci;
+    const pass = row('CI', 'pass', AFTER);
+    for (const open of ['queued', 'in_progress', 'waiting'])
+      assert.equal(at([...draft, pass], open), 'pending');
+    for (const [rows, flip] of [
+      [[...draft, pass], FLIP], // gated on the draft
+      [[pass], FLIP], // nothing left of the draft’s run
+      [[pass], ''] // never was a draft
+    ] as const) {
+      assert.equal(at([...rows], 'in_progress', flip), 'pending');
+      const red = [...rows, row('CI', 'fail', AFTER)];
+      assert.equal(at(red, 'in_progress', flip), 'red');
+      assert.equal(at([...rows], 'success', flip), 'green');
+      // Over, but not passed: the job that says so has no row yet, or never gets one.
+      assert.equal(at([...rows], 'cancelled', flip), 'pending');
+      assert.equal(at([...rows], 'failure', flip), 'pending');
+    }
+  });
+
+  it('a run that has only skipped so far is waited for until it is over', () => {
+    const skips = (at: string, state: string, expected: string[]) =>
+      poll([row('CI', 'skipping', at)], expected, { runs: state }).ci;
+    for (const expected of [[], ['CI']]) {
+      const silent = expected.length ? 'missing' : 'none';
+      assert.equal(skips(AFTER, 'in_progress', expected), 'pending');
+      assert.equal(skips(AFTER, 'skipped', expected), silent);
+      assert.equal(skips(BEFORE, 'in_progress', expected), silent);
+    }
+  });
+
+  it('a cancelled run is made up for only by a later run of the workflow that passed and skipped nothing', () => {
+    const cancelled = row('CI', 'cancel', BEFORE);
+    const later = (
+      rows: Row[],
+      runs: [string, string] = ['cancelled', 'success']
+    ) => poll([cancelled, ...rows], ['CI'], { flip: '', runs }).ci;
+    const pass = row('CI', 'pass', AFTER);
+    assert.equal(later([pass]), 'green');
+    assert.equal(later([pass], ['cancelled', 'in_progress']), 'pending');
+    assert.equal(later([pass], ['in_progress', 'success']), 'pending');
+    assert.equal(later([pass, row('CI', 'skipping', AFTER)]), 'pending');
+    assert.equal(later([row('B', 'pass', AFTER)]), 'pending');
+    const target = row('CI', 'pass', AFTER, 'pull_request_target');
+    assert.equal(later([target]), 'pending');
+  });
+
+  it('a check without a run of its own does not stand for an expected workflow', () => {
+    // What a job reports through the checks API carries the workflow’s name and no run.
+    const report = {
+      ...row('CI', 'pass', AFTER),
+      link: 'https://ghe.example.com/o/r/runs/7'
+    };
+    assert.equal(reading([report], ['CI']), 'missing');
+    assert.equal(reading([report, row('CI', 'pass', AFTER)], ['CI']), 'green');
+  });
+
+  it('a passing job whose run cannot be read is unreadable, with an un-draft or without', () => {
+    for (const flip of [FLIP, ''])
+      assert.equal(
+        poll([row('CI', 'pass', AFTER)], ['CI'], { runs: null, flip }).ci,
+        'unreadable'
+      );
+  });
+
+  it('a read that fails hides nothing it does not decide', () => {
+    const failed = app('fail', AFTER);
+    const ci = row('CI', 'pass', AFTER);
+    const push = row('Nightly', 'pass', BEFORE, 'push');
+    const lost = (rows: Row[], expected: string[], runs: [Runs, Runs]) =>
+      poll(rows, expected, { runs }).ci;
+    assert.equal(lost([failed, push], [], [null, null]), 'red');
+    assert.equal(lost([ci, push], ['CI'], [null, 'success']), 'green');
+    assert.equal(lost([failed, ci], ['CI'], ['success', null]), 'red');
+    assert.equal(poll([failed, ci], ['CI'], { flip: null }).ci, 'red');
+    assert.equal(lost([ci], ['CI', 'B'], ['success', null]), 'missing');
+    const open = app('pending', AFTER);
+    assert.equal(lost([open, ci], ['CI'], ['success', null]), 'pending');
   });
 
   it('nothing expected and nothing reported is none, not green', () => {

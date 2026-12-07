@@ -545,53 +545,55 @@ ci)
   checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link 2>"$log") || :
   [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
   rm -f "$log"
-  # Compared as text: jq 1.6 exits 0 on empty input.
-  [ "$(printf '%s' "$checks" | jq -r type 2>/dev/null)" = array ] && [ "$ready" != unreadable ] || checks=
-  # {run id: {created_at, status}}. A job can start long after its run, and a re-run keeps the
-  # draft state its run was created with, so only the run's creation says which side of the
-  # un-draft a row is on. Without an un-draft there are no sides.
-  runs='{}'
-  if [ -n "$ready" ] && [ -n "$checks" ]; then
-    ids=$(printf '%s' "$checks" | jq -r '[.[] | select((.workflow // "") != "") | .link // ""
-      | capture("/actions/runs/(?<id>[0-9]+)").id] | unique[]') || exit 1
-    for id in $ids; do
-      run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status}') &&
-        runs=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') || { checks=; break; }
+  # The rows that concern this pull request, each with its run id. A run for another event on the
+  # same commit — a push run, a schedule — is another context and says nothing about it. A row
+  # with no event is a status or an app check, which has no run. What is no list leaves `rows` empty.
+  rows=$(printf '%s' "$checks" | jq -c 'arrays | map(
+    select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")
+    | .id = if (.workflow // "") == "" then null else ((.link // "" | capture("/actions/runs/(?<id>[0-9]+)").id) // null) end)' 2>/dev/null) || rows=
+  # Red is red, whenever it ran and whatever else can be read.
+  ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
+  if [ -z "$ci" ] && [ -n "$rows" ] && [ "$ready" != unreadable ]; then
+    # {run id: {created_at, status, conclusion}}, a run that cannot be read left out. A job can
+    # start long after its run, and a re-run keeps the draft state its run was created with, so
+    # only the run's creation says which side of the un-draft a row is on. A job behind `needs`
+    # has no row before its turn, so only the run says that nothing more comes.
+    runs='{}'
+    for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
+      run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
+        run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
     done
-  fi
-  ci=unreadable
-  if [ -n "$checks" ]; then
     ci=$(
 # review-ci:begin
-printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
-  def run: $runs[((.link // "") | capture("/actions/runs/(?<id>[0-9]+)").id) // ""] // {};
+printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
   ($expected | split("\n") | map(select(length > 0))) as $want
-  # A run for another event on the same commit — a push run, a schedule — is another context
-  # and says nothing about this pull request. A row with no event is a status or an app check.
-  | map(select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")) as $rows
   # A workflow that skipped work may be gated on the draft state: whatever its run from before
   # the un-draft passed, it may have passed over that. Any skip tells, since gh shows only the
-  # newest row of a name. A check outside any workflow has no such run.
-  | ($rows | map(select(.bucket == "skipping" and (.workflow // "") != "") | .workflow) | unique) as $gated
-  # `skipping` is a job declining to answer, never an answer.
-  | ($rows | map(select(.bucket != "skipping"))) as $answers
-  | ($answers | map(select(
-        .bucket == "fail"                                   # red is red, whenever it ran
-        or $flip == "" or (run.created_at // "") >= $flip    # this round’s own run
-        # An ungated workflow ran for real on the draft. Until that run is over, a job it has
-        # not reached can still be skipped.
-        or (((.workflow as $w | $gated | index($w)) | not)
-            and (.bucket != "pass" or (run.status // "completed") == "completed"))
+  # newest row of a name.
+  | map(select(.bucket == "skipping")) as $skips
+  | map(.run = if .id == null then {} else $runs[.id] end) as $rows   # null: not readable
+  # A run that passed and skipped nothing makes up for an earlier one, cancelled for example.
+  | ($rows | map(select(.run.conclusion == "success" and (.id as $i | all($skips[]; .id != $i))))) as $full
+  | ($rows | map(select(
+      # `skipping` is a job declining to answer, never an answer. Its run may still give one.
+      (.bucket != "skipping" or (.id != null and .run.status != "completed"))
+      and (.id == null or .run == null or $flip == ""
+        or .run.created_at >= $flip                                # this round’s own run
+        or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
+      and (. as $r | .run.status != "completed" or all($full[];
+        .workflow != $r.workflow or .event != $r.event or .run.created_at <= $r.run.created_at))
     ))) as $counted
-  | if any($counted[]; .bucket == "fail") then "red"
-    elif any($want[]; . as $w | all($counted[]; .workflow != $w)) then "missing"   # expected, not reported yet
-    elif any($counted[]; .bucket == "pending" or .bucket == "cancel") then "pending"
+  # Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
+  | if any($want[]; . as $w | all($counted[]; .workflow != $w or .id == null)) then "missing"
+    elif any($counted[]; .bucket == "pending" or .bucket == "cancel"
+      or (.id != null and .run != null and .run.conclusion != "success")) then "pending"
+    elif any($counted[]; .run == null) then "unreadable"
     elif ($counted | length) == 0 then "none"
     else "green" end'
 # review-ci:end
     ) || exit 1
   fi
-  jq -nc --arg ci "$ci" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
+  jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
     left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
   ;;
 
