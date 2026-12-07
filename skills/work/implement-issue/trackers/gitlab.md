@@ -15,12 +15,12 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
   ```bash
   # approved-label:begin
   # $iid is the issue, $label the label that opened it for the loop. On an explicit re-run of a
-  # blocked issue, $label is the approved label and $rerun the changes-requested one. Prints the
-  # approval, then every change of the description since.
+  # blocked issue, and in a review, $label is the approved label and $rerun the changes-requested
+  # one. Prints the approval, then every change of the description since.
   #
   # Label events are not notes. They have an endpoint of their own, which says who added or
   # removed which label and when — a label taken off and set again is two events, and the
-  # LAST one decides. On a re-run the blocked run's lease took the label off, so the last
+  # LAST one decides. On a re-run or in a review a claim took the label off, so the last
   # time either opening label was added decides. `glab api --paginate` prints one array per
   # page, hence the `add`.
   approval=$(glab api "projects/:id/issues/$iid/resource_label_events" --paginate |

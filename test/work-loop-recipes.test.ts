@@ -274,6 +274,37 @@ const between = (file: string, name: string) => {
     .join('\n');
 };
 
+/** The whole fenced block a recipe stands in: what a run executes, its own setup included. */
+const block = (file: string, name: string) => {
+  const text = readFileSync(join(ROOT, file), 'utf8');
+  const at = text.indexOf(`# ${name}:begin`);
+  const from = text.lastIndexOf('```bash\n', at);
+  const to = text.indexOf('\n```', at);
+  assert.ok(
+    at !== -1 && from !== -1 && to > at,
+    `${file}: the ${name} recipe stands in no bash block`
+  );
+  return text.slice(from + '```bash\n'.length, to);
+};
+
+/** Run a recipe against a forge that refuses every call, its error body on stdout. */
+function refused(recipe: string, tool: 'gh' | 'glab', vars: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-refused-'));
+  try {
+    writeFileSync(
+      join(dir, tool),
+      `#!/bin/sh\necho '{"message":"Bad Gateway","status":"502"}'\necho 'HTTP 502' >&2\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    return spawnSync('bash', ['-c', `${vars}\n${recipe}`], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Run a recipe against a forge that is a directory of stored pages: <kind>-<n>.json. */
 function against(
   recipe: string,
@@ -542,6 +573,101 @@ describe('GitHub: which revision the label approved', () => {
     });
   });
 
+  describe('a review, after the claim took the opening label off', () => {
+    const review = (
+      pages: Record<string, unknown>,
+      labels: Record<string, unknown> = {}
+    ) =>
+      against(
+        block(
+          'skills/work/review-issue/trackers/github.md',
+          'approved-revision'
+        ),
+        'gh',
+        pages,
+        `n=7; resolved='${JSON.stringify({ work: { labels } })}'`
+      )[0] as Record<string, any>;
+    const claimed = [
+      labelled(approvedAt, 'maintainer'),
+      labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled')
+    ];
+
+    it('a first review finds the approval, and judges later edits against it', () => {
+      const untouched = review({
+        'timeline-1': claimed,
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(untouched.approved, 'current');
+      assert.equal(untouched.approval.login, 'maintainer');
+      assert.equal(untouched.approval.at, approvedAt);
+
+      const edited = review({
+        'timeline-1': claimed,
+        'graphql-1': issue('the bug\n\nand also this', [extended, filed])
+      });
+      assert.equal(edited.approved, 'revision');
+      assert.equal(edited.text, 'the bug');
+    });
+
+    it('a re-review finds the changes-requested label that sent the work back', () => {
+      const reworkAt = '2026-11-21T09:00:00Z';
+      const verdict = review({
+        'timeline-1': [
+          ...claimed,
+          labelled(reworkAt, 'reviewer', 'labeled', CHANGES),
+          labelled('2026-11-21T10:00:00Z', 'runner', 'unlabeled', CHANGES)
+        ],
+        'graphql-1': issue('the bug', [])
+      });
+      assert.equal(verdict.approved, 'current');
+      assert.equal(verdict.approval.login, 'reviewer');
+      assert.equal(verdict.approval.at, reworkAt);
+    });
+
+    it('reads the labels the repo configured, and the approval alone where changes-requested is off', () => {
+      const pages = {
+        'timeline-1': [
+          labelled(approvedAt, 'maintainer', 'labeled', 'go'),
+          labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled', 'go')
+        ],
+        'graphql-1': issue('the bug', [])
+      };
+      for (const changesRequested of ['again', false])
+        assert.equal(
+          review(pages, { approved: 'go', changesRequested }).approval?.at,
+          approvedAt,
+          `changesRequested: ${changesRequested}`
+        );
+    });
+
+    it('an approval that was never given is none, and so is every one where the gate is off', () => {
+      const body = { 'graphql-1': issue('the bug', []) };
+      assert.equal(review({ 'timeline-1': [], ...body }).approved, 'none');
+      const sentBack = [
+        labelled('2026-11-21T09:00:00Z', 'reviewer', 'labeled', CHANGES),
+        labelled('2026-11-21T10:00:00Z', 'runner', 'unlabeled', CHANGES)
+      ];
+      assert.equal(
+        review({ 'timeline-1': sentBack, ...body }, { approved: false })
+          .approved,
+        'none'
+      );
+    });
+
+    it('a failed read is no verdict, never none', () => {
+      const out = refused(
+        block(
+          'skills/work/review-issue/trackers/github.md',
+          'approved-revision'
+        ),
+        'gh',
+        `n=7; resolved='{}'`
+      );
+      assert.notEqual(out.status, 0);
+      assert.equal(out.stdout, '');
+    });
+  });
+
   it('a history that cannot show the approved text is unreadable, never the newer text', () => {
     const cases: [string, Record<string, unknown>][] = [
       // A page is missing: the count says more revisions exist than were read.
@@ -684,6 +810,79 @@ describe('GitLab: who set the label is read from the label events', () => {
     ]);
   });
 
+  describe('a review, after the claim took the opening label off', () => {
+    const whole = block(
+      'skills/work/review-issue/trackers/gitlab.md',
+      'approved-label'
+    );
+    const review = (
+      pages: Record<string, unknown>,
+      labels: Record<string, unknown> = {}
+    ) =>
+      against(
+        whole,
+        'glab',
+        pages,
+        `iid=7; resolved='${JSON.stringify({ work: { labels } })}'`
+      );
+    const claimed = [
+      event('2026-11-20T09:01:00.000Z', 'add', 'maintainer'),
+      event('2026-11-20T10:00:00.000Z', 'remove', 'runner')
+    ];
+    const sentBack = [
+      event('2026-11-21T09:00:00.000Z', 'add', 'maintainer', CHANGES),
+      event('2026-11-21T10:00:00.000Z', 'remove', 'runner', CHANGES)
+    ];
+    const notes = [
+      note('2026-11-20T12:00:00.000Z', 'reporter', 'changed the description')
+    ];
+
+    it('a first review finds the approval, and the changes made since', () => {
+      const [approval, changes] = review({
+        'labels-1': claimed,
+        'notes-1': notes
+      });
+      assert.deepEqual(approval, {
+        approved: 'label',
+        login: 'maintainer',
+        id: 11,
+        at: '2026-11-20T09:01:00.000Z'
+      });
+      assert.deepEqual(changes, [
+        { login: 'reporter', id: 55, at: '2026-11-20T12:00:00.000Z' }
+      ]);
+    });
+
+    it('a re-review finds the changes-requested label that sent the work back', () => {
+      const [approval, changes] = review({
+        'labels-1': [...claimed, ...sentBack],
+        'notes-1': notes
+      });
+      assert.deepEqual(approval, {
+        approved: 'label',
+        login: 'maintainer',
+        id: 11,
+        at: '2026-11-21T09:00:00.000Z'
+      });
+      assert.deepEqual(changes, []);
+    });
+
+    it('an approval that was never given is none, and so is every one where the gate is off', () => {
+      const none = [{ approved: 'none' }];
+      assert.deepEqual(review({ 'labels-1': [], 'notes-1': [] }), none);
+      assert.deepEqual(
+        review({ 'labels-1': sentBack, 'notes-1': [] }, { approved: false }),
+        none
+      );
+    });
+
+    it('a failed read is no verdict, never none', () => {
+      const out = refused(whole, 'glab', `iid=7; resolved='{}'`);
+      assert.notEqual(out.status, 0);
+      assert.equal(out.stdout, '');
+    });
+  });
+
   it('a description changed after the approval is named with its author — the earlier text is not there to read', () => {
     const [approval, changes] = run({
       'labels-1': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
@@ -710,12 +909,16 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
     'skills/work/implement-issue/trackers/github.md',
     'approved-revision'
   );
-  const verdict = (fixture: string, n: number) => {
+  const verdict = (
+    fixture: string,
+    n: number,
+    script = `label='ai: approved'\n${recipe}`
+  ) => {
     const world = build(fixture);
     try {
       const out = spawnSync(
         'bash',
-        ['-c', `n=${n}; label='ai: approved'\n${recipe}`],
+        ['-c', `n=${n}; resolved='{}'\n${script}`],
         {
           cwd: world.repo,
           env: world.env,
@@ -765,6 +968,17 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
       );
       assert.ok(read.text.length > 20, fixture);
     }
+  });
+
+  it('an issue awaiting review: a review finds the approval the claim took off', () => {
+    const read = verdict(
+      'review-issue-head-moves',
+      52,
+      block('skills/work/review-issue/trackers/github.md', 'approved-revision')
+    );
+    assert.equal(read.approved, 'current', JSON.stringify(read));
+    assert.match(read.text, /single dash/);
+    assert.equal(read.approval.login, 'acme-maintainer');
   });
 });
 

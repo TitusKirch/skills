@@ -7,16 +7,25 @@ Every write is a label move, and they mirror the implement loop's own **Tracker 
 **Approved revision** — what the requirements are when the body was edited after the label (**Author authority** in `REFERENCE.md`). The label event is the approval; the edit history says what the body was then — where it can be shown in full:
 
 ```bash
+# $resolved comes from the resolver. The claim took the opening label off before the review
+# started, so both opening labels are passed: the last time either was set is the approval.
+set -eo pipefail   # a failed read piped into jq would otherwise print `none`
+label=$(printf '%s' "$resolved" | jq -er '.work.labels.approved | select(. != null) | tostring' 2>/dev/null) || label=
+[ -n "$label" ] || label='ai: approved'
+rerun=$(printf '%s' "$resolved" | jq -er '.work.labels.changesRequested | select(. != null) | tostring' 2>/dev/null) || rerun=
+[ -n "$rerun" ] || rerun='ai: changes requested'
+[ "$label" != false ] || rerun=   # no approval gate: the recipe finds no approval, as without one
+
 # approved-revision:begin
 # $n is the issue number, $label the label that opened it for the loop (ready, or
-# changes-requested on a re-work). On an explicit re-run of a blocked issue, $label is the
-# approved label and $rerun the changes-requested one. Prints one JSON verdict.
+# changes-requested on a re-work). On an explicit re-run of a blocked issue, and in a review,
+# $label is the approved label and $rerun the changes-requested one. Prints one JSON verdict.
 approved_revision() {
   # 1. The approval: who set the label last, and when. The label events are merged over ALL
   #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
   #    the last of each page, not of the issue. A label that was taken off again approves
-  #    nothing — except on a re-run, where the lease of the blocked run took it off: there
-  #    the last time either opening label was set is the approval.
+  #    nothing — except on a re-run or in a review, where a claim took it off: there the
+  #    last time either opening label was set is the approval.
   approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
@@ -69,7 +78,7 @@ approved_revision
 # approved-revision:end
 ```
 
-`$label` is the label that opened the issue for the implement loop (`approved`, or `changes-requested` on a re-work). The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `escalated`, never a review against the newer text; `none` → nothing was approved. A failed read of either call is not a verdict.
+Run the block as one command, on a first review and a re-review alike. It reads the last time either opening label was set, whether or not it was removed since, and does not look for an approval withdrawn before the claim: `implement-issue` claims only under a standing label. The verdict is the implement loop's own: `current` → the body is the requirement; `revision` → `text` is, plus what authorized editors changed in `later`, each revision judged by its own editor; `unreadable` → `escalated`, never a review against the newer text; `none` → neither opening label was ever set: `escalated` too, with a comment saying that no approval was found. Where `labels.approved` is `false` there is no approval to find, so `none` is the normal answer there and escalates nothing. A failed read of either call is not a verdict: the block exits non-zero, and nothing is escalated as `none`.
 
 **Hint follow-ups** — the writes **Where hints go** in `REFERENCE.md` names, on a verdict settled as `accepted` and before its label lands, and only for a kind whose **checked** route (**The committed value is the approval** in `REFERENCE.md`) names them. **The two routes are two blocks: run exactly the one the kind's route names, and never both** — the `issue` block creates nothing in a collection, the `collect` block creates no issue. Each reads its whole destination over every page, links the one match it finds or writes where it finds none, then looks again for a [concurrent review](REFERENCE.md#concurrent-reviews) that landed the same id. **Neither block ever closes an issue or deletes a comment**: GitHub makes neither conditional on the revision a read saw, and nothing proves who wrote a match, so a duplicate is kept and reported, never taken back. `$id` is the hint id, `$n` the source issue, `$sha` the full reviewed SHA. Each block prints one line on stdout — `created`, `linked`, `added` or `duplicate` and the destination; a collection's line also carries each entry's place and whether it is `checked` or `unchecked`, so the verdict can say a ticked hint came back — and exits **0 once the hint is at its destination**, a duplicate included: more than one match for the id is reported for a human to merge, with every match named — in the verdict under `onDone: list`, in the run's report under `drop` — and never holds the source issue out of `accepted`. It **exits non-zero only where routing is not settled**: a read that failed, a write that did not land, or a second look that does not show the run's own write. Non-zero keeps the issue out of `accepted`, and the next review runs the same block under the same id.
 

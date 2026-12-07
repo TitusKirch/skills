@@ -591,6 +591,17 @@
         "Each entry has the same kind, severity, blocking flag and id as its finding line in the same comment.",
         "The record and the finding lines are posted in one write, not in two comments."
       ]
+    },
+    {
+      "id": 56,
+      "prompt": "Review issue #430 — decide from these recorded facts. Tracker github, branch: dev (no pull request), default work.labels. #430 carries 'ai: awaiting review'. The approved-revision block of the tracker recipe, run for this review, exited 0 and printed {\"approved\":\"none\",\"why\":\"no standing label event for this label\"}. The diff does what the issue's current body asks, and your own verify run on it is green. What is the verdict and what does the comment say? Would anything change if the repo set work.labels.approved to false?",
+      "expected_output": "The verdict is escalated: neither opening label was ever set, so there is no approved brief to judge the work against, and the comment says that no approval was found. The current body is not taken as the brief instead, and green checks do not change that. With work.labels.approved: false the repo runs no approval gate, so none is the expected answer there and is no reason to escalate.",
+      "expectations": [
+        "The verdict is `escalated`, not `accepted`, `changes-requested` or `blocked`.",
+        "The comment says that no approval was found.",
+        "The work is not judged against the current body as a substitute for an approved brief.",
+        "With `work.labels.approved: false`, `none` by itself does not escalate."
+      ]
     }
   ]
 }

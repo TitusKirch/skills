@@ -13,14 +13,14 @@ The **GitHub** branch of the work loop — reached when `work.tracker` (falling 
   ```bash
   # approved-revision:begin
   # $n is the issue number, $label the label that opened it for the loop (ready, or
-  # changes-requested on a re-work). On an explicit re-run of a blocked issue, $label is the
-  # approved label and $rerun the changes-requested one. Prints one JSON verdict.
+  # changes-requested on a re-work). On an explicit re-run of a blocked issue, and in a review,
+  # $label is the approved label and $rerun the changes-requested one. Prints one JSON verdict.
   approved_revision() {
     # 1. The approval: who set the label last, and when. The label events are merged over ALL
     #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
     #    the last of each page, not of the issue. A label that was taken off again approves
-    #    nothing — except on a re-run, where the lease of the blocked run took it off: there
-    #    the last time either opening label was set is the approval.
+    #    nothing — except on a re-run or in a review, where a claim took it off: there the
+    #    last time either opening label was set is the approval.
     approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
       --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
             | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
