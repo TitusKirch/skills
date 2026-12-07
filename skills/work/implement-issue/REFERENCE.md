@@ -715,7 +715,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 **The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
 
 - **A hand-off or a verdict** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
-- **`skipped`** — the issue still stands where the queue handed it over, or is held under another run's live issue lock — never in a lease or hand-off this worker could have written.
+- **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
 - **`gateUnavailable`** — the issue stands again in the state it was claimed from, and in no lease.
 - **`error`** confirms nothing: reconcile that issue.
 
@@ -810,7 +810,7 @@ The two states before `approved` exist only where a repo configures them. **With
 
 Each drain reconciles its own loop's orphans **first**, before building its queue. Both sweeps move the **lifecycle only** — label and assignee (`state` on `local`), with the Linear state that step carries — never branches, and are **idempotent**.
 
-**Implement reconcile** — an `implementing` issue whose worker crashed. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
+**Implement reconcile** — an **open** `implementing` issue whose worker crashed. One that is closed, or carries another lifecycle state beside it, was taken out by a human and is never moved. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
 
 | Pushed artifact? | Action                                                                                                                                                                                                                   |
 | :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -917,7 +917,7 @@ Where the body and a comment by equally authorized authors disagree:
 
 ### A human's `Decided` block on an in-flight issue
 
-A human may settle a question after the loop picked the issue up, by appending a dated `Decided` block to the body. **That block is the decision**, and the loop that owns the issue at that moment acts on it. `refine-issue` still refuses an in-flight issue and moves no label; what **stops** work for good is a human withdrawing the issue through its label, never a block ([step 4](SKILL.md): nothing is pushed, and their label stands).
+A human may settle a question after the loop picked the issue up, by appending a dated `Decided` block to the body. **That block is the decision**, and the loop that owns the issue at that moment acts on it. `refine-issue` still refuses an in-flight issue and moves no label; what **stops** work for good is a human closing the issue or moving its label, never a block ([step 4](SKILL.md)).
 
 **What counts** is a block, or a new entry in one, added **after this run's lease** by an editor with [authority](#author-authority). An entry marked **agent-decided** and a block **nobody with authority wrote** trigger nothing. Any other edit after the lease changes nothing here and is named in the report.
 
@@ -931,12 +931,12 @@ A human may settle a question after the loop picked the issue up, by appending a
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
 
 ```sh
-sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> [<store dir, under tracker: local>]
+sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> <tracker> <reference> [<store dir>]
 ```
 
-It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
+The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
 
-- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: an uncommitted change, no fork point, a merge commit in the range, a **mixed** commit (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
+- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: an uncommitted change, an ignored file the reset would write over, no fork point, a merge commit in the range, a commit that is **not this issue's**, a **mixed** one (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
 - **Under `tracker: local`, hold the store lock from before the command through this run's own way back**, written inside the same hold as steps 1–6 of a transition ([`trackers/local.md`](trackers/local.md), **Writing a transition**). Otherwise another run's transition committed meanwhile is reset off the branch. The way back comes after the replay, whose lease is its expected state.
 
 **The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference**, or be a store commit under `tracker: local`, whoever's issue that one moves. A mixed commit passes as neither. Check it at [step 4](SKILL.md), where a foreign commit counts **as a dirty tree** (no lease, no tracker write, the commits named in the report), and again immediately before the push, where it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
@@ -1248,7 +1248,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 - **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex).
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
-- **A worktree the drain itself added is removed once its work is on the remote**, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**. That deletes gitignored files too, so a tree that was there before the worker started **stays**, like one that fails either test, and the report names its path.
+- **A worktree the drain itself added is removed once its work is on the remote**, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**. That deletes gitignored files too, so any other tree **stays**, like one that fails either test, and the report names its path.
 - **Dependencies** — under `branch:<name>` the drain works prerequisites first; under `worktree` it defers the dependent ([dependency ordering](#dependency-ordering)). Stacked branches are not supported.
 
 ### Queue branch

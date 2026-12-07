@@ -1542,25 +1542,30 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     git('config', 'user.name', 't');
     git('config', 'user.email', 't@example.invalid');
     git('config', 'commit.gpgsign', 'false');
-    /** Commit these files (path → content) with this subject; hand back its SHA. */
-    const commit = (subject: string, files: Record<string, string>) => {
+    const file = `${store}/${issue}`;
+    /** Commit these files (path → content) as this issue's; hand back the SHA. */
+    const commit = (
+      subject: string,
+      files: Record<string, string>,
+      refs = file
+    ) => {
       for (const [path, body] of Object.entries(files)) {
         spawnSync('mkdir', ['-p', join(dir, path, '..')]);
         writeFileSync(join(dir, path), body);
         git('add', '--', path);
       }
-      git('commit', '-qm', subject, '--allow-empty');
+      git('commit', '-qm', `${subject}\n\nRefs ${refs}`, '--allow-empty');
       return git('rev-parse', 'HEAD');
     };
     const base = commit('init', {
-      [`${store}/${issue}`]: 'state: approved\n',
+      [file]: 'state: approved\n',
       'src/a.ts': 'a\n'
     });
     git('update-ref', 'refs/remotes/origin/dev', base);
-    const run = (dir_ = store) => {
+    const run = (issue_ = ['local', file, store]) => {
       const done = spawnSync(
         'sh',
-        [join(ROOT, WORK_LOOP), 'keep-work', 'dev', '88', dir_],
+        [join(ROOT, WORK_LOOP), 'keep-work', 'dev', '88', ...issue_],
         { cwd: dir, encoding: 'utf8' }
       );
       return { status: done.status, said: `${done.stdout}${done.stderr}` };
@@ -1741,6 +1746,76 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     }
   });
 
+  it('somebody else’s commit in the range stops it, and everything stays where it is', () => {
+    for (const [refs, issue] of [
+      ['#99', ['github', '88']],
+      ['ENG-99', ['linear', 'ENG-88']],
+      ['.agents/issues/0099-other.md', undefined]
+    ] as const) {
+      const r = shared();
+      try {
+        r.commit(
+          'W1 work',
+          { 'src/a.ts': 'b\n' },
+          issue && refs.replace('99', '88')
+        );
+        const theirs = r.commit('T1 theirs', { 'src/t.ts': 't\n' }, refs);
+        const done = r.run(issue && [...issue]);
+        assert.equal(done.status, 1, done.said);
+        assert.ok(done.said.includes(`stop: ${theirs} is not`), done.said);
+        assert.equal(r.git('rev-parse', 'dev'), theirs);
+        assert.equal(r.git('branch', '--list', 'ai/kept/*'), '');
+        // Without it, the same range is this issue's and moves.
+        r.git('reset', '-q', '--hard', 'HEAD^');
+        const own = r.run(issue && [...issue]);
+        assert.equal(own.status, 0, own.said);
+        assert.equal(r.git('rev-parse', 'dev'), r.base);
+      } finally {
+        r.remove();
+      }
+    }
+  });
+
+  it('an ignored file the base tracks is not written over', () => {
+    const r = shared();
+    try {
+      r.git('rm', '-q', '--cached', 'src/a.ts');
+      const head = r.commit('W1 untrack', { '.gitignore': 'src/a.ts\n' });
+      writeFileSync(join(r.dir, 'src/a.ts'), 'mine\n');
+      stopped(r, head, /^stop: the reset was refused/m);
+      assert.equal(readFileSync(join(r.dir, 'src/a.ts'), 'utf8'), 'mine\n');
+    } finally {
+      r.remove();
+    }
+  });
+
+  it('in a worktree without the branch it moves that worktree’s HEAD alone', () => {
+    for (const on of [['--detach'], ['-b', 'tmp']]) {
+      const r = shared();
+      const wt = join(r.dir, '.git', 'wt');
+      try {
+        r.git('worktree', 'add', '-q', ...on, wt);
+        r.git('-C', wt, 'commit', '-qm', 'W1\n\nRefs #88', '--allow-empty');
+        const head = r.git('-C', wt, 'rev-parse', 'HEAD');
+        const done = spawnSync(
+          'sh',
+          [join(ROOT, WORK_LOOP), 'keep-work', 'dev', '88', 'github', '88'],
+          { cwd: wt, encoding: 'utf8' }
+        );
+        assert.equal(done.status, 0, done.stdout + done.stderr);
+        assert.equal(r.git('rev-parse', 'ai/kept/88'), head);
+        assert.equal(r.git('-C', wt, 'rev-parse', 'HEAD'), r.base);
+        assert.equal(
+          r.git('-C', wt, 'rev-parse', '--abbrev-ref', 'HEAD'),
+          on[1] ?? 'HEAD'
+        );
+        assert.equal(r.git('rev-parse', 'dev'), r.base);
+      } finally {
+        r.remove();
+      }
+    }
+  });
+
   it('a kept ref holding a commit HEAD lacks is not overwritten', () => {
     const r = shared();
     try {
@@ -1873,7 +1948,102 @@ describe('a local transition never commits somebody’s unfinished edit', () => 
     });
     assert.equal(later.status, 1);
     assert.match(later.said, /moved since the append/);
+    // Put back to what HEAD holds: the record would name a decision that is gone.
+    const undone = store(({ f, hash, append }) => {
+      const read = hash();
+      const after = append(read);
+      writeFileSync(f, FILED);
+      return [after, read];
+    });
+    assert.equal(undone.status, 1);
+    assert.match(undone.said, /moved since the append/);
   });
+});
+
+describe('the local recipes hold on their own', () => {
+  /** A main tree on `dev` with one issue, and a shell that has the recipes' variables. */
+  function tracker(
+    use: (t: {
+      main: string;
+      git: (...args: string[]) => void;
+      run: (
+        skill: string,
+        command: string
+      ) => { status: number | null; stdout: string };
+    }) => void
+  ) {
+    const main = mkdtempSync(join(tmpdir(), 'local-recipe-'));
+    const vars = {
+      main,
+      base: 'dev',
+      file: '0042.md',
+      f: join(main, '0042.md')
+    };
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: main, encoding: 'utf8' });
+      assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+    };
+    try {
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      writeFileSync(vars.f, "state: 'changesRequested'\n");
+      git('add', '-A');
+      git('commit', '-qm', 'file it');
+      use({
+        main,
+        git,
+        run: (skill, command) =>
+          spawnSync('sh', ['-c', command], {
+            cwd: main,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              ...vars,
+              skill: join(ROOT, 'skills/work', skill)
+            }
+          })
+      });
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+    }
+  }
+
+  it('the state before a push is the store’s branch’s, not the issue branch’s copy', () => {
+    const recipe = between(
+      'skills/work/implement-issue/trackers/local.md',
+      'store-state'
+    );
+    tracker(({ main, git, run }) => {
+      git('branch', 'ai/0042-export');
+      writeFileSync(join(main, '0042.md'), "state: 'implementing'\n");
+      git('commit', '-qam', 'lease');
+      git('checkout', '-q', 'ai/0042-export');
+      const read = run('implement-issue', recipe);
+      assert.deepEqual(
+        [read.status, read.stdout],
+        [0, "state: 'implementing'\n"]
+      );
+    });
+  });
+
+  for (const skill of ['implement-issue', 'review-issue', 'refine-issue'])
+    it(`${skill} prints the check that keeps a draft out of its commit`, () => {
+      const text = readFileSync(
+        join(ROOT, 'skills/work', skill, 'trackers/local.md'),
+        'utf8'
+      );
+      const command = text.match(/`(sh [^`]* unedited "\$main" "\$f")`/)?.[1];
+      assert.ok(command, 'no such command');
+      tracker(({ main, git, run }) => {
+        assert.equal(run(skill, command).status, 0);
+        writeFileSync(join(main, '0042.md'), 'staged\n');
+        git('add', '-A');
+        writeFileSync(join(main, '0042.md'), 'working\n');
+        assert.equal(run(skill, command).status, 1);
+      });
+    });
 });
 
 describe('review-issue finds an issue’s own range by its tracker’s reference', () => {
@@ -3462,7 +3632,7 @@ esac
     const range = bashless(['issue-range', 'dev', 'github', '88']);
     assert.equal(range.done.status, 0, range.done.stderr);
     assert.equal(range.done.stdout.trim(), range.pushed);
-    const keep = bashless(['keep-work', 'dev', '88']);
+    const keep = bashless(['keep-work', 'dev', '88', 'github', '88']);
     assert.equal(keep.done.status, 0, keep.done.stdout + keep.done.stderr);
     assert.equal(keep.kept, keep.pushed);
   });
@@ -3511,7 +3681,7 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['hint-issue', 'a/b', '42', 'f'.repeat(40), 'Title'], // no text
     ['hint-collect', '95', 'a/b', '42', '3f2a9c1'], // no full SHA
     ['issue-range', 'dev', 'github'],
-    ['keep-work', 'dev']
+    ['keep-work', 'dev', '88'] // whose commits they are is not said
   ])
     it(`exit 2 with the usage: ${args.join(' ') || 'no command'}`, () => {
       const done = workLoop({}, args);

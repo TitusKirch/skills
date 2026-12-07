@@ -24,8 +24,9 @@
 #       and `ambiguous` with their names on stderr.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
-#   work-loop.sh keep-work <branch> <path-safe ref> [<store dir>]
-#       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>.
+#   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
+#       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
+#       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
 #   work-loop.sh rounds <github | gitlab> <issue>
 #       How often the issue entered review. Exit 3: the label is off.
 #   work-loop.sh limits
@@ -120,6 +121,44 @@ inputs() {
     printf '%s\n' "$refining" "$awaiting" && label awaitingReview 'ai: awaiting review' &&
       label reviewing && label escalated 'ai: escalated' && label accepted 'ai: accepted'
   ) || exit 1
+}
+
+# The reference line of issue $n on $tracker as $line, with the store directory $dir normalized.
+reference() {
+  dir=${dir#./}; dir=${dir%/}
+  [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+  alt=
+  case $tracker in
+  github | gitlab) line="Refs #$n" ;;
+  linear) line="Refs $n"; alt=$n ;; # alt: the bare key earlier hand-offs carry
+  local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
+    line="Refs $n" ;;
+  *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
+  esac
+}
+
+# Whether commit $1 is that issue's: 0 yes, 1 no, 2 unreadable. It is when its footer — the
+# message's last paragraph, after the subject, every line a trailer — has a line that IS the
+# reference: `Refs #42`, `Refs ENG-42` or the earlier bare `ENG-42`, `Refs <path>`. The reference
+# anywhere in the body is prose.
+bound() {
+  msg=$(git show -s --format=%B "$1") || return 2
+  printf '%s\n' "$msg" | ref=$line alt=$alt awk '
+    { sub(/[[:space:]]+$/, "") }
+    $0 == "" { k = 0; next }
+    k == 0 { paras++ }
+    { line[++k] = $0 }
+    END {
+      if (paras < 2) exit 1                        # a subject alone has no footer
+      for (i = 1; i <= k; i++) {
+        l = line[i]
+        if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
+        if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
+        if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
+        exit 1                                     # prose: the last paragraph is body, no footer
+      }
+      exit !hit
+    }'
 }
 
 # The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
@@ -389,39 +428,11 @@ issue-range)
 # repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
 # empty otherwise; $since the head the previous verdict named, empty for the issue's whole
 # range. Prints the range oldest first: its last line is the issue head, nothing is no range.
-# A commit is the issue's when its footer — the message's last paragraph, after the subject,
-# every line a trailer — has a line that IS the reference: `Refs #42`, `Refs ENG-42` or the
-# earlier bare `ENG-42`, `Refs <path>`. The reference anywhere in the body is prose.
-dir=${dir#./}; dir=${dir%/}
-[ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
-alt=
-case $tracker in                                   # the issue's reference line, whole
-github | gitlab) ref="Refs #$n" ;;
-linear) ref="Refs $n"; alt=$n ;;                   # alt: the bare key earlier hand-offs carry
-local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
-  ref="Refs $n" ;;
-*) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
-esac
+reference
 tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
-commits=$(git rev-list --reverse -F --grep="${alt:-$ref}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+commits=$(git rev-list --reverse -F --grep="${alt:-$line}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
 for c in $commits; do
-  msg=$(git show -s --format=%B "$c") || { echo "stop: cannot read $c" >&2; exit 1; }
-  printf '%s\n' "$msg" | ref=$ref alt=$alt awk '
-    { sub(/[[:space:]]+$/, "") }
-    $0 == "" { k = 0; next }
-    k == 0 { paras++ }
-    { line[++k] = $0 }
-    END {
-      if (paras < 2) exit 1                        # a subject alone has no footer
-      for (i = 1; i <= k; i++) {
-        l = line[i]
-        if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
-        if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
-        if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
-        exit 1                                     # prose: the last paragraph is body, no footer
-      }
-      exit !hit
-    }'
+  bound "$c"
   case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
   if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
     git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
@@ -433,15 +444,15 @@ done
   ;;
 
 keep-work)
-  [ $# -ge 2 ] || usage
-  name=$1 ref=$2 dir=${3-}
+  [ $# -ge 4 ] || usage
+  name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
 # keep-work:begin
 # Run as ONE command. $name is the shared branch, $ref this issue's path-safe ref (as the issue
-# lock spells it), $dir the store's repo-relative directory under tracker: local
-# (trackers/local.md), empty otherwise — under tracker: local with the store lock already held.
+# lock spells it), $tracker, $n and $dir as issue-range takes them — under tracker: local with
+# the store lock already held.
 # Every `stop:` exits 1 before the branch has moved.
 kept="ai/kept/$ref"
-dir=${dir#./}; dir=${dir%/}
+reference
 # Only commits reach the kept ref: an edit outside one would stay behind in this tree.
 loose=$(git status --porcelain --untracked-files=all) || { echo "stop: cannot read the tree"; exit 1; }
 [ -z "$loose" ] || { echo "stop: uncommitted changes in the tree:"; printf '%s\n' "$loose"; exit 1; }
@@ -450,8 +461,8 @@ range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base
 merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
 [ -z "$merges" ] || { echo "stop: a merge commit in the range:" $merges; exit 1; }
 store=
-if [ -n "$dir" ]; then
-  for c in $range; do                                # store, work or mixed, oldest first
+for c in $range; do                                  # store, work, mixed or foreign, oldest first
+  if [ "$tracker" = local ]; then
     # git's own literal pathspec match, never a parse of its display: a name git quotes
     # (`tâches/…`, a quote in it) has no prefix left to compare. 0 untouched · 1 touched.
     git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null
@@ -459,9 +470,11 @@ if [ -n "$dir" ]; then
     git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
     case $? in 0) out= ;; 1) out=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
     [ -z "$in" ] || [ -z "$out" ] || { echo "stop: $c touches the store and other paths"; exit 1; }
-    [ -z "$in" ] || store="$store $c"
-  done
-fi
+    [ -z "$in" ] || { store="$store $c"; continue; }
+  fi
+  bound "$c"
+  case $? in 0) ;; 1) echo "stop: $c is not this issue's"; exit 1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+done
 if git rev-parse -q --verify "refs/heads/$kept" >/dev/null; then   # kept by an earlier stop
   extra=$(git cherry HEAD "$kept") || { echo "stop: cannot compare $kept with HEAD"; exit 1; }
   if printf '%s\n' "$extra" | grep -q '^+'; then echo "stop: $kept holds commits HEAD lacks"; exit 1; fi
@@ -471,7 +484,10 @@ else
 fi
 [ "$(git rev-parse -q --verify "refs/heads/$kept")" = "$(git rev-parse HEAD)" ] \
   || { echo "stop: $kept does not hold HEAD"; exit 1; }
-git reset -q --keep "$base" || { echo "stop: the reset was refused"; exit 1; }  # local only
+# The local branch alone, back to the fork point. Not `reset --keep`, which writes over an ignored
+# file the base tracks.
+on=$(git symbolic-ref -q --short HEAD)
+git checkout -q --no-overwrite-ignore ${on:+-B "$on"} "$base" || { echo "stop: the reset was refused"; exit 1; }
 for c in $store; do                                  # the tracker's state back on <name>, in order
   git cherry-pick "$c" >/dev/null 2>&1 || {
     git cherry-pick --abort 2>/dev/null; git reset -q --keep "$kept"
@@ -985,12 +1001,12 @@ unedited)
   rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
   [ -n "$rel" ] || edited "the issue file is not committed"
   state=$(git -C "$main" status --porcelain -- ":(top,literal)$rel") || edited "the issue file could not be compared with HEAD"
+  [ -z "$after" ] || [ "$(raw "$f")" = "$after" ] || edited "the issue file moved since the append"
   case $state in
   '') exit 0 ;;
   ' M '*) [ -n "$after" ] || edited "the issue file carries an uncommitted edit" ;;
   *) edited "the issue file carries a staged edit or is gone" ;;
   esac
-  [ "$(raw "$f")" = "$after" ] || edited "the issue file moved since the append"
   [ -z "$before" ] || [ "$(git -C "$main" cat-file --filters "HEAD:$rel" | raw --stdin)" = "$before" ] ||
     edited "the issue file carried an uncommitted edit before the append"
   ;;
