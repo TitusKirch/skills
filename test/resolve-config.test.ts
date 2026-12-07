@@ -584,6 +584,70 @@ describe('the recipe in the config block', () => {
   });
 });
 
+// `--get` prints a string and a one-entry list alike, so the gate recipe has to tell them apart.
+describe('the gate recipe reads verifyRefs', () => {
+  const fenced = (file: string, start: string) => {
+    const text = readFileSync(join(ROOT, 'scripts', file), 'utf8');
+    const found = [...text.matchAll(/```sh\n([\s\S]*?)```/g)]
+      .map((m) => m[1] ?? '')
+      .find((body) => body.includes(start));
+    assert.ok(found, `${file} shows no recipe with ${start}`);
+    return found;
+  };
+
+  /** Both printed recipes in order, with a runner that only prints the refs it was handed. */
+  const gate = (config?: string, jq = true) => {
+    const box = open(null);
+    if (config !== undefined)
+      writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
+    writeFileSync(
+      join(box.skill, 'templates', 'verify-run.sh'),
+      'echo ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n'
+    );
+    const script = [
+      fenced('config-block.md', 'resolved=').replace(
+        '/absolute/path/to/this/skill',
+        `'${box.skill}'`
+      ),
+      'sha=HEAD',
+      fenced('verify-block.md', 'verifyRefs')
+    ].join('\n');
+    return spawnSync('/bin/sh', ['-c', script], {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: {
+        PATH: jq ? (process.env.PATH ?? '') : pathWithoutJq(box),
+        HOME: process.env.HOME ?? '',
+        XDG_CONFIG_HOME: box.xdg
+      }
+    });
+  };
+
+  for (const value of ['"origin/main"', '""', 'false', '1', '{}'])
+    test(`${value} is no list, so the gate is unavailable and nothing runs`, () => {
+      const run = gate(`{"verifyRefs":${value}}`);
+      assert.equal(run.status, 1);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /gate unavailable: verifyRefs/);
+    });
+
+  test('a list hands over each ref; absent, null and empty hand over none', () => {
+    const refs = (config?: string, jq?: boolean) => {
+      const run = gate(config, jq);
+      assert.equal(run.status, 0, run.stderr);
+      return run.stdout;
+    };
+    assert.equal(
+      refs('{"verifyRefs":["origin/dev","origin/main"]}'),
+      'ran\norigin/dev\norigin/main\n'
+    );
+    for (const config of ['{}', '{"verifyRefs":null}', '{"verifyRefs":[]}'])
+      assert.equal(refs(config), 'ran\n', config);
+    assert.equal(refs(), 'ran\n', 'no config file');
+    assert.equal(refs(undefined, false), 'ran\n', 'no config file, no jq');
+  });
+});
+
 describe('--attended answers whether a human is there', () => {
   const attended = (
     config: unknown,

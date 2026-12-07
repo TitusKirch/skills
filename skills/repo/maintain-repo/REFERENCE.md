@@ -402,9 +402,7 @@ Run a script with the repo's own package manager, read from the lockfile it comm
 `yarn.lock` → `yarn`.
 
 **Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
-command — and never let a gate that never ran read as a green one. That distinction is the whole
-reason the key exists: a command that was never run and a command that passed are opposite facts,
-and only one of them licenses going on.
+command — and never let a gate that never ran read as a green one.
 
 ### Separate verification from operator authority
 
@@ -452,9 +450,11 @@ in it: no network, the system and the source read-only, one scratch tmpfs to wri
 environment, finite limits. It takes the source **by identity** and says what it ran on:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test.
-refs=$(sh "$skill/templates/resolve-config.sh" --get verifyRefs) ||
-  { echo 'gate unavailable: verifyRefs cannot be read' >&2; exit 1; }
+# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
+refs=
+[ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
+  jq -r '.verifyRefs | values | if type == "array" then .[] else error end') ||
+  { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
