@@ -640,6 +640,35 @@ describe('GitHub: which revision the label approved', () => {
         );
     });
 
+    it('a label switched off matches no label named false, and a label named false is a label', () => {
+      const unrelated = labelled(
+        '2026-11-22T09:00:00Z',
+        'outsider',
+        'labeled',
+        'false'
+      );
+      const approvalAt = (events: unknown[], labels: Record<string, unknown>) =>
+        review(
+          { 'timeline-1': events, 'graphql-1': issue('the bug', []) },
+          labels
+        ).approval?.at;
+      assert.equal(
+        approvalAt([...claimed, unrelated], { changesRequested: false }),
+        approvedAt
+      );
+      assert.equal(approvalAt([unrelated], { approved: false }), undefined);
+      assert.equal(
+        approvalAt(
+          [
+            labelled(approvedAt, 'maintainer', 'labeled', 'false'),
+            labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled', 'false')
+          ],
+          { approved: 'false' }
+        ),
+        approvedAt
+      );
+    });
+
     it('an approval that was never given is none, and so is every one where the gate is off', () => {
       const body = { 'graphql-1': issue('the bug', []) };
       assert.equal(review({ 'timeline-1': [], ...body }).approved, 'none');
@@ -865,6 +894,37 @@ describe('GitLab: who set the label is read from the label events', () => {
         at: '2026-11-21T09:00:00.000Z'
       });
       assert.deepEqual(changes, []);
+    });
+
+    it('a label switched off matches no label named false, and a label named false is a label', () => {
+      const unrelated = event(
+        '2026-11-22T09:00:00.000Z',
+        'add',
+        'reporter',
+        'false'
+      );
+      const approvalAt = (events: unknown[], labels: Record<string, unknown>) =>
+        (
+          review({ 'labels-1': events, 'notes-1': [] }, labels)[0] as Record<
+            string,
+            unknown
+          >
+        ).at;
+      assert.equal(
+        approvalAt([...claimed, unrelated], { changesRequested: false }),
+        '2026-11-20T09:01:00.000Z'
+      );
+      assert.equal(approvalAt([unrelated], { approved: false }), undefined);
+      assert.equal(
+        approvalAt(
+          [
+            event('2026-11-20T09:01:00.000Z', 'add', 'maintainer', 'false'),
+            event('2026-11-20T10:00:00.000Z', 'remove', 'runner', 'false')
+          ],
+          { approved: 'false' }
+        ),
+        '2026-11-20T09:01:00.000Z'
+      );
     });
 
     it('an approval that was never given is none, and so is every one where the gate is off', () => {

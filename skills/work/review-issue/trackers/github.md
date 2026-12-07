@@ -10,11 +10,10 @@ Every write is a label move, and they mirror the implement loop's own **Tracker 
 # $resolved comes from the resolver. The claim took the opening label off before the review
 # started, so both opening labels are passed: the last time either was set is the approval.
 set -eo pipefail   # a failed read piped into jq would otherwise print `none`
-label=$(printf '%s' "$resolved" | jq -er '.work.labels.approved | select(. != null) | tostring' 2>/dev/null) || label=
-[ -n "$label" ] || label='ai: approved'
-rerun=$(printf '%s' "$resolved" | jq -er '.work.labels.changesRequested | select(. != null) | tostring' 2>/dev/null) || rerun=
-[ -n "$rerun" ] || rerun='ai: changes requested'
-[ "$label" != false ] || rerun=   # no approval gate: the recipe finds no approval, as without one
+label=$(printf '%s' "$resolved" | jq -rs '.[0].work.labels.approved | if . == false then "" else . // "ai: approved" end')
+rerun=$(printf '%s' "$resolved" | jq -rs '.[0].work.labels.changesRequested | if . == false then "" else . // "ai: changes requested" end')
+[ -n "$rerun" ] || rerun=$label   # off: the approved label alone, still read past its removal
+[ -n "$label" ] || rerun=         # no approval gate: the recipe finds no approval, as without one
 
 # approved-revision:begin
 # $n is the issue number, $label the label that opened it for the loop (ready, or
