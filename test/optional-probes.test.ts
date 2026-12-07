@@ -34,7 +34,8 @@ const PROBES: {
     name: 'codex',
     word: /codex/i,
     here: () => runs('codex', '--version'),
-    covers: 'the deny rules against the real policy checker'
+    covers:
+      'the deny rules against the real policy checker, and the skills an eval run lists'
   },
   {
     name: 'skills',
