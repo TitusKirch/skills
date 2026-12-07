@@ -108,7 +108,7 @@ You are the skeptic. Judge, in this order:
 **An `accepted` takes these steps, in this order:**
 
 1. **After a narrowed gate, the full gate** on the same head. Its result decides.
-2. **Mark the draft ready, then wait for CI**, bounded by `work.review.timeout` ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). Green, or nothing that would ever run → go on. A red is attributed: change-caused → `changes-requested`, or `escalated` at a round limit; infrastructure → `blocked`; inconclusive → `escalated`. Still out at the deadline → `escalated` with the [CI-timeout marker](REFERENCE.md#a-late-ci-result).
+2. **Mark the draft ready, then wait for CI**, bounded by `work.review.timeout` ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). Green or `none` → go on. A red is attributed: change-caused → `changes-requested`, or `escalated` at a round limit; infrastructure → `blocked`; inconclusive → `escalated`. Still out at the deadline → `escalated` with the [CI-timeout marker](REFERENCE.md#a-late-ci-result).
 3. **Route every hint the accepted head still has**, each once by id, where `work.review.hints` sends it ([where hints go](REFERENCE.md#where-hints-go)).
 4. **The verdict comment**, which says where each hint went.
 5. **The `accepted` label, always the last write.** A routing write that did not land, or a look that failed, writes no verdict at all: the issue goes back to `awaitingReview`.

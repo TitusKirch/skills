@@ -785,7 +785,7 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 #### The missing collection
 
-**`collect` without an id, an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
+**`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
 - **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line to add (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
@@ -967,7 +967,7 @@ The first row that applies decides:
 
 The implement loop opens every pull request as a **draft** and never un-drafts it, so marking it ready says that **the review believes this is finished** (**The draft gate** in `implement-issue`'s REFERENCE).
 
-**The verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head); only one that would be **`accepted`** un-drafts. Every other verdict leaves the draft alone, so a round that goes back costs no CI.
+**The verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head); only one that would be **`accepted`** un-drafts. Every other verdict leaves the draft alone.
 
 ```sh
 # The bound PR, its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
@@ -980,13 +980,13 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 | `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped            | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
 | `unreadable`    | the draft state could not be read, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
-**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. **None → skip the wait entirely.** Then poll, each workflow name one quoted argument:
+**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. Then poll, each workflow name one quoted argument. **Poll at least once, also where none is expected**: a deployment preview or another app's check is in no workflow file.
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]     # {"ci":…,"left":…,"ready":…}
 ```
 
-Repeat it while `ci` is `pending` or `missing` and `left` is not 0. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
+Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                                                                     |
 | :-------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -994,21 +994,21 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0. **`left` is 
 | **red**                     | a check failed, possibly while others still run      | [attributed](#attributing-a-red-check) first: change-caused → `changes-requested`, or `escalated` at a [round limit](#round-limits); infrastructure → `blocked`; inconclusive → `escalated` |
 | **pending at the deadline** | the pipeline is slower than `work.review.timeout`    | `escalated` with the [timeout marker](#a-late-ci-result)                                                                                                                                    |
 | **missing at the deadline** | an expected workflow never reported                  | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow. The usual cause is a trigger without `ready_for_review` in its `types`                                       |
-| **unreadable**              | the checks or the timeline could not be read         | `escalated`, saying which read failed — never `none`, never `green`                                                                                                                         |
-| **none**                    | nothing was expected and nothing reported            | `accepted` stands on step 5's own `verify`, the full gate                                                                                                                                   |
+| **unreadable**              | checks, runs or the timeline could not be read       | `escalated`, saying which read failed — never `none`, never `green`                                                                                                                         |
+| **none**                    | nothing was expected, and nothing but skips reported | `accepted` stands on step 5's own `verify`, the full gate                                                                                                                                   |
 
 **What counts, and the command applies it:**
 
-- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped on the draft, its other rows from before the newest un-draft do not count either, a green summary job's included.
-- **A workflow without a draft gate ran for real on the draft**, so its rows count from before the flip too, and a failure counts whenever it ran.
+- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it. A green summary job of the draft's run does not count, even one that started after the flip.
+- **A workflow without a draft gate ran for real on the draft**, so its finished run counts too. A failure counts whenever it ran, and so does every check outside a workflow.
 - **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
 - **Checks that are not marked required count too.**
 
-**A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight, so that the re-work does not take it for everything CI found.
+**A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight.
 
-**Never re-draft, on any verdict**: the re-work after a CI failure pushes onto a ready PR and gets CI directly.
+**Never re-draft, on any verdict.**
 
-**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. Where a repo's workflows have no draft gate, the first poll finds a finished result. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr); an attachment alone authorizes no ready transition, check query or timeline read.
+**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr); an attachment alone authorizes no ready transition, check query or timeline read.
 
 ## Attributing a red check
 
@@ -1080,7 +1080,7 @@ The first is for a pull or merge request, the second for an issue. `escalated` a
 | GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` | `gh issue comment <n> --body-file <file>`       |
 | GitLab | `glab mr note "$iid" --message "$(cat <file>)"`            | `glab issue note <n> --message "$(cat <file>)"` |
 
-- **The comment is the primitive for every verdict.** On GitHub, `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>` is an optional upgrade, **only** where the reviewer is demonstrably not the PR's author: GitHub refuses it on a self-authored one, the normal case where both loops run as one identity. Refused → post the identical body as a comment and name the fallback in the report. GitLab has no such call.
+- **The comment carries every verdict, so post or reuse it first.** Then, in `pr` mode and only where the reviewer is demonstrably not the PR's author, `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>` may **add** a formal review with the same body, never replace the comment. GitHub refuses it on a self-authored PR, the normal case where both loops run as one identity: the comment stands, and the report names the refusal. GitLab has no such call.
 - **`pr` mode with no pull/merge request** → the issue comment, named as a fallback in the report.
 - **A binding failure is neither.** It stops every PR action, writes no normal verdict, and is escalated only on the selected, in-scope Linear issue.
 - **Linear** — `pr` mode writes with `gh` after [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). The label, and any state `work.linear.states` maps, go through `save_issue` on the selected issue's immutable `id`, in one call where possible. `issue` mode posts the comment via the MCP. There is no separate `update_issue`.
@@ -1093,7 +1093,7 @@ The first is for a pull or merge request, the second for an issue. `escalated` a
 …the findings record, then what to change and why, in the same words a PR review would carry…
 ```
 
-Append the section **and** rewrite the `state` field in the **same** command, by the temp-file-and-`mv` write of `implement-issue`'s local tracker recipe, so that neither can exist without the other. Keep the `## AI review — round N` prefix exactly: the [round count](#round-count) reads it.
+Append the section **and** rewrite the `state` field in the **same** command, by the temp-file-and-`mv` write of `implement-issue`'s local tracker recipe. Keep the `## AI review — round N` prefix exactly: the [round count](#round-count) reads it.
 
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 

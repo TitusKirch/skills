@@ -542,29 +542,46 @@ ci)
   # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
   # gh says on stderr only. Anything else that is no list is a failed read.
   log=$(mktemp) || exit 1
-  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,startedAt 2>"$log") || :
+  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link 2>"$log") || :
   [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
   rm -f "$log"
   # Compared as text: jq 1.6 exits 0 on empty input.
   [ "$(printf '%s' "$checks" | jq -r type 2>/dev/null)" = array ] && [ "$ready" != unreadable ] || checks=
+  # {run id: {created_at, status}}. A job can start long after its run, and a re-run keeps the
+  # draft state its run was created with, so only the run's creation says which side of the
+  # un-draft a row is on. Without an un-draft there are no sides.
+  runs='{}'
+  if [ -n "$ready" ] && [ -n "$checks" ]; then
+    ids=$(printf '%s' "$checks" | jq -r '[.[] | select((.workflow // "") != "") | .link // ""
+      | capture("/actions/runs/(?<id>[0-9]+)").id] | unique[]') || exit 1
+    for id in $ids; do
+      run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status}') &&
+        runs=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') || { checks=; break; }
+    done
+  fi
   ci=unreadable
   if [ -n "$checks" ]; then
     ci=$(
 # review-ci:begin
-printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" '
+printf '%s' "$checks" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
+  def run: $runs[((.link // "") | capture("/actions/runs/(?<id>[0-9]+)").id) // ""] // {};
   ($expected | split("\n") | map(select(length > 0))) as $want
   # A run for another event on the same commit — a push run, a schedule — is another context
   # and says nothing about this pull request. A row with no event is a status or an app check.
   | map(select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")) as $rows
-  # A workflow that reported a skip BEFORE the un-draft is gated on the draft state: whatever
-  # its earlier run passed, it passed over skipped work.
-  | ($rows | map(select(.bucket == "skipping" and $flip != "" and (.startedAt // "") < $flip) | .workflow) | unique) as $gated
+  # A workflow that skipped work may be gated on the draft state: whatever its run from before
+  # the un-draft passed, it may have passed over that. Any skip tells, since gh shows only the
+  # newest row of a name. A check outside any workflow has no such run.
+  | ($rows | map(select(.bucket == "skipping" and (.workflow // "") != "") | .workflow) | unique) as $gated
   # `skipping` is a job declining to answer, never an answer.
   | ($rows | map(select(.bucket != "skipping"))) as $answers
   | ($answers | map(select(
         .bucket == "fail"                                   # red is red, whenever it ran
-        or $flip == "" or (.startedAt // "") >= $flip        # this round’s own run
-        or ((.workflow as $w | $gated | index($w)) | not)    # an ungated workflow ran for real on the draft
+        or $flip == "" or (run.created_at // "") >= $flip    # this round’s own run
+        # An ungated workflow ran for real on the draft. Until that run is over, a job it has
+        # not reached can still be skipped.
+        or (((.workflow as $w | $gated | index($w)) | not)
+            and (.bucket != "pass" or (run.status // "completed") == "completed"))
     ))) as $counted
   | if any($counted[]; .bucket == "fail") then "red"
     elif any($want[]; . as $w | all($counted[]; .workflow != $w)) then "missing"   # expected, not reported yet
@@ -661,13 +678,14 @@ echo "created #$mine"
 
 hint-collect)
   c=${1-} id=${2-} n=${3-} sha=${4-}
-  [ -n "$c" ] || usage
   hint_input
   # One entry is one line.
   [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
 # The collection must be an open issue. Exit 3 is "the missing collection" in the review's
-# reference; a read that failed for another reason says nothing about it.
+# reference; a read that failed for another reason says nothing about it. What is no issue
+# number (`#95`, a URL) never gets into the path, where it would address something else.
+case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 log=$(mktemp) || exit 1
 state=$(gh api "repos/{owner}/{repo}/issues/$c" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
   state="unread $(cat "$log")"

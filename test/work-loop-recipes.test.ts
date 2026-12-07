@@ -101,21 +101,30 @@ describe('review-issue reads CI against what was expected, never the first green
     event: string;
     bucket: string;
     startedAt: string;
+    link: string;
   }
   const FLIP = '2026-11-26T10:00:00Z';
   const BEFORE = '2026-11-26T09:50:00Z';
   const AFTER = '2026-11-26T10:00:10Z';
+  /** A check; `created` is when its run was, which a job can start long after. */
   const row = (
     workflow: string,
     bucket: string,
     startedAt: string,
-    event = 'pull_request'
+    event = 'pull_request',
+    created = startedAt
   ): Row => ({
     workflow,
     event,
     bucket,
-    startedAt
+    startedAt,
+    link: workflow
+      ? `https://ghe.example.com/o/r/actions/runs/${Date.parse(created)}/job/1`
+      : 'https://preview.example.com/1'
   });
+  /** A check no workflow of the repository made: a deployment preview, another app's. */
+  const app = (bucket: string, startedAt: string) =>
+    row('', bucket, startedAt, '');
 
   /** The whole answer of one poll; `flip` is the newest un-draft, '' where there was none. */
   function poll(
@@ -124,7 +133,8 @@ describe('review-issue reads CI against what was expected, never the first green
     {
       flip = FLIP as string | null,
       head = BEFORE as string | null,
-      config = {}
+      config = {},
+      runs = 'completed' as string | null
     } = {}
   ): { ci: string; left: number | null; ready: string } {
     const flips = [
@@ -143,7 +153,11 @@ describe('review-issue reads CI against what was expected, never the first green
           'repos/o/r/commits/abc',
           head === null ? null : [{ commit: { committer: { date: head } } }]
         ],
-        ['pr checks', Array.isArray(checks) ? [checks] : checks]
+        ['pr checks', Array.isArray(checks) ? [checks] : checks],
+        ...[BEFORE, AFTER].map((at): [string, unknown[] | null] => [
+          `repos/o/r/actions/runs/${Date.parse(at)} --hostname ghe.example.com`,
+          runs === null ? null : [{ created_at: at, status: runs }]
+        ])
       ])
     );
     assert.equal(done.status, 0, done.stderr);
@@ -194,12 +208,82 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(reading([...draft, row('CI', 'fail', AFTER)], ['CI']), 'red');
   });
 
-  it('nothing expected and nothing reported is none, not green', () => {
-    assert.equal(reading([], []), 'none');
+  it('a job of the draft’s run that starts after the un-draft still belongs to the draft', () => {
+    const late = (bucket: string) =>
+      row('CI', bucket, AFTER, 'pull_request', BEFORE);
+    for (const skipped of [row('CI', 'skipping', BEFORE), late('skipping')]) {
+      const draft = [skipped, late('pass')];
+      assert.equal(reading(draft, ['CI']), 'missing');
+      assert.equal(reading([skipped, late('pending')], ['CI']), 'missing');
+      assert.equal(reading([...draft, app('pass', AFTER)], ['CI']), 'missing');
+      assert.equal(reading([skipped, late('fail')], ['CI']), 'red');
+      for (const [bucket, ci] of [
+        ['pending', 'pending'],
+        ['pass', 'green'],
+        ['fail', 'red'],
+        ['skipping', 'missing']
+      ] as const)
+        assert.equal(reading([...draft, row('CI', bucket, AFTER)], ['CI']), ci);
+    }
   });
 
-  it('a failing check nobody expected is still red', () => {
-    assert.equal(reading([row('', 'fail', AFTER, '')], []), 'red');
+  it('the draft’s summary is no pass where gh shows the new run’s skip in place of the draft’s', () => {
+    assert.equal(
+      reading(
+        [row('CI', 'skipping', AFTER), row('CI', 'pass', BEFORE)],
+        ['CI']
+      ),
+      'missing'
+    );
+  });
+
+  it('a pass of a draft’s run that is not over counts only once nothing can be skipped any more', () => {
+    const draft = (bucket: string, runs: string) =>
+      poll([row('CI', bucket, BEFORE)], ['CI'], { runs }).ci;
+    assert.equal(draft('pass', 'in_progress'), 'missing');
+    assert.equal(draft('pending', 'in_progress'), 'pending');
+    assert.equal(draft('fail', 'in_progress'), 'red');
+    assert.equal(draft('pass', 'completed'), 'green');
+  });
+
+  it('a run whose creation cannot be read is unreadable, and is needed only after an un-draft', () => {
+    const rows = [row('CI', 'pass', AFTER)];
+    assert.equal(poll(rows, ['CI'], { runs: null }).ci, 'unreadable');
+    assert.equal(poll(rows, ['CI'], { runs: null, flip: '' }).ci, 'green');
+  });
+
+  it('nothing expected and nothing reported is none, not green', () => {
+    assert.equal(reading([], []), 'none');
+    assert.equal(reading([row('CI', 'skipping', AFTER)], []), 'none');
+  });
+
+  it('a check no workflow made counts whenever it ran, expected workflows or not', () => {
+    const ci = row('CI', 'pass', AFTER);
+    for (const at of [BEFORE, AFTER])
+      for (const [bucket, alone] of [
+        ['pass', 'green'],
+        ['fail', 'red'],
+        ['pending', 'pending'],
+        ['cancel', 'pending'],
+        ['skipping', 'none']
+      ] as const) {
+        const check = app(bucket, at);
+        assert.equal(reading([check], []), alone);
+        assert.equal(
+          reading([check], ['CI']),
+          alone === 'red' ? 'red' : 'missing'
+        );
+        assert.equal(
+          reading([check, ci], ['CI']),
+          alone === 'none' ? 'green' : alone
+        );
+      }
+  });
+
+  it('one app that skipped on the draft takes no other app’s result with it', () => {
+    const skipped = app('skipping', BEFORE);
+    assert.equal(reading([skipped, app('pending', BEFORE)], []), 'pending');
+    assert.equal(reading([skipped, app('pass', BEFORE)], []), 'green');
   });
 
   it('a cancelled run is waited through', () => {
@@ -1784,7 +1868,8 @@ function routeHint(
     afterComments?: unknown[];
     created?: number;
     commented?: number;
-  }
+  },
+  collection = '95'
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'hint-forge-'));
   try {
@@ -1831,7 +1916,7 @@ jq -r "$q" "$d/$f.json"
     const args =
       name === 'hint-issue'
         ? ['docs/terse-errors', '42', sha, 'Terse errors']
-        : ['95', 'docs/terse-errors', '42', sha];
+        : [collection, 'docs/terse-errors', '42', sha];
     const out = spawnSync('sh', [join(ROOT, WORK_LOOP), name, ...args], {
       cwd: dir,
       input:
@@ -1956,6 +2041,29 @@ describe('a hint whose destination holds it more than once is routed, never held
       const r = routeHint('hint-collect', forge);
       assert.equal(r.status, status, JSON.stringify(forge));
       assert.doesNotMatch(r.calls, /issue comment/);
+    }
+  });
+
+  it('a collection that is no issue number is none, whatever the forge would answer to it', () => {
+    for (const written of [
+      '#95',
+      'GH-95',
+      'o/r#95',
+      'https://github.com/o/r/issues/95',
+      'ENG-95',
+      '95/comments',
+      '95?state=open',
+      ' 95',
+      '95\n96',
+      '9.5',
+      '-95',
+      '0',
+      'null',
+      ''
+    ]) {
+      const r = routeHint('hint-collect', {}, written);
+      assert.equal(r.status, 3, JSON.stringify(written));
+      assert.equal(r.calls, '');
     }
   });
 
