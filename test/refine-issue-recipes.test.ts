@@ -1190,6 +1190,14 @@ describe('local: a stale claim is read against the revision the claim committed'
     [
       'with a code block before its options',
       asked('OQ-1').replace('\n', '\n```\n1;2\n```\n')
+    ],
+    [
+      'with a bullet in a code block before its options',
+      asked('OQ-1').replace('\n', '\n```\n- x\n```\n')
+    ],
+    [
+      'with another bullet before its options',
+      asked('OQ-1').replace('\n', '\n- x\n')
     ]
   ]) {
     it(`an appended question reusing the id of one ${where} leaves the claim for a human`, () => {
@@ -1199,6 +1207,25 @@ describe('local: a stale claim is read against the revision the claim committed'
       assert.equal(judge(s.dir).stdout, 'human');
     });
   }
+
+  for (const [where, between] of [
+    ['a bullet in a code block', '```\n- x\n```'],
+    ['another bullet', '- x']
+  ]) {
+    it(`two options of one question with one letter and ${where} between them leave the claim for a human`, () => {
+      const s = claimedStore({
+        body: `\nThe brief.\n\n${asked('OQ-1', ['a', 'a']).replace('\n  - **a** —', `\n${between}\n  - **a** —`)}\n`
+      });
+      assert.equal(judge(s.dir).stdout, 'human');
+    });
+  }
+
+  it('an unrelated list with lettered options after a question counts as that question’s options', () => {
+    const s = claimedStore({
+      body: `\nThe brief.\n\n${open('2001-01-01', asked('OQ-1'))}\n\n## Formats\n\n- Drafts:\n  - **a** — CSV\n`
+    });
+    assert.equal(judge(s.dir).stdout, 'human');
+  });
 });
 
 describe('the GitHub candidate list is the whole list or none', () => {
