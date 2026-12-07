@@ -314,7 +314,7 @@ Never listed, never proposed, never removed:
 | **Prose in another language**  | German (or any non-English) comments in a repo that writes them                             |
 | **Test-case narration**        | Given/When/Then and spec references inside tests — they document intent, not mechanics      |
 
-**A Python docstring that is the only statement of its body is protected too.** It is the code there: without it the module no longer parses.
+**A Python docstring that is the only statement of a function or class body is protected too.** Without it the module no longer parses.
 
 When two readings are available and one of them is "this is the only place that constraint is written down", that reading wins.
 
