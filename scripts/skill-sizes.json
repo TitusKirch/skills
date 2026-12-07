@@ -9,7 +9,7 @@
     "work/implement-issue-queue": 29517,
     "work/refine-issue-queue": 31661,
     "work/review-issue-queue": 25721,
-    "docs/write-docs": 23366
+    "docs/write-docs": 23365
   },
   "blocks": {
     "authority-block.md": 10386,
@@ -152,7 +152,7 @@
       "markdown": 35069
     },
     "docs/write-docs": {
-      "skillMd": 23366,
+      "skillMd": 23365,
       "markdown": 70520
     },
     "docs/write-readme": {
