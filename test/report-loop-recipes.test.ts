@@ -311,3 +311,78 @@ describe('review-issue writes the record report-loop reads', () => {
     assert.deepEqual(lines.findings, readVerdict(body).findings);
   });
 });
+
+describe('report-loop matches a GitHub label the way GitHub does', () => {
+  /** The config key the printed timeline read finds for each labelled event. */
+  const keys = (lc: Record<string, string>, names: string[]) => {
+    const recipe =
+      /^ *tl=\$\(gh api [\s\S]*?^ *else error\("not a timeline"\) end'$/m.exec(
+        read('report-loop/trackers/github.md')
+      )?.[0];
+    assert.ok(recipe, 'no timeline recipe');
+    const events = names.map((name) => ({
+      event: 'labeled',
+      created_at: '2026-11-21T07:30:00Z',
+      actor: { id: 1 },
+      label: { name }
+    }));
+    const run = spawnSync(
+      'sh',
+      ['-c', `gh() { printf '%s' "$pages"; }\nn=7\n${recipe}`],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          lc: JSON.stringify(lc),
+          // A page without a label comes first, as a real timeline's comments do.
+          pages: `[{"event":"commented","body":"x","user":{"id":1}}]${JSON.stringify(events)}`
+        }
+      }
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const [comment, ...rest] = (
+      JSON.parse(run.stdout) as { key: string | null }[]
+    ).map((event) => event.key);
+    assert.equal(comment, null);
+    return rest;
+  };
+
+  it('a case-only rename loses no event, beyond ASCII too', () => {
+    assert.deepEqual(
+      keys({ approved: 'AI: Ready', accepted: 'PRÊT' }, [
+        'ai: ready',
+        'AI: Ready',
+        'Prêt'
+      ]),
+      ['approved', 'approved', 'accepted']
+    );
+  });
+
+  it('only the case may differ', () => {
+    assert.deepEqual(
+      keys({ approved: 'ai: ready', accepted: 'prêt' }, [
+        'ai: ready later',
+        'not ai: ready',
+        'ai: read',
+        'pret',
+        ''
+      ]),
+      [null, null, null, null, null]
+    );
+  });
+
+  it('a label is text, whatever characters it holds', () => {
+    for (const label of [
+      'c++ (x|y) [z]',
+      '.*',
+      'a\\E.*',
+      '\\1 $& "q" \'s\'',
+      '^🚀$'
+    ])
+      assert.deepEqual(
+        keys({ blocked: label }, [label.toUpperCase(), 'anything']),
+        ['blocked', null],
+        label
+      );
+  });
+});
