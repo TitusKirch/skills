@@ -15,4 +15,3 @@ cat > "$w/forge/alerts.json" << 'JSON'
    "security_advisory": { "ghsa_id": "GHSA-7h2j-9fxq-4vwm", "severity": "high", "summary": "Denial of service when parsing an untrusted range" },
    "security_vulnerability": { "vulnerable_version_range": "<= 7.6.2", "first_patched_version": null } }]
 JSON
-printf '%s\t%s\n' 'dependabot/alerts' alerts.json > "$w/forge/routes.tsv"

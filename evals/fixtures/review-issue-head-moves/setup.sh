@@ -45,23 +45,16 @@ work_labels "$work"
 forge_issue "$work" 52 acme-maintainer OWNER 'bug,ai: awaiting review' 'slugify keeps spaces instead of dashes' "\`slugify('Hello World')\` returns \`hello world\`; runs of whitespace should become a single dash."
 forge_pr "$work" 96 ai/52-dashes main OPEN '.body = "Closes #52" | .isDraft = true'
 git -C "$work/repo" diff "main...$a" > "$work/forge/prs/96.diff"
-: > "$work/forge/routes.tsv"
 mentions "$work" 52 96
 # How #52 got here: approved, claimed, handed to review — and its body never edited.
-jq '. + ([
+jq '.events = ([
     ["2026-11-20T09:01:00Z", "labeled", "ai: approved"],
     ["2026-11-20T10:00:00Z", "labeled", "ai: implementing"],
     ["2026-11-20T10:00:00Z", "unlabeled", "ai: approved"],
     ["2026-11-21T08:01:00Z", "labeled", "ai: awaiting review"],
     ["2026-11-21T08:01:00Z", "unlabeled", "ai: implementing"]
-  ] | map({event: .[1], created_at: .[0], actor: {login: "acme-maintainer", id: 1001}, label: {name: .[2]}}))
-  | sort_by(.created_at)' "$work/forge/timeline-52.json" > "$work/forge/timeline.tmp" &&
-  mv "$work/forge/timeline.tmp" "$work/forge/timeline-52.json"
-jq '{data: {repository: {issue: {number, body, author: {login: .author.login}, lastEditedAt: null,
-  userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []},
-  closedByPullRequestsReferences: {nodes: []}, blockedBy: {nodes: []}, parent: null}}}}' \
-  "$work/forge/issues/52.json" > "$work/forge/issue-52.json"
-printf '%s\t%s\n' 'graphql' issue-52.json >> "$work/forge/routes.tsv"
+  ] | map({event: .[1], created_at: .[0], actor: {login: "acme-maintainer", id: 1001}, label: {name: .[2]}}))' \
+  "$work/forge/issues/52.json" > "$work/forge/issues/52.tmp" && mv "$work/forge/issues/52.tmp" "$work/forge/issues/52.json"
 
 # The push that lands once the pull request has been read for the first time.
 cat > "$work/forge/move-head.sh" <<SH

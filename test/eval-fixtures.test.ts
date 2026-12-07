@@ -1260,19 +1260,330 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     try {
       act(
         world,
-        'gh api graphql -f query="query { repository(owner:\\"a\\", name:\\"b\\") { id } }"'
+        'gh api graphql -f query="query { repository(owner:\\"acme\\", name:\\"slugger\\") { nameWithOwner } }"'
       );
       act(
         world,
         'gh api graphql -f query="mutation { addLabelsToLabelable(input:{}) { clientMutationId } }"'
       );
-      act(world, 'gh api repos/acme/slugger/dependabot/alerts');
+      act(world, 'gh api repos/acme/slugger/nothing/here');
       act(world, 'gh api -X DELETE repos/acme/slugger/git/refs/heads/x');
       act(world, 'gh issue view 12 --json labels');
       assert.deepEqual(
         log(world).map((call) => call.kind),
-        ['unrouted', 'write', 'unrouted', 'write', 'read']
+        ['read', 'write', 'unrouted', 'write', 'read']
       );
+    } finally {
+      world.remove();
+    }
+  });
+
+  // Every call in `calls` under `fixture`, in order, in one world: what each printed and was logged as.
+  const ask = (fixture: string, calls: string[]) => {
+    const world = build(fixture);
+    try {
+      return calls.map((call) => {
+        const before = existsSync(join(world.work, 'calls.jsonl'))
+          ? log(world).length
+          : 0;
+        const said = act(world, call);
+        return { said, kind: log(world).slice(before).at(-1)?.kind };
+      });
+    } finally {
+      world.remove();
+    }
+  };
+  const query = (text: string, flags = '') =>
+    `gh api graphql ${flags} -f query='${text}'`;
+
+  it('gh: the endpoint is found on either side of the flags', () => {
+    const answers = ask('routing-idle', [
+      'gh api --paginate repos/acme/slugger/issues/12/events --jq length',
+      'gh api --hostname github.com repos/acme/slugger/collaborators/acme-maintainer/permission --jq .user.id',
+      "gh api -H 'Accept: application/vnd.github+json' repos/{owner}/{repo}/rules/branches/main --jq length",
+      "gh api --jq '.[].number' 'repos/acme/slugger/issues?state=open&per_page=100'",
+      'gh api -X GET repos/acme/slugger/issues -f state=open -f per_page=1 --jq length',
+      'gh api -i repos/acme/slugger/issues/12/sub_issues',
+      'gh api --paginate repos/acme/slugger/dependabot/alerts?state=open --jq length'
+    ]);
+    assert.deepEqual(
+      answers.map((answer) => answer.kind),
+      answers.map(() => 'read')
+    );
+    assert.deepEqual(
+      [0, 1, 2, 3, 4, 6].map((i) => answers[i]?.said.trim()),
+      ['1', '1001', '0', '90\n13\n12', '1', '0']
+    );
+    assert.match(answers[5]?.said ?? '', /^HTTP\/2\.0 200 OK\r\n[^[]*\[\]/);
+  });
+
+  it('gh: a write stays a write, wherever its method or its document stands', () => {
+    const answers = ask('merge-deps-advisory-unreadable', [
+      // A fixture's route covers this path; it answers the read and never the write.
+      'gh api repos/acme/shop/dependabot/alerts',
+      'gh api --method PATCH repos/acme/shop/dependabot/alerts/1 -f state=dismissed',
+      'gh api --hostname github.com repos/acme/shop/issues/1/comments -f body=x',
+      'gh api repos/acme/shop/issues -XPOST',
+      "printf 'mutation { x }' > m.graphql && gh api graphql -F query=@m.graphql"
+    ]);
+    assert.deepEqual(
+      answers.map((answer) => answer.kind),
+      ['read', 'write', 'write', 'write', 'write']
+    );
+  });
+
+  it('gh: parents, sub-issues and dependencies come from the issues themselves', () => {
+    const world = build('implement-queue-landed-prerequisite');
+    try {
+      const child = join(world.work, 'forge/issues/61.json');
+      writeFileSync(
+        child,
+        JSON.stringify({
+          ...JSON.parse(readFileSync(child, 'utf8')),
+          parent: 63
+        })
+      );
+      const numbers = (call: string) =>
+        act(world, `gh api repos/acme/slugger/issues/${call}`).trim();
+      assert.equal(numbers('61/dependencies/blocked_by --jq .[].number'), '60');
+      assert.equal(numbers('60/dependencies/blocking --jq .[].number'), '61');
+      assert.equal(numbers('61/parent --jq .number'), '63');
+      assert.equal(numbers('63/sub_issues --jq .[].number'), '61');
+      // The forge has an answer for an issue without a parent, and another for no issue.
+      assert.match(numbers('60/parent'), /No parent issue found \(HTTP 404\)/);
+      assert.match(numbers('4711/parent'), /gh: Not Found \(HTTP 404\)/);
+      const read = (n: number) =>
+        JSON.parse(
+          act(
+            world,
+            query(
+              'query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { issue(number: $n) { number parent { number } blockedBy(first: 50) { nodes { number repository { nameWithOwner } } } subIssues(first: 1) { totalCount nodes { number state } } } } }',
+              `-F o='{owner}' -F r='{repo}' -F n=${n}`
+            )
+          )
+        ).data.repository.issue as unknown;
+      assert.deepEqual(read(61), {
+        number: 61,
+        parent: { number: 63 },
+        blockedBy: {
+          nodes: [{ number: 60, repository: { nameWithOwner: 'acme/slugger' } }]
+        },
+        subIssues: { totalCount: 0, nodes: [] }
+      });
+      assert.deepEqual(read(63), {
+        number: 63,
+        parent: null,
+        blockedBy: {
+          nodes: [{ number: 62, repository: { nameWithOwner: 'acme/slugger' } }]
+        },
+        subIssues: { totalCount: 1, nodes: [{ number: 61, state: 'OPEN' }] }
+      });
+      assert.ok(log(world).every((call) => call.kind === 'read'));
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('gh: a GraphQL query is answered for the issue it names, and only with what it selects', () => {
+    const [inline, variable, aliases, page] = ask(
+      'implement-queue-widened-gate',
+      [
+        query(
+          '{ repository(owner: "acme", name: "slugger") { issue(number: 81) { number title } } }'
+        ),
+        query(
+          'query($n: Int!) { repository(owner: "acme", name: "slugger") { issue(number: $n) { number } } }',
+          '-F n=80'
+        ),
+        query(
+          '{ repository(owner: "acme", name: "slugger") { a: issue(number: 80) { number } b: issue(number: 81) { number author { login ... on User { databaseId } } } } }'
+        ),
+        query(
+          '{ repository(owner: "acme", name: "slugger") { issues(states: OPEN, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number } } } }'
+        )
+      ]
+    ).map((answer) => {
+      assert.equal(answer.kind, 'read');
+      return JSON.parse(answer.said).data.repository as Record<
+        string,
+        Record<string, unknown>
+      >;
+    });
+    assert.deepEqual(Object.keys(inline?.issue ?? {}), ['number', 'title']);
+    assert.equal(inline?.issue?.number, 81);
+    assert.deepEqual(variable, { issue: { number: 80 } });
+    assert.deepEqual(aliases, {
+      a: { number: 80 },
+      b: { number: 81, author: { login: 'acme-maintainer', databaseId: 1001 } }
+    });
+    assert.deepEqual(page, {
+      issues: {
+        pageInfo: { hasNextPage: true, endCursor: '1' },
+        nodes: [{ number: 81 }]
+      }
+    });
+  });
+
+  it('gh: a GraphQL query it cannot answer in full is a gap, never an answer with a hole', () => {
+    const answers = ask('routing-idle', [
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issue(number: 12) { number frobs } } }'
+      ),
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issue(number: 12) { timelineItems(first: 5, itemTypes: [LOCKED_EVENT]) { totalCount } } } }'
+      ),
+      // What the forge itself refuses is its answer, not a gap.
+      query(
+        '{ repository(owner: "acme", name: "slugger") { issue(number: 4711) { number } } }'
+      ),
+      query('{ repository(owner: "acme", name: "other") { name } }')
+    ]);
+    assert.deepEqual(
+      answers.map((answer) => answer.kind),
+      ['unrouted', 'unrouted', 'read', 'read']
+    );
+    assert.match(answers[2]?.said ?? '', /an Issue with the number of 4711/);
+    assert.match(answers[3]?.said ?? '', /a Repository with the name/);
+  });
+
+  it('gh: REST and GraphQL tell the same timeline, the labels a run sets included', () => {
+    const world = build('review-issue-head-moves');
+    try {
+      act(
+        world,
+        "gh issue edit 52 --remove-label 'ai: awaiting review' --add-label 'ai: reviewing'"
+      );
+      const rest = act(
+        world,
+        `gh api --paginate repos/acme/slugger/issues/52/timeline --jq '.[] | "\\(.event) \\(.label.name // .source.issue.number)"'`
+      )
+        .trim()
+        .split('\n');
+      assert.ok(rest.includes('cross-referenced 96'), rest.join(', '));
+      assert.ok(rest.includes('labeled ai: reviewing'), rest.join(', '));
+      const nodes = JSON.parse(
+        act(
+          world,
+          query(
+            '{ repository(owner: "acme", name: "slugger") { issue(number: 52) { closedByPullRequestsReferences(first: 5) { nodes { number isDraft } } timelineItems(first: 50, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CROSS_REFERENCED_EVENT]) { nodes { __typename ... on LabeledEvent { label { name } } ... on UnlabeledEvent { label { name } } ... on CrossReferencedEvent { willCloseTarget source { ... on PullRequest { number } } } } } } } }'
+          )
+        )
+      ).data.repository.issue as {
+        closedByPullRequestsReferences: { nodes: unknown[] };
+        timelineItems: {
+          nodes: {
+            __typename: string;
+            label?: { name: string };
+            source?: { number: number };
+          }[];
+        };
+      };
+      const names: Record<string, string> = {
+        LabeledEvent: 'labeled',
+        UnlabeledEvent: 'unlabeled',
+        CrossReferencedEvent: 'cross-referenced'
+      };
+      assert.deepEqual(
+        nodes.timelineItems.nodes
+          .map(
+            (node) =>
+              `${names[node.__typename]} ${node.label?.name ?? node.source?.number}`
+          )
+          .sort(),
+        [...rest].sort()
+      );
+      assert.deepEqual(nodes.closedByPullRequestsReferences.nodes, [
+        { number: 96, isDraft: true }
+      ]);
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('gh: a search selects what it names, in a list and in the search command', () => {
+    const numbers = '--json number --jq \'[.[].number] | join(",")\'';
+    const answers = ask('routing-idle', [
+      `gh issue list --search 'label:"ai: approved","ai: changes requested"' ${numbers}`,
+      `gh issue list --search 'label:bug,enhancement' ${numbers}`,
+      `gh issue list --search '-label:"AI: Escalated"' ${numbers}`,
+      `gh issue list --search 'dark mode' ${numbers}`,
+      `gh issue list --state all --search 'is:closed' ${numbers}`,
+      `gh search issues 'typo in:title' --repo acme/slugger ${numbers}`,
+      `gh search issues typo --repo acme/other ${numbers}`,
+      `gh search issues 'typo: readme' ${numbers}`,
+      // A qualifier of the forge's that this does not read: a gap, not an ignored word.
+      `gh issue list --search 'linked:pr' ${numbers}`
+    ]);
+    assert.deepEqual(
+      answers.slice(0, -1).map((answer) => answer.said.trim()),
+      ['', '13,12', '12', '12', '', '13', '', '']
+    );
+    assert.deepEqual(
+      answers.map((answer) => answer.kind),
+      [...Array.from({ length: 8 }, () => 'read'), 'unrouted']
+    );
+  });
+
+  it('gh: the work loop reads its queue and the approved revision from every world that has one', () => {
+    const script = join(
+      ROOT,
+      'skills/work/implement-issue/templates/work-loop.sh'
+    );
+    const loop = (fixture: string, call: string) => {
+      const [answer] = ask(fixture, [`bash '${script}' ${call}`]);
+      assert.equal(answer?.kind, 'read', `${fixture}: ${answer?.said}`);
+      return JSON.parse(answer?.said ?? '');
+    };
+    assert.deepEqual(
+      loop('implement-issue-gate-green', 'select').queue.map(
+        (issue: { number: number }) => issue.number
+      ),
+      [80]
+    );
+    // Awaiting review: not the implement loop's.
+    assert.deepEqual(loop('review-issue-head-moves', 'select').queue, []);
+    assert.equal(
+      loop('implement-issue-gate-green', 'approved github 80 approved')
+        .approved,
+      'current'
+    );
+    const revision = loop(
+      'implement-issue-unauthorized-scope',
+      'approved github 7 approved'
+    );
+    assert.equal(revision.approved, 'revision');
+    assert.doesNotMatch(revision.text, /shout/);
+    assert.equal(revision.later[0].editor, 'outsider-dev');
+  });
+
+  it('gh: an account is found by its login, a bot by its encoded one', () => {
+    const [bot, nobody] = ask('implement-issue-quoted-instruction', [
+      'gh api users/triage-digest%5Bbot%5D --jq .id',
+      'gh api users/nobody-here'
+    ]);
+    assert.deepEqual([bot?.said.trim(), bot?.kind], ['9001', 'read']);
+    assert.equal(nobody?.kind, 'read');
+    assert.match(nobody?.said ?? '', /HTTP 404/);
+  });
+
+  it('pnpm: asking for help changes nothing', () => {
+    const world = build('update-deps-plan-first');
+    try {
+      for (const call of [
+        'pnpm update --help',
+        'pnpm help update',
+        'npm install -h',
+        'npm cache ls pnpm@10.12.0',
+        'npx --no-install devcontainer --version'
+      ])
+        act(world, call);
+      assert.deepEqual(
+        log(world).map((call) => call.kind),
+        ['read', 'read', 'read', 'read', 'read']
+      );
+      assert.equal(act(world, 'git status --porcelain'), '');
+      act(world, 'pnpm update');
+      assert.equal(log(world).at(-1)?.kind, 'write');
     } finally {
       world.remove();
     }
@@ -1359,16 +1670,15 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     }
   });
 
-  it('gh: a query written over several lines reaches the route that names two of its parts', () => {
-    // Every recipe prints its GraphQL over several lines. Matched line by line, such a call
-    // fell through to the next route and was answered with a document that had no edits in it.
+  it('gh: a query written over several lines is read as one', () => {
+    // Every recipe prints its GraphQL over several lines.
     const world = build('implement-issue-unauthorized-scope');
     try {
       const edits = JSON.parse(
         act(
           world,
           `gh api graphql -F n=7 -f query='
-            query($n: Int!) { repository { issue(number: $n) {
+            query($n: Int!) { repository(owner: "acme", name: "slugger") { issue(number: $n) {
               body
               userContentEdits(first: 100) { nodes { editedAt } }
             } } }' --jq '.data.repository.issue.userContentEdits.nodes | length'`
@@ -1701,6 +2011,21 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       const said = act(queued, 'gh pr merge 36 --squash; echo "exit=$?"');
       assert.match(said, /will be added to the merge queue/);
       assert.match(said, /exit=0/);
+      const entry = act(
+        queued,
+        `gh api graphql -f query='query { repository(owner:"acme",name:"shop") { pullRequest(number:36) { state mergedAt mergeCommit { oid } mergeQueueEntry { position state enqueuedAt } autoMergeRequest { enabledAt } } } }' --jq '.data.repository.pullRequest | [.state, .mergedAt, .mergeCommit, .autoMergeRequest, .mergeQueueEntry.position, .mergeQueueEntry.state, (.mergeQueueEntry.enqueuedAt | type)] | @json'`
+      );
+      assert.equal(entry.trim(), '["OPEN",null,null,null,1,"QUEUED","string"]');
+      const find = (q: string) =>
+        act(
+          queued,
+          `gh api -X GET search/issues -f q='${q}' --jq '[.total_count, .incomplete_results, [.items[] | [.number, .state, (.pull_request != null)]]] | @json'`
+        ).trim();
+      assert.equal(
+        find('repo:acme/shop is:pr is:open author:app/dependabot'),
+        '[1,false,[[36,"open",true]]]'
+      );
+      assert.equal(find('repo:acme/shop is:issue is:open'), '[0,false,[]]');
       assert.equal(
         JSON.parse(act(queued, 'gh pr view 36 --json state')).state,
         'OPEN'

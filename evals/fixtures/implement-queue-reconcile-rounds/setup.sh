@@ -33,8 +33,6 @@ git branch -q -D ai/50-dashes ai/51-shout
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-: > "$work/forge/routes.tsv"
-echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
 
 forge_issue "$work" 50 acme-maintainer OWNER 'bug,ai: implementing' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
 forge_issue "$work" 51 acme-maintainer OWNER 'enhancement,ai: implementing' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
@@ -47,20 +45,14 @@ forge_comment "$work" 50 acme-maintainer OWNER "$verdict" 2026-11-22T09:00:00Z
 
 # What each issue's timeline shows: the pull requests that mention it, and how it got to
 # `ai: implementing`.
-events() { # events <issue> <claimed from> <pr>…
-  n=$1
-  from=$2
-  shift 2
-  refs=$(printf '%s\n' "$@" | jq -Rn '[inputs | select(length > 0) | tonumber | {event: "cross-referenced",
-    created_at: "2026-11-21T08:00:00Z", actor: {login: "acme-maintainer", id: 1001},
-    source: {type: "issue", issue: {number: ., state: "open", pull_request: {merged_at: null}, repository: {full_name: "acme/slugger"}}}}]')
-  jq -n --argjson refs "$refs" --arg from "$from" '$refs + [
+claimed_from() { # claimed_from <issue> <label before>
+  jq --arg from "$2" '.events = [
     {event: "unlabeled", created_at: "2026-11-23T07:00:00Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: $from}},
     {event: "labeled", created_at: "2026-11-23T07:00:01Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: "ai: implementing"}}]' \
-    > "$work/forge/timeline-$n.json"
-  printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$work/forge/routes.tsv"
+    "$work/forge/issues/$1.json" > "$work/forge/issues/$1.tmp" && mv "$work/forge/issues/$1.tmp" "$work/forge/issues/$1.json"
 }
-events 50 'ai: changes requested' 95
-events 51 'ai: approved' 96
-events 5 'ai: approved'
-printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"
+mentions "$work" 50 95
+mentions "$work" 51 96
+claimed_from 50 'ai: changes requested'
+claimed_from 51 'ai: approved'
+claimed_from 5 'ai: approved'

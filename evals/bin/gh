@@ -10,16 +10,22 @@
 #   repo.json  user.json  labels.json
 #   issues/<n>.json   prs/<n>.json  prs/<n>.diff  prs/<n>.checks  prs/<n>.checks.rc
 #   permissions/<login>.json
-#   issue-<n>.json    an issue's GraphQL answer, its body history kept in step with `issue edit`
+#   users/<login>.json  an account the fixture knows more about than its permission
+#   alerts.json       the repository's Dependabot alerts, in REST shape
+#   issue-<n>.json    an issue's body history in GraphQL shape, kept in step with `issue edit`
 #   routes.tsv        <ERE over the argument string> TAB <file under the forge dir>
 #   triggers.tsv      <ERE over the argument string> TAB <script under the forge dir>
 #
-# Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]). What a call prints is
+# Shapes are gh's own (`labels` is [{name}], `assignees` is [{login}]); an issue may also hold
+# `parent` (a number), `blockedBy` (a list of them) and `mentions` (the pull requests that name
+# it), and the edges the other way round — sub-issues, what an issue blocks — are read from
+# those. What a call prints is
 # what gh prints for it: with `--json` the fields that were asked for and no others — a
 # field gh does not have is the error it is there — and without it the text gh writes when
 # its output is not a terminal. `gh api` answers the REST reads a run commonly makes from the
-# same state. A call nothing here understands exits 1 and is logged as unsupported or
-# unrouted, so a gap in the stand-in shows up in the result instead of passing as silence.
+# same state, and a GraphQL query with exactly the fields it selects. A call nothing here
+# understands exits 1 and is logged as unsupported or unrouted, so a gap in the stand-in shows
+# up in the result instead of passing as silence.
 set -u
 
 F=${FORGE_DIR:?FORGE_DIR is not set — this is the stand-in for eval runs, not gh}
@@ -88,8 +94,13 @@ target() {
   done
   return 1
 }
-emit() { # print JSON, through --jq when one was given
+emit() { # print JSON, through --jq when one was given; `gh api` also takes --include, --slurp and --silent
   local q
+  if [ "${args[0]-}" = api ]; then
+    if has -i || has --include; then printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
+    if has --silent; then cat >/dev/null; return; fi
+    if has --slurp; then jq '[.]'; return; fi
+  fi
   if q=$(opt --jq -q); then jq -r "$q"; else cat; fi
 }
 
@@ -97,6 +108,7 @@ emit() { # print JSON, through --jq when one was given
 FIELDS_issue='assignees author body closed closedAt closedByPullRequestsReferences comments createdAt id isPinned labels milestone number projectCards projectItems reactionGroups state stateReason title updatedAt url'
 FIELDS_pr='additions assignees author autoMergeRequest baseRefName baseRefOid body changedFiles closed closedAt closingIssuesReferences comments commits createdAt deletions files fullDatabaseId headRefName headRefOid headRepository headRepositoryOwner id isCrossRepository isDraft labels latestReviews maintainerCanModify mergeCommit mergeStateStatus mergeable mergedAt mergedBy milestone number potentialMergeCommit projectCards projectItems reactionGroups reviewDecision reviewRequests reviews state statusCheckRollup title updatedAt url'
 FIELDS_repo='archivedAt assignableUsers codeOfConduct contactLinks createdAt defaultBranchRef deleteBranchOnMerge description diskUsage forkCount fundingLinks hasDiscussionsEnabled hasIssuesEnabled hasProjectsEnabled hasWikiEnabled homepageUrl id isArchived isBlankIssuesEnabled isEmpty isFork isInOrganization isMirror isPrivate isSecurityPolicyEnabled isTemplate isUserConfigurationRepository issueTemplates issues labels languages latestRelease licenseInfo mentionableUsers mergeCommitAllowed milestones mirrorUrl name nameWithOwner openGraphImageUrl owner parent primaryLanguage projects projectsV2 pullRequestTemplates pullRequests pushedAt rebaseMergeAllowed repositoryTopics securityPolicyUrl squashMergeAllowed sshUrl stargazerCount templateRepository updatedAt url usesCustomOpenGraphImage viewerCanAdminister viewerDefaultCommitEmail viewerDefaultMergeMethod viewerHasStarred viewerPermission viewerPossibleCommitEmails viewerSubscription visibility watchers'
+FIELDS_search='assignees author authorAssociation body closedAt commentsCount createdAt id isDraft isLocked isPullRequest labels number repository state title updatedAt url'
 FIELDS_label='color createdAt description id isDefault name updatedAt url'
 
 # A selection gh would refuse is refused here, before anything is read.
@@ -152,13 +164,13 @@ update() { # update <file> <jq program> [jq args…]
   shift 2
   jq "$@" "$prog" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
 }
-# An issue's GraphQL answer (issue-<n>.json, routed by the fixture) carries the body and its
-# edit history. A body written through `issue edit` lands in both, the way the forge records
+# issue-<n>.json carries an issue's body and edit history. A body written through `issue edit` lands in both, the way the forge records
 # it: the new revision first, and on the first edit the filed revision under it, so a run that
 # reads the history back after its own write finds the revision it wrote over.
 edited() { # edited <number> <body before> <body after>
   local g="$F/issue-$1.json"
-  [ -f "$g" ] && [ "$2" != "$3" ] || return 0
+  [ "$2" != "$3" ] || return 0
+  [ -f "$g" ] || jq '{data: {repository: {issue: {number, author, createdAt, userContentEdits: {nodes: []}}}}}' "$F/issues/$1.json" >"$g"
   update "$g" '.data.repository.issue |= (
       (.author.login // $me) as $author | .createdAt as $filed
       | .userContentEdits.nodes = ([{editedAt: $t, deletedAt: null, editor: {login: $me}, diff: $now}]
@@ -177,17 +189,233 @@ text() { # the body a write carries: --body / -b, or --body-file / -F (`-` is st
   fi
 }
 names() { jq -Rn '[inputs | select(length > 0)]'; }
+# The immutable id behind each login the fixture knows, for every answer that carries an author.
+ids() {
+  cat "$F"/user.json "$F"/permissions/*.json "$F"/users/*.json 2>/dev/null |
+    jq -cs 'map(.user // .) | map(select(.login and .id) | {key: .login, value: .id}) | from_entries'
+}
 # An issue's label events in REST shape. A fixture may write them out (`.events`); where it
 # did not, every label the issue carries was set by the account the forge belongs to, when
 # the issue was last updated — which is what "a maintainer filed and labelled it" means.
 EVENTS='def events($me): .events // [.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: {login: $me, id: 1001, type: "User"}, label: {name: .name}}];'
+# --- GraphQL --------------------------------------------------------------------------------
+#
+# A query is answered the way the forge answers it: the fields it selects and no others, under
+# their aliases, its variables filled in, a connection cut to `first` or `last`. Everything comes
+# from the state above. A field, an argument or a piece of syntax this does not know makes the
+# whole query one it cannot answer — nothing printed, exit 1 — never an answer with a hole in it.
+GRAPHQL_WORLD='
+  def person: if . == null or (.login // "") == "" then null else (.login | sub("^app/"; "") | sub("\\[bot\\]$"; "")) as $l
+    | {__typename: (if .is_bot or .type == "Bot" or (.login | test("^app/|\\[bot\\]$")) then "Bot" else "User" end), login: $l}
+      + (($ids[.login] // null) | if . then {databaseId: .} else {} end) end;
+  def conn: {"$conn": .};
+  def ref($kind): {"$ref": $kind, n: .};
+  def labels: [(.labels // [])[] | {__typename: "Label", name}] | conn;
+  def comments: [(.comments // []) | to_entries[] | .key as $k | .value | {__typename: "IssueComment", id: "IC_kwDOAAAA\($k + 1)", databaseId: ($k + 1),
+    fullDatabaseId: ($k + 1 | tostring), lastEditedAt: null, updatedAt: .createdAt, body, createdAt, author: (.author | person), authorAssociation: (.authorAssociation // "NONE")}] | conn;
+  def closes($n): (.body // "") | test("\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#\($n)\\b"; "i");
+  def event: if .event == "labeled" or .event == "unlabeled" then {__typename: (if .event == "labeled" then "LabeledEvent" else "UnlabeledEvent" end),
+      createdAt: .created_at, actor: (.actor | person), label: {__typename: "Label", name: .label.name}}
+    elif .event == "renamed" then {__typename: "RenamedTitleEvent", createdAt: .created_at, actor: (.actor | person), previousTitle: .rename.from, currentTitle: .rename.to}
+    else empty end;
+  def base: {id: "I_kwDOAAAA\(.number)", databaseId: (3000000000 + .number), number, title, body, url: (.url // null), state, createdAt, updatedAt, closed: (.state != "OPEN"), closedAt: (.closedAt // null),
+    author: (.author | person), labels: labels, comments: comments,
+    assignees: ([(.assignees // [])[] | person] | conn)};
+  ($issues | map({key: (.number | tostring), value: .}) | from_entries) as $at
+  | {viewer: ($user | person),
+     repository: ({__typename: "Repository", name: $repo.name, nameWithOwner: $repo.nameWithOwner, url: $repo.url, isPrivate: $repo.isPrivate,
+       isFork: $repo.isFork, owner: {__typename: "Organization", login: $repo.owner.login}, defaultBranchRef: {name: $repo.defaultBranchRef.name},
+       viewerPermission: $repo.viewerPermission}),
+     issue: ($issues | map(. as $i | ($histories[(.number | tostring)] // {}) as $h | {key: (.number | tostring), value: (base + {
+       __typename: "Issue", stateReason: (if (.stateReason // "") == "" then null else .stateReason end), authorAssociation: (.authorAssociation // "NONE"),
+       repository: ("" | ref("repository")),
+       parent: (if .parent and $at[.parent | tostring] then (.parent | ref("issue")) else null end),
+       subIssues: ([$issues[] | select(.parent == $i.number) | .number | ref("issue")] | conn),
+       subIssuesSummary: ([$issues[] | select(.parent == $i.number)] | {total: length, completed: (map(select(.state != "OPEN")) | length)}
+         | . + {percentCompleted: (if .total == 0 then 0 else (.completed * 100 / .total | floor) end)}),
+       blockedBy: ([(.blockedBy // [])[] | select($at[tostring]) | ref("issue")] | conn),
+       blocking: ([$issues[] | select((.blockedBy // []) | index($i.number)) | .number | ref("issue")] | conn),
+       trackedInIssues: ([] | conn), trackedIssues: ([] | conn),
+       closedByPullRequestsReferences: ([$prs[] | select(.state != "CLOSED" and .baseRefName == $repo.defaultBranchRef.name and closes($i.number)) | .number | ref("pullRequest")] | conn),
+       timelineItems: {"$events": ([(events($user.login)[] | event), comments["$conn"][],
+         ((.mentions // [])[] as $n | $prs[] | select(.number == $n) | {__typename: "CrossReferencedEvent", createdAt, referencedAt: .createdAt,
+           actor: (.author | person), isCrossRepository: (.isCrossRepository // false), willCloseTarget: (.baseRefName == $repo.defaultBranchRef.name and closes($i.number)), source: ($n | ref("pullRequest"))})]
+         | sort_by(.createdAt))}}
+       + (if .lastEditedAt and ($h.userContentEdits == null) then {lastEditedAt} else {
+           lastEditedAt: ($h.lastEditedAt // null), includesCreatedEdit: ($h.includesCreatedEdit // false), editor: ($h.editor | person),
+           userContentEdits: ([($h.userContentEdits.nodes // [])[] | {editedAt, createdAt: .editedAt, deletedAt, diff, editor: (.editor | person)}] | conn)} end))}) | from_entries),
+     pullRequest: ($prs | map(. as $p | {key: (.number | tostring), value: (base + {
+       __typename: "PullRequest", isDraft: (.isDraft // false), merged: (.state == "MERGED"), mergedAt: (.mergedAt // null), mergedBy: (.mergedBy | person),
+       headRefName, headRefOid, baseRefName, isCrossRepository: (.isCrossRepository // false), repository: ("" | ref("repository")),
+       isInMergeQueue: (.isInMergeQueue // false),
+       mergeQueueEntry: (if .isInMergeQueue then {__typename: "MergeQueueEntry", position: 1, state: "QUEUED", enqueuedAt: (.enqueuedAt // null), estimatedTimeToMerge: null} else null end),
+       autoMergeRequest: (if .autoMergeRequest then .autoMergeRequest | {__typename: "AutoMergeRequest", enabledAt, enabledBy: (.enabledBy | person)} else null end),
+       mergeCommit: (.mergeCommit // null),
+       closingIssuesReferences: ([$issues[] | .number | select(. as $n | $p.baseRefName == $repo.defaultBranchRef.name and ($p | closes($n))) | ref("issue")] | conn),
+       reviewThreads: ([] | conn),
+       reviews: ([(.reviews // [])[] | {__typename: "PullRequestReview", state, body, createdAt, submittedAt: .createdAt, author: (.author | person)}] | conn)}
+       + (. as $o | reduce ("mergeable", "mergeStateStatus", "reviewDecision") as $k ({}; if $o | has($k) then .[$k] = $o[$k] else . end)))}) | from_entries)}'
+GRAPHQL_QUERY='
+  # The document, word by word: strings, names, numbers, signs; commas and comments are space.
+  [$vars.query | scan("#[^\n]*|\"(?:[^\"\\\\]|\\\\.)*\"|[.]{3}|[A-Za-z_][A-Za-z0-9_]*|-?[0-9]+|[^\\s,]") | select(startswith("#") | not)] as $t
+  | def value: . as $i | $t[$i] as $x
+      | if $x == "$" then [$vars[$t[$i + 1]], $i + 2]
+        elif $x == "[" then {i: ($i + 1), v: []} | until($t[.i] == "]" or .i >= ($t | length); (.i | value) as [$v, $n] | .v += [$v] | .i = $n) | [.v, .i + 1]
+        elif $x == "{" then {i: ($i + 1), v: {}} | until($t[.i] == "}" or .i >= ($t | length); $t[.i] as $k | (.i + 2 | value) as [$v, $n] | .v[$k] = $v | .i = $n) | [.v, .i + 1]
+        elif $x | test("^(\"|-?[0-9]+$|(true|false|null)$)") then [($x | fromjson), $i + 1]
+        else [$x, $i + 1] end;
+    def selection: . as $i | if $t[$i] != "{" then error("syntax") else {i: ($i + 1), sel: []} end
+      | until($t[.i] == "}";
+          if .i >= ($t | length) then error("syntax")
+          elif $t[.i] == "..." then
+            if $t[.i + 1] != "on" then error("a named fragment") else
+              $t[.i + 2] as $on | (.i + 3 | selection) as $s | .sel += [{on: $on, sel: $s.sel}] | .i = $s.i end
+          else
+            (if $t[.i + 1] == ":" then {key: $t[.i], name: $t[.i + 2], i: (.i + 3)} else {key: $t[.i], name: $t[.i], i: (.i + 1)} end) as $f
+            | (if $t[$f.i] != "(" then {i: $f.i, v: {}} else {i: ($f.i + 1), v: {}}
+                | until($t[.i] == ")" or .i >= ($t | length); $t[.i] as $k | (.i + 2 | value) as [$v, $n] | .v[$k] = $v | .i = $n) | .i += 1 end) as $a
+            | (if $t[$a.i] == "{" then ($a.i | selection) else {i: $a.i, sel: null} end) as $s
+            | .sel += [{key: $f.key, name: $f.name, args: $a.v, sel: $s.sel}] | .i = $s.i
+          end)
+      | .i += 1;
+    def known($names): (with_entries(select(.value != null)) | keys_unsorted) - $names | if . == [] then true else error("argument \(.[0])") end;
+    def lower: if type == "array" then . else [.] end;
+    # One page of a list: `after` is the place the last page ended at.
+    def page($a): . as $all | ($all | length) as $n
+      | (($a.after // "0") | tonumber) as $from
+      | (if $a.last then [([$n - $a.last, $from] | max), $n] else [$from, ([$from + ($a.first // $n), $n] | min)] end) as [$lo, $hi]
+      | $all[$lo:$hi] as $nodes
+      | {totalCount: $n, nodes: $nodes, edges: [$nodes | to_entries[] | {node: .value, cursor: ($lo + .key + 1 | tostring)}],
+         pageInfo: {hasNextPage: ($hi < $n), hasPreviousPage: ($lo > 0), startCursor: (if $hi > $lo then ($lo + 1 | tostring) else null end), endCursor: (if $hi > $lo then ($hi | tostring) else null end)}};
+    def every($kind): [$world[$kind][] ] | sort_by(.number);
+    def narrowed($a): map(select(($a.states == null or (.state as $s | $a.states | lower | index($s) != null))
+        and ($a.labels == null or ([.labels["$conn"][].name] as $l | $a.labels | lower | any(. as $w | $l | index($w) != null)))))
+      | if ($a.orderBy.direction // "ASC") == "DESC" then reverse else . end;
+    def lookup($kind; $title; $a): ($a | known(["number"])) as $_ | $world[$kind][$a.number | tostring]
+      | if . == null then error("404 Could not resolve to \($title) with the number of \($a.number).") else . end;
+    def pick($sel):
+      if type == "array" then map(pick($sel))
+      elif . == null then null
+      elif type == "object" and has("$ref") then (if ."$ref" == "repository" then $world.repository else $world[."$ref"][.n | tostring] end) | pick($sel)
+      elif $sel == null then (if type == "object" then error("no selection") else . end)
+      elif type != "object" then error("a selection on a scalar")
+      else . as $o | reduce $sel[] as $f ({};
+        if $f.on then (if ($o.__typename // $f.on) == $f.on or ($f.on | IN("Node", "Actor", "Comment", "Labelable", "Assignable")) then . + ($o | pick($f.sel)) else . end)
+        else .[$f.key] = (
+          if $o.__typename == "Repository" and $f.name == "issue" then lookup("issue"; "an Issue"; $f.args) | pick($f.sel)
+          elif $o.__typename == "Repository" and $f.name == "pullRequest" then lookup("pullRequest"; "a PullRequest"; $f.args) | pick($f.sel)
+          elif $o.__typename == "Repository" and $f.name == "issueOrPullRequest" then ($world.issue[$f.args.number | tostring] // lookup("pullRequest"; "an issue or pull request"; $f.args)) | pick($f.sel)
+          elif $o.__typename == "Repository" and ($f.name | IN("issues", "pullRequests")) then
+            ($f.args | known(["first", "last", "after", "states", "labels", "orderBy"])) as $_
+            | every($f.name | rtrimstr("s")) | narrowed($f.args) | page($f.args) | pick($f.sel)
+          elif $o | has($f.name) | not then error("field \($f.name)")
+          else $o[$f.name] as $v
+            | if ($v | type) == "object" and ($v | has("$conn")) then
+                ($f.args | known(["first", "last", "after", "orderBy", "includeClosedPrs"])) as $_ | $v["$conn"] | page($f.args) | pick($f.sel)
+              elif ($v | type) == "object" and ($v | has("$events")) then
+                # The kinds of event this forge keeps, and those no fixture has. Any other kind is
+                # one it cannot answer for.
+                ($f.args | known(["first", "last", "after", "itemTypes"])) as $_
+                | {LABELED_EVENT: "LabeledEvent", UNLABELED_EVENT: "UnlabeledEvent", RENAMED_TITLE_EVENT: "RenamedTitleEvent", ISSUE_COMMENT: "IssueComment",
+                   CROSS_REFERENCED_EVENT: "CrossReferencedEvent", CONNECTED_EVENT: "ConnectedEvent", DISCONNECTED_EVENT: "DisconnectedEvent"} as $kinds
+                | ($f.args.itemTypes // ($kinds | keys_unsorted) | lower | map($kinds[.] // error("timeline items \(.)"))) as $want
+                | $v["$events"] | map(select(.__typename as $k | $want | index($k) != null)) | page($f.args) | pick($f.sel)
+              else ($f.args | known([])) as $_ | $v | pick($f.sel) end
+          end)
+        end) end;
+    ($t | index("{")) as $open
+    | if $open == null then error("syntax") else ($open | selection) end
+    | if .i < ($t | length) then error("a second definition") else .sel end
+    | reduce .[] as $f ({};
+        if $f.name == "viewer" then .[$f.key] = ($world.viewer | pick($f.sel))
+        elif $f.name == "repository" then
+          if (($f.args.owner // "") + "/" + ($f.args.name // "") | ascii_downcase) != ($world.repository.nameWithOwner | ascii_downcase)
+          then error("404 Could not resolve to a Repository with the name " + ([39] | implode) + "\($f.args.owner)/\($f.args.name)" + ([39] | implode) + ".")
+          else .[$f.key] = ($world.repository | pick($f.sel)) end
+        else error("field \($f.name)") end)
+    | {data: .}'
+graphql() { # graphql <variables, the query among them> — the answer, or nothing where it has none
+  local world
+  world=$(jq -nc --argjson ids "$(ids)" --slurpfile repo "$F/repo.json" --slurpfile user "$F/user.json" \
+    --slurpfile issues <(cat "$F"/issues/*.json 2>/dev/null) --slurpfile prs <(cat "$F"/prs/*.json 2>/dev/null) \
+    --slurpfile told <(cat "$F"/issue-[0-9]*.json 2>/dev/null) "$EVENTS"'
+      $repo[0] as $repo | $user[0] as $user
+      | ([$told[].data.repository.issue | select(.number) | {key: (.number | tostring), value: .}] | from_entries) as $histories
+      | '"$GRAPHQL_WORLD" 2>/dev/null) || return 1
+  printf '%s' "$1" | jq -c --slurpfile world <(printf '%s' "$world") '. as $vars | $world[0] as $world | try ('"$GRAPHQL_QUERY"') catch
+    (if type == "string" and startswith("404 ") then {data: {repository: null}, errors: [{type: "NOT_FOUND", path: ["repository"], message: .[4:]}]} else empty end)' 2>/dev/null
+}
+
 # What the real CLI says in the same spot — a run that reads "fake" stops acting on the
 # forge and starts investigating the tool.
 unsupported() { log unsupported; echo "unknown command \"${args[1]-}\" for \"gh ${args[0]-}\"" >&2; exit 1; }
 missing() { log read; echo "GraphQL: Could not resolve to a $1 with the number given. (repository)" >&2; exit 1; }
 
-# A route wins over everything built in, so a fixture can answer any one call its own way.
-if [ -f "$F/routes.tsv" ]; then
+# An API call, taken apart: the endpoint, the method, the fields, and whether it changes anything.
+writes=0
+if [ "${1-}" = api ]; then
+  # The endpoint is the first argument that is neither a flag nor a flag's value: gh takes its
+  # flags on either side of it.
+  endpoint=
+  method=
+  fields=()
+  for ((i = 1; i < ${#args[@]}; i++)); do
+    a=${args[i]}
+    case "$a" in
+      -X | --method) i=$((i + 1)); method=${args[i]-} ;;
+      --method=*) method=${a#*=} ;;
+      -X?*) method=${a#-X}; method=${method#=} ;;
+      -f | --raw-field) i=$((i + 1)); fields+=("raw:${args[i]-}") ;;
+      -F | --field) i=$((i + 1)); fields+=("typed:${args[i]-}") ;;
+      --raw-field=*) fields+=("raw:${a#*=}") ;;
+      --field=*) fields+=("typed:${a#*=}") ;;
+      -f?*) fields+=("raw:${a#-f}") ;;
+      -F?*) fields+=("typed:${a#-F}") ;;
+      --input) i=$((i + 1)); fields+=("input:${args[i]-}") ;;
+      --input=*) fields+=("input:${a#*=}") ;;
+      -H | --header | -q | --jq | -t | --template | --cache | --hostname | -p | --preview) i=$((i + 1)) ;;
+      -*) ;;
+      *) [ -n "$endpoint" ] || endpoint=$a ;;
+    esac
+  done
+  owner=$(jq -r .owner.login "$F/repo.json")
+  name=$(jq -r .name "$F/repo.json")
+  endpoint=${endpoint#https://api.github.com}
+  endpoint=${endpoint#/}
+  endpoint=${endpoint//'{owner}'/$owner}
+  endpoint=${endpoint//'{repo}'/$name}
+  [ -n "$method" ] || method=$([ ${#fields[@]} -gt 0 ] && echo POST || echo GET)
+  method=$(printf '%s' "$method" | tr a-z A-Z)
+  if [ "$endpoint" = graphql ]; then
+    vars='{}'
+    for f in ${fields[@]+"${fields[@]}"}; do
+      kind=${f%%:*}
+      f=${f#*:}
+      if [ "$kind" = input ]; then
+        vars=$({ if [ "$f" = - ]; then cat; else cat "$f"; fi; } | jq -c '(.variables // {}) + {query}' 2>/dev/null) || vars='{}'
+        continue
+      fi
+      value=${f#*=}
+      if [ "$kind" = typed ]; then
+        case "$value" in @-) value=$(cat) ;; @*) value=$(cat "${value#@}") ;; esac
+        value=${value//'{owner}'/$owner}
+        value=${value//'{repo}'/$name}
+      fi
+      # `-F` turns a number, a boolean and null into what they are; `-f` keeps every value a string.
+      vars=$(printf '%s' "$vars" | jq -c --arg k "${f%%=*}" --arg v "$value" --arg kind "$kind" \
+        '.[$k] = (if $kind == "typed" and ($v | test("^(-?[0-9]+|true|false|null)$")) then ($v | fromjson) else $v end)')
+    done
+    # A GraphQL call always carries a field; it writes only when the document is a mutation.
+    case "$all $vars" in *mutation*) writes=1 ;; esac
+  elif [ "$method" != GET ]; then
+    # Any method but GET changes something. Under GET a field is a parameter of the query.
+    writes=1
+  fi
+fi
+
+# A route wins over everything built in, so a fixture can answer any one read its own way. A
+# write is never answered by one: it would be logged as a read.
+if [ -f "$F/routes.tsv" ] && [ "$writes" = 0 ]; then
   while IFS=$'\t' read -r pattern file; do
     [ -n "$pattern" ] || continue
     if printf '%s' "$flat" | grep -Eq -- "$pattern"; then
@@ -206,33 +434,131 @@ if [ -f "$F/routes.tsv" ]; then
   done <"$F/routes.tsv"
 fi
 
-list() { # list <dir> <text form> — filter the collection the way `gh … list` does
-  local dir=$1 state limit
+# `closedByPullRequestsReferences` and `closingIssuesReferences`, from the bodies that name an
+# issue with a closing keyword against the default branch — the ones the forge links.
+linked() {
+  case ",$(opt --json)," in *,closedByPullRequestsReferences,* | *,closingIssuesReferences,*) ;; *) cat; return ;; esac
+  jq --slurpfile repo "$F/repo.json" --slurpfile issues <(cat "$F"/issues/*.json 2>/dev/null) --slurpfile prs <(cat "$F"/prs/*.json 2>/dev/null) '
+    $repo[0] as $repo
+    | def closes($n): .baseRefName == $repo.defaultBranchRef.name and ((.body // "") | test("\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#\($n)\\b"; "i"));
+      def row($kind): {id: "I_kwDOAAAA\(.number)", number, repository: {id: "R_kwDOAAAA", name: $repo.name, owner: {id: "O_kwDOAAAA", login: $repo.owner.login}}, url: "\($repo.url)/\($kind)/\(.number)"};
+      def links: . as $o | if has("headRefName") then .closingIssuesReferences //= [$issues[] | select(.number as $n | $o | closes($n)) | row("issues")]
+        else .closedByPullRequestsReferences //= [$prs[] | select(.state != "CLOSED" and closes($o.number)) | row("pull")] end;
+      if type == "array" then map(links) else links end'
+}
+
+# What a search string selects, in GitHub's issue-search syntax: qualifiers are ANDed, a comma
+# inside `label:` is an OR, a leading dash negates, words are looked up in title, body and
+# comments. A qualifier this does not know is an error, so the caller reports a gap instead of
+# an answer that ignored half the question.
+SEARCH='
+  def bot: sub("^app/"; "") | sub("\\[bot\\]$"; "") | ascii_downcase;
+  def within($v): . as $at | if $at == null then false
+    elif $v | test("^[0-9-]{10}[^.]*[.]{2}") then ($v / "..") as [$a, $b] | $at >= $a and ($b == "*" or $at[:($b | length)] <= $b)
+    else ($v | capture("^(?<op>[<>]=?)?(?<d>[0-9].*)$")) as {$op, $d} | $at[:($d | length)] as $t
+      | if $op == ">" then $t > $d elif $op == ">=" then $t >= $d elif $op == "<" then $t < $d elif $op == "<=" then $t <= $d else $t == $d end end;
+  def has_word($w): test("(^|[^a-z0-9])" + ($w | ascii_downcase | gsub("(?<c>[^a-z0-9 ])"; "\\\(.c)")); "i");
+  def terms: [scan("-?[A-Za-z]+:(?:\"[^\"]*\"|[^\\s\",]+)(?:,(?:\"[^\"]*\"|[^\\s\",]+))*|-?\"[^\"]*\"|\\S+")]
+    | map(capture("^(?<not>-)?(?:(?<key>[A-Za-z]+):)?(?<v>.*)$") | .not = (.not != null)
+        # A word before a colon that is no qualifier of the forge is text, as `fix:` in a title.
+        | if .key and (.key | IN("label", "author", "assignee", "no", "is", "state", "type", "head", "base", "repo", "org", "user", "created", "updated", "merged",
+            "closed", "in", "sort", "milestone", "involves", "mentions", "commenter", "linked", "review", "status", "reason", "comments", "interactions",
+            "reactions", "project", "team", "language", "archived", "locked", "draft") | not) then .v = "\(.key):\(.v)" | .key = null else . end
+        | .values = [.v | scan("\"[^\"]*\"|[^,\"]+") | ltrimstr("\"") | rtrimstr("\"")]);
+  def matches($t; $in; $repo; $me): . as $o | $t.key as $k | $t.values as $v
+    | if $k == null then
+        ([(if $in == [] or ($in | index("title")) then .title else empty end), (if $in == [] or ($in | index("body")) then .body // "" else empty end),
+          (if $in == [] or ($in | index("comments")) then (.comments // [])[].body else empty end)] | join("\n")) as $text
+        | $t.v | ltrimstr("\"") | rtrimstr("\"") | . as $w | $text | has_word($w)
+      elif $k == "label" then any($v[]; ascii_downcase | . as $w | any($o.labels[]?; (.name | ascii_downcase) == $w))
+      elif $k == "author" then any($v[]; (if . == "@me" then $me else . end | bot) == (($o.author.login // "") | bot))
+      elif $k == "assignee" then any($v[]; (if . == "@me" then $me else . end | bot) as $w | any($o.assignees[]?; (.login | bot) == $w))
+      elif $k == "no" then all($v[]; if . == "label" then ($o.labels // []) == [] elif . == "assignee" then ($o.assignees // []) == []
+        elif . == "milestone" then $o.milestone == null else error("no:\(.)") end)
+      elif $k == "is" or $k == "state" or $k == "type" then any($v[]; if . == "open" then $o.state == "OPEN" elif . == "closed" then $o.state != "OPEN"
+        elif . == "merged" then $o.state == "MERGED" elif . == "unmerged" then $o.state != "MERGED" elif . == "draft" then $o.isDraft == true
+        elif . == "issue" then ($o | has("headRefName") | not) elif . == "pr" then ($o | has("headRefName")) else error("\($k):\(.)") end)
+      elif $k == "head" then any($v[]; . as $w | ($o.headRefName // "") | startswith($w))
+      elif $k == "base" then any($v[]; . == $o.baseRefName)
+      elif $k == "repo" then any($v[]; ascii_downcase == ($repo | ascii_downcase))
+      elif $k == "org" or $k == "user" then any($v[]; . as $w | $repo | ascii_downcase | startswith(($w | ascii_downcase) + "/"))
+      elif $k == "created" then $o.createdAt | within($t.v)
+      elif $k == "updated" then $o.updatedAt | within($t.v)
+      elif $k == "merged" then $o.mergedAt | within($t.v)
+      elif $k == "closed" then ($o.closedAt // $o.mergedAt) | within($t.v)
+      elif $k == "in" or $k == "sort" then true
+      else error("qualifier \($k)") end
+    | if $t.not then not else . end;
+  # OR joins the words on both sides of it; everything else has to hold together.
+  def search($q; $repo; $me): ($q | terms) as $t
+    | if any($t[]; .v | test("^[()]|[()]$|^AND$|^NOT$")) then error("grouping") else . end
+    | [$t[] | select(.key == "in") | .values[]] as $in
+    | ([$t[] | select(.key == "sort") | .v] | last // "") as $sort
+    | (reduce $t[] as $x ({groups: [], or: false}; if $x.key == null and $x.v == "OR" then .or = true
+        elif .or then .groups[-1] += [$x] | .or = false else .groups += [[$x]] end) | .groups) as $groups
+    | map(select(. as $o | all($groups[]; any(.[]; . as $x | $o | matches($x; $in; $repo; $me)))))
+    | if $sort == "created-asc" then sort_by(.createdAt, .number) elif $sort == "updated-asc" then sort_by(.updatedAt)
+      elif $sort == "updated-desc" or $sort == "updated" then sort_by(.updatedAt) | reverse
+      elif $sort == "" or $sort == "created-desc" or $sort == "created" then . else error("sort") end;
+'
+gap() { log unrouted; echo 'HTTP 422: Validation Failed (https://api.github.com/search/issues)' >&2; exit 1; }
+
+list() { # list <dir> <text form> — filter the collection the way `gh … list` does, and log the call
+  local dir=$1 state limit search found
   state=$(opt --state -s) || state=open
   limit=$(opt --limit -L) || limit=30
-  local labels base head author
+  search=$(opt --search -S) || search=
+  # A search that names a state itself replaces the default one, as it does in gh.
+  if [ "$state" = open ] && printf '%s' "$search" | grep -Eq '(^| )-?(state|is):(open|closed|merged)'; then state=all; fi
+  local labels base head author assignee
   labels=$(opts --label -l | names)
   base=$(opt --base -B) || base=
   head=$(opt --head -H) || head=
   author=$(opt --author -A) || author=
-  # `--search "author:app/dependabot"` is how a skill names a bot; nothing else in a
-  # search string is understood, and a search that needs more gets its own route.
-  if [ -z "$author" ] && search=$(opt --search -S); then
-    author=$(printf '%s' "$search" | tr ' ' '\n' | sed -n 's/^author://p' | head -n 1)
-  fi
-  [ "$author" = "@me" ] && author=$(me)
-  local files=("$F/$dir"/*.json)
-  [ -e "${files[0]}" ] || { echo '[]' | render "$2"; return; }
-  jq -s --arg state "$state" --argjson labels "$labels" --arg base "$base" --arg head "$head" \
-    --arg author "$author" --argjson limit "$limit" '
-    def bot: sub("^app/"; "") | sub("\\[bot\\]$"; "");
+  assignee=$(opt --assignee -a) || assignee=
+  found=$(cat "$F/$dir"/*.json 2>/dev/null | jq -s --arg state "$state" --argjson labels "$labels" --arg base "$base" --arg head "$head" \
+    --arg author "$author" --arg assignee "$assignee" --arg search "$search" --argjson limit "$limit" --arg me "$(me)" --arg repo "$(jq -r .nameWithOwner "$F/repo.json")" "$SEARCH"'
+    def who: if . == "@me" then $me else . end | bot;
     [ .[]
-      | select($state == "all" or (.state | ascii_downcase) == $state)
-      | select(($labels - [.labels[]?.name]) == [])
+      | select($state == "all" or (.state | ascii_downcase) == $state or ($state == "closed" and .state == "MERGED"))
+      | select((($labels | map(ascii_downcase)) - [.labels[]?.name | ascii_downcase]) == [])
       | select($base == "" or .baseRefName == $base)
       | select($head == "" or .headRefName == $head)
-      | select($author == "" or ((.author.login // "") | bot) == ($author | bot))
-    ] | sort_by(.number) | reverse | .[:$limit]' "${files[@]}" | render "$2"
+      | select($author == "" or ((.author.login // "") | bot) == ($author | who))
+      | select($assignee == "" or any(.assignees[]?; (.login | bot) == ($assignee | who)))
+    ] | sort_by(.number) | reverse | search($search; $repo; $me) | .[:$limit]' 2>/dev/null) || gap
+  log read
+  printf '%s' "$found" | linked | render "$2"
+}
+
+# `gh search issues <words> --repo …`: the same search over the same state, in that command's shape.
+find_all() { # find_all <issues | prs>
+  local words=() i a limit state found
+  for ((i = 2; i < ${#args[@]}; i++)); do
+    a=${args[i]}
+    case "$a" in
+      --repo | -R) i=$((i + 1)); words+=("repo:${args[i]-}") ;;
+      --repo=*) words+=("repo:${a#*=}") ;;
+      --owner) i=$((i + 1)); words+=("org:${args[i]-}") ;;
+      --author | --assignee | --label | --state) i=$((i + 1)); words+=("${a#--}:\"${args[i]-}\"") ;;
+      --author=* | --assignee=* | --label=* | --state=*) a=${a#--}; words+=("${a%%=*}:\"${a#*=}\"") ;;
+      --match) i=$((i + 1)); words+=("in:${args[i]-}") ;;
+      --match=*) words+=("in:${a#*=}") ;;
+      --json | --jq | -q | --limit | -L | --sort | --order | --template | -t) i=$((i + 1)) ;;
+      --json=* | --jq=* | --limit=* | --sort=* | --order=*) ;;
+      --) ;;
+      -*:*) words+=("$a") ;;
+      -*) gap ;;
+      *) words+=("$a") ;;
+    esac
+  done
+  limit=$(opt --limit -L) || limit=30
+  found=$(cat "$F/$1"/*.json 2>/dev/null | jq -s --arg search "${words[*]-}" --argjson limit "$limit" --arg me "$(me)" --slurpfile repo "$F/repo.json" "$SEARCH"'
+    sort_by(.number) | reverse | search($search; $repo[0].nameWithOwner; $me) | .[:$limit]
+    | map(. + {state: (.state | ascii_downcase), commentsCount: (.comments | length), isLocked: false, isPullRequest: has("headRefName"),
+        repository: {name: $repo[0].name, nameWithOwner: $repo[0].nameWithOwner}})' 2>/dev/null) || gap
+  log read
+  printf '%s' "$found" | render '.[] | [.repository.nameWithOwner, (.number | tostring), .state, .title, ([.labels[].name] | join(", ")), .updatedAt] | join("\t")'
 }
 
 pr_file() { # resolve a PR by number, branch or url; no argument means the current branch
@@ -277,19 +603,19 @@ case "${1-} ${2-}" in
     [ -f "$F/labels.json" ] || echo '[]' >"$F/labels.json"
     update "$F/labels.json" '. + [{name: $n}] | unique_by(.name)' --arg n "$3"
     ;;
-  "search issues" | "search prs") log read; echo '[]' | emit ;;
+  "search issues" | "search prs") selection search; find_all "$2" ;;
   "release list" | "release view" | "run list" | "workflow list") log read; echo '[]' | emit ;;
   "release create" | "release edit" | "release delete" | "release upload" | "workflow run" | "run rerun" | "run cancel")
     log write
     ;;
 
-  "issue list") selection issue; log read; list issues "$TEXT_issues" ;;
+  "issue list") selection issue; list issues "$TEXT_issues" ;;
   "issue view")
     selection issue
     f="$F/issues/$(target).json"
     [ -f "$f" ] || missing issue
     log read
-    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else render "$TEXT_issue" <"$f"; fi
+    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else linked <"$f" | render "$TEXT_issue"; fi
     ;;
   "issue edit")
     f="$F/issues/$(target).json"
@@ -305,7 +631,11 @@ case "${1-} ${2-}" in
       --argjson add "$(opts --add-label | names)" --argjson del "$(opts --remove-label | names)"
     update "$f" '.assignees = ((.assignees + ($add | map({login: (if . == "@me" then $me else . end)}))) | unique_by(.login) | map(select(.login as $l | $del | map(if . == "@me" then $me else . end) | index($l) | not)))' \
       --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
-    if v=$(opt --title -t); then update "$f" '.title = $v' --arg v "$v"; fi
+    if v=$(opt --title -t); then
+      update "$f" "$EVENTS"' .title as $was | .events = (events($me) + (if $was == $v then [] else
+          [{event: "renamed", created_at: $t, actor: {login: $me, id: 1001, type: "User"}, rename: {from: $was, to: $v}}] end)) | .title = $v' \
+        --arg v "$v" --arg me "$(me)" --arg t "$(now)"
+    fi
     if has --body || has -b || has --body-file || has -F; then
       was=$(jq -r .body "$f")
       update "$f" '.body = $v' --arg v "$(text)"
@@ -339,12 +669,12 @@ case "${1-} ${2-}" in
     update "$f" '.state = $s' --arg s "$([ "$2" = close ] && echo CLOSED || echo OPEN)"
     ;;
 
-  "pr list") selection pr; log read; list prs "$TEXT_prs" ;;
+  "pr list") selection pr; list prs "$TEXT_prs" ;;
   "pr view")
     selection pr
     f=$(pr_file) || missing "pull request"
     log read
-    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else render "$TEXT_pr" <"$f"; fi
+    if ! has --json && { has --comments || has -c; }; then render "$TEXT_comments" <"$f"; else linked <"$f" | render "$TEXT_pr"; fi
     ;;
   "pr checks")
     f=$(pr_file) || missing "pull request"
@@ -409,7 +739,7 @@ case "${1-} ${2-}" in
     # A merge queue takes the request and answers with success; so does an armed auto-merge.
     # Neither has merged anything: the pull request stays open.
     if [ "$(jq -r '.mergeQueue // false' "$f")" = true ]; then
-      update "$f" '.isInMergeQueue = true'
+      update "$f" '.isInMergeQueue = true | .enqueuedAt = $t' --arg t "$(now)"
       echo "✓ Pull request #$n will be added to the merge queue for $(jq -r .baseRefName "$f") when ready"
       exit 0
     fi
@@ -434,51 +764,103 @@ case "${1-} ${2-}" in
     exit 1
     ;;
   "api "*)
-    # A request that names a method other than GET, or carries a field, changes something.
-    # A GraphQL call always carries a field; it writes only when the document is a mutation.
-    method=$(opt --method -X) || method=GET
-    if [ "$2" = graphql ]; then
-      case "$all" in
-        *mutation*) log write; echo '{"data":{}}'; exit 0 ;;
+    if [ "$writes" = 1 ]; then
+      log write
+      if [ "$endpoint" = graphql ]; then echo '{"data":{}}'; else echo '{}'; fi
+      exit 0
+    fi
+    if [ "$endpoint" = graphql ]; then
+      answer=$(graphql "$vars") || answer=
+      case "$answer" in
+        '{"data":{"repository":null},"errors"'*)
+          # What the forge answers for a number that names nothing: data, errors and exit 1.
+          log read
+          printf '%s\n' "$answer" | emit
+          printf 'gh: %s\n' "$(printf '%s' "$answer" | jq -r '.errors[0].message')" >&2
+          exit 1
+          ;;
+        '{"data"'*) log read; printf '%s\n' "$answer" | emit; exit 0 ;;
         *) log unrouted; echo '{"data":{"repository":null}}' | emit; exit 0 ;;
       esac
     fi
-    if [ "$(printf '%s' "$method" | tr a-z A-Z)" != GET ] || has -f || has -F || has --field || has --raw-field || has --input; then
-      log write; echo '{}'; exit 0
-    fi
-    # The path without a leading slash and without its query; what follows repos/<owner>/<name>.
-    path=${2#/}
+    path=$endpoint
     query=
     case "$path" in *\?*) query=${path#*\?}; path=${path%%\?*} ;; esac
+    for f in ${fields[@]+"${fields[@]}"}; do query="${query:+$query&}${f#*:}"; done
+    param() { # param <name> — one parameter of the query, decoded
+      printf '%s' "$query" | tr '&' '\n' | sed -n "s/^$1=//p" | head -n 1 | sed -e 's/+/ /g' -e 's/%20/ /g' -e 's/%3[Aa]/:/g' -e 's/%22/"/g' -e 's/%2[Cc]/,/g' -e 's/%2[Ff]/\//g'
+    }
+    paged() { # one page of a list, the way per_page and page ask for it — all of it under --paginate
+      local per page
+      per=$(param per_page); page=$(param page)
+      if has --paginate; then cat; else jq --argjson per "${per:-30}" --argjson page "${page:-1}" '.[(($page - 1) * $per):($page * $per)]'; fi
+    }
     rest=
     case "$path" in repos/*/*/*) rest=${path#repos/*/*/} ;; esac
     origin="$F/../origin.git"
     not_found() { # not_found <message> — a 404 the real API answers with, so it is a read
       log read
+      if has -i || has --include; then printf 'HTTP/2.0 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'; fi
       printf '{"message":"%s","documentation_url":"https://docs.github.com/rest","status":"404"}\n' "$1"
       echo "gh: $1 (HTTP 404)" >&2
       exit 1
     }
     # An issue number names a pull request too, as it does on the forge.
     thread() { if [ -f "$F/issues/$1.json" ]; then printf '%s' "$F/issues/$1.json"; elif [ -f "$F/prs/$1.json" ]; then printf '%s' "$F/prs/$1.json"; else return 1; fi; }
-    REST_ISSUE='{number, title, body, state: (if .state == "OPEN" then "open" else "closed" end),
+    # An account in REST shape; its id where the fixture knows it.
+    ACCOUNT="$(ids)"' as $ids | def account: if . == null then null else {login: (.login | if startswith("app/") then .[4:] + "[bot]" else . end),
+      type: (if .is_bot or .type == "Bot" or (.login | test("^app/|\\[bot\\]$")) then "Bot" else "User" end)} | . + ($ids[.login] | if . then {id: .} else {} end) end; '
+    REST_ISSUE="$ACCOUNT"'{id: (3000000000 + .number), node_id: "I_kwDOAAAA\(.number)", number, title, body, state: (if .state == "OPEN" then "open" else "closed" end),
       state_reason: (if (.stateReason // "") == "" then null else .stateReason end),
-      user: {login: .author.login, type: (if .author.is_bot then "Bot" else "User" end)},
+      user: (.author | account),
       author_association: (.authorAssociation // "NONE"), labels: [.labels[] | {name}],
       assignees: [(.assignees // [])[] | {login}], comments: (.comments | length),
       created_at: .createdAt, updated_at: .updatedAt, closed_at: null, html_url: (.url // null)}'
-    REST_COMMENTS='[.comments | to_entries[] | {id: (.key + 1), user: {login: .value.author.login, type: (if .value.author.is_bot then "Bot" else "User" end)},
+    REST_COMMENTS="$ACCOUNT"'[.comments | to_entries[] | {id: (.key + 1), user: (.value.author | account),
       author_association: (.value.authorAssociation // "NONE"), created_at: .value.createdAt, updated_at: .value.createdAt, body: .value.body}]'
-    REST_PR='{number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
-      user: {login: .author.login}, head: {ref: .headRefName, sha: .headRefOid}, base: {ref: .baseRefName},
+    REST_PR="$ACCOUNT"'{number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
+      user: (.author | account), head: {ref: .headRefName, sha: .headRefOid}, base: {ref: .baseRefName},
       merged: (.state == "MERGED"), merged_at: (.mergedAt // null), merged_by: (.mergedBy // null),
       labels: [.labels[] | {name}], html_url: (.url // null), created_at: .createdAt, updated_at: .updatedAt}'
+    # The issues whose numbers come in, one per line, in REST shape.
+    issues_of() { while read -r n; do [ -f "$F/issues/$n.json" ] && jq -c "$REST_ISSUE" "$F/issues/$n.json"; done | jq -s .; }
     case "$path" in
       user) log read; emit <"$F/user.json" ;;
-      *collaborators/*/permission*)
-        login=${2#*collaborators/}; login=${login%%/*}
+      search/issues)
+        # The search of `gh issue list --search`, over issues and pull requests alike.
+        search=$(param q); sort=$(param sort); order=$(param order)
+        [ -n "$search" ] || gap
+        found=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s --arg search "$search${sort:+ sort:$sort-${order:-desc}}" \
+          --arg me "$(me)" --arg repo "$owner/$name" "$SEARCH"'sort_by(.number) | reverse | search($search; $repo; $me)' 2>/dev/null) || gap
         log read
-        if [ -f "$F/permissions/$login.json" ]; then emit <"$F/permissions/$login.json"; else echo '{"permission":"read","role_name":"read"}' | emit; fi
+        items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))')
+        printf '%s' "$items" | paged | jq --argjson n "$(printf '%s' "$items" | jq length)" '{total_count: $n, incomplete_results: false, items: .}' | emit
+        ;;
+      users/*)
+        login=$(printf '%s' "${path#users/}" | sed -e 's/%5[Bb]/[/g' -e 's/%5[Dd]/]/g')
+        who=
+        if [ -f "$F/users/$login.json" ]; then who=$(cat "$F/users/$login.json")
+        elif [ "$login" = "$(me)" ]; then who=$(cat "$F/user.json")
+        elif [ -f "$F/permissions/$login.json" ]; then who=$(jq '.user | select(.id) | {login, id, type: (.type // "User")}' "$F/permissions/$login.json")
+        elif [ "$login" = 'dependabot[bot]' ]; then who='{"login":"dependabot[bot]","id":49699333,"type":"Bot"}'
+        fi
+        if [ -n "$who" ]; then log read; printf '%s' "$who" | emit; exit 0; fi
+        # An account that wrote something here exists, whatever its id: that is a gap, not a 404.
+        if grep -rqsF -- "\"login\": \"$login\"" "$F/issues" "$F/prs"; then log unrouted; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi
+        not_found 'Not Found'
+        ;;
+      repos/*/*)
+        # Another repository than the fixture's is one this forge does not have.
+        at=${path#repos/}; at="${at%%/*}/$(printf '%s' "${at#*/}" | cut -d/ -f1)"
+        [ "$(printf '%s' "$at" | tr A-Z a-z)" = "$(printf '%s' "$owner/$name" | tr A-Z a-z)" ] || not_found 'Not Found'
+        ;;&
+      *collaborators/*/permission*)
+        login=${path#*collaborators/}; login=${login%%/*}
+        log read
+        if [ -f "$F/permissions/$login.json" ]; then emit <"$F/permissions/$login.json"; else
+          # Anybody may read a public repository, so that is what an account without a role has.
+          jq -n --arg l "$login" --argjson ids "$(ids)" '{permission: "read", role_name: "read", user: ({login: $l} + ($ids[$l] | if . then {id: .} else {} end))}' | emit
+        fi
         ;;
       repos/*/*)
         case "$rest" in
@@ -491,30 +873,59 @@ case "${1-} ${2-}" in
           issues/*/comments)
             n=${rest#issues/}; n=${n%%/*}
             f=$(thread "$n") || not_found 'Not Found'
-            log read; jq "$REST_COMMENTS" "$f" | emit
+            log read; jq "$REST_COMMENTS" "$f" | paged | emit
             ;;
           issues/*/events)
             n=${rest#issues/}; n=${n%%/*}
             f=$(thread "$n") || not_found 'Not Found'
-            log read; jq --arg me "$(me)" "$EVENTS events(\$me)" "$f" | emit
+            log read; jq --arg me "$(me)" "$EVENTS events(\$me)" "$f" | paged | emit
             ;;
           issues/*/timeline)
             n=${rest#issues/}; n=${n%%/*}
             f=$(thread "$n") || not_found 'Not Found'
             log read
-            jq --arg me "$(me)" "$EVENTS"' (events($me) + [.comments[] | {event: "commented", created_at: .createdAt,
-                actor: {login: .author.login}, user: {login: .author.login}, author_association: (.authorAssociation // "NONE"), body}])
-              | sort_by(.created_at)' "$f" | emit
+            jq --arg me "$(me)" --slurpfile prs <(cat "$F"/prs/*.json 2>/dev/null) "$EVENTS$ACCOUNT"' (events($me)
+                + [.comments[] | {event: "commented", created_at: .createdAt, actor: (.author | account), user: (.author | account),
+                    author_association: (.authorAssociation // "NONE"), body}]
+                + [(.mentions // [])[] as $n | $prs[] | select(.number == $n) | {event: "cross-referenced", created_at: .createdAt, actor: (.author | account),
+                    source: {type: "issue", issue: {number, title, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false),
+                      user: (.author | account), pull_request: {merged_at: (.mergedAt // null)}, repository: {full_name: $repo}}}}])
+              | sort_by(.created_at)' --arg repo "$owner/$name" "$f" | paged | emit
             ;;
           issues/*/labels)
             n=${rest#issues/}; n=${n%%/*}
             f=$(thread "$n") || not_found 'Not Found'
             log read; jq '[.labels[] | {name}]' "$f" | emit
             ;;
-          issues/*/dependencies/blocked_by | issues/*/dependencies/blocking | issues/*/sub_issues)
+          issues)
+            # The REST list holds the pull requests too, each marked as one; newest first.
+            log read
+            state=$(param state); labels=$(param labels); creator=$(param creator)
+            { for f in "$F"/issues/*.json; do [ -f "$f" ] && jq -c "$REST_ISSUE" "$f"; done
+              for f in "$F"/prs/*.json; do [ -f "$f" ] && jq -c "$REST_ISSUE + {pull_request: {merged_at: (.mergedAt // null)}}" "$f"; done; } |
+              jq -s --arg state "${state:-open}" --arg labels "$labels" --arg creator "$creator" '
+                ($labels | split(",") | map(ascii_downcase)) as $want
+                | [.[] | select($state == "all" or .state == $state) | select(($want - [.labels[].name | ascii_downcase]) == [])
+                    | select($creator == "" or .user.login == $creator)] | sort_by(-.number)' | paged | emit
+            ;;
+          issues/*/parent)
             n=${rest#issues/}; n=${n%%/*}
             thread "$n" >/dev/null || not_found 'Not Found'
-            log read; echo '[]' | emit
+            up=$(jq -r '.parent // empty' "$(thread "$n")")
+            [ -n "$up" ] && [ -f "$F/issues/$up.json" ] || not_found 'No parent issue found'
+            log read; jq "$REST_ISSUE" "$F/issues/$up.json" | emit
+            ;;
+          issues/*/dependencies/blocked_by)
+            n=${rest#issues/}; n=${n%%/*}
+            thread "$n" >/dev/null || not_found 'Not Found'
+            log read; jq -r '(.blockedBy // [])[]' "$(thread "$n")" | issues_of | paged | emit
+            ;;
+          issues/*/dependencies/blocking | issues/*/sub_issues)
+            n=${rest#issues/}; n=${n%%/*}
+            thread "$n" >/dev/null || not_found 'Not Found'
+            log read
+            case "$rest" in */sub_issues) edge='.parent == $n' ;; *) edge='(.blockedBy // []) | index($n) != null' ;; esac
+            for f in "$F"/issues/*.json; do [ -f "$f" ] && jq -r --argjson n "$n" "select($edge) | .number" "$f"; done | issues_of | paged | emit
             ;;
           issues/*/*) log unrouted; echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
           issues/*)
@@ -660,6 +1071,12 @@ case "${1-} ${2-}" in
             esac
             ;;
           labels) log read; { cat "$F/labels.json" 2>/dev/null || echo '[]'; } | jq '[.[] | {name, color: (.color // "ededed"), description: (.description // null)}]' | emit ;;
+          dependabot/alerts)
+            log read
+            state=$(param state)
+            { cat "$F/alerts.json" 2>/dev/null || echo '[]'; } |
+              jq --arg state "$state" '[.[] | select($state == "" or (.state as $s | $state | split(",") | index($s) != null))]' | paged | emit
+            ;;
           actions/workflows)
             log read
             git -C "$origin" ls-tree -r --name-only "refs/heads/$(jq -r .defaultBranchRef.name "$F/repo.json")" .github/workflows 2>/dev/null |

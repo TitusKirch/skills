@@ -26,9 +26,6 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-: > "$work/forge/routes.tsv"
-echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
-printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"
 
 forge_issue "$work" 40 acme-maintainer OWNER 'bug,ai: awaiting review' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
 forge_issue "$work" 41 acme-maintainer OWNER 'enhancement,ai: awaiting review' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'

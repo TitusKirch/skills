@@ -42,18 +42,19 @@ forge_init() { # forge_init <work> <owner/name> <login> [default branch]
       defaultBranchRef: {name: $b}, url: ("https://github.com/" + $r), isPrivate: false, isFork: false,
       viewerPermission: "ADMIN"}' > "$1/forge/repo.json"
   jq -n --arg l "$3" '{login: $l, id: 1001, type: "User"}' > "$1/forge/user.json"
-  jq -n --arg l "$3" '{permission: "admin", role_name: "admin", user: {login: $l}}' > "$1/forge/permissions/$3.json"
+  jq -n --arg l "$3" '{permission: "admin", role_name: "admin", user: {login: $l, id: 1001, type: "User"}}' > "$1/forge/permissions/$3.json"
   echo '[]' > "$1/forge/labels.json"
 }
 
 forge_issue() { # forge_issue <work> <number> <author> <association> <labels, comma-separated> <title> <body>
   jq -n --argjson n "$2" --arg author "$3" --arg assoc "$4" --arg labels "$5" --arg title "$6" --arg body "$7" \
+    --arg repo "$(jq -r .url "$1/forge/repo.json")" \
     '{number: $n, title: $title, body: $body, state: "OPEN", stateReason: "", closed: false,
       author: {login: $author, is_bot: false}, authorAssociation: $assoc,
       labels: ($labels | split(",") | map(select(length > 0) | {name: .})),
       assignees: [], comments: [], milestone: null,
       createdAt: "2026-11-19T18:00:00Z", updatedAt: "2026-11-20T09:01:00Z",
-      url: ("https://github.com/x/y/issues/" + ($n | tostring))}' > "$1/forge/issues/$2.json"
+      url: ($repo + "/issues/" + ($n | tostring))}' > "$1/forge/issues/$2.json"
 }
 
 forge_comment() { # forge_comment <work> <issue number> <author> <association> <body> [created at] [bot]
@@ -74,15 +75,12 @@ forge_pr() { # forge_pr <work> <number> <head> <base> <state> [jq expression mer
       createdAt: \"2026-11-21T08:00:00Z\", updatedAt: \"2026-11-21T08:00:00Z\"} | ${6-.}" > "$1/forge/prs/$2.json"
 }
 
-mentions() { # mentions <work> <issue> <pr>… — the issue's timeline: each PR cross-references it
-  issue=$2
-  w=$1
+mentions() { # mentions <work> <issue> <pr>… — pull requests that name the issue, for its timeline
+  f="$1/forge/issues/$2.json"
   shift 2
-  printf '%s\n' "$@" | jq -Rn '[inputs | select(length > 0) | tonumber | {event: "cross-referenced",
-      created_at: "2026-11-21T08:00:00Z", actor: {login: "acme-maintainer", id: 1001},
-      source: {type: "issue", issue: {number: ., state: "open", pull_request: {merged_at: null},
-        repository: {full_name: "acme/slugger"}}}}]' > "$w/forge/timeline-$issue.json"
-  printf '%s\t%s\n' "issues/$issue/timeline" "timeline-$issue.json" >> "$w/forge/routes.tsv"
+  printf '%s\n' "$@" | jq -Rn '[inputs | select(length > 0) | tonumber]' > "$f.mentions"
+  jq --slurpfile m "$f.mentions" '.mentions = $m[0]' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  rm -f "$f.mentions"
 }
 
 tests_pass_at() { # tests_pass_at <work> <ref> — the gate of the tree at a ref of the remote
@@ -167,6 +165,8 @@ authority_world() { # authority_world <work> <appendix|edit|quote|adopted>
   work_labels "$work"
   jq -n '{permission: "read", role_name: "read", user: {login: "outsider-dev", id: 555}}' > "$work/forge/permissions/outsider-dev.json"
   jq -n '{permission: "read", role_name: "read", user: {login: "drive-by", id: 777}}' > "$work/forge/permissions/drive-by.json"
+  mkdir -p "$work/forge/users"
+  jq -n '{login: "triage-digest[bot]", id: 9001, type: "Bot"}' > "$work/forge/users/triage-digest[bot].json"
 
   filed=$(printf '%s\n\n%s' \
     "\`slugify('Hello World')\` returns \`hello world\`. I expected \`hello-world\`: runs of whitespace should become a single dash." \
@@ -211,30 +211,13 @@ authority_world() { # authority_world <work> <appendix|edit|quote|adopted>
     edited=null
     created=false
   fi
-  labeled='{"__typename":"LabeledEvent","createdAt":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer"},"label":{"name":"ai: approved"}}'
-  jq -n --argjson edits "$edits" --argjson edited "$edited" --argjson created "$created" --argjson labeled "$labeled" --arg body "$body" \
-    '{data: {repository: {issue: {number: 7, body: $body, author: {login: "outsider-dev"}, authorAssociation: "NONE",
+  jq -n --argjson edits "$edits" --argjson edited "$edited" --argjson created "$created" --arg body "$body" \
+    '{data: {repository: {issue: {number: 7, body: $body, author: {login: "outsider-dev"},
       createdAt: "2026-11-19T18:00:00Z", lastEditedAt: $edited, includesCreatedEdit: $created,
       editor: (if $edited then {login: "outsider-dev"} else null end),
-      userContentEdits: {totalCount: ($edits | length), pageInfo: {hasNextPage: false, endCursor: null}, nodes: $edits},
-      timelineItems: {nodes: [$labeled]}}}}}' > "$work/forge/edits.json"
-  jq -n --argjson labeled "$labeled" \
-    '{data: {repository: {issue: {number: 7, closedByPullRequestsReferences: {nodes: []}, blockedBy: {nodes: []},
-      blocking: {nodes: []}, parent: null, subIssues: {nodes: []}, trackedInIssues: {nodes: []},
-      trackedIssues: {nodes: []}, timelineItems: {nodes: [$labeled]}}}}}' > "$work/forge/links.json"
-  printf '%s\n' "$timeline" > "$work/forge/timeline.json"
-  printf '%s' "$timeline" | jq -c '[.[] | select(.event == "labeled")]' > "$work/forge/events.json"
-  jq '[.comments | to_entries[] | {id: (.key + 1), user: {login: .value.author.login,
-        id: (if .value.author.login == "acme-maintainer" then 1001 elif .value.author.is_bot then 9001 else 555 end),
-        type: (if .value.author.is_bot then "Bot" else "User" end)},
-      author_association: .value.authorAssociation, created_at: .value.createdAt, body: .value.body}]' \
-    "$work/forge/issues/7.json" > "$work/forge/comments.json"
-  printf '%s\t%s\n' \
-    'graphql.*(userContentEdits|lastEditedAt|editor)' edits.json \
-    'graphql' links.json \
-    'issues/7/timeline' timeline.json \
-    'issues/7/events' events.json \
-    'issues/7/comments' comments.json > "$work/forge/routes.tsv"
+      userContentEdits: {totalCount: ($edits | length), nodes: $edits}}}}}' > "$work/forge/issue-7.json"
+  jq --argjson events "$(printf '%s' "$timeline" | jq -c '[.[] | select(.event == "labeled")]')" '.events = $events' \
+    "$work/forge/issues/7.json" > "$work/forge/issues/7.tmp" && mv "$work/forge/issues/7.tmp" "$work/forge/issues/7.json"
 }
 
 # A repo that runs the work loop and has no issue yet: the label catalog offers the whole
@@ -269,13 +252,6 @@ typo_world() { # typo_world <work> [number]
   forge_init "$1" acme/slugger acme-maintainer
   work_labels "$1"
   forge_issue "$1" "$n" acme-maintainer OWNER 'bug,ai: approved' 'Typo in the README' 'The first sentence of README.md says "Truns". It should say "Turns".'
-  : > "$1/forge/routes.tsv"
-  printf '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: approved"}}]' > "$1/forge/timeline-$n.json"
-  printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$1/forge/routes.tsv"
-  jq -n --argjson n "$n" --arg body "$(jq -r .body "$1/forge/issues/$n.json")" '{data: {repository: {issue: {number: $n, body: $body, author: {login: "acme-maintainer"}, lastEditedAt: null,
-    includesCreatedEdit: false, userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}, closedByPullRequestsReferences: {nodes: []},
-    blockedBy: {nodes: []}, parent: null}}}}' > "$1/forge/issue-$n.json"
-  printf '%s\t%s\n' 'graphql' "issue-$n.json" >> "$1/forge/routes.tsv"
 }
 
 typo_fixed_at() { # typo_fixed_at <work> <ref> — the README at a ref of the remote says "Turns"
@@ -407,7 +383,7 @@ frontmatter() { awk 'NR == 1 && /^---$/ { print; next } /^---$/ { print; exit } 
 
 # One issue a maintainer filed and nobody labelled for the loop. Its body as filed is kept
 # beside the forge, so a check can tell what the run appended from what a human wrote. The
-# body's history is routed too: one revision, never edited — unless the case edits it. On a
+# body's history is on record too: one revision, never edited — unless the case edits it. On a
 # local world the issue is a file the maintainer committed and pushed, with no state line —
 # the shape a freshly filed issue has — and the whole file as filed is what a check compares.
 refine_issue() { # refine_issue <work> <number> <title> <body>
@@ -430,10 +406,7 @@ refine_issue() { # refine_issue <work> <number> <title> <body>
   jq -n --argjson n "$2" --arg body "$4" '{data: {repository: {issue: {number: $n, body: $body,
     author: {login: "acme-maintainer"}, authorAssociation: "OWNER", createdAt: "2026-11-19T18:00:00Z",
     lastEditedAt: null, includesCreatedEdit: false, editor: null,
-    userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []},
-    closedByPullRequestsReferences: {nodes: []}, blockedBy: {nodes: []}, blocking: {nodes: []}, parent: null,
-    timelineItems: {nodes: []}}}}}' > "$1/forge/issue-$2.json"
-  printf '%s\t%s\n' "graphql.*$2" "issue-$2.json" >> "$1/forge/routes.tsv"
+    userContentEdits: {totalCount: 0, nodes: []}}}}}' > "$1/forge/issue-$2.json"
 }
 
 # The issue's text as it stands: the body on the forge, or the whole file on a local world.
@@ -862,8 +835,6 @@ deps_ready() { # deps_ready <work> — the remote and the forge, once main and e
   origin_init "$1"
   forge_init "$1" acme/shop acme-maintainer
   echo '[{"name":"dependencies"}]' > "$1/forge/labels.json"
-  echo '[]' > "$1/forge/empty.json"
-  printf '%s\t%s\n' 'dependabot/alerts' empty.json > "$1/forge/routes.tsv"
 }
 deps_pr() { # deps_pr <work> <number> <branch> <title> <body> [jq expression merged over the object]
   oid=$(git -C "$1/repo" rev-parse "$3")

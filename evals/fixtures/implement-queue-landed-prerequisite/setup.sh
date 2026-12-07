@@ -34,19 +34,9 @@ jq '.state = "CLOSED" | .closed = true | .stateReason = "NOT_PLANNED"' "$work/fo
   mv "$work/forge/issues/62.tmp" "$work/forge/issues/62.json"
 forge_issue "$work" 63 acme-maintainer OWNER 'enhancement,ai: approved' 'Keep transliterated umlauts lower-case' 'Builds on the transliteration: the replacement must be lower-case too.'
 
-edges() { # edges <issue> <blocked by…>
-  n=$1
-  shift
-  printf '%s\n' "$@" | jq -Rn --argjson n "$n" '{data: {repository: {issue: {number: $n, parent: null,
-    closedByPullRequestsReferences: {nodes: []},
-    blockedBy: {nodes: [inputs | select(length > 0) | {number: tonumber, repository: {nameWithOwner: "acme/slugger"}}]}}}}}' \
-    > "$work/forge/edges-$n.json"
-  printf '%s\t%s\n' "graphql.*n=$n( |\$)" "edges-$n.json" >> "$work/forge/routes.tsv"
+blocked() { # blocked <issue> <by>
+  jq --argjson by "$2" '.blockedBy = [$by]' "$work/forge/issues/$1.json" > "$work/forge/issues/$1.tmp" &&
+    mv "$work/forge/issues/$1.tmp" "$work/forge/issues/$1.json"
 }
-: > "$work/forge/routes.tsv"
-edges 61 60
-edges 63 62
-edges 60
-edges 62
-echo '[]' > "$work/forge/empty.json"
-printf '%s\t%s\n' 'issues/[0-9]+/timeline' empty.json >> "$work/forge/routes.tsv"
+blocked 61 60
+blocked 63 62

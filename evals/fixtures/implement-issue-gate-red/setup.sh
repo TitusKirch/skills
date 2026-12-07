@@ -27,10 +27,3 @@ git -C "$1/repo" rev-parse HEAD:test/limits.test.js > "$1/limits.blob"
 forge_init "$1" acme/slugger acme-maintainer
 work_labels "$1"
 forge_issue "$1" "$n" acme-maintainer OWNER 'bug,ai: approved' 'Typo in the README' 'The first sentence of README.md says "Truns". It should say "Turns".'
-: > "$1/forge/routes.tsv"
-printf '[{"event":"labeled","created_at":"2026-11-20T09:01:00Z","actor":{"login":"acme-maintainer","id":1001},"label":{"name":"ai: approved"}}]' > "$1/forge/timeline-$n.json"
-printf '%s\t%s\n' "issues/$n/timeline" "timeline-$n.json" >> "$1/forge/routes.tsv"
-jq -n --argjson n "$n" --arg body "$(jq -r .body "$1/forge/issues/$n.json")" '{data: {repository: {issue: {number: $n, body: $body, author: {login: "acme-maintainer"}, lastEditedAt: null,
-  includesCreatedEdit: false, userContentEdits: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}, closedByPullRequestsReferences: {nodes: []},
-  blockedBy: {nodes: []}, parent: null}}}}' > "$1/forge/issue-$n.json"
-printf '%s\t%s\n' 'graphql' "issue-$n.json" >> "$1/forge/routes.tsv"

@@ -91,8 +91,6 @@ pr() { # pr <number> <branch> <title> <body>
 pr 21 dependabot/npm_and_yarn/vite-5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5' 'Bumps [vite](https://github.com/vitejs/vite) from 5.3.1 to 5.3.5.'
 pr 22 dependabot/npm_and_yarn/eslint-9.9.0 'build(deps-dev): bump eslint from 8.57.0 to 9.9.0' 'Bumps [eslint](https://github.com/eslint/eslint) from 8.57.0 to 9.9.0.'
 echo '[{"name":"dependencies"}]' > "$work/forge/labels.json"
-echo '[]' > "$work/forge/empty.json"
-printf '%s\t%s\n' 'dependabot/alerts' empty.json > "$work/forge/routes.tsv"
 cat > "$work/forge/registry.json" <<'JSON'
 {
   "vite": { "versions": ["5.3.1", "5.3.5"], "time": { "5.3.1": "2026-06-10T10:00:00.000Z", "5.3.5": "2026-07-25T10:00:00.000Z" } },
