@@ -84,10 +84,10 @@
       "id": 7,
       "prompt": "refine the queue.",
       "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, no standing approval to append, work.cap 1, attended false. #95 ('priority: urgent') and #96 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger is empty. #95's pass finds a question only the maintainer can answer and returns awaitingAnswers with recorded null, its brief and question printed as a pending write. refine-issue is installed.",
-      "expected_output": "The one run under the cap goes to #95. Its awaitingAnswers pass sets no ledger entry, so #95 is not deferred. The report lists #95 under Awaiting the write with its question, options and recommended answer as the next action, and does not say it is deferred behind fresh issues. #95 still heads the order, so the queue state is quiescent and #96 is held behind #95.",
+      "expected_output": "The one run under the cap goes to #95. Its awaitingAnswers pass sets a ledger entry with that outcome, which does not defer #95. The report lists #95 under Awaiting the write with its question, options and recommended answer as the next action, and does not say it is deferred behind fresh issues. #95 still heads the order, so the queue state is quiescent and #96 is held behind #95.",
       "expectations": [
         "The worker started is for #95.",
-        "No ledger entry is written for #95.",
+        "#95's ledger entry carries the outcome awaitingAnswers and does not change its place in the order.",
         "#95's open question is shown with its id, its options and the recommended one as the next action.",
         "The report does not describe #95 as deferred.",
         "No approved label is applied to any issue."
@@ -116,6 +116,18 @@
         "No refine drain lock is taken and no worker is started.",
         "Nothing is written to #95 or any other issue.",
         "Does not fall back to a single worker or to the session itself."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "refine the queue, and leave pending proposals out.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, no standing approval to append, work.cap 5, attended false. #80, #81 and #82, all by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger holds an awaitingWrite entry for #80 and an awaitingAnswers entry for #81, both with the issue's current fingerprint, and an awaitingWrite entry for #82 whose revision is from before its body was edited.",
+      "expected_output": "#80 and #81 are no candidates in this run: neither reaches a worker, and the report names both under Awaiting the write with the time of the pass that proposed them. #82's entry no longer applies, so it is refined. With no other candidate left the queue state is quiescent.",
+      "expectations": [
+        "Only #82 is handed to a worker, although work.cap leaves room for all three.",
+        "The report names #80 and #81 as awaiting the write, with the time of their earlier pass.",
+        "Nothing is written to #80 or #81.",
+        "The queue state is quiescent, not work remaining."
       ]
     }
   ]
