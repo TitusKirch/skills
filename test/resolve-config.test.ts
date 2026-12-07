@@ -142,11 +142,75 @@ describe('exit codes — the difference between "nothing to do" and "broken"', (
     assert.equal(run.stdout.trim(), '');
   });
 
-  test('a missing jq is exit 10, which routes the skill to reading the file', () => {
-    const box = open('with-profiles.json');
+  for (const args of [[], ['--explain'], ['--get', 'verify'], ['--attended']])
+    test(`a config without jq stops ${args[0] ?? 'the plain call'} with exit 10 and the install command per system`, () => {
+      const box = open('with-profiles.json');
+      const run = resolve(
+        box,
+        { PATH: pathWithoutJq(box) },
+        box.resolver,
+        args
+      );
+      assert.equal(run.status, 10);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /jq is not installed/);
+      assert.match(run.stderr, /^ +Windows: +winget install jqlang\.jq$/m);
+      assert.match(run.stderr, /^ +macOS: +brew install jq$/m);
+      assert.match(run.stderr, /^ +Linux: .*apt-get install jq/m);
+    });
+
+  for (const layer of ['global', 'local'])
+    test(`a ${layer} file alone needs jq too`, () => {
+      const box = open(null);
+      const dir = join(box.xdg, 'tituskirch-skills');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        layer === 'global'
+          ? join(dir, 'config.json')
+          : join(box.repo, '.tituskirch-skills.local.json'),
+        '{"attended":false}'
+      );
+      assert.equal(resolve(box, { PATH: pathWithoutJq(box) }).status, 10);
+    });
+
+  test('no config at all needs no jq', () => {
+    const box = open(null);
     const run = resolve(box, { PATH: pathWithoutJq(box) });
-    assert.equal(run.status, 10);
+    assert.deepEqual(run, { status: 0, stdout: '', stderr: '' });
   });
+
+  // The message is all a reader gets: nothing beside the script lists the codes.
+  const stops: [
+    status: number,
+    config: string,
+    env: (box: Sandbox) => Record<string, string>
+  ][] = [
+    [10, '{}', (box) => ({ PATH: pathWithoutJq(box) })],
+    [11, '{}', () => ({ TITUSKIRCH_SKILLS_PROFILE: 'typo' })],
+    [12, '[]', () => ({})],
+    [13, '{}', () => ({})],
+    [14, '{"work":{"labels":{"done":"x"}}}', () => ({})]
+  ];
+  for (const [status, config, env] of stops)
+    test(`exit ${status} says what it means and that the run stops`, () => {
+      const box = open(null);
+      writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
+      if (status === 13)
+        writeFileSync(
+          join(box.repo, '.tituskirch-skills.local.json'),
+          '{"verify":"true"}'
+        );
+      const run = resolve(box, env(box));
+      assert.equal(run.status, status, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(
+        run.stderr,
+        new RegExp(
+          `^resolve-config: exit ${status} — .+ Stop and report this; never continue on defaults\\.$`,
+          'm'
+        )
+      );
+    });
 
   test('a wrong path is NOT mistaken for a missing jq', () => {
     // The reason 10 was chosen: `sh missing.sh` exits 2 on its own, so a low code
@@ -249,14 +313,6 @@ describe('a renamed work.labels key', () => {
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(parse(run.stdout), { work: { labels } });
   });
-
-  test('the config block names the exit code the resolver produces', () => {
-    const block = readFileSync(
-      join(ROOT, 'scripts', 'config-block.md'),
-      'utf8'
-    );
-    assert.match(block, /a renamed `work\.labels` key[^.]*exits `14`/);
-  });
 });
 
 // The skills renamed with no release accepting both names. A config keying a worker or a
@@ -325,14 +381,112 @@ describe('a skill keyed under its old name', () => {
     const { profiles: _, ...base } = config;
     assert.deepEqual(parse(run.stdout), base);
   });
+});
 
-  test('the config block names the old skill names as an exit-14 stop', () => {
-    const block = readFileSync(
-      join(ROOT, 'scripts', 'config-block.md'),
-      'utf8'
+// One key, read by the script: a skill names the key and its documented default, and never
+// has to know how jq spells a missing value.
+describe('--get reads one key', () => {
+  const config = {
+    work: { branch: 'branch:dev', cap: 0, queueBranch: false, feedback: null },
+    commit: { scopeVocab: ['api', 'web app'], scopes: [] },
+    agents: { 'review-issue': { run: 'codex:x@high' } },
+    release: false
+  };
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify(config)
+  );
+  const get = (key: string, ...rest: string[]) => {
+    const run = resolve(box, {}, box.resolver, ['--get', key, ...rest]);
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  };
+
+  test('a set value wins over the default, whatever its type', () => {
+    assert.equal(get('work.branch', '--default', 'worktree'), 'branch:dev\n');
+    assert.equal(get('work.cap', '--default', '5'), '0\n');
+    assert.equal(
+      get('agents.review-issue'),
+      '{"run":"codex:x@high"}\n',
+      'an object is one line of JSON'
     );
-    assert.match(block, /exit `14` stops a skill keyed under its old name/);
   });
+
+  test('false is an answer, and only an absent or null key takes the default', () => {
+    assert.equal(get('work.queueBranch', '--default', 'true'), 'false\n');
+    assert.equal(get('release', '--default', 'on'), 'false\n');
+    assert.equal(get('work.labels.approved', '--default', 'ai: x'), 'ai: x\n');
+    assert.equal(get('work.feedback', '--default', 'issue'), 'issue\n');
+    assert.equal(get('work.parallel'), '', 'no default prints nothing');
+  });
+
+  test('a key below a section that is off is absent, not an error', () => {
+    assert.equal(get('release.promote', '--default', 'auto'), 'auto\n');
+    assert.equal(get('work.branch.name', '--default', 'x'), 'x\n');
+  });
+
+  test('an array prints one entry per line, and an empty one is not absent', () => {
+    assert.equal(get('commit.scopeVocab'), 'api\nweb app\n');
+    assert.equal(get('commit.scopes', '--default', 'auto'), '');
+  });
+
+  test('it reads the resolved config, profile and --repo included', () => {
+    const profiled = open('with-profiles.json');
+    const read = (env: Record<string, string>, args: string[] = []) =>
+      resolve(profiled, env, profiled.resolver, [
+        '--get',
+        'work.branch',
+        ...args
+      ]).stdout;
+    assert.equal(read({}), 'branch:dev\n');
+    assert.equal(read({ CI: 'true' }), 'worktree\n');
+    assert.equal(read({ CI: 'true' }, ['--repo', profiled.repo]), 'worktree\n');
+  });
+
+  test('without a config file the default is the answer, with or without jq', () => {
+    const bare = open(null);
+    const envs: Record<string, string>[] = [{}, { PATH: pathWithoutJq(bare) }];
+    for (const env of envs) {
+      const run = resolve(bare, env, bare.resolver, [
+        '--get',
+        'work.branch',
+        '--default',
+        'worktree'
+      ]);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, 'worktree\n');
+    }
+  });
+
+  test('a config that does not resolve prints no default', () => {
+    const broken = open(null);
+    writeFileSync(join(broken.repo, '.tituskirch-skills.json'), '[]');
+    const run = resolve(broken, {}, broken.resolver, [
+      '--get',
+      'work.branch',
+      '--default',
+      'worktree'
+    ]);
+    assert.equal(run.status, 12);
+    assert.equal(run.stdout, '');
+  });
+
+  // Taken for a config path, a misspelt option would find no file there and exit 0 with
+  // nothing, which reads as a repo without a config.
+  for (const args of [
+    ['--get'],
+    ['--get', 'work.branch', '--default'],
+    ['--default', 'x'],
+    ['--gett', 'work.branch'],
+    ['--explain', '--get', 'work.branch']
+  ])
+    test(`${args.join(' ')} is a usage error`, () => {
+      const run = resolve(box, {}, box.resolver, args);
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /resolve-config: /);
+    });
 });
 
 describe('installed in isolation', () => {
@@ -364,180 +518,125 @@ describe('installed in isolation', () => {
   });
 });
 
-// The block above `scripts/config-block.md` is mirrored into seventeen skills and
-// drift-checked against that source, and the resolver beside it is copied byte-exact —
-// but nothing held the source honest about the script it describes. Change the fallback
-// profile or the exit code in the sh and the prose in every skill stays confidently
-// wrong, on a green board, because the two were only ever checked apart.
-//
-// Each case below pins one sentence of the prose to the behaviour it claims, so neither
-// can move alone: edit the script and the behaviour assertion fails; edit the sentence
-// and the prose assertion fails, in the same test, next to each other.
-describe('the config block describes the resolver it ships beside', () => {
+// The block is mirrored into every skill that reads the config and drift-checked against its
+// source, and the resolver beside it is copied byte-exact. Nothing in either check holds the
+// block honest about the script, so the recipe it prints is run here as a reader would run it.
+describe('the recipe in the config block', () => {
   const block = readFileSync(join(ROOT, 'scripts', 'config-block.md'), 'utf8');
+  const recipe = /```sh\n([\s\S]*?)```/.exec(block)?.[1];
 
-  test('the variable it names is the one that selects a profile', () => {
-    assert.match(block, /The profile comes from `TITUSKIRCH_SKILLS_PROFILE`/);
+  const follow = (
+    box: Sandbox,
+    env: Record<string, string> = {},
+    key = 'work.branch'
+  ) => {
+    assert.ok(recipe, 'the block shows no recipe');
+    const filled = recipe
+      .replace('/absolute/path/to/this/skill', `'${box.skill}'`)
+      .replace('section.key', key);
+    assert.notEqual(filled, recipe, 'the recipe has blanks to fill');
+    const run = spawnSync(
+      'sh',
+      [
+        '-c',
+        `${filled}\nprintf '%s\\n' "$resolved" "$value" "$attended" | tr -d ' \\n' && echo`
+      ],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH ?? '',
+          HOME: process.env.HOME ?? '',
+          XDG_CONFIG_HOME: box.xdg,
+          ...env
+        }
+      }
+    );
+    return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+  };
 
+  test('sets the whole config, one key and attended', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '{"work":{"branch":"branch:dev"},"attended":false}'
+    );
+    assert.equal(
+      follow(box).stdout,
+      '{"work":{"branch":"branch:dev"},"attended":false}branch:devfalse\n'
+    );
+    assert.equal(
+      follow(box, {}, 'work.cap').stdout,
+      '{"work":{"branch":"branch:dev"},"attended":false}thedefaultfalse\n'
+    );
+  });
+
+  test('takes the defaults where the repo has no config', () => {
+    assert.equal(follow(open(null)).stdout, '{}thedefaulttrue\n');
+  });
+
+  test('ends with the resolver’s status and message where it stops', () => {
     const box = open('with-profiles.json');
-    const out = parse(
-      resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'audit' }).stdout
-    );
-    assert.deepEqual(out.commit, { scopeVocab: ['only-this'] });
-  });
-
-  test('the CI fallback it names is the profile actually selected', () => {
-    assert.match(block, /falling back to `ci` when `CI` holds a truthy value/);
-
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box, { CI: 'true' }).stdout);
-    assert.equal((out.work as Record<string, unknown>).branch, 'worktree');
-  });
-
-  test('a missing detected ci yields the base config, as it says', () => {
-    assert.match(
-      block,
-      /An unset name, or a detected `ci` the config does not define, yields the base config unchanged/
-    );
-
-    const run = resolve(open('minimal.json'), { CI: 'true' });
-    assert.equal(run.status, 0);
-    assert.deepEqual(parse(run.stdout), { language: 'de' });
-  });
-
-  test('the exit code it names is the one an unknown explicit profile produces', () => {
-    assert.match(
-      block,
-      /A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11`/
-    );
-
-    const run = resolve(open('with-profiles.json'), {
-      TITUSKIRCH_SKILLS_PROFILE: 'typo'
-    });
+    const run = follow(box, { TITUSKIRCH_SKILLS_PROFILE: 'typo' });
     assert.equal(run.status, 11);
-  });
-
-  test('the four-part merge rule it states is the merge performed', () => {
-    assert.match(block, /Objects merge recursively at any depth/);
-    assert.match(
-      block,
-      /arrays and scalars are replaced rather than concatenated/
-    );
-    assert.match(
-      block,
-      /an explicit `null` sets null rather than deleting a key/
-    );
-    assert.match(block, /`profiles` is dropped from the result/);
-
-    const ci = parse(
-      resolve(open('with-profiles.json'), { CI: 'true' }).stdout
-    );
-    const work = ci.work as Record<string, unknown>;
-    // Recursive, at two levels: an overlaid label leaves its siblings and its
-    // grandparent's siblings standing.
-    assert.equal(
-      (work.labels as Record<string, unknown>).approved,
-      'ci: queued'
-    );
-    assert.equal(
-      (work.labels as Record<string, unknown>).accepted,
-      'ai: accepted',
-      'a sibling two levels down survives'
-    );
-    assert.equal(work.cap, 10, 'a sibling one level down survives');
-    assert.ok(!('profiles' in ci), 'profiles is dropped');
-
-    const audit = parse(
-      resolve(open('with-profiles.json'), {
-        TITUSKIRCH_SKILLS_PROFILE: 'audit'
-      }).stdout
-    );
-    assert.deepEqual(
-      audit.commit,
-      { scopeVocab: ['only-this'] },
-      'an array is replaced, not concatenated'
-    );
-    assert.ok('verify' in audit, 'an explicit null is kept as a key');
-    assert.equal(audit.verify, null, 'and its value is null');
-  });
-
-  test('the exit code it names is the one a missing jq produces', () => {
-    assert.match(block, /`resolve-config\.sh` exits `10` in that case/);
-
-    const box = open('with-profiles.json');
-    assert.equal(resolve(box, { PATH: pathWithoutJq(box) }).status, 10);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /names no profile 'typo'/);
   });
 });
 
-// The attended switch is a root key read through the resolver like every other, so the
-// recipe the block shows for it is held to what that recipe actually prints.
-describe('the config block reads attended the way it says', () => {
-  const block = readFileSync(join(ROOT, 'scripts', 'config-block.md'), 'utf8');
-  // The whole fenced recipe under the section's heading, not one line of it: the jq-free
-  // branch is part of what the block promises.
-  const section = block.slice(block.indexOf('### Attended or not'));
-  const recipe = /```sh\n([\s\S]*?)```/.exec(section)?.[1];
-
-  // `manual` is the recipe's blank to fill — what a reader's own read of the file found
-  // when the resolver exited 10. Left unset, the blank stays empty, as an agent that
-  // forgot it would leave it.
-  const run = (
-    resolved: string,
-    opts: { manual?: string; path?: string } = {}
+describe('--attended answers whether a human is there', () => {
+  const attended = (
+    config: unknown,
+    env: (box: Sandbox) => Record<string, string> = () => ({})
   ) => {
-    assert.ok(recipe, 'the block shows no attended recipe');
-    assert.match(recipe, /^manual=$/m, 'the recipe shows no manual= blank');
-    const filled = recipe.replace(/^manual=$/m, `manual=${opts.manual ?? ''}`);
-    return spawnSync(
-      'sh',
-      ['-c', `resolved=$1\n${filled}\nprintf '%s' "$attended"`, 'sh', resolved],
-      {
-        encoding: 'utf8',
-        env: opts.path ? { PATH: opts.path } : process.env
-      }
-    );
+    const box = open(null);
+    if (config !== undefined)
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        JSON.stringify(config)
+      );
+    return resolve(box, env(box), box.resolver, ['--attended']);
   };
-  const read = (resolved: string) => run(resolved).stdout;
+  const answer = (...args: Parameters<typeof attended>) => {
+    const run = attended(...args);
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  };
 
   test('only an explicit false is unattended', () => {
-    assert.equal(read('{"attended":false}'), 'false');
-    assert.equal(read('{"attended":true}'), 'true');
-    assert.equal(read('{}'), 'true', 'absent is attended');
-    assert.equal(read(''), 'true', 'no config at all is attended');
-    assert.equal(read('not json'), 'true', 'a failed read is attended');
+    assert.equal(answer({ attended: false }), 'false\n');
+    assert.equal(answer({ attended: true }), 'true\n');
+    assert.equal(answer({ attended: null }), 'true\n');
+    assert.equal(answer({ language: 'de' }), 'true\n', 'absent is attended');
   });
 
-  test('the documented unattended profile resolves to attended: false', () => {
-    assert.match(block, /`TITUSKIRCH_SKILLS_PROFILE=unattended`/);
-
-    const box = open('with-profiles.json');
-    const selected = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'unattended' });
-    assert.equal(selected.status, 0);
-    assert.equal(read(selected.stdout), 'false');
-    assert.equal(read(resolve(box).stdout), 'true', 'the base stays attended');
+  test('no config at all is attended, with or without jq', () => {
+    assert.equal(answer(undefined), 'true\n');
+    assert.equal(
+      answer(undefined, (box) => ({ PATH: pathWithoutJq(box) })),
+      'true\n'
+    );
   });
 
-  // The supported no-jq path: the resolver exits 10 and the reader takes the value from
-  // its own read of the file. An explicit false found there must stay false, and a blank
-  // left unfilled must stop the run rather than read as attended — attended is the one
-  // answer that has an unattended session wait for input nobody gives.
-  test('without jq, the value read from the file decides, and an explicit false survives', () => {
-    const box = open('with-profiles.json');
-    const path = pathWithoutJq(box);
-    const off = run('{"attended":false}', { manual: 'false', path });
-    assert.equal(off.status, 0, off.stderr);
-    assert.equal(off.stdout, 'false');
-    const on = run('', { manual: 'true', path });
-    assert.equal(on.status, 0, on.stderr);
-    assert.equal(on.stdout, 'true');
+  test('the documented unattended profile switches it, and the base stays attended', () => {
+    const config = { profiles: { unattended: { attended: false } } };
+    assert.equal(
+      answer(config, () => ({ TITUSKIRCH_SKILLS_PROFILE: 'unattended' })),
+      'false\n'
+    );
+    assert.equal(answer(config), 'true\n');
   });
 
-  test('without jq, an unfilled blank stops instead of reading as attended', () => {
-    const box = open('with-profiles.json');
-    const blank = run('{"attended":false}', { path: pathWithoutJq(box) });
-    assert.notEqual(blank.status, 0, 'an unfilled blank must not pass');
-    assert.notEqual(blank.stdout, 'true', 'and must not print attended');
-    assert.match(blank.stderr, /manual/, 'it names the blank to fill');
+  // Attended is the one answer that has an unattended session wait for input nobody gives.
+  test('a config that cannot be read answers nothing instead of attended', () => {
+    const unread = attended({ attended: false }, (box) => ({
+      PATH: pathWithoutJq(box)
+    }));
+    assert.equal(unread.status, 10);
+    assert.equal(unread.stdout, '');
+    const broken = attended([{ attended: false }]);
+    assert.equal(broken.status, 12);
+    assert.equal(broken.stdout, '');
   });
 });
 
@@ -1060,14 +1159,8 @@ describe('the private-layer designation is the schema’s', () => {
   });
 });
 
-describe('the config block describes the private layers the resolver reads', () => {
-  const block = readFileSync(join(ROOT, 'scripts', 'config-block.md'), 'utf8');
-
-  test('the global path it names is the one read', () => {
-    assert.match(
-      block,
-      /`\$XDG_CONFIG_HOME\/tituskirch-skills\/config\.json` \(else `~\/\.config\/tituskirch-skills\/config\.json`\)/
-    );
+describe('the global layer without XDG_CONFIG_HOME', () => {
+  test('is read from ~/.config/tituskirch-skills/config.json', () => {
     const box = open('minimal.json');
     const home = join(box.xdg, 'home');
     mkdirSync(join(home, '.config', 'tituskirch-skills'), { recursive: true });
@@ -1077,35 +1170,5 @@ describe('the config block describes the private layers the resolver reads', () 
     );
     const env = { HOME: home, XDG_CONFIG_HOME: '' };
     assert.equal(parse(resolve(box, env).stdout).attended, false);
-  });
-
-  test('the refusal exit it names is the one an unmarked private key produces', () => {
-    assert.match(block, /refused a private layer with exit `13`/);
-    const box = open('minimal.json');
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.local.json'),
-      '{"verify":"true"}'
-    );
-    assert.equal(resolve(box).status, 13);
-  });
-
-  test('the selection order it states is the one applied', () => {
-    assert.match(
-      block,
-      /then to the repo-local file's `defaultProfile`, then to the global file's/
-    );
-    assert.match(block, /the selected profile is applied once, last/);
-  });
-
-  test('the explanation it names prints layers, not values', () => {
-    assert.match(block, /resolve-config\.sh" --explain` prints, per leaf key/);
-    const box = open('minimal.json');
-    const run = resolve(box, {}, box.resolver, ['--explain']);
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(JSON.parse(run.stdout), {
-      profile: null,
-      selectedBy: null,
-      keys: [{ path: ['language'], layer: 'repo', profile: null }]
-    });
   });
 });

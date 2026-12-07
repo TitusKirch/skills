@@ -25,13 +25,13 @@ Read every **new** issue once, and leave one thing behind for a person: a short,
 
 Issues from other people arrive with nothing sorting them — duplicates, reports of something already fixed, questions, intended behaviour reported as a bug, and genuine candidates side by side until somebody reads them all. This skill is that first read. **It is advisory and nothing else**: it is no gate before refinement, it calls no other skill, it applies no label of any kind, and it closes nothing. Which issues are refined is decided by the refinement intake, whatever the assessment says.
 
-**Opted out?** If the repo config sets `triageInbox` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user it is turned off in `.tituskirch-skills.json`. An _absent_ `triageInbox` block is **not** disabled: it falls back to defaults, which assess and report but post nothing. Check `.triageInbox == false` on the resolved config before any action. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `triageInbox` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user it is turned off in `.tituskirch-skills.json`. An _absent_ `triageInbox` block is **not** disabled: it falls back to defaults, which assess and report but post nothing. Check `.triageInbox == false` on the resolved config before any action.
 
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Resolution per setting: **config → default**. Read:
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Resolution per setting: **config → default**. Read:
 
 - **the tracker** — `work.tracker`, falling back to `issue.tracker` — and confirm it is available and authenticated against the host this repo resolves;
 - **`triageInbox.comment`** — whether the assessment is posted at all ([step 5](#5-post-the-assessment--only-where-the-repo-says-so)), default `false`. Read it **as committed**, never from the working tree alone: [posting approval](REFERENCE.md#posting-approval);

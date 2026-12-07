@@ -19,7 +19,7 @@ The TitusKirch **docs format** — one opinionated, stack-agnostic convention fo
 
 **Portable is the default; a rendered site is an opt-in mode.** A repo that publishes its `docs/` through a rendering theme sets `docs.render` in the config, which flips five page rules and nothing else — the [render mode](REFERENCE.md#render-mode). It is **declared, never detected**, so a repo that has not written the key gets the portable tree above, unchanged.
 
-**Opted out?** If the repo config sets `docs` to `false`, this skill is **disabled** for the repo — **stop immediately** (including the proactive trigger) and tell the user docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled — that falls back to defaults/detection. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `docs` to `false`, this skill is **disabled** for the repo — **stop immediately** (including the proactive trigger) and tell the user docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled — that falls back to defaults/detection. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
 
 ## Jobs — pick by repo state + intent
 

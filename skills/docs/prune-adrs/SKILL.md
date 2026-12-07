@@ -25,7 +25,7 @@ Bring a decision log back onto `write-adr`'s rules and leave **every reference p
 
 **This breaks append-only and permanent ids, once and on purpose.** A log that grew by hundreds of feature specs cannot be repaired inside `write-adr`'s rules, so this skill is their single licensed exception: records are trimmed, and after the last batch the log is renumbered without gaps. The run ends by recording that it ran, and the **migration protocol** (`<log>/migration.tsv`, written by the script) maps every old id to what replaced it until everyone involved has signed the migration off.
 
-**Opted out?** If the repo config sets `docs` to `false`, stop immediately and say docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `docs` to `false`, stop immediately and say docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
 
 ## Jobs
 

@@ -8,8 +8,6 @@ allowed-tools:
   - Write
   - Edit
   - WebFetch
-  - Bash(jq:*)
-  - Bash(printf:*)
   - Bash(curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)
   - Bash(git remote get-url:*)
   - Bash(git rev-parse:*)

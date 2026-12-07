@@ -30,7 +30,7 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
+Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `forge`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
 
 **Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
 

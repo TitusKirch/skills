@@ -18,13 +18,13 @@ Answer **"how did the work loop run over this period?"** from what the tracker a
 
 `tldr` summarises one session. This skill summarises a **period** across every run the loop made in it, which is what tells a person whether the loop works well: how many rounds an issue takes, how often it escalates, which kinds of findings the review raises, and which hints keep coming back.
 
-**Opted out?** If the repo config sets `work` to `false`, the work loop is turned off for this repo — stop and say so: there is no loop to report on. An _absent_ `work` block is **not** off (it falls back to defaults). Check `.work == false` on the resolved config before reading `.work.*`. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `work` to `false`, the work loop is turned off for this repo — stop and say so: there is no loop to report on. An _absent_ `work` block is **not** off (it falls back to defaults). Check `.work == false` on the resolved config before reading `.work.*`.
 
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Read the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated; the lifecycle strings under `work.labels.*`; the root `pr.base`, which a bound pull or merge request targets; and the root `language` for the report. Which keys, and their defaults: [Config](REFERENCE.md#config).
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Read the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated; the lifecycle strings under `work.labels.*`; the root `pr.base`, which a bound pull or merge request targets; and the root `language` for the report. Which keys, and their defaults: [Config](REFERENCE.md#config).
 
 The tracker recipes are one file each, and this step settles which one the run opens: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
 

@@ -100,8 +100,8 @@ in it: no network, the system and the source read-only, one scratch tmpfs to wri
 environment, finite limits. It takes the source **by identity** and says what it ran on:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
-refs=$(printf '%s' "$resolved" | jq -r '(.verifyRefs // [])[]') ||
+# $skill is this skill's own directory; $sha the commit under test.
+refs=$(sh "$skill/templates/resolve-config.sh" --get verifyRefs) ||
   { echo 'gate unavailable: verifyRefs cannot be read' >&2; exit 1; }
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
@@ -129,12 +129,12 @@ declares has not passed: the runner stops before the command and says which vers
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
-refs out for itself or builds a repository by hand. Without `jq`, pass each entry your own read of
-the file found. Absent, `null` or empty → no `--ref`, and the snapshot holds no Git metadata. Each
-ref is carried as this checkout last fetched it, with its whole history and under its full name;
-the runner fetches nothing, so fetch first, outside it, where the gate needs the remote's current
-state. A ref that does not resolve, or a shallow or partial clone that lacks part of the history,
-is **unavailable** — never drop the ref to get a verdict.
+refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
+snapshot holds no Git metadata. Each ref is carried as this checkout last fetched it, with its
+whole history and under its full name; the runner fetches nothing, so fetch first, outside it,
+where the gate needs the remote's current state. A ref that does not resolve, or a shallow or
+partial clone that lacks part of the history, is **unavailable** — never drop the ref to get a
+verdict.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. Limits and their defaults are in the

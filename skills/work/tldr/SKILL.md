@@ -7,7 +7,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Bash(jq:*)
   - Bash(git --no-optional-locks status:*)
   - Bash(git diff --stat)
   - Bash(git rev-parse:*)

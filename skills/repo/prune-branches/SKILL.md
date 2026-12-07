@@ -36,7 +36,7 @@ Its one principle:
 
 > **A branch is a name; the commits behind it may be the only copy.** "Stale" is not one condition but four, and they are not equally good evidence that the work landed. So the report is **grouped by reason and never flattened into one list** — the two strong reasons carry the default deletion set, and the two weak ones are listed without being preselected.
 
-**Opted out?** If the repo config sets `pruneBranches` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the prune-branches skill is turned off in `.tituskirch-skills.json`. An _absent_ `pruneBranches` block is **not** disabled; it means the built-in defaults. Check `.pruneBranches == false` on the resolved config before any action. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `pruneBranches` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the prune-branches skill is turned off in `.tituskirch-skills.json`. An _absent_ `pruneBranches` block is **not** disabled; it means the built-in defaults. Check `.pruneBranches == false` on the resolved config before any action.
 
 ## Workflow
 

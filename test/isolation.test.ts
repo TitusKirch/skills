@@ -958,7 +958,7 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
  * the suite above checks. What they do not do is *run* alone: each names its worker and verifies
  * it is installed before any state change, so there is no execution path on which it needs the
  * worker's rules with the worker absent. That is what lets them name the worker's REFERENCE for
- * the config contract and the lock spec instead of mirroring ~12.5 KB of both into a `SKILL.md`
+ * the config contract and the lock spec instead of mirroring both into a `SKILL.md`
  * that has no `REFERENCE.md` to keep it out of the unconditional load path.
  *
  * Declared, because both failure directions are silent on disk: a re-grown block pays the

@@ -19,7 +19,7 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 
 **It never applies the approved label**, and no setting lets it. Its output is the approval inbox — the issues in `awaitingApproval` — and a human empties it, one edit per issue.
 
-**Opted out?** If the repo config sets `work` to `false`, the AI work loop is off for the repo, this skill with it — stop and tell the user the work skills are turned off in `.tituskirch-skills.json`. Check `.work == false` on the resolved config before acquiring the lock or building the queue — step 1 resolves it, right after the required-worker check that has to come first. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `work` to `false`, the AI work loop is off for the repo, this skill with it — stop and tell the user the work skills are turned off in `.tituskirch-skills.json`. Check `.work == false` on the resolved config before acquiring the lock or building the queue — step 1 resolves it, right after the required-worker check that has to come first.
 
 **OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/refine-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent refine-issue-queue "Run the refinement queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
 
@@ -127,7 +127,7 @@ Name each group:
 
 ## Config
 
-Everything this loop reads is the `work.*` section of `.tituskirch-skills.json` and three root keys, laid out in `refine-issue`'s REFERENCE under **Config**; **how** to read it — resolving `profiles` before reading anything, the fallback when `jq` is absent, the guarded reads that tell a deliberate `false` apart from an absent key — is stated there once, under **Reading the config**. This skill ships the same [`templates/resolve-config.sh`](templates/resolve-config.sh) and follows those rules without restating them.
+Everything this loop reads is the `work.*` section of `.tituskirch-skills.json` and three root keys, laid out in `refine-issue`'s REFERENCE under **Config**; **how** to read it — through the resolver, which applies `profiles` and tells a deliberate `false` apart from an absent key — is stated there once, under **Reading the config**. This skill ships the same [`templates/resolve-config.sh`](templates/resolve-config.sh) and follows those rules without restating them.
 
 | Key                                             | What this drain does with it                                                                                          |
 | :---------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |

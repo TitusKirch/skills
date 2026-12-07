@@ -9,7 +9,6 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
-  - Bash(jq:*)
   - Bash(git ls-files:*)
   - Bash(git diff:*)
   - Bash(git cat-file:*)

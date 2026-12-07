@@ -17,7 +17,7 @@ disallowed-tools:
 
 Drain the repo's queue of **implementable** issues — every `approved` issue plus every `changes-requested` issue (re-work after review) — and carry each to a **pushed, reviewable** state by delegating to `implement-issue`. The loop **implements nothing itself**: the tracker is the queue, each issue is worked in a **fresh worker**, and the output is an issue in `awaitingReview`, handed to the `review-issue-queue`. Run it through a repeating driver for continuous operation.
 
-**Opted out?** If the repo config sets `work` to `false`, all work-loop skills are **disabled** for the repo — stop immediately and tell the user they are turned off in `.tituskirch-skills.json`. An _absent_ `work` block is **not** disabled. Check `.work == false` on the resolved config before acquiring the lock or building the queue (step 1, right after the required-worker check). A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `work` to `false`, all work-loop skills are **disabled** for the repo — stop immediately and tell the user they are turned off in `.tituskirch-skills.json`. An _absent_ `work` block is **not** disabled. Check `.work == false` on the resolved config before acquiring the lock or building the queue (step 1, right after the required-worker check).
 
 **OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/implement-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent implement-issue-queue "Run the implementation queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
 
@@ -112,7 +112,7 @@ Issues now in `awaitingReview` are the drain's hand-off — the `review-issue-qu
 
 ## Config
 
-The `work.*` section of `.tituskirch-skills.json` is everything this loop reads besides the root `launcher` and `agents` keys (**Launching a worker** in `implement-issue`'s REFERENCE), and the two rules that govern it — the key layout, and how to read it (`profiles` resolved first, the fallback when `jq` is absent, the guarded reads that tell a deliberate `false` from an absent key) — are stated once each in `implement-issue`'s REFERENCE, under **Config** and **Reading the config**. Step 1 verifies that skill before the config is read, so the reference holding them is always installed.
+The `work.*` section of `.tituskirch-skills.json` is everything this loop reads besides the root `launcher` and `agents` keys (**Launching a worker** in `implement-issue`'s REFERENCE), and the two rules that govern it — the key layout, and how to read it (through the resolver, which applies `profiles` and tells a deliberate `false` from an absent key) — are stated once each in `implement-issue`'s REFERENCE, under **Config** and **Reading the config**. Step 1 verifies that skill before the config is read, so the reference holding them is always installed.
 
 <skills-authority-reduced>
 

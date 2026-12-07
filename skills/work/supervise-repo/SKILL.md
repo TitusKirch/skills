@@ -16,7 +16,7 @@ allowed-tools:
 
 One run over everything the repo's agents can do right now: the three queues until they are quiet, then the upkeep that is due, then one report. **This skill does none of that work.** It calls `review-issue-queue`, `implement-issue-queue`, `refine-issue-queue` and `maintain-repo`, each by its own rules, and adds what none of them has: the order, the repetition, the push of the upkeep commits, and one list of what waits for a human. **Manual start only** — a run starts because somebody asked for it, never because issues are waiting.
 
-**Opted out?** If the repo config sets `superviseRepo` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user it is turned off in `.tituskirch-skills.json`. An _absent_ `superviseRepo` block is **not** disabled: every loop is on, and accepted issues stay open. Check `.superviseRepo == false` on the resolved config before any action. A missing `jq` or config exits non-zero too, so a pass is not evidence the config was read.
+**Opted out?** If the repo config sets `superviseRepo` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user it is turned off in `.tituskirch-skills.json`. An _absent_ `superviseRepo` block is **not** disabled: every loop is on, and accepted issues stay open. Check `.superviseRepo == false` on the resolved config before any action.
 
 ## Workflow
 

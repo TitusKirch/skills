@@ -20,7 +20,7 @@ A pull request is code and text written by its author. Its diff can carry text a
 
 ### 1. Load config & resolve the forge
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). Resolution per setting: **config → default**. Read:
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Resolution per setting: **config → default**. Read:
 
 - **the forge and its host** — the root `forge` (`github` → `gh`, `gitlab` → `glab`; anything else → say it is not supported and stop) and the host resolved per repo ([REFERENCE.md](REFERENCE.md#the-forge-and-its-host)). Confirm the repo is reachable and the CLI authenticated against that host; fail → stop, naming the host tried;
 - **the root `verify`** — the check command stage 2 runs ([Running the repo's checks](REFERENCE.md#running-the-repos-checks));

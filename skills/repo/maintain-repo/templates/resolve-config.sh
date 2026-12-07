@@ -8,7 +8,16 @@
 # they all resolve it the same way. Do not edit a copy: it is overwritten wholesale
 # whenever the skills are regenerated. Change it in the skills repo instead.
 #
-# Usage:  sh resolve-config.sh [--explain] [--repo DIR] [path/to/.tituskirch-skills.json]
+# Usage:  sh resolve-config.sh [--explain | --attended | --get KEY [--default VALUE]]
+#                              [--repo DIR] [path/to/.tituskirch-skills.json]
+#
+# Without a mode it prints the resolved config, or nothing where no config file exists.
+#
+# --get KEY prints one key of it, named by its dotted path: a string as it is, an array one
+# entry per line, anything else as JSON. `false` is a value. An absent or null key prints
+# VALUE, and nothing without one; so does every key where no config file exists.
+#
+# --attended prints `false` where the config says `attended: false`, else `true`.
 #
 # --repo DIR names the checkout whose repo-local file and git context apply when the
 # config path is a copy, such as a committed revision written to a temporary file.
@@ -37,13 +46,13 @@
 # it (env, ci, local or global) and, per leaf key of the result, the layer and
 # profile that set it — never a value.
 #
-# Exit codes:
-#   0  resolved config on stdout, or no output because there is no config file
-#  10  jq is unavailable — read the files directly and merge by the rules below
+# Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
+#   0  resolved, or there is no config file
+#   2  a usage error
+#  10  a config file exists and jq, which reads it, is not installed
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile the config does not define
 #  12  a config file exists and is not exactly one JSON object — empty, only
 #      whitespace, two documents, an array or a string, or not JSON at all
-#   2  a usage error: --repo without a directory
 #  13  a private layer is refused: it sets a key it may not, or the repo-local
 #      file is tracked by git
 #  14  the committed config sets a renamed work.labels key, or keys an agents or
@@ -52,11 +61,11 @@
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
-# indistinguishable from a missing jq — and silently treated as one.
+# indistinguishable from a missing jq.
 #
 # The merge is jq's `*`: objects merge recursively at any depth, arrays and
 # scalars are replaced rather than concatenated, and an explicit null sets null
-# rather than deleting a key. Any fallback path owes the same semantics.
+# rather than deleting a key.
 set -e
 
 # The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
@@ -67,24 +76,51 @@ RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequeste
 RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"configure-tituskirch-skills"}'
 LOCAL_NAME=.tituskirch-skills.local.json
 
-explain= repo=
+usage() {
+  echo "resolve-config: $1" >&2
+  echo "usage: sh resolve-config.sh [--explain | --attended | --get KEY [--default VALUE]] [--repo DIR] [CONFIG]" >&2
+  exit 2
+}
+
+# The last line of every refusal: the code, its meaning and what the reader does next.
+stop() {
+  echo "resolve-config: exit $1 — $2 Stop and report this; never continue on defaults." >&2
+  exit "$1"
+}
+
+mode=config key= default= defaulted= repo=
+only() {
+  [ "$mode" = config ] || usage "--$1 and --$mode are two questions; ask one per call"
+  mode=$1
+}
 while :; do
   case ${1:-} in
-  --explain)
-    explain=1
+  --explain | --attended)
+    only "${1#--}"
     shift
     ;;
+  --get)
+    only get
+    [ -n "${2:-}" ] || usage "--get needs a key, such as work.branch"
+    key=$2
+    shift 2
+    ;;
+  --default)
+    [ $# -ge 2 ] || usage "--default needs a value"
+    default=$2 defaulted=1
+    shift 2
+    ;;
   --repo)
-    if [ -z "${2:-}" ]; then
-      echo "resolve-config: --repo needs a directory" >&2
-      exit 2
-    fi
+    [ -n "${2:-}" ] || usage "--repo needs a directory"
     repo=$2
     shift 2
     ;;
+  -*) usage "unknown option $1" ;;
   *) break ;;
   esac
 done
+[ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default goes with --get"
+[ "$mode" != attended ] || default=true
 
 if [ -n "${1:-}" ]; then
   config="$1"
@@ -123,8 +159,19 @@ fi
 [ -n "$config" ] && [ -f "$config" ] || config=
 [ -n "$localfile" ] && [ -f "$localfile" ] || localfile=
 
-[ -n "$global$config$localfile" ] || exit 0
-command -v jq >/dev/null 2>&1 || exit 10
+if [ -z "$global$config$localfile" ]; then
+  [ -z "$default" ] || printf '%s\n' "$default"
+  exit 0
+fi
+if ! command -v jq >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+resolve-config: jq is not installed. Install it, then run this again:
+  Windows: winget install jqlang.jq
+  macOS:   brew install jq
+  Linux:   sudo apt-get install jq, or the same package through dnf, pacman, zypper or apk
+EOF
+  stop 10 "this repo or user has a skills config, and reading it takes jq."
+fi
 
 # A file that is there has to be one object. An empty one printed nothing, which every
 # caller reads as "this repo has no config" and answers with its defaults; two documents
@@ -133,14 +180,14 @@ for file in "$global" "$config" "$localfile"; do
   [ -n "$file" ] || continue
   if ! jq -e -s 'length == 1 and (.[0] | type == "object")' "$file" >/dev/null 2>&1; then
     echo "resolve-config: $file is not one JSON object" >&2
-    exit 12
+    stop 12 "a config file exists and cannot be read; a broken config is not an absent one."
   fi
 done
 
 if [ -n "$localfile" ] &&
   git -C "$(dirname "$localfile")" ls-files --error-unmatch -- "$LOCAL_NAME" >/dev/null 2>&1; then
   echo "resolve-config: $localfile is tracked by git; a repo-local config stays uncommitted — untrack it with git rm --cached and ignore it" >&2
-  exit 13
+  stop 13 "a private config file is refused."
 fi
 
 # Every key path a private file sets that the designation does not cover. A leaf is any
@@ -170,7 +217,7 @@ for pair in "global:$global" "local:$localfile"; do
     printf '%s' "$refused" | jq -r '.[]' | while IFS= read -r key; do
       echo "resolve-config: the $layer config $file may not set $key — a private layer sets only personal or machine keys" >&2
     done
-    exit 13
+    stop 13 "a private config file is refused."
   fi
 done
 
@@ -201,7 +248,7 @@ if [ -n "$config" ]; then
     [ -z "$renamed_skills" ] || printf '%s\n' "$renamed_skills" | while IFS= read -r line; do
       echo "resolve-config: $config: $line; key the entry by the new name" >&2
     done
-    exit 14
+    stop 14 "the config uses a name that no longer exists, and no old name is read as its new one."
   fi
 fi
 
@@ -240,7 +287,7 @@ if [ -n "$profile" ] &&
   case $source in
   env)
     echo "resolve-config: TITUSKIRCH_SKILLS_PROFILE names no profile '$profile'" >&2
-    exit 11
+    stop 11 "the profile this run was started with does not exist, so its settings are unknown."
     ;;
   ci) echo "resolve-config: no profile named '$profile'; using the base config" >&2 ;;
   *) echo "resolve-config: the $source names no profile '$profile'; using the base config" >&2 ;;
@@ -271,10 +318,17 @@ layers '
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
   | map(.profile |= (if . == "" then null else . end)) as $sources
   | (reduce $sources[].v as $v ({}; . * $v)) as $out
-  | if $explain == "" then $out
+  | if $mode == "config" then $out
+    elif $mode == "attended" then $out.attended != false
+    elif $mode == "get" then
+      ($key / ".") as $k
+      | (if $out | has_path($k) then $out | getpath($k) else null end)
+      | if . == null then $default | select(. != "")
+        else (if type == "array" then .[] else . end) | if type == "string" then . else tojson end end
     else {
       profile: (if $p == "" then null else $p end),
       selectedBy: (if $by == "" then null else $by end),
       keys: [$out | leaves | select(length > 0) as $k
         | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
-    } end' --arg p "$profile" --arg by "${by:-}" --arg explain "$explain"
+    } end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
+  --arg key "$key" --arg default "$default"
