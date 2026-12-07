@@ -2,7 +2,7 @@
 
 The **Rust / Cargo** branch of `update-deps` — reached when step 1 detects a `Cargo.lock` or `Cargo.toml`, at the root or below it. Everything a run needs whatever its ecosystem stays in `REFERENCE.md`.
 
-**Cargo behaves like Composer, not npm:** `cargo update` moves the **lock** (`Cargo.lock`) within the constraints in `Cargo.toml`; it never rewrites them. There is no taze-equivalent with range granularity, so the declared constraint does the ranging — exactly as it does for a native Composer or pnpm run.
+**Cargo behaves like Composer, not npm:** `cargo update` moves the **lock** (`Cargo.lock`) within the constraints in `Cargo.toml`; it never rewrites them. There is no taze-equivalent with range granularity, so the declared constraint does the ranging.
 
 **The one trap is the default operator.** A bare version in `Cargo.toml` is a **caret**, the opposite of a bare npm version (which pins): `serde = "1.2"` means `^1.2` (`>=1.2.0, <2.0.0`), so it already floats to the newest minor.
 

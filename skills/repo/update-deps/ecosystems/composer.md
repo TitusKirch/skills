@@ -11,7 +11,7 @@ The **PHP / Composer** branch of `update-deps` — reached when step 1 detects a
 | `6.1.0`    | nothing                   | pinned — report as held            |
 
 - **v1 is constraint-respecting.** Under a caret, `composer update` already lands the newest minor — the goal, with no manifest churn.
-- **A `patch` run is `composer update --patch-only`**, since a caret also admits minors. A Composer without that flag → the updates are held.
+- **A `patch` run is `composer update --patch-only`**, since a caret also admits minors. A Composer without that flag, or a project without a `composer.lock` → the plan holds the updates.
 - **Constraint rewriting happens only under an explicit `major`** — `composer require <pkg>:^7.0`, in the constraint's own style. A package from `require-dev` needs `composer require --dev <pkg>:^7.0`, or Composer moves it into production. `composer bump` (rewrite constraints to what is installed) is a **separate act** a user must ask for by name; for a library it narrows what consumers may install, which is a decision, not a refresh.
 - **Report with** `composer outdated --direct` (and `--minor`), which lists what the constraints are holding back.
 - **Honour `minimum-stability` / `prefer-stable`** in `composer.json` exactly as the release-age gate is honoured.

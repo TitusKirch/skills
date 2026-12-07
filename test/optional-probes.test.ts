@@ -78,6 +78,12 @@ const PROBES: {
     word: /composer/i,
     here: () => runs('composer', '--version'),
     covers: 'a Composer update held to its range and its section'
+  },
+  {
+    name: 'cargo',
+    word: /cargo/i,
+    here: () => runs('cargo', '--version'),
+    covers: 'a Cargo patch of one of two locked versions'
   }
 ];
 
