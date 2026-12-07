@@ -99,13 +99,30 @@ for (const [skill, gate] of Object.entries(gates))
     });
 
     it('a package.json nothing names a manager for yields no command', () => {
+      assert.equal(derive({ 'package.json': scripts('verify') }), 'verify=');
+    });
+
+    it('and does not hide the script Composer can run', () => {
+      for (const key of ['verify', 'test'])
+        assert.equal(
+          derive({
+            'composer.lock': '{}',
+            'composer.json': scripts(key),
+            'package.json': scripts('verify')
+          }),
+          `verify=composer run ${key}`
+        );
+    });
+
+    it('a pin under engines names the manager too', () => {
       assert.equal(
         derive({
-          'composer.lock': '{}',
-          'composer.json': scripts('test'),
-          'package.json': scripts('verify')
+          'package.json': {
+            engines: { packageManager: 'pnpm@10.0.0' },
+            ...scripts('verify')
+          }
         }),
-        'verify='
+        'verify=pnpm run verify'
       );
     });
 
