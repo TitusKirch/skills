@@ -14,6 +14,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -269,6 +270,18 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
         pr(world, n, `ai/queue/${n}-something`);
     });
     assert.deepEqual(paged, { said: '', base: 'ai/queue-a1b2c3d' });
+  });
+
+  it('a second queue branch behind a thousand other pull requests is still ambiguous', () => {
+    const many = aim((world) => {
+      pr(world, 1, 'ai/queue-a1b2c3d');
+      for (let n = 2; n <= 1000; n += 1) pr(world, n, `feature/${n}`);
+      pr(world, 1001, 'ai/queue-e4f5a6b');
+    });
+    assert.deepEqual(many, {
+      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
+      base: 'main'
+    });
   });
 
   it('a list that cannot be read names no base, never pr.base', () => {
@@ -1928,8 +1941,7 @@ describe('the implement loop selects what its labels say, in working order', () 
       numbers(
         split({}, [
           row(1, 'ai: approved', 'needs triage'),
-          row(2, 'ai: changes requested', 'ai: refining'),
-          row(3, 'ready')
+          row(2, 'ai: changes requested', 'ai: refining')
         ])
       ),
       { withheld: [], queue: [1, 2] }
@@ -1968,11 +1980,11 @@ describe('the implement loop selects what its labels say, in working order', () 
   }
 
   it('either input label opens an issue, and one that is off leaves the other', () => {
-    const rows = [row(1, 'ready'), row(2, 'back'), row(3, 'bug')];
+    const rows = [row(1, 'ready'), row(2, 'back')];
     const both = select({ ...gate, ...off }, rows);
     assert.equal(both.stderr.trim(), 'label:"ready","back"');
     assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2] });
-    const one = select({ ...gate, changesRequested: false }, rows);
+    const one = select({ ...gate, changesRequested: false }, rows.slice(0, 1));
     assert.equal(one.stderr.trim(), 'label:"ready"');
     assert.deepEqual(numbers(one), { withheld: [], queue: [1] });
   });
@@ -1991,6 +2003,25 @@ describe('the implement loop selects what its labels say, in working order', () 
       '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval"'
     );
     assert.deepEqual(numbers(open), { withheld: [6], queue: [1] });
+  });
+
+  it('GitHub matches a label whatever its case, so a renamed one hides nothing and opens nothing', () => {
+    const rows = [
+      row(1, 'Ready'),
+      row(2, 'BACK', 'Low'),
+      row(3, 'Ready', 'Triage'),
+      row(4, 'Ready', 'Working'),
+      row(5, 'Prêt')
+    ];
+    assert.deepEqual(numbers(select({ ...gate, ...off }, rows.slice(0, 4))), {
+      withheld: [3],
+      queue: [2, 1]
+    });
+    // Case outside ASCII is the search's to match, too.
+    assert.deepEqual(
+      numbers(select({ ...gate, approved: 'PRÊT' }, rows.slice(4))),
+      { withheld: [], queue: [5] }
+    );
   });
 
   it('both inputs off is a config problem, never an empty queue', () => {
@@ -2018,6 +2049,82 @@ describe('the implement loop selects what its labels say, in working order', () 
     });
     assert.notEqual(done.status, 0);
     assert.equal(done.stdout, '');
+  });
+});
+
+describe('GitLab: the queue is read to the end before it is split', () => {
+  const recipe = between(
+    'skills/work/implement-issue/REFERENCE.md',
+    'gitlab-queue'
+  );
+
+  /** Run the printed recipe in POSIX sh; `glab` serves 100 issues per full page. */
+  function drained(labels: unknown, broken = '') {
+    const dir = mkdtempSync(join(tmpdir(), 'gitlab-queue-'));
+    try {
+      spawnSync('git', ['init', '-q', dir]);
+      configured(dir, { work: { labels } });
+      mkdirSync(join(dir, 'bin'));
+      const page = (from: number, count: number, label: string) =>
+        JSON.stringify(
+          Array.from({ length: count }, (_, i) => ({
+            iid: from + i,
+            labels: [label]
+          }))
+        );
+      writeFileSync(join(dir, 'ready-1'), page(1, 100, 'ready'));
+      writeFileSync(join(dir, 'ready-2'), page(101, 1, 'ready'));
+      writeFileSync(join(dir, 'back-1'), page(201, 1, 'back'));
+      writeFileSync(
+        join(dir, 'bin/glab'),
+        `#!/bin/sh
+label= page=1
+while [ $# -gt 0 ]; do
+  case $1 in --label=*) label=\${1#*=} ;; --page) page=$2 ;; esac
+  shift
+done
+echo "$label-$page" >>calls
+[ "$label-$page" != '${broken}' ] || { echo 'HTTP 502' >&2; exit 1; }
+cat "$label-$page"
+`,
+        { mode: 0o755 }
+      );
+      const done = spawnSync(
+        'sh',
+        [
+          '-c',
+          `set -- ready back\n${recipe.replace('templates/work-loop.sh', join(ROOT, WORK_LOOP))}`
+        ],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+        }
+      );
+      return {
+        status: done.status,
+        out: done.stdout,
+        calls: readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n')
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const labels = { approved: 'ready', changesRequested: 'back' };
+
+  it('every page of every input label', () => {
+    const { status, out, calls } = drained(labels);
+    assert.equal(status, 0);
+    assert.deepEqual(calls, ['ready-1', 'ready-2', 'back-1']);
+    assert.equal(JSON.parse(out).queue.length, 102);
+  });
+
+  it('a page that fails after a good one leaves the queue unread, never partial', () => {
+    for (const broken of ['ready-1', 'ready-2', 'back-1']) {
+      const { status, out } = drained(labels, broken);
+      assert.notEqual(status, 0, broken);
+      assert.equal(out, '', broken);
+    }
   });
 });
 
@@ -2114,6 +2221,44 @@ esac
     );
   });
 
+  it('with the approval gate off, a re-run still reads the changes-requested label a claim took off', () => {
+    const off = { approved: false };
+    const sentBack = [
+      labelled(set, 'maintainer', 'labeled', CHANGES),
+      labelled(taken, 'runner', 'unlabeled', CHANGES)
+    ];
+    assert.equal(ask('changesRequested', sentBack, off).approved, 'none');
+    const verdict = ask('rerun', sentBack, off);
+    assert.equal(verdict.approved, 'current');
+    assert.equal(verdict.approval.at, set);
+    assert.equal(
+      ask('rerun', sentBack, { ...off, changesRequested: false }).approved,
+      'none'
+    );
+
+    const events = sentBack.map((e) => ({
+      action: e.event === 'labeled' ? 'add' : 'remove',
+      created_at: e.created_at,
+      user: { username: e.actor.login, id: e.actor.id },
+      label: e.label
+    }));
+    const done = workLoop(
+      { work: { labels: off } },
+      ['approved', 'gitlab', '7', 'rerun'],
+      '',
+      {
+        glab: `#!/bin/sh\ncase "$*" in *resource_label_events*) cat <<'DATA'\n${JSON.stringify(events)}\nDATA\n;; *) echo '[]' ;; esac\n`
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(JSON.parse(done.stdout.split('\n')[0] ?? ''), {
+      approved: 'label',
+      login: 'maintainer',
+      id: 1001,
+      at: set
+    });
+  });
+
   for (const [tracker, tool] of [
     ['github', 'gh'],
     ['gitlab', 'glab']
@@ -2126,6 +2271,69 @@ esac
       assert.notEqual(done.status, 0);
       assert.equal(done.stdout, '');
     });
+});
+
+describe('only the approved revision needs bash', () => {
+  const which = (tool: string) =>
+    spawnSync('sh', ['-c', `command -v ${tool}`], {
+      encoding: 'utf8'
+    }).stdout.trim();
+
+  /** A repository with one pushed and one unpushed commit of #88, and a PATH without bash. */
+  function bashless(args: string[], input = '') {
+    const dir = mkdtempSync(join(tmpdir(), 'work-loop-posix-'));
+    try {
+      const git = (...a: string[]) =>
+        spawnSync(
+          'git',
+          ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a],
+          { cwd: dir, encoding: 'utf8' }
+        ).stdout.trim();
+      git('init', '-q', '-b', 'dev');
+      git('commit', '-qm', 'init', '--allow-empty');
+      git('commit', '-qm', 'feat: one\n\nRefs #88', '--allow-empty');
+      git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+      const pushed = git('rev-parse', 'HEAD');
+      git('commit', '-qm', 'feat: two\n\nRefs #88', '--allow-empty');
+      configured(dir, { work: {} });
+      mkdirSync(join(dir, 'bin'));
+      for (const tool of ['awk', 'cat', 'dirname', 'git', 'grep', 'jq', 'sed'])
+        symlinkSync(which(tool), join(dir, 'bin', tool));
+      for (const tool of ['tr', 'sh', 'mktemp', 'rm', 'id'])
+        symlinkSync(which(tool), join(dir, 'bin', tool));
+      const done = spawnSync(which('sh'), [join(ROOT, WORK_LOOP), ...args], {
+        cwd: dir,
+        input,
+        encoding: 'utf8',
+        env: { ...bare(dir), PATH: join(dir, 'bin') }
+      });
+      return { done, pushed, kept: git('rev-parse', '-q', 'ai/kept/88^') };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('an issue’s range and its kept work need git and awk alone', () => {
+    const range = bashless(['issue-range', 'dev', 'github', '88']);
+    assert.equal(range.done.status, 0, range.done.stderr);
+    assert.equal(range.done.stdout.trim(), range.pushed);
+    const keep = bashless(['keep-work', 'dev', '88']);
+    assert.equal(keep.done.status, 0, keep.done.stdout + keep.done.stderr);
+    assert.equal(keep.kept, keep.pushed);
+  });
+
+  it('the config reads, the worker choice and the split run in POSIX sh', () => {
+    for (const [args, input] of [
+      [['skill', 'diagnoseWith'], ''],
+      [['feedback'], ''],
+      [['worker'], 'the brief'],
+      [['partition'], '[]']
+    ] as const) {
+      const { done } = bashless([...args], input);
+      assert.equal(done.status, 0, `${args.join(' ')}: ${done.stderr}`);
+      assert.notEqual(done.stdout, '');
+    }
+  });
 });
 
 describe('work-loop.sh refuses a call it cannot serve', () => {

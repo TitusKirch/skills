@@ -2,16 +2,16 @@ Canonical spec for the work loops' single-flight lock. `scripts/gen-skills.ts` w
 inside each work skill's `<skills-worklock>` element; `pnpm skills:check` fails if a copy
 drifts. Edit it here, never in a skill.
 
-Everything below is self-contained: a skill can be installed on its own, so it must not link
+Everything below is self-contained: a skill can be installed alone, so it must not link
 to another skill or to a file at the repo root.
 
 It is mirrored into the three **units** that take a lock (`implement-issue`, `review-issue`,
 `refine-issue`), not into the three queues. A queue cannot run without its worker, so it
-**names** the worker's REFERENCE for this spec and keeps it out of its own `SKILL.md`.
+**names** the worker's REFERENCE for this spec and keeps it out of its `SKILL.md`.
 
 How a lock is made, stamped, judged and released is `scripts/worklock.sh` and is held by
-`test/worklock.test.ts`. This text says which lock a run takes, when, and what it does with
-the answer.
+`test/worklock.test.ts`. This text says which lock a run takes, when, and what its
+answer means.
 
 <!-- worklock:body -->
 
@@ -101,15 +101,16 @@ A review's verdict needs the branch tip its gate ran on, and every push to `<nam
 
 Several gates hold it at once, and so do several pushes, which the remote settles (push → rebase → retry). A waiting push goes before any new gate.
 
-**Wait with one call**, which repeats the `acquire` for about nine minutes:
+**Wait with one call**, about nine minutes at most:
 
 ```sh
 sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
 ```
 
-- **On `10` with `left=` not 0**, re-stamp this run's other locks and call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
-- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review finds the tip moved and runs its gate again.
+- **Before every call, the first included, `heartbeat` this run's other locks.** `12` ends the run before it waits or pushes.
+- **On `10` with `left=` not 0**, call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
 - **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
 - **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
-- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict as it would without the lock.
+- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict.

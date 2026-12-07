@@ -7,7 +7,7 @@
 #   worklock.sh release   <lock> <run>           0 released · 12 not this run's
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
 #   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
-#   worklock.sh watch     <lock> <seconds>       0 moved · released · absent · quiet
+#   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
 #
 # <lock> is one of the locks the spec names:
 #   implement | review | refine        a loop's drain lock
@@ -28,7 +28,9 @@
 # is not 0. At 0 the window is over, and a gate gives up.
 #
 # `watch` blocks until another run's lock is stamped anew (`moved`) or is gone (`released`), at
-# most <seconds> (`quiet`). It takes nothing.
+# most <seconds> (`quiet`). A loop's name watches its drain lock and all its issue locks, and any
+# one of them ends it. With no lock (`absent`), or none with a stamp it can read (`unreadable`),
+# it returns at once. It takes nothing.
 #
 # The first line it prints is the verdict; for a lock somebody else holds the lines after it
 # are that lock's path, its owner record, its age and the window it was judged under. Exit 2
@@ -275,13 +277,30 @@ judge)
   ;;
 
 watch)
-  [ -d "$lock" ] || { echo absent; exit 0; }
-  before=$(field refreshed)
   deadline=$(($(date +%s) + run))
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    sleep 10
-    [ -d "$lock" ] || { echo released; exit 0; }
-    [ "$(field refreshed)" = "$before" ] || { echo moved; exit 0; }
+  set -- "$lock"
+  case $name in implement | review | refine) set -- "$lock" "$base/$name"/*.lock ;; esac
+  # One line per lock with a readable stamp: the stamp, then the path.
+  stamps() {
+    for one; do
+      owner=$one/owner
+      at=$(field refreshed)
+      case $at in '' | *[!0-9]*) ;; *) printf '%s %s\n' "$at" "$one" ;; esac
+    done
+  }
+  before=$(stamps "$@")
+  if [ -z "$before" ]; then
+    for one; do [ ! -d "$one" ] || { echo unreadable; exit 0; }; done
+    echo absent
+    exit 0
+  fi
+  while left=$((deadline - $(date +%s))) && [ "$left" -gt 0 ]; do
+    if [ "$left" -lt 10 ]; then sleep "$left"; else sleep 10; fi
+    now=$(stamps "$@")
+    [ "$now" != "$before" ] || continue
+    # Fewer lines: one of them is gone.
+    if [ "$(printf '%s' "$now" | grep -c .)" -lt "$(printf '%s' "$before" | grep -c .)" ]; then echo released; else echo moved; fi
+    exit 0
   done
   echo quiet
   ;;

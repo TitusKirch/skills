@@ -720,6 +720,7 @@ describe('a driver watches the counterpart in one call', () => {
     const done = spawnSync('sh', [SCRIPT, 'watch', 'review', seconds], {
       cwd: dir,
       encoding: 'utf8',
+      timeout: 20_000,
       env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
     });
     return [done.status, done.stdout.trim()];
@@ -750,6 +751,89 @@ describe('a driver watches the counterpart in one call', () => {
       assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
       assert.ok(!existsSync(join(dir, 'naps')));
     });
+  });
+
+  it('a direct worker is the counterpart too: its issue lock alone is watched', () => {
+    const direct = (dir: string, ref = '7') =>
+      spawnSync('sh', [SCRIPT, 'acquire', `review:${ref}`, 'them'], {
+        cwd: dir
+      });
+    const owner = (ref: string) =>
+      `.git/tituskirch-skills/work/review/${ref}.lock/owner`;
+    const restamp = (ref: string) =>
+      `sed -i.bak 's/^refreshed=.*/refreshed=1/' ${owner(ref)}`;
+    repo((dir) => {
+      direct(dir);
+      assert.deepEqual(watch(dir, '600', restamp('7')), [0, 'moved']);
+    });
+    repo((dir) => {
+      direct(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review:7 them >/dev/null`),
+        [0, 'released']
+      );
+    });
+    // Beside a drain, and beside a second worker, any one of them wakes the driver.
+    repo((dir) => {
+      held(dir);
+      direct(dir);
+      direct(dir, '8');
+      assert.deepEqual(watch(dir, '600', restamp('8')), [0, 'moved']);
+    });
+    // The other loop's worker is not the counterpart.
+    repo((dir) => {
+      spawnSync('sh', [SCRIPT, 'acquire', 'implement:7', 'us'], { cwd: dir });
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
+    });
+  });
+
+  it('a lock without a readable stamp is no heartbeat to wait on, and one beside it still is', () => {
+    repo((dir) => {
+      mkdirSync(join(dir, OWNER, '..'), { recursive: true });
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'unreadable']);
+      assert.ok(!existsSync(join(dir, 'naps')));
+    });
+    repo((dir) => {
+      mkdirSync(join(dir, OWNER, '..'), { recursive: true });
+      spawnSync('sh', [SCRIPT, 'acquire', 'review:7', 'them'], { cwd: dir });
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review:7 them >/dev/null`),
+        [0, 'released']
+      );
+    });
+  });
+
+  it('its seconds are the ceiling, the last nap included', () => {
+    for (const [seconds, naps] of [
+      ['1', ['1']],
+      ['25', ['10', '10', '5']]
+    ] as const)
+      repo((dir) => {
+        held(dir);
+        mkdirSync(join(dir, 'bin'));
+        writeFileSync(join(dir, 'clock'), '1000000');
+        writeFileSync(join(dir, 'bin/date'), '#!/bin/sh\ncat clock\n', {
+          mode: 0o755
+        });
+        writeFileSync(
+          join(dir, 'bin/sleep'),
+          '#!/bin/sh\necho "$1" >>naps\necho $(($(cat clock) + $1)) >clock\n',
+          { mode: 0o755 }
+        );
+        const done = spawnSync('sh', [SCRIPT, 'watch', 'review', seconds], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+          }
+        });
+        assert.equal(done.stdout.trim(), 'quiet');
+        assert.deepEqual(
+          readFileSync(join(dir, 'naps'), 'utf8').trim().split('\n'),
+          naps
+        );
+      });
   });
 
   it('it comes back quiet once its seconds are over, and takes nothing', () => {

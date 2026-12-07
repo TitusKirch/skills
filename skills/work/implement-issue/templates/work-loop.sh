@@ -28,9 +28,6 @@
 # A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
 # "no artifact". Exit 2 is a call it cannot serve.
 
-# A read piped into jq has to fail with the read, which takes pipefail.
-[ -n "${BASH_VERSION-}" ] || exec bash "$0" "$@"
-
 usage() {
   sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
@@ -49,23 +46,22 @@ label() {
     | if . == false then "" else . // $d end'
 }
 
-# Issue lists on stdin, one array per page or per input label, into one queue. The labels on
-# the rows decide, whatever the search returned. A label is an object with a name on GitHub and
-# a bare string on GitLab.
+# Issue lists on stdin, one array per page or per input label, into one queue. The search
+# already matched the input labels, so they are not matched again here. A label is an object
+# with a name on GitHub, which ignores its case, and a bare string on GitLab, which does not.
 partition() {
-  jq -sc --argjson c "$resolved" --arg ready "$ready" --arg chreq "$chreq" \
+  jq -sc --argjson c "$resolved" --arg ready "$ready" \
     --arg working "$working" --arg blocked "$blocked" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" '
-    def names: [.labels[] | if type == "object" then .name else . end];
-    def has($set): names | any(IN($set[] | select(. != "")));
+    def is($l): if type == "object" then (.name | ascii_downcase) == ($l | ascii_downcase) else . == $l end;
+    def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
     (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
       // ["urgent", "high", "medium", "low"]) as $ladder
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
     | map(select(has([$working, $blocked]) | not))
-    | if $ready == "" then map(select(has([$refining, $awaiting]) | not))
-      else map(select(has([$ready, $chreq]))) end
-    | sort_by([(names as $l | $ladder | map(IN($l[])) | index(true) // length),
+    | if $ready == "" then map(select(has([$refining, $awaiting]) | not)) else . end
+    | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
                (.createdAt // .created_at // ""), (.number // .iid)])
     | {withheld: map(select(has([$triage, $refining, $awaiting]))),
        queue: map(select(has([$triage, $refining, $awaiting]) | not))}'
@@ -108,6 +104,8 @@ feedback)
   ;;
 
 approved)
+  # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
+  [ -n "${BASH_VERSION-}" ] || exec bash "$0" approved "$@"
   tracker=${1-} n=${2-} iid=${2-} rerun=
   [ -n "$n" ] || usage
   config
@@ -119,7 +117,6 @@ approved)
     label=$(label approved 'ai: approved')
     rerun=$(label changesRequested 'ai: changes requested')
     [ -n "$rerun" ] || rerun=$label
-    [ -n "$label" ] || rerun=
     ;;
   *) usage ;;
   esac
@@ -258,8 +255,9 @@ worker)
 queue-base)
   base=${1-}
   [ -n "$base" ] || usage
-  # A fork can push a branch of that name; its pull request is not a queue.
-  found=$(gh pr list --state open --base "$base" --limit 1000 --json headRefName,isCrossRepository \
+  # A fork can push a branch of that name; its pull request is not a queue. No list
+  # reaches the limit: gh cuts before the filter, so a lower one could hide a second queue.
+  found=$(gh pr list --state open --base "$base" --limit 2147483647 --json headRefName,isCrossRepository \
     --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || exit 1
   case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
   1) printf '%s' "$found" | jq -r '.[0]' ;;

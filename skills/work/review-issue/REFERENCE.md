@@ -293,18 +293,19 @@ A review's verdict needs the branch tip its gate ran on, and every push to `<nam
 
 Several gates hold it at once, and so do several pushes, which the remote settles (push → rebase → retry). A waiting push goes before any new gate.
 
-**Wait with one call**, which repeats the `acquire` for about nine minutes:
+**Wait with one call**, about nine minutes at most:
 
 ```sh
 sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
 ```
 
-- **On `10` with `left=` not 0**, re-stamp this run's other locks and call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
-- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review finds the tip moved and runs its gate again.
+- **Before every call, the first included, `heartbeat` this run's other locks.** `12` ends the run before it waits or pushes.
+- **On `10` with `left=` not 0**, call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
 - **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
 - **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
-- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict as it would without the lock.
+- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict.
 
 </skills-worklock>
 
@@ -1539,8 +1540,8 @@ writes its `Decided` block, and a concurrent edit it replaced is reported.
 
 **Every controlled exit ends with one unit result**: one JSON object in one fenced `json` block under
 a `Unit result` heading, the last thing in the run's output — after the report, and after a
-`Decision records` section where the run prints one. A controlled exit is every end the unit reaches
-by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
+`Decision records` section where the run prints one. A controlled exit is every end by the
+unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
 
 ```json
 {
@@ -1558,8 +1559,8 @@ by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emit
 ```
 
 **Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
-no open question is an empty array. Fields may be added within a version; a key or value that changes
-its meaning or name is a new version.
+no open question is an empty array. Fields may be added within a version; removing a key, or
+changing the meaning or name of a key or value, is a new version.
 
 | Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
 | :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

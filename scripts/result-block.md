@@ -3,7 +3,7 @@ with, so a queue, a launcher or a coordinating agent learns the outcome without 
 `scripts/gen-skills.ts` writes it inside each such skill's `<skills-result>` element;
 `pnpm skills:check` fails if a copy drifts. Edit it here, never in a skill.
 
-Everything below is self-contained: a skill can be installed on its own, so it must not link to
+Everything below is self-contained: a skill can be installed alone, so it must not link to
 another skill or to a file at the repo root — name the other skill instead.
 
 One format serves every unit, so a consumer parses one. Its open questions are decision records, so
@@ -15,8 +15,8 @@ every carrier also carries the `<skills-decision>` block. `test/isolation.test.t
 
 **Every controlled exit ends with one unit result**: one JSON object in one fenced `json` block under
 a `Unit result` heading, the last thing in the run's output — after the report, and after a
-`Decision records` section where the run prints one. A controlled exit is every end the unit reaches
-by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
+`Decision records` section where the run prints one. A controlled exit is every end by the
+unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
 
 ```json
 {
@@ -34,8 +34,8 @@ by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emit
 ```
 
 **Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
-no open question is an empty array. Fields may be added within a version; a key or value that changes
-its meaning or name is a new version.
+no open question is an empty array. Fields may be added within a version; removing a key, or
+changing the meaning or name of a key or value, is a new version.
 
 | Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
 | :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

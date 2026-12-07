@@ -511,7 +511,7 @@ The gate says whether the tree passes, not how the code was written. Where the c
 - **Code touched, and the body yields no seams → `blocked`**, with the reason commented. The run never picks its own seams.
 - **A prose-only change drives `tdd` not at all**, and that is not a block: a missing seam blocks only where there is code behind it.
 - **Red inside step 6 is the loop working** and never reaches `blocked`. Step 7 is the only gate.
-- **The reviewer is told, not bound.** Step 8 records what was driven and what came of it; `review-issue` still judges the diff against the requirements.
+- **The reviewer is told, not bound.** The hand-off note of step 8 names the **seams** read out of the body and the **slices** `tdd` drove, with what came of them, or says that the change was prose-only or `tdd` absent. `review-issue` still judges the diff against the requirements.
 - **`tdd` is optional**: not installed → implement without it, and no block.
 
 ## Diagnosis discipline
@@ -695,7 +695,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it.** Pipe the revision the label approved ([which revision](#which-revision-the-label-approved)) into `sh templates/work-loop.sh worker`:
+**The implement queue picks the worker per issue, immediately before it starts it.** Read the revision the label approved ([which revision](#which-revision-the-label-approved)) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh templates/work-loop.sh worker`:
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -734,7 +734,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 | `implement` | network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab), the repo's gate |
 | `review`    | read access to the repo, the forge CLI, the repo's gate                                       |
 
-**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion inside a shell `-c` script that the client cannot read through prompts whatever the allow rules say, and is denied after two minutes. The settings refuse such a script at once and name the form that runs, and they refuse a deletion outside those two directories, shared temp included.
+**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion inside a shell `-c` script that the client cannot read through prompts whatever the allow rules say, and is denied after two minutes. The settings refuse every `-c` script that deletes, readable or not, and name the form that runs, and they refuse a deletion outside those two directories, shared temp included.
 
 - **The operator merges them into the worker's user settings** (`~/.claude/settings.json`). Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. The launch table passes neither.
 - **Deletion elsewhere keeps stopping, whatever the allow rules say.** The hook refuses an `rm` or `rmdir` on an absolute path outside, before every allow rule. What it cannot place — a variable, a relative path, `find -delete`, an inline script — goes to the auto-mode classifier under `hard_deny`, and `classifyAllShell` keeps a narrow allow rule from approving it first, at the price of a classifier decision per such command. `$defaults` keeps the built-in rules.
@@ -1012,11 +1012,13 @@ Under `worktree` the pull request's **draft state says whether the review believ
 
 Eligible = matches **all** configured filters. Self-select (one issue) and drain (all, ordered) use the same query.
 
-- **labels** — `labels.approved` **or** `labels.changesRequested`; never already `implementing` or `blocked`. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
+- **labels** — `labels.approved` **or** `labels.changesRequested`, one that is `false` skipped; never already `implementing` or `blocked`. With `labels.approved: false`, every open issue except those that are `implementing`, `blocked` or in a refinement state. Both off is a config problem, never an empty queue. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
 - **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
 - **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
 - **prerequisites** — an issue with an unsatisfied one is **deferred**, under **both** branch strategies ([dependency ordering](#dependency-ordering)).
 - **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
+
+**A read that fails, on any page, leaves the queue unread, never empty.**
 
 **GitHub** — one call:
 
@@ -1024,9 +1026,26 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 sh templates/work-loop.sh select     # {"truncated":…,"withheld":[…],"queue":[…]}
 ```
 
-It applies the label, contradiction and order rules; prerequisites are still to be read. With `labels.approved: false` it lists every open issue except those that are `implementing`, `blocked` or in a refinement state. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off: a config problem, never an empty queue. **Any other failure** → an unread queue, never an empty one.
+It applies the label, contradiction and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
 
-**GitLab** — `glab issue list --label '<one label>' --per-page 100 --output json`, **once per input label** (`glab` ANDs a comma-separated `--label`), each with `--page 2, 3, …` until a page is shorter than 100. Never `--all`, which widens the state. Pipe all pages together into `sh templates/work-loop.sh partition`, which answers as above without `truncated`. A page that fails to read leaves the queue unread. With `labels.approved: false`, list without `--label`.
+**GitLab** — every page **once per input label** (`glab` ANDs a comma-separated `--label`), never `--all`, which widens the state. It answers as above without `truncated`:
+
+```sh
+# gitlab-queue:begin
+# ONE command, after `set -- '<label>' '<label>'`: the input labels that are on, or one ''
+# with labels.approved: false. No page reaches the split before all were read.
+pages=
+for label; do
+  n=1
+  while
+    page=$(glab issue list ${label:+"--label=$label"} --per-page 100 --page "$n" --output json) || exit 1
+    pages="$pages $page"
+    [ "$(printf '%s' "$page" | jq length)" = 100 ]
+  do n=$((n + 1)); done
+done
+printf '%s' "$pages" | sh templates/work-loop.sh partition
+# gitlab-queue:end
+```
 
 **Linear** — `list_issues` by team + label(s) + states, ordered by the native priority field; withhold by the labels it returns.
 
@@ -1128,18 +1147,19 @@ A review's verdict needs the branch tip its gate ran on, and every push to `<nam
 
 Several gates hold it at once, and so do several pushes, which the remote settles (push → rebase → retry). A waiting push goes before any new gate.
 
-**Wait with one call**, which repeats the `acquire` for about nine minutes:
+**Wait with one call**, about nine minutes at most:
 
 ```sh
 sh templates/worklock.sh wait push:dev "$run" 42 [began]   # 0 this run's turn · 10 still held
 ```
 
-- **On `10` with `left=` not 0**, re-stamp this run's other locks and call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
-- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review finds the tip moved and runs its gate again.
+- **Before every call, the first included, `heartbeat` this run's other locks.** `12` ends the run before it waits or pushes.
+- **On `10` with `left=` not 0**, call again with the `began=` it printed. A held-back push stays unpublished in its tree, under its `implementing` lease.
+- **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
 - **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
 - **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
-- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict as it would without the lock.
+- **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict.
 
 </skills-worklock>
 
@@ -1198,10 +1218,10 @@ The empty query right after a finished issue never counts as an empty check for 
 **`auto` blocks in one call**, on a local file every worktree of the clone shares:
 
 ```sh
-sh templates/worklock.sh watch review <work.loop.maxWait>   # the COUNTERPART's lock
+sh templates/worklock.sh watch review <work.loop.maxWait>   # the COUNTERPART: its drain and issue locks
 ```
 
-`moved` (it finished an issue) and `released` → query the tracker. `quiet` → `maxWait` is over: query, and decide by the table again. `absent` → wait as `adaptive` does.
+`moved` and `released` → query the tracker. `quiet` → `maxWait` is over: query, and decide by the table again. `absent`, and `unreadable` (a lock without a stamp) → wait as `adaptive` does.
 
 ### The wait interval is not the stale window
 
@@ -1222,7 +1242,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
 - **`worktree`** cuts `ai/<ref>-<slug>` off `pr.base`. [`queueBranch`](#queue-branch) changes only that name and the PR's base.
-- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, stagger their `approved` labels, or declare a [mutex](#parallel-batch-mutex). A refactoring batch overlaps by construction.
+- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex). A refactoring batch overlaps by construction.
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
 - **A worktree is removed once its work is on the remote**, by the drain, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**, and `git worktree prune`. Gitignored files do not block that. A tree that fails either test **stays**, and the report names its path.
@@ -1559,8 +1579,8 @@ writes its `Decided` block, and a concurrent edit it replaced is reported.
 
 **Every controlled exit ends with one unit result**: one JSON object in one fenced `json` block under
 a `Unit result` heading, the last thing in the run's output — after the report, and after a
-`Decision records` section where the run prints one. A controlled exit is every end the unit reaches
-by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
+`Decision records` section where the run prints one. A controlled exit is every end by the
+unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
 
 ```json
 {
@@ -1578,8 +1598,8 @@ by its own rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emit
 ```
 
 **Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
-no open question is an empty array. Fields may be added within a version; a key or value that changes
-its meaning or name is a new version.
+no open question is an empty array. Fields may be added within a version; removing a key, or
+changing the meaning or name of a key or value, is a new version.
 
 | Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
 | :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
