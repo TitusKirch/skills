@@ -302,6 +302,17 @@
           "const": false
         }
       ]
+    },
+    "superviseRepo": {
+      "description": "supervise-repo skill settings, or false to disable the supervise-repo skill for the repo. Absent is not disabled: every loop and the due upkeep run, and accepted issues stay open.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/superviseRepoShape"
+        },
+        {
+          "const": false
+        }
+      ]
     }
   },
   "$defs": {
@@ -858,6 +869,44 @@
               "compact-readme",
               "write-docs"
             ]
+          }
+        }
+      }
+    },
+    "superviseRepoShape": {
+      "description": "Shape of the superviseRepo section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "refine": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether a supervised run drains refine-issue-queue. On by default, but the loop is skipped with one line where work.labels.awaitingApproval is not set: without that state a refinement drain is only a preview."
+        },
+        "implement": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether a supervised run drains implement-issue-queue. Default: true."
+        },
+        "review": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether a supervised run drains review-issue-queue. Default: true."
+        },
+        "maintain": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether a supervised run ends with maintain-repo, for the due steps only, once the loops are quiet. On by default, but skipped with one line where maintainRepo.schedule is not set, since nothing is ever due then. The upkeep commits are pushed after a green gate only where work.branch is \"branch:<pr.base>\"; anywhere else they stay local and are reported."
+        },
+        "closeAccepted": {
+          "type": "boolean",
+          "default": false,
+          "description": "The repo's standing approval for closing accepted issues: true → a supervised run closes each issue that was accepted during that run and whose work is on pr.base, except where the accepting verdict records a finding of severity high. Read as committed, never from an uncommitted edit. Older accepted issues and those with an unmerged pull request stay open. On Linear it moves the issue to work.linear.states.done and does nothing where that state is not mapped; the local tracker has no close. false or absent → accepted issues stay open.",
+          "x-feature": {
+            "id": "close-accepted",
+            "summary": "supervise-repo closes the issues its run accepted once their work is on the base branch, unless the accepting review recorded a finding of severity high.",
+            "recommend": "no",
+            "since": "0.31.0"
           }
         }
       }
@@ -1614,6 +1663,17 @@
           "oneOf": [
             {
               "$ref": "#/$defs/triageInboxShape"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "superviseRepo": {
+          "description": "supervise-repo settings, or false to disable the supervise-repo skill for this execution context.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/superviseRepoShape"
             },
             {
               "const": false

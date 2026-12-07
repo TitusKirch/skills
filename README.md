@@ -125,6 +125,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`report-loop`](skills/work/report-loop/SKILL.md)                     | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
 | [`review-issue`](skills/work/review-issue/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
 | [`review-issue-queue`](skills/work/review-issue-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
+| [`supervise-repo`](skills/work/supervise-repo/SKILL.md)               | Runs the review, implement and refine queues until they are quiet, then the due upkeep, and ends in one report.                                           |
 | [`tldr`](skills/work/tldr/SKILL.md)                                   | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
 | [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                   | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
 

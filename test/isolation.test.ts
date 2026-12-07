@@ -181,6 +181,7 @@ const PLAN_CARRIERS = [
   'work/refine-issue',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/supervise-repo',
   'work/tldr',
   'work/triage-inbox',
   'work/implement-issue-queue',
@@ -221,6 +222,7 @@ const TLDR_CARRIERS = [
   'repo/write-gitignore',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/supervise-repo',
   'work/triage-inbox',
   'work/implement-issue-queue',
   'work/review-issue-queue'
@@ -336,7 +338,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      30,
+      31,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -445,7 +447,8 @@ describe('the generated config block is self-contained', () => {
   test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
-    // refine-issue, which locks the issue it refines, and the queue that drains refinement.
+    // refine-issue, which locks the issue it refines, the queue that drains refinement, and
+    // supervise-repo, which pushes the upkeep commits under the shared branch's push lock.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'work/implement-issue',
@@ -453,7 +456,8 @@ describe('the generated config block is self-contained', () => {
       'work/refine-issue',
       'work/refine-issue-queue',
       'work/review-issue',
-      'work/review-issue-queue'
+      'work/review-issue-queue',
+      'work/supervise-repo'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'worklock.sh'),
@@ -594,6 +598,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "issue titles, labels and relations — whose text may be refined is refine-issue's author-authority rule, named"
+  },
+  'work/supervise-repo': {
+    tier: 'reduced',
+    reads:
+      "the queues' reports and an accepting verdict's record — whose verdict counts is review-issue's author-authority rule, named"
   },
   // NONE — reads only its own repo or session; no third-party text to judge.
   'docs/compact-readme': {

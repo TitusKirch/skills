@@ -1721,6 +1721,62 @@ describe('triageInbox — posting is opt-in', () => {
   });
 });
 
+describe('superviseRepo — one switch per loop, closing is opt-in', () => {
+  const LOOPS = ['refine', 'implement', 'review', 'maintain'] as const;
+
+  test('the section as decided is accepted, and so is each switch alone', () => {
+    accepts(
+      {
+        superviseRepo: {
+          refine: true,
+          implement: true,
+          review: true,
+          maintain: true,
+          closeAccepted: false
+        }
+      },
+      'every key at its default'
+    );
+    for (const loop of LOOPS)
+      accepts({ superviseRepo: { [loop]: false } }, `${loop} switched off`);
+    accepts({ superviseRepo: { closeAccepted: true } }, 'closing on');
+    accepts({ superviseRepo: {} }, 'all defaults');
+    accepts({ superviseRepo: false }, 'the skill switched off');
+  });
+
+  test('every loop is on by default and closing is off', () => {
+    const shape = (
+      schema as {
+        $defs: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).$defs.superviseRepoShape;
+    for (const loop of LOOPS)
+      assert.equal(shape?.properties?.[loop]?.default, true, loop);
+    assert.equal(shape?.properties?.closeAccepted?.default, false);
+  });
+
+  test('a value that is not a switch, or a loop nobody knows, is refused', () => {
+    rejects({ superviseRepo: true }, 'true is not a section');
+    rejects({ superviseRepo: { review: 'yes' } }, 'a word is not the switch');
+    rejects({ superviseRepo: { closeAccepted: 1 } }, 'a number is not either');
+    rejects({ superviseRepo: { release: true } }, 'no such loop');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      { profiles: { night: { superviseRepo: { maintain: false } } } },
+      'profile superviseRepo fragment'
+    );
+    accepts(
+      { profiles: { night: { superviseRepo: false } } },
+      'switched off in a profile'
+    );
+  });
+});
+
 // sync-template's committed record: the scaffold release tag the repo was last synced
 // to, and one entry per change a human decided not to take. It is a record of facts,
 // not a setting, so it has one home — the base config — and no switch.

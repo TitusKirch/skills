@@ -2,7 +2,7 @@
 
 This repo publishes reusable [agent skills](https://agentskills.io/specification) for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-contained at `skills/<category>/<skill>/` (`repo/`, `work/`, `docs/`, `meta/`): a `SKILL.md` plus optional assets. Layout and frontmatter contract: [`skills/README.md`](skills/README.md).
 
-**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/worklock.sh` (mirrored into the four work-loop skills, `refine-issue` and `refine-issue-queue`), `scripts/verify-run.sh` (mirrored into every skill that runs a repo's checks) `prune-adrs`' `templates/rewrite-adr-refs.sh` and `maintain-repo`'s `templates/schedule.sh`; those are what `test/` covers. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)), never by `test/`.
+**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/worklock.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `supervise-repo`), `scripts/verify-run.sh` (mirrored into every skill that runs a repo's checks) `prune-adrs`' `templates/rewrite-adr-refs.sh` and `maintain-repo`'s `templates/schedule.sh`; those are what `test/` covers. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)), never by `test/`.
 
 Files named here are the source of truth — read them, don't trust a summary.
 

@@ -33,6 +33,7 @@
     "./skills/work/report-loop",
     "./skills/work/review-issue",
     "./skills/work/review-issue-queue",
+    "./skills/work/supervise-repo",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
     "./skills/docs/compact-readme",

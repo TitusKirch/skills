@@ -227,6 +227,7 @@ describe("the real schema's marks", () => {
       'work.labels.refining',
       'work.labels.awaitingApproval',
       'work.refine.append',
+      'superviseRepo.closeAccepted',
       'triageInbox.comment'
     ])
       assert.ok(keys.includes(key), `${key} is not offered`);
