@@ -12,7 +12,7 @@ The **Rust / Cargo** branch of `update-deps` — reached when step 1 detects a `
 | `serde = "~1.2"`          | newest `1.2.x`         | patch-only by the author's choice  |
 | `serde = "=1.2.3"`        | nothing                | pinned — report as held            |
 
-- **v1 is constraint-respecting.** Under the default caret, `cargo update` already lands the newest compatible release — the minor goal, with no manifest churn. `cargo update -p <crate>` scopes to one crate; `--precise <version>` sets an exact target (a **read**-shaped pin move, held-and-named like any pin).
+- **v1 is constraint-respecting.** Under the default caret, `cargo update` already lands the newest compatible release — the minor goal, with no manifest churn. `cargo update -p <crate>` scopes to one crate; `--precise <version>` sets an exact target, which is how a `patch` run stays below the next minor.
 - **Constraint rewriting is an explicit `major` only** — `cargo upgrade --incompatible` (from **cargo-edit**; `cargo upgrade` alone only modernises within-compatible requirements). It rewrites `Cargo.toml` to the new major, each reported **separately as breaking**. If cargo-edit is absent, report the available majors and stop — installing a toolchain component is a human's call, not the skill's.
 - **`0.x` is special-cased, as in npm.** `serde = "0.9"` is `^0.9` → `>=0.9.0, <0.10.0`: the major lives in the middle number, so a caret on `0.x` floats patches only. Read a `0.x` bump the way you read one under npm's caret.
 - **Report with** `pnpm cargo:outdated` where the repo defines that script, else `cargo outdated` (from **cargo-outdated**) — it lists what the constraints are holding back, the parallel of `composer outdated --direct`.

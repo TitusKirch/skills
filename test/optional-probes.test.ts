@@ -66,6 +66,18 @@ const PROBES: {
     word: /zsh/i,
     here: () => runs('zsh', '-c', 'true'),
     covers: 'a recipe under the shell that refuses an unmatched glob'
+  },
+  {
+    name: 'go',
+    word: /\bgo\b/,
+    here: () => runs('go', 'version'),
+    covers: 'a Go update held below the next major'
+  },
+  {
+    name: 'composer',
+    word: /composer/i,
+    here: () => runs('composer', '--version'),
+    covers: 'a Composer update held to its range and its section'
   }
 ];
 

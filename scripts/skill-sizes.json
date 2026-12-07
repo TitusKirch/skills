@@ -1,10 +1,10 @@
 {
-  "total": 2201848,
+  "total": 2201796,
   "aboveLimit": {
     "repo/maintain-repo": 22073,
     "repo/merge-deps": 23805,
     "repo/release": 22685,
-    "repo/update-deps": 25401,
+    "repo/update-deps": 25364,
     "work/implement-issue": 20791,
     "work/implement-issue-queue": 29517,
     "work/refine-issue-queue": 31661,
@@ -64,8 +64,8 @@
       "markdown": 55098
     },
     "repo/update-deps": {
-      "skillMd": 25401,
-      "markdown": 136481
+      "skillMd": 25364,
+      "markdown": 136429
     },
     "repo/write-devcontainer": {
       "skillMd": 16100,

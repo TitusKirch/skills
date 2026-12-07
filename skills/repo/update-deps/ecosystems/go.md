@@ -7,12 +7,12 @@ The **Go modules** branch of `update-deps` — reached when step 1 detects a `go
 | Range               | Command                 | Reaches                                          |
 | :------------------ | :---------------------- | :----------------------------------------------- |
 | `patch`             | `go get -u=patch ./...` | newest patch of each module's current minor      |
-| `minor` _(default)_ | `go get -u ./...`       | newest minor+patch below the next major          |
+| `minor` _(default)_ | `go get -u ./...`       | newest minor+patch, majors held by name (below)  |
 | `major`             | —                       | **not performed** — reported and stopped (below) |
 
 - **`go mod tidy` follows every write.** `go get` updates `go.mod` and `go.sum`; `tidy` is what prunes what is no longer imported and adds what is. Treat it as part of the update, not as cleanup afterwards.
-- **`go get -u ./...` never crosses a major**, because a Go major is a different module path — the command has no way to reach it even if it wanted to. That is the property the `minor` default rests on.
-- **Report with `go list -u -m all`**, which lists each module with the newest version available — the parallel of `composer outdated --direct` and `cargo outdated`.
+- **A bare `go get -u ./...` can cross a major**: v1 has the same module path as v0, and a `+incompatible` major the path of v1. `go list -u -m all`, the report of what is available, shows each one. Name every such module at the newest version of its current major (`go list -m -versions <module>`), and report the major as held: `go get -u ./... <module>@<version>`.
+- **Compare `go list -m all` with the plan after the write.** A module that crossed a major anyway, a transitive one included, is named too, and the command runs again from the `go.mod` and `go.sum` before it.
 
 ## A major is an import-path change, so the run reports and stops
 
@@ -24,7 +24,7 @@ That collides head-on with the skill's **never widen a constraint** guardrail: t
 - **leaves `go.mod` and every source file untouched**, and
 - reports the majors as **held — major is a module-path change**, alongside every other held row.
 
-This is the same shape as the missing-toolchain rule elsewhere (`cargo upgrade` without cargo-edit): where the act exceeds what the skill may do on its own, the answer is a report. A human performing the `/vN` migration — by hand or with a tool like `gomajor` — is the sanctioned path, and naming it is the run's job.
+A human performing the `/vN` migration — by hand or with a tool like `gomajor` — is the sanctioned path, and naming it is the run's job.
 
 **No release-age gate exists for Go.** The module proxy has no `minimumReleaseAge` equivalent, so the gated-versus-ungated diff (**The release-age gate** in `REFERENCE.md`) has nothing to compare and there is no held-by-gate row for the Go side. **Report it as _not applicable_, never omit it** — a step silently skipped is indistinguishable from a step that ran and found nothing withheld, and telling those two apart is the whole point of the gate section.
 
