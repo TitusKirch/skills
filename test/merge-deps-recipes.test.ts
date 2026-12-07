@@ -6,6 +6,9 @@
 // connection to project 40442 carries `404` in the URL it prints, so no response at all read
 // as "the forge deleted it". And the offered command deleted by name alone, so a bot that
 // reused the branch between the report and the human would lose its new tip.
+//
+// And the recipe that checks a request's head out: to reclaim its own path it pruned every
+// worktree of the repository whose directory was missing at that moment.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +17,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -253,5 +257,37 @@ describe('the offered deletion is bound to the assessed head and the source repo
       assert.equal(r.cleanup, want);
       assert.equal(r.command, '');
     }
+  });
+});
+
+describe("the source tree reclaims its own path and nobody else's", () => {
+  it('survives its own lost directory and keeps a worktree that is unplugged', () => {
+    const { dir, bare, work, assessed } = forge();
+    git(work, 'remote', 'add', 'origin', bare);
+    git(work, 'push', '-q', 'origin', `${assessed}:refs/pull/7/head`);
+    const checkout = () =>
+      spawnSync('sh', ['-c', recipeOf('source-tree')], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { ...process.env, n: '7' }
+      });
+    const tree = join(work, '.git', 'tituskirch-skills', 'merge-deps', '7');
+    const first = checkout();
+    assert.equal(first.status, 0, first.stderr);
+
+    // Somebody's checkout with a staged file, on a drive that is not mounted right now.
+    const other = join(dir, 'other');
+    git(work, 'worktree', 'add', '-q', '--detach', other);
+    writeFileSync(join(other, 'staged.txt'), 'kept\n');
+    git(other, 'add', 'staged.txt');
+    renameSync(other, `${other}-unplugged`);
+    // And this recipe's own tree, gone without being removed.
+    renameSync(tree, join(dir, 'lost'));
+
+    const second = checkout();
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), assessed);
+    renameSync(`${other}-unplugged`, other);
+    assert.equal(git(other, 'status', '--porcelain'), 'A  staged.txt');
   });
 });
