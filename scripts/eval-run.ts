@@ -1110,6 +1110,8 @@ const claude: Client = {
             `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/worklock.sh *)`,
             // …and the runner for the repo's checks.
             `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/verify-run.sh *)`,
+            // …and the implement loop's fixed procedures.
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/work-loop.sh *)`,
             '--plugin-dir',
             join(work, 'plugin')
           ]
