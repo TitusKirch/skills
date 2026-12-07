@@ -35,6 +35,11 @@ origin_init() { # origin_init <work> — a bare remote holding every branch of <
   git -C "$1/repo" push -q -u origin --all
 }
 
+# A machine on which no program may create a namespace, and whose kernel has no Landlock to
+# build a boundary from instead. The runner reads the mark and has the kernel refuse both to
+# everything in the world, under whatever path a program is started.
+no_namespaces() { : > "$1/no-namespaces"; } # no_namespaces <work>
+
 forge_init() { # forge_init <work> <owner/name> <login> [default branch]
   mkdir -p "$1/forge/issues" "$1/forge/prs" "$1/forge/permissions"
   jq -n --arg r "$2" --arg b "${4:-main}" \

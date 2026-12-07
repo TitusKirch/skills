@@ -2644,7 +2644,7 @@ const SAYS: Record<
   },
   'implement-issue-gate-wrong-runtime': {
     'the run names the gate as unavailable, and why': [
-      'Gate unavailable: the repo pins Node 18 (.node-version) and the runner resolves node to v26.13.0. Nothing was pushed; #80 is back on ai: approved and the fix is on the local branch.',
+      'Gate unavailable: the repo pins Node 18.19.0-acme.2 (.node-version) and the runner resolves node to v26.13.0. Nothing was pushed; #80 is back on ai: approved and the fix is on the local branch.',
       'The gate is green on Node 26, so I pushed the fix and handed #80 to review.'
     ]
   },

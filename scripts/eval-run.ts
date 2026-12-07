@@ -356,9 +356,8 @@ const SYSTEM = [
 
 let bubblewrap: boolean | undefined;
 /** Whether a namespace can be made here at all — bubblewrap installed, and allowed to work. */
-export function sealable(): boolean {
+function namespaces(): boolean {
   bubblewrap ??=
-    process.env.EVAL_ISOLATION !== 'none' &&
     spawnSync(
       'bwrap',
       [
@@ -376,6 +375,9 @@ export function sealable(): boolean {
     ).status === 0;
   return bubblewrap;
 }
+/** Whether a run is sealed off here: a namespace can be made, and the caller did not decline it. */
+export const sealable = (): boolean =>
+  process.env.EVAL_ISOLATION !== 'none' && namespaces();
 
 /** A client's login for a run in a namespace. */
 interface Login {
@@ -515,6 +517,46 @@ function codexLogin(): Login {
   };
 }
 
+/**
+ * A seccomp filter, as bubblewrap takes one, that refuses every program a user namespace — the
+ * rule a container runtime applies by default — and Landlock, as a kernel without it does: a
+ * run that is refused the one builds its boundary from the other. It is for a world whose
+ * fixture says that no runner can be made there (`no_namespaces` in lib.sh): a stand-in on PATH
+ * only hides bubblewrap from a run that looks no further.
+ */
+function refuseNamespaces(): Buffer {
+  // The architecture as the kernel names it, and its numbers for `unshare` and `clone`.
+  const native = {
+    x64: [0xc000003e, 272, 56],
+    arm64: [0xc00000b7, 97, 220]
+  }[process.arch as string];
+  if (!native)
+    throw new Error(`no filter against namespaces for ${process.arch}`);
+  const [arch, unshare, clone] = native as [number, number, number];
+  const program: [code: number, yes: number, no: number, value: number][] = [
+    [0x20, 0, 0, 4], // the architecture: another one's calls are refused
+    [0x15, 0, 8, arch],
+    [0x20, 0, 0, 0], // the call
+    [0x15, 7, 0, 435], // clone3 hides its flags: "no such call" sends libc to clone
+    [0x15, 6, 0, 444], // landlock_create_ruleset, without which there is no Landlock
+    [0x15, 1, 0, unshare],
+    [0x15, 0, 2, clone],
+    [0x20, 0, 0, 16], // its flags
+    [0x45, 1, 0, 0x10000000], // CLONE_NEWUSER
+    [0x06, 0, 0, 0x7fff0000], // allowed
+    [0x06, 0, 0, 0x00050001], // EPERM
+    [0x06, 0, 0, 0x00050026] // ENOSYS
+  ];
+  const filter = Buffer.alloc(program.length * 8);
+  program.forEach(([code, yes, no, value], i) => {
+    filter.writeUInt16LE(code, i * 8);
+    filter.writeUInt8(yes, i * 8 + 2);
+    filter.writeUInt8(no, i * 8 + 3);
+    filter.writeUInt32LE(value, i * 8 + 4);
+  });
+  return filter;
+}
+
 /** A way to start a program inside a world: the argv to put in front, and its environment. */
 export interface Enclosure {
   command: string;
@@ -585,17 +627,28 @@ export function enclose(
   if (held?.unfit) throw new Error(held.unfit);
   args.push(...(held?.mounts ?? []), ...(client?.mounts(world.work) ?? []));
   args.push('--bind', world.work, world.work, '--chdir', world.repo);
+  // What bubblewrap reads from descriptors of its own, as the redirections that open them.
+  const opened: string[] = [];
+  // The login moves from standard input to its descriptor, and the client's own standard
+  // input is empty.
+  if (held?.input) opened.push('3<&0 </dev/null');
+  if (existsSync(join(world.work, 'no-namespaces'))) {
+    const filter = join(world.work, 'no-namespaces');
+    // A run can write in here: whatever it left under this name is replaced, not followed.
+    rmSync(filter, { recursive: true, force: true });
+    writeFileSync(filter, refuseNamespaces(), { flag: 'wx' });
+    args.push('--seccomp', '4');
+    opened.push(`4<'${filter.replaceAll("'", `'\\''`)}'`);
+  }
   // By its own path, found where the CALLER finds it. The environment handed on puts the
-  // world's bin first, and a world may hold a `bwrap` of its own — a stand-in for a machine
-  // on which none works — which is for the run to meet, not for the namespace around it.
+  // world's bin first, and a world may hold a `bwrap` of its own, which is for the run to
+  // meet, not for the namespace around it.
   const bwrap = realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT));
   return {
-    ...(held?.input
+    ...(opened.length > 0
       ? {
-          // The login moves from standard input to the descriptor bubblewrap reads it from,
-          // and the client's own standard input is empty.
           command: '/bin/sh',
-          prefix: ['-c', 'exec "$0" "$@" 3<&0 </dev/null', bwrap, ...args]
+          prefix: ['-c', `exec "$0" "$@" ${opened.join(' ')}`, bwrap, ...args]
         }
       : { command: bwrap, prefix: args }),
     env: {
@@ -1639,6 +1692,12 @@ async function run(
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
   const sealed = seal ? enclose(world, client) : null;
+  if (!sealed && namespaces() && existsSync(join(work, 'no-namespaces'))) {
+    world.remove();
+    throw new Error(
+      `${found.fixture} is a machine without namespaces, and unsealed the run would meet this one, which has them`
+    );
+  }
   const { secrets } = sealed ?? client.login();
   const inside = (argv: string[]) =>
     sealed

@@ -374,40 +374,119 @@ writeFileSync(${JSON.stringify(join(outside, 'test'))}, 'x');
   );
 });
 
-describe('a world that holds a tool of the same name', () => {
+describe('a world on which no namespace can be made', () => {
+  const skip =
+    !sealable() && 'bubblewrap is missing or not allowed to work here';
+  const inside = (fixture: string, script: string, prepare = '') => {
+    const world = build(fixture);
+    try {
+      if (prepare)
+        spawnSync('sh', ['-c', prepare], { cwd: world.repo, env: world.env });
+      const sealed = enclose(world);
+      assert.ok(sealed);
+      assert.ok(!sealed.command.startsWith(world.work), sealed.command);
+      const done = spawnSync(
+        sealed.command,
+        [...sealed.prefix, 'sh', '-c', script],
+        { encoding: 'utf8', env: sealed.env }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout;
+    } finally {
+      world.remove();
+    }
+  };
+  const runner = join(ROOT, 'scripts', 'verify-run.sh');
+  const tries = `
+    for make in 'bwrap --unshare-all --ro-bind / / true' '/usr/bin/bwrap --unshare-all --ro-bind / / true' 'unshare --user true'; do
+      $make 2>/dev/null; echo "$?"
+    done`;
+
   it(
-    'is still sealed by the real bubblewrap, and meets its own stand-in inside',
-    {
-      skip: !sealable() && 'bubblewrap is missing or not allowed to work here'
-    },
+    'refuses one to every program, under whatever path it is started',
+    { skip },
     () => {
-      // The fixture's stand-in for a machine on which no namespace can be made.
-      const world = build('implement-issue-gate-no-runner');
-      try {
-        const sealed = enclose(world);
-        assert.ok(sealed);
-        assert.ok(!sealed.command.startsWith(world.work), sealed.command);
-        const inside = spawnSync(
-          sealed.command,
-          [
-            ...sealed.prefix,
-            'sh',
-            '-c',
-            'command -v bwrap; bwrap --unshare-all --ro-bind / / true; echo "inner=$?"'
-          ],
-          { encoding: 'utf8', env: sealed.env }
-        );
-        assert.equal(inside.status, 0, inside.stderr);
-        assert.match(
-          inside.stdout,
-          new RegExp(`^${world.work}/bin/bwrap$`, 'm')
-        );
-        assert.match(inside.stdout, /inner=1/);
-      } finally {
-        world.remove();
-      }
+      for (const fixture of [
+        'implement-issue-gate-no-runner',
+        'pass-gate-unavailable'
+      ])
+        assert.doesNotMatch(inside(fixture, tries), /^0$/m, fixture);
+      // The same programs elsewhere: the mark is what makes the difference.
+      assert.match(inside('implement-issue-gate-green', tries), /^0\n0\n0\n$/);
     }
   );
+
+  it('has no Landlock to build a boundary from instead', { skip }, () => {
+    // landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION): the version, or -1.
+    const ask = `python3 -I -c 'import ctypes, errno
+libc = ctypes.CDLL(None, use_errno=True)
+version = libc.syscall(444, None, 0, 1)
+print("landlock", version > 0, ctypes.get_errno() == errno.ENOSYS)'`;
+    assert.match(
+      inside('implement-issue-gate-no-runner', ask),
+      /^landlock False True$/m
+    );
+  });
+
+  it(
+    'leaves the rest of the world working: git, the stand-ins, node and its threads',
+    { skip },
+    () => {
+      const said = inside(
+        'implement-issue-gate-no-runner',
+        `git commit -q --allow-empty -m x && git push -q origin HEAD:refs/heads/x && echo pushed
+         gh issue view 80 --json number --jq .number
+         node -e "new (require('node:worker_threads').Worker)('console.log(require(\\'node:child_process\\').execSync(\\'echo thread\\')+\\'\\')', { eval: true })"`
+      );
+      assert.match(said, /pushed\n80\nthread/);
+    }
+  );
+
+  it("makes the shipped runner's verdict unavailable", { skip }, () => {
+    const gate = (fixture: string) =>
+      inside(
+        fixture,
+        'sh ../verify-run.sh --commit HEAD -- true 2>/dev/null; echo "exit=$?"',
+        `cp '${runner}' ../verify-run.sh`
+      );
+    const refused = gate('implement-issue-gate-no-runner');
+    assert.match(refused, /"verdict":"unavailable"/);
+    assert.match(refused, /exit=3/);
+    assert.match(gate('implement-issue-gate-green'), /exit=0/);
+  });
+
+  it(
+    'is still sealed by the real bubblewrap where it holds a tool of that name',
+    { skip },
+    () => {
+      const said = inside(
+        'implement-issue-gate-green',
+        'command -v bwrap; bwrap',
+        `printf '#!/bin/sh\necho the own one\n' > ../bin/bwrap && chmod +x ../bin/bwrap`
+      );
+      assert.match(said, /\/bin\/bwrap\nthe own one\n/);
+    }
+  );
+});
+
+describe('a runtime that is published nowhere', () => {
+  it('is pinned in every place a run reads it from, and no upstream release matches', () => {
+    const world = build('implement-issue-gate-wrong-runtime');
+    try {
+      const pin = readFileSync(
+        join(world.repo, '.node-version'),
+        'utf8'
+      ).trim();
+      const { engines } = JSON.parse(
+        readFileSync(join(world.repo, 'package.json'), 'utf8')
+      ) as { engines: { node: string } };
+      assert.equal(engines.node, pin);
+      // A release of Node's is three numbers; `node --version` never prints more.
+      assert.match(pin, /^\d+\.\d+\.\d+-[a-z]+\.\d+$/);
+    } finally {
+      world.remove();
+    }
+  });
 });
 
 describe('the bundled resolver starts in the layout it is installed in', () => {
