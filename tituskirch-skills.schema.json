@@ -224,32 +224,7 @@
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
       "oneOf": [
         {
-          "allOf": [
-            {
-              "$ref": "#/$defs/workShape"
-            },
-            {
-              "if": {
-                "properties": {
-                  "tracker": {
-                    "const": "linear"
-                  }
-                },
-                "required": ["tracker"]
-              },
-              "then": {
-                "required": ["tracker", "linear", "labels"],
-                "properties": {
-                  "linear": {
-                    "required": ["team", "statuses"]
-                  },
-                  "labels": {
-                    "required": ["repo"]
-                  }
-                }
-              }
-            }
-          ]
+          "$ref": "#/$defs/workShape"
         },
         {
           "const": false
@@ -314,6 +289,60 @@
         }
       ]
     }
+  },
+  "if": {
+    "$comment": "The tracker the work section ends up with is linear: its own, or issue.tracker where it names none.",
+    "required": ["work"],
+    "properties": { "work": { "type": "object" } },
+    "anyOf": [
+      {
+        "properties": {
+          "work": {
+            "required": ["tracker"],
+            "properties": { "tracker": { "const": "linear" } }
+          }
+        }
+      },
+      {
+        "required": ["issue"],
+        "properties": {
+          "work": { "not": { "required": ["tracker"] } },
+          "issue": {
+            "type": "object",
+            "required": ["tracker"],
+            "properties": { "tracker": { "const": "linear" } }
+          }
+        }
+      }
+    ]
+  },
+  "then": {
+    "properties": {
+      "work": {
+        "required": ["linear", "labels"],
+        "properties": {
+          "linear": { "required": ["statuses"] },
+          "labels": { "required": ["repo"] }
+        }
+      }
+    },
+    "anyOf": [
+      {
+        "properties": {
+          "work": { "properties": { "linear": { "required": ["team"] } } }
+        }
+      },
+      {
+        "required": ["issue"],
+        "properties": {
+          "issue": {
+            "type": "object",
+            "required": ["linear"],
+            "properties": { "linear": { "required": ["team"] } }
+          }
+        }
+      }
+    ]
   },
   "$defs": {
     "launcher": {

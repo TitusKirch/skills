@@ -1265,6 +1265,42 @@ describe('docs.locales — the additional locale trees', () => {
   });
 });
 
+// `work` takes its tracker and its team from `issue` where it names none, so the rule for a
+// Linear queue reads both sections.
+describe('a Linear queue, whichever section names the tracker', () => {
+  const issue = { tracker: 'linear', linear: { team: 'ENG' } };
+  const queue = { linear: { statuses: ['Todo'] }, labels: { repo: 'demo' } };
+
+  test('an inherited tracker needs the statuses and the repo label too', () => {
+    rejects({ issue, work: {} }, 'neither');
+    rejects({ issue, work: { linear: queue.linear } }, 'no repo label');
+    rejects(
+      { issue, work: { linear: {}, labels: queue.labels } },
+      'no statuses'
+    );
+    accepts({ issue, work: queue }, 'both');
+  });
+
+  test('the team is its own or the one of issue', () => {
+    const work = { tracker: 'linear', ...queue };
+    accepts({ issue, work }, 'inherited');
+    accepts(
+      { work: { ...work, linear: { team: 'ENG', ...queue.linear } } },
+      'its own'
+    );
+    rejects({ work }, 'no issue section');
+    rejects({ issue: false, work }, 'issue switched off');
+    rejects({ issue: { tracker: 'github' }, work }, 'no team in either');
+  });
+
+  test('another tracker, no queue and a switched-off one stay free of it', () => {
+    accepts({ issue, work: { tracker: 'github' } }, 'a GitHub queue');
+    accepts({ issue }, 'no work section');
+    accepts({ issue, work: false }, 'work switched off');
+    accepts({ issue: false, work: {} }, 'issue switched off, no tracker');
+  });
+});
+
 describe('nothing about existing configs changed', () => {
   test('a config with no profiles key is still valid', () => {
     accepts({ language: 'en', pr: { base: 'dev' } }, 'plain config');
