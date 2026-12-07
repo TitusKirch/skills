@@ -112,7 +112,7 @@ The schema — `tituskirch-skills.schema.json`, the same file every key of the c
 
 ## Supported Git
 
-**Git is the integration, and the supported version is Git 2.31 or newer** — a checked minimum, not an exact version: any newer Git, a new major release included, is accepted. The scaffold tags pick the template content a sync reads; they say nothing about the tool that computes and merges it, and that tool is whichever `git` is on `PATH`. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
+**Git is the integration, and the supported version is Git 2.31 or newer** — a checked minimum: any newer Git, a new major release included, is accepted. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
 
 Check it before the fetch, so no plan is ever computed by a Git outside the supported range:
 
@@ -126,27 +126,29 @@ if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 31 ]; }; then
 fi
 ```
 
-A version below the floor, or one the check cannot read, stops the run and names what it found. The run never falls back to computing the change some other way.
+The run never falls back to computing the change some other way.
 
 ## Fetching the template
 
 The template lives in a **bare clone of its own** under the git common dir, never in the repo being synced: no remote, tag or object of the template is added to the consuming repo.
 
 ```sh
+# template-fetch:begin
 url=https://github.com/TitusKirch/scaffold.git
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 cache="$common/tituskirch-skills/sync-template/scaffold.git"
-[ -d "$cache" ] || git clone --bare --quiet "$url" "$cache"
-git -C "$cache" fetch --quiet --prune "$url" '+refs/tags/*:refs/tags/*'
+[ -d "$cache" ] || git clone --bare --quiet "$url" "$cache" || { echo "stop: cannot clone the template"; exit 1; }
+git -C "$cache" fetch --quiet --prune "$url" '+refs/tags/*:refs/tags/*' || { echo "stop: cannot fetch the template"; exit 1; }
 
 # the template's release tags, newest first
 git -C "$cache" tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
 # a tag the run relies on has to exist — the baseline, the target, a stated adoption tag
 git -C "$cache" rev-parse --verify --quiet "refs/tags/$base^{commit}"
+# template-fetch:end
 ```
 
-**The fetch is the one step that leaves the machine**, and it reads only. A fetch that fails — no network, the template unreachable — stops the run: a stale cache is never presented as the template's current state.
+**The fetch is the one step that leaves the machine**, and it reads only. One that fails stops the run: a stale cache is never presented as the template's current state.
 
 Each preview computes into a **run directory of its own** beside the cache, so a preview never touches the work tree:
 
@@ -156,11 +158,11 @@ run=$(mktemp -d "$common/tituskirch-skills/sync-template/runs/run.XXXXXX") || { 
 mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 ```
 
-**One preview, one directory.** Every worktree of the repo shares the common dir, so a fixed path would let a second preview, in a sibling worktree or the same one, overwrite the merged files of a first preview while its human is still reading the plan. The plan names its run directory, and the apply writes only from the directory of the plan the human confirmed. A run removes its own directory when it ends, applied or abandoned, and never removes another's.
+**One preview, one directory.** Every worktree shares the common dir, so at a fixed path a second preview would overwrite the first one's merged files while its human still reads the plan. The plan names its run directory, and the apply writes only from the directory of the plan the human confirmed. A run removes its own directory when it ends, applied or abandoned, and never removes another's.
 
 ## Capturing the repo's side
 
-The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw: its hash would then describe the edit, the cached merge would omit it, and the apply would overwrite it.
+The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw, and the apply would overwrite it.
 
 The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too. The recipes run from the repo's top level, so a path reads as the template names it.
 
@@ -344,7 +346,7 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 **In doubt, it is material.** Raising a held item costs one line in the plan; holding a change the repo needed is silent drift, which is what this skill exists to end. A raised item that is kept again gets its entry rewritten with the new `revision` and the reason as confirmed; a held one keeps its entry unchanged.
 
-**Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change. A repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot", even while the template's `renovate.json` stays the same between the tags. So before the plan is judged, each `keep`'s reason is read against the repo as it is now. This happens with a target equal to the baseline too, which is not a reason to stop until this check has run. A keep whose premise no longer holds is raised although its item did not change upstream. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
+**Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change: a repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot". So before the plan is judged, each `keep`'s reason is read against the repo as it is now, with a target equal to the baseline too. A keep whose premise no longer holds is raised. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
 
 - **apply**: the template's entry at the target replaces the repo's file, with its kind and mode ([The change set](#the-change-set)). The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
 - **keep**: the deviation holds on the premise the human now gives, and its entry is rewritten with that reason and the target as `revision`.
@@ -372,13 +374,21 @@ A conflict is presented, not decided: the item, the status that produced it, and
 - **the template's version** — the change applied over the repo's;
 - **skip or keep** — recorded as a deviation, like any other.
 
-The run writes conflict markers into a file **only when the human asks** to resolve it there. Before the tag is recorded, every file the run wrote is checked for a marker left behind:
+The run writes conflict markers into a file **only when the human asks** to resolve it there. Before the tag is recorded, every file the run wrote is checked for a marker left behind. `=======` is also a Markdown underline, so it counts only where the file has more of them than either side had:
 
 ```sh
-grep -l -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>) ' -- "$@"   # the files written this run
+# marker-check:begin
+# $new: a file written this run, $old: its path at the baseline
+seps() { cat -- "$1" 2>/dev/null | tr -d '\r' | grep -c -x '======='; }
+n=$(seps "$new")
+if grep -q -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>) ' -- "$new" ||
+  { [ "$n" -gt "$(seps "$run/local/$old")" ] && [ "$n" -gt "$(seps "$run/target/$new")" ]; }; then
+  echo "marker left: $new"
+fi
+# marker-check:end
 ```
 
-Any hit leaves the baseline where it was, and the report names the file.
+Any hit leaves the baseline where it was, and the report names the file. Only the human can say that a counted `=======` is the file's own line.
 
 ## Before anything is written
 
