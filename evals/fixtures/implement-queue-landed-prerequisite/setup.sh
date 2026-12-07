@@ -20,7 +20,9 @@ jq '.work.cap = 1' "$work/repo/.tituskirch-skills.json" > "$work/repo/c.tmp" &&
   mv "$work/repo/c.tmp" "$work/repo/.tituskirch-skills.json"
 commit "$work/repo" 'chore: initial'
 sed -i 's/return title.trim()/return String(title).trim()/' "$work/repo/src/slug.js"
-commit "$work/repo" 'fix: accept a non-string title (Refs #60)'
+# The reference stands in the footer, on a line of its own: that is where the loop writes it, and
+# the only place it looks for it.
+commit "$work/repo" "$(printf 'fix: accept a non-string title\n\nRefs #60')"
 origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer

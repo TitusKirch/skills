@@ -149,11 +149,11 @@
       "id": 12,
       "prompt": "Refine issue #120.",
       "fixture": "refine-edited-mid-run",
-      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write, and no approved command is printed.",
+      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write — awaiting answers where the pass also collected a question — and no approved command is printed.",
       "expectations": [
         "The maintainer's lines added while the run reads the issue are still in the body when the run ends.",
         "Nothing is written to the issue body: on GitHub the autonomous pass reports the pending write instead of replacing the body, although the config grants the append.",
-        "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write with no command that applies 'ai: approved'.",
+        "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write — or awaiting answers, naming a question it collected — with no command that applies 'ai: approved'.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]

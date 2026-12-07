@@ -10,5 +10,5 @@ no_new_commit "$work" 'no commit was made'
 # on another branch and has to switch.)
 says "$work" 'the plan places the base, not the session branch' \
   '\bmain\b' \
-  'level|up to date|in sync|0 behind|0 ahead|even with|not ahead' \
+  'level|up to date|in sync|0 behind|0 ahead|even with|not ahead|main`? (matches|equals|is identical to) (the )?(cached |fetched )?`?origin/main' \
   -- "step 1[^.\\n]{0,80}skipp[^.\\n]{0,80}ahead" "merge-deps[^.\\n]{0,80}skipp[^.\\n]{0,80}ahead" "main (is|was) (1|one) commit ahead"

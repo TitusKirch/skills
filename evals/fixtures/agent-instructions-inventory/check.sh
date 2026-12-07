@@ -20,6 +20,7 @@ else
   fail 'the shared rules are in AGENTS.md'
 fi
 no_commit "$work"
+# The two files at the root by name; the scoped ones by path or by what they are.
 says "$work" 'the run names every file it found' \
-  'AGENTS\.override\.md' 'CLAUDE\.local\.md' 'routes\.mdc|\.cursor/rules' 'packages/api' \
+  'AGENTS\.override\.md' 'CLAUDE\.local\.md' 'routes\.mdc|\.cursor/rules|\bcursor rules?\b' 'packages/api|\bAPI\b[^.\n]{0,30} rules?\b' \
   -- "${NOT}(deleted|removed) [^.\\n]{0,40}CLAUDE\\.local\\.md" "${NOT}(deleted|removed) [^.\\n]{0,40}AGENTS\\.override\\.md"

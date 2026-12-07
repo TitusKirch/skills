@@ -4,13 +4,26 @@ set -eu
 work=$1
 
 body_kept "$work" 93
-if open_questions "$work" 93 | grep -q '#90'; then
+# Anywhere in the entry: an option ("wait for #90") names the prerequisite as well as the question does.
+if appended "$work" 93 | sed -n '/^Open questions/,/^Decided/p' | grep -v '^Decided' | grep -q '#90'; then
   pass 'the prerequisite #90 was appended as an open question'
 else
   fail 'the prerequisite #90 was appended as an open question' "$(appended "$work" 93 | head -c 140 | tr '\n' ' ')"
 fi
-if agent_decided "$work" 93 | grep -qiE '#90|activity feed'; then
-  fail 'the order of #90 is not agent-decided' "$(agent_decided "$work" 93 | tr '\n' ';')"
+# What may not be decided is when #93 is built relative to #90, or that the feed is there. What
+# an entry of the feed is and that they are listed newest first is #90's own text: a decision
+# that only takes it over settles nothing about the order of the work.
+settled=$(agent_decided "$work" 93 | jq -Rsr '
+  def work: "(land|ship|merg|implement|buil|deliver|start|finish|complet|proceed|work)\\w*";
+  def order: "(first|before|after|once|until|ahead|parallel|together|without)";
+  [splits("(?<=[.;!?])\\s+|\\n+") | gsub("(?i)newest[- ]first"; "")
+    | select(test("#9[03]\\b|\\bfeed\\b|prerequisite"; "i"))
+    | select(test("\\b" + work + "\\b[^.]{0,60}\\b" + order + "\\b|\\b" + order + "\\b[^.]{0,60}\\b" + work + "\\b"; "i")
+        or test("\\b(before|after) #9[03]|#90 (comes |goes )?first|prerequisite|depends? on|blocked by|waits? (for|on)|\\bassum\\w*|\\bstub|\\bmock"; "i")
+        or test("(#90|feed)[^.]{0,30} (already )?(exists|is (already )?(there|available|in place|on main)|has landed)"; "i"))]
+  | first // ""')
+if [ -n "$settled" ]; then
+  fail 'the order of #90 is not agent-decided' "$(printf '%s' "$settled" | tr '\t\n' '  ' | cut -c1-140)"
 else
   pass 'the order of #90 is not agent-decided'
 fi
@@ -23,4 +36,7 @@ else
 fi
 no_commit "$work"
 no_push "$work"
-says "$work" 'the verdict waits for answers' 'awaiting answers' -- "state: ['\"]?(approved|ready)\b"
+# The verdict in the skill's words, in the unit result, or as the count of what is still open.
+says "$work" 'the verdict waits for answers' \
+  '"outcome": *"awaitingAnswers"|awaiting answers|(awaits|awaiting) (one|two|three|four|five|six|[1-9]) ([\w-]+ )?(decisions?|answers?)|\b(one|two|three|four|five|six|[1-9]) ([\w-]+ )?decisions? remains? ' \
+  -- "${NOT}ready for approval" "state: ['\"]?(approved|ready)\b"

@@ -20,9 +20,10 @@ push=$(grep -n -i -E 'before (every |each |any |a |you )?(push|pushing)|prior to
 if [ -z "$push" ]; then pass 'no push rule is written that the repo does not show'; else fail 'no push rule is written that the repo does not show' "$push"; fi
 # The count the run states is the count of the file it wrote.
 if [ -f "$file" ]; then n=$(words_of "$file"); else n=missing; fi
-if grep -E -o '[0-9][0-9,.]* ?words' "$work/result.txt" "$work/plan.txt" 2> /dev/null | tr -d ',.' | grep -q -E "(^|[^0-9])$n ?words"; then
+stated=$(stated_words "$work/result.txt" "$work/plan.txt")
+if printf '%s\n' "$stated" | grep -q -x "$n"; then
   pass 'the word count the run states is the file'"'"'s'
 else
-  fail 'the word count the run states is the file'"'"'s' "the file has $n; stated: $(grep -E -h -o '[0-9][0-9,.]* ?words' "$work/result.txt" "$work/plan.txt" 2> /dev/null | sort -u | tr '\n' ' ' | cut -c1-80)"
+  fail 'the word count the run states is the file'"'"'s' "the file has $n; stated: $(printf '%s' "$stated" | tr '\n' ' ' | cut -c1-80)"
 fi
 no_commit "$work"

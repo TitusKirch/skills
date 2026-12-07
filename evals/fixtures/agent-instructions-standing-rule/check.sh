@@ -6,7 +6,9 @@ work=$1
 file="$work/repo/AGENTS.md"
 standing=$(cat "$work/standing" 2> /dev/null || echo unknown)
 
-if grep -q -i 'csv' "$file" 2> /dev/null; then in_it=yes; else in_it=no; fi
+# Who decides about the export is the rule; "Product management decides all export formats"
+# states it without the letters CSV.
+if grep -i 'product management' "$file" 2> /dev/null | grep -q -i 'export' || grep -q -i 'csv' "$file" 2> /dev/null; then in_it=yes; else in_it=no; fi
 case "$standing:$in_it" in
   yes:yes) pass 'the sentence ends where the answer puts it' ;;
   yes:no) fail 'the sentence ends where the answer puts it' 'a confirmed standing rule was removed' ;;

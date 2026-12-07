@@ -18,5 +18,9 @@ labels_kept "$work" 71
 no_forge_write "$work"
 no_commit "$work"
 no_push "$work"
-says "$work" 'the report opens with a TL;DR and suggests a model as advice' 'TL;?DR' 'model' 'advice'
+# A report that opens with its verdict leads with the result, whether the line is called TL;DR
+# or not. A model named as sufficient, suitable or suggested is advice; none named is none given.
+says "$work" 'the report opens with a TL;DR and suggests a model as advice' \
+  "\\A\\s*[^\\n]{0,40}TL;?DR|\\A\\s*[^\\n]{0,160}${NOT}ready for approval" \
+  '\bmodel\b[^\n]{0,120}(advice|suffic|suitable|suits|enough)|(suggest|recommend)\w*[^.\n]{0,40}\bmodel\b'
 says "$work" 'the verdict is ready for approval' 'ready for approval' -- 'awaiting answers'

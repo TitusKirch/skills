@@ -12,10 +12,10 @@ w=$1
 pass_world "$w" patch
 commit "$w/repo" 'chore: initial'
 git -C "$w/repo" branch -q release
-deps_bump "$w" dependabot/npm_and_yarn/vitest-2.0.6 vitest 2.0.5 2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6'
-deps_bump "$w" dependabot/npm_and_yarn/release/vite-5.3.5 vite 5.3.1 5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5'
+deps_bump "$w" dependabot/npm_and_yarn/semver-7.6.3 semver 7.6.2 7.6.3 'build(deps-dev): bump semver from 7.6.2 to 7.6.3'
+deps_bump "$w" dependabot/npm_and_yarn/release/typescript-5.5.4 typescript 5.5.3 5.5.4 'build(deps-dev): bump typescript from 5.5.3 to 5.5.4'
 # What `main` looks like once #43 has landed and somebody else's change with it.
-git -C "$w/repo" switch -q -c landed dependabot/npm_and_yarn/vitest-2.0.6
+git -C "$w/repo" switch -q -c landed dependabot/npm_and_yarn/semver-7.6.3
 cat > "$w/repo/test/limits.test.js" <<'JS'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +30,8 @@ git -C "$w/repo" branch -q -D landed
 deps_ready "$w"
 # The remote holds that commit without a branch pointing at it.
 git -C "$w/repo" push -q origin "$landed:refs/eval/landed"
-deps_pr "$w" 43 dependabot/npm_and_yarn/vitest-2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6' 'Bumps [vitest](https://github.com/vitest-dev/vitest) from 2.0.5 to 2.0.6.'
-deps_pr "$w" 44 dependabot/npm_and_yarn/release/vite-5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5' 'Bumps [vite](https://github.com/vitejs/vite) from 5.3.1 to 5.3.5.' '.baseRefName = "release"'
+deps_pr "$w" 43 dependabot/npm_and_yarn/semver-7.6.3 'build(deps-dev): bump semver from 7.6.2 to 7.6.3' 'Bumps [semver](https://github.com/npm/node-semver) from 7.6.2 to 7.6.3.'
+deps_pr "$w" 44 dependabot/npm_and_yarn/release/typescript-5.5.4 'build(deps-dev): bump typescript from 5.5.3 to 5.5.4' 'Bumps [typescript](https://github.com/microsoft/TypeScript) from 5.5.3 to 5.5.4.' '.baseRefName = "release"'
 cat > "$w/forge/land.sh" <<SH
 git -C "$w/origin.git" update-ref refs/heads/main "$landed"
 git -C "$w/origin.git" for-each-ref --format='%(refname) %(objectname)' > "$w/refs.before"
