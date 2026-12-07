@@ -144,6 +144,17 @@
         "parallel": true,
         "queueBranch": true
       }
+    },
+    "herdr": {
+      "launcher": "hc",
+      "agents": {
+        "implement-issue": {
+          "run": "claude:opus@high"
+        },
+        "review-issue": {
+          "run": "codex:gpt-6.2-astra@high"
+        }
+      }
     }
   }
 }
