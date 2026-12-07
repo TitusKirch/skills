@@ -203,14 +203,47 @@ describe('the patch comparison reads the whole branch', () => {
     assert.match(landed(clone, 'mine'), /^landed$/m);
   });
 
-  it('a branch that merged the base into itself is still found by its squash', () => {
+  it('a squash that differs from the branch only in whitespace is not landed', () => {
     const { clone, git, write } = world();
+    git('switch', '-q', '-c', 'mine');
+    write('if ready:\n    start()\nfinish()\n', 'feat: mine');
+    git('switch', '-q', 'dev');
+    const theirs = write('if ready:\n    begin()\n', 'feat: theirs');
+    git('switch', '-q', 'mine');
+    const merge = spawnSync('git', ['merge', theirs], { cwd: clone });
+    assert.equal(merge.status, 1, 'the merge has to conflict');
+    write('if ready:\n    begin()\n    finish()\n', 'chore: merge dev');
+    git('switch', '-q', 'dev');
+    write('if ready:\n    begin()\nfinish()\n', 'feat: mine (#1)');
+    assert.equal(landed(clone, 'mine'), '');
+  });
+
+  it('a branch with a merge of its own is landed as a plain ancestor alone', () => {
+    const { git, clone, write } = world();
     git('switch', '-q', '-c', 'mine');
     write('mode=mine\n', 'feat: mine');
     git('switch', '-q', 'dev');
     git('commit', '-q', '--allow-empty', '-m', 'chore: something else');
     git('switch', '-q', 'mine');
     git('merge', '-q', '-m', 'chore: merge dev', 'dev');
+    git('switch', '-q', 'dev');
+    git('branch', 'squashed');
+    git('switch', '-q', 'squashed');
+    git('merge', '-q', '--squash', 'mine');
+    git('commit', '-q', '-m', 'feat: mine (#1)');
+    const into = (baseref: string) =>
+      sh(clone, cut('landed'), { baseref, branch: 'mine' }).stdout.trim();
+    assert.equal(into('squashed'), '');
+    git('switch', '-q', 'dev');
+    git('merge', '-q', '--ff-only', 'mine');
+    assert.match(into('dev'), /^landed$/m);
+  });
+
+  it('a squash merge of a branch without one is found', () => {
+    const { clone, git, write } = world();
+    git('switch', '-q', '-c', 'mine');
+    write('mode=half\n', 'feat: half of it');
+    write('mode=mine\n', 'feat: mine');
     git('switch', '-q', 'dev');
     git('merge', '-q', '--squash', 'mine');
     git('commit', '-q', '-m', 'feat: mine (#1)');
@@ -241,13 +274,15 @@ describe('the refresh prunes tracking refs and nothing else', () => {
 });
 
 describe('a deletion reaches the confirmed side of the repository that was read', () => {
-  const recipes = `${cut('one-repository')}\n${cut('delete')}\necho "state $lstate $rstate"`;
+  // The forge lists `repo`, whatever it is asked for.
+  const recipes = `gh() { printf '%s\\n' "$repo"; }\n${cut('repository')}\n${cut('delete')}\necho "state $lstate $rstate"`;
   const prune = (
     cwd: string,
     repo: string,
     entry: { ltip?: string; rtip?: string; category?: string }
   ) =>
     sh(cwd, recipes, {
+      forge: 'github',
       repo,
       b: 'feat',
       ltip: entry.ltip ?? '',
@@ -284,10 +319,24 @@ describe('a deletion reaches the confirmed side of the repository that was read'
     assert.deepEqual(w.branches(w.source), ['dev']);
   });
 
-  it('both entries confirmed delete both', () => {
+  it('both entries confirmed delete both, and publish no tag', () => {
     const w = split();
+    w.git('config', 'push.followTags', 'true');
+    w.git('tag', '-a', '-m', 'not published', 'private', 'origin/dev');
     const done = prune(w.clone, w.source, { ltip: w.ltip, rtip: w.rtip });
     assert.equal(state(done), 'deleted deleted', done.stderr);
+    assert.deepEqual(w.branches(w.clone), ['dev']);
+    assert.deepEqual(w.branches(w.source), ['dev']);
+    assert.equal(w.at(w.source)('tag', '--list'), '');
+  });
+
+  it('a tag of the same name does not stop the deletion, and stays', () => {
+    const w = split();
+    w.git('push', '-q', 'origin', 'origin/dev:refs/tags/feat');
+    const done = prune(w.clone, w.source, { rtip: w.rtip });
+    assert.equal(state(done), 'unconfirmed deleted', done.stderr);
+    assert.deepEqual(w.branches(w.source), ['dev']);
+    assert.equal(w.at(w.source)('tag', '--list'), 'feat');
   });
 
   it('a local tip that moved since the plan is held, and so is its remote', () => {
@@ -332,46 +381,121 @@ describe('a deletion reaches the confirmed side of the repository that was read'
     assert.equal(state(done), 'deleted unconfirmed', done.stderr);
   });
 
-  it('a remote that pushes elsewhere, or is not the repository read, is held', () => {
+  it('forge evidence from another repository deletes nothing on either side', () => {
     const w = split();
     const fork = join(w.root, 'fork.git');
     w.at(w.root)('clone', '-q', '--bare', w.source, fork);
-    const held = (repo: string) => {
-      const done = prune(w.clone, repo, { rtip: w.rtip });
-      assert.equal(state(done), 'unconfirmed held', done.stderr);
+    for (const repo of [fork, '']) {
+      const done = prune(w.clone, repo, { ltip: w.ltip, rtip: w.rtip });
+      assert.equal(done.status, 1, done.stdout);
+      assert.match(done.stderr, /deleting nothing/);
+      assert.deepEqual(w.branches(w.clone), ['dev', 'feat']);
+      assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
+    }
+  });
+
+  it('a remote that pushes elsewhere holds the remote side alone', () => {
+    const w = split();
+    const fork = join(w.root, 'fork.git');
+    w.at(w.root)('clone', '-q', '--bare', w.source, fork);
+    w.git('remote', 'set-url', '--push', 'origin', fork);
+    const held = (ltip: string) => {
+      const done = prune(w.clone, w.source, { ltip, rtip: w.rtip });
+      assert.equal(
+        state(done),
+        `${ltip ? 'deleted' : 'unconfirmed'} held`,
+        done.stderr
+      );
       assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
       assert.deepEqual(w.branches(fork), ['dev', 'feat']);
     };
-    held(fork); // the forge read another repository than the remote
-    held(''); // the forge named none
-    w.git('remote', 'set-url', '--push', 'origin', fork);
-    held(w.source);
-    held(fork);
+    held('');
     // A second push URL: git would delete the branch in both.
     w.git('remote', 'set-url', '--add', '--push', 'origin', w.source);
-    held(w.source);
+    held('');
+    held(w.ltip);
+    assert.deepEqual(w.branches(w.clone), ['dev']);
   });
+});
 
-  it("the forge's ssh and https URLs both name the repository", () => {
+describe('every forge read names the repository the remote fetches from', () => {
+  type Urls = [http: string, ssh: string];
+  /** What the recipe asks the forge for, and whether each endpoint is one the forge lists. */
+  const asked = (forge: string, from: string, to: string, listed: Urls) => {
     const { clone, git } = world();
-    const one = (from: string, to: string, repo: string) => {
-      git('remote', 'set-url', 'origin', from);
-      git('remote', 'set-url', '--push', 'origin', to);
-      return (
-        sh(clone, `${cut('one-repository')}\none_repository`, { repo })
-          .status === 0
-      );
-    };
-    const github =
-      'https://github.com/Owner/Repo\ngit@github.com:Owner/Repo.git';
+    git('remote', 'set-url', 'origin', from);
+    git('remote', 'set-url', '--push', 'origin', to);
+    const [http, ssh] = listed;
+    const done = sh(
+      clone,
+      `gh() { echo "asked $3" >&2; printf '%s\\n' "$http" "$ssh"; }
+glab() { echo "asked $3" >&2; printf '{"http_url_to_repo":"%s","ssh_url_to_repo":"%s"}' "$http" "$ssh"; }
+${cut('repository')}
+listed "$(git remote get-url "$remote")" && echo fetch
+listed "$(git remote get-url --push --all "$remote")" && echo push`,
+      { forge, http, ssh }
+    );
+    return [
+      done.stderr.trim(),
+      ...done.stdout.trim().split('\n').filter(Boolean)
+    ];
+  };
+  const github: Urls = [
+    'https://github.com/Owner/Repo',
+    'git@github.com:Owner/Repo.git'
+  ];
+  const gitlab: Urls = [
+    'https://gitlab.example.com/g/s/r.git',
+    'ssh://git@gitlab.example.com:2222/g/s/r.git'
+  ];
+
+  it('either listed URL is the project, on each side', () => {
     const https = 'https://token@github.com/owner/repo.git';
     const ssh = 'git@github.com:Owner/Repo.git';
-    assert.ok(one(https, ssh, github));
-    assert.ok(one(ssh, ssh, github));
-    assert.ok(!one(https, 'git@github.com:someone/repo.git', github));
-    const gitlab =
-      'https://gitlab.example.com/g/r.git\nssh://git@gitlab.example.com:2222/g/r.git';
-    const port = 'ssh://git@gitlab.example.com:2222/g/r.git';
-    assert.ok(one(port, port, gitlab));
+    for (const to of [https, ssh, 'ssh://git@github.com/Owner/Repo'])
+      assert.deepEqual(asked('github', https, to, github), [
+        'asked owner/repo',
+        'fetch',
+        'push'
+      ]);
+    assert.deepEqual(asked('gitlab', gitlab[0], gitlab[1], gitlab), [
+      'asked g/s/r',
+      'fetch',
+      'push'
+    ]);
+  });
+
+  it('a port, a path and a fork are told apart', () => {
+    for (const to of [
+      'git@gitlab.example.com:2222/g/s/r.git',
+      'ssh://git@gitlab.example.com/g/s/r.git',
+      'https://gitlab.example.com:8443/g/s/r.git',
+      'https://gitlab.example.com/fork/r.git'
+    ])
+      assert.deepEqual(
+        asked('gitlab', gitlab[0], to, gitlab),
+        ['asked g/s/r', 'fetch'],
+        to
+      );
+    // An ssh host alias names the project and proves nothing about the host behind it.
+    assert.deepEqual(
+      asked('github', 'git@work:owner/repo.git', github[1], github),
+      ['asked owner/repo', 'push']
+    );
+  });
+
+  it('no printed read leaves the repository to the CLI', () => {
+    const reads = reference.match(
+      /\b(?:gh|glab) (?:(?:pr|mr) list|repo view|api) [^\n`]*/g
+    );
+    const named = (reads ?? []).filter((read) => read.includes(' --'));
+    assert.ok(named.length >= 10, `only ${named.length} reads found`);
+    for (const read of named)
+      if (!read.startsWith('gh api … --method'))
+        assert.match(
+          read,
+          /(?:--repo|repo view) "\$project"|"repos\/\$project\/|"projects\/\$id\//,
+          read
+        );
   });
 });

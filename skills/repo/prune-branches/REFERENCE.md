@@ -29,11 +29,11 @@ Also reads the shared root `language` (report wording).
 
 **`protect` adds; it never replaces.** It is `issue.labels.exclude`'s shape and its semantics — a repo names what _else_ must be left alone, and cannot use the key to unprotect the default branch, the integration branch, a worktree checkout or a forge-protected branch. Patterns are globs matched against the **short** name (`feature/x`, not `refs/heads/feature/x`), and they apply identically on both sides of the run.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — the read-only git subcommands the staleness rules use (`git cherry`, `git merge-base`, `git for-each-ref`, `git rev-parse`, `git reflog`, `git fsck`) with `grep` for the two cherry tests and the remote listing, `git worktree list` for the worktree-checkout protection rule, `git commit-tree` for the recovery recipes, and the `gh` / `glab` reads that resolve a request's state. Each is written at the subcommand actually driven — `git worktree list`, not `git worktree`, because nothing here removes a worktree. **The two API reads are granted as exact commands, not as a prefix**: the [branch-protection read](#protection) is one fixed string per forge, and a rule with no wildcard matches that string and nothing else. A prefix such as `Bash(gh api:*)` would have pre-approved `gh api … --method DELETE` as well — deleting a branch through the API without the prompt `git push --delete` gets — so an API call typed any other way asks.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — the read-only git subcommands the staleness rules use (`git cherry`, `git merge-base`, `git for-each-ref`, `git rev-parse`, `git reflog`, `git fsck`) with `grep` for the two cherry tests and the remote listing, `git worktree list` for the worktree-checkout protection rule, `git commit-tree` for the recovery recipes, and the `gh` / `glab` reads that resolve a request's state. Each is written at the subcommand actually driven — `git worktree list`, not `git worktree`, because nothing here removes a worktree. **The two API reads ask**: each [names the run's repository](#git--forge-recipes), so no exact rule covers them, and a prefix such as `Bash(gh api:*)` would pre-approve `gh api … --method DELETE` too — deleting a branch through the API without the prompt `git push --delete` gets.
 
 **`git branch` is not one of those reads**, and listing it among them would misdescribe the grant: `git branch -d` / `-D` is how this skill deletes a local branch. It is pre-approved on purpose, under the first half of the rule this repo's skills scope by — _a write the skill's own confirmation step already gates is pre-approved; a write that reaches the forge or the remote asks._ The local deletion is gated by the [explicit yes](SKILL.md) this skill never deletes without, so a permission prompt on top would ask the same question twice. **`git push` is deliberately absent** under the second half: the remote delete leaves the machine, so it asks _in addition to_ that yes. The two halves of one deletion therefore cost different things, which is the [different blast radii](SKILL.md) the plan keeps in separate blocks, expressed in the grant rather than only in prose. `git fetch` and `git config` are absent for a sharper reason still — `--upload-pack=<cmd>` and a written `core.pager` each take a command, so pre-approving them would be a blanket `Bash` spelled longer. `git rev-list` asks: `--output` writes a file.
 
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction. An unlisted command still runs once a person says yes — the deleting push included. What changed is that the prose guardrail and the silent surface now say the same thing.
+**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction. An unlisted command still runs once a person says yes — the deleting push included.
 
 <skills-config>
 
@@ -118,12 +118,12 @@ Categories 1 and 2 are the **default deletion set**; 3 and 4 are listed and **ne
 
 ```sh
 # GitHub — one call for the whole repo, not one per branch. --limit defaults to 30.
-gh pr list --state all --limit 1000 \
+gh pr list --repo "$project" --state all --limit 1000 \
   --json number,state,mergedAt,baseRefName,headRefName,headRefOid,isCrossRepository
 
 # GitLab — the same one call, paged. iid is the number a human writes as !42, and
 # merged_at is null for anything that closed without merging, exactly as on GitHub.
-glab mr list --all --per-page 100 --output json \
+glab mr list --repo "$project" --all --per-page 100 --output json \
   | jq '[.[] | {number: .iid, state, mergedAt: .merged_at, baseRefName: .target_branch,
                 headRefName: .source_branch, headRefOid: .sha,
                 isCrossRepository: (.source_project_id != .target_project_id)}]'
@@ -153,9 +153,9 @@ fi
 # merged-head:end
 ```
 
-`moved` is **not category 1 by the forge's word**. The patch comparison below then decides on the tip as it stands — and a commit that came after the merge is, by construction, not in the base, so the branch is not merged. It is listed where the remaining tests put it (category 3, 4 or nowhere), with the request number, the head it merged and the number of commits since, so that nobody deletes the only copy of a follow-up fix under the heading "merged". An earlier state is the ordinary stale local copy: everything on it went in with the request. A merged head this clone does not have (`--is-ancestor` cannot answer) counts as `moved` — unproven is not merged.
+`moved` is **not category 1 by the forge's word**. The patch comparison below then decides on the tip as it stands — and a commit that came after the merge is, by construction, not in the base, so the branch is not merged. It is listed where the remaining tests put it (category 3, 4 or nowhere), with the request number, the head it merged and the number of commits since. An earlier state is the ordinary stale local copy: everything on it went in with the request. A merged head this clone does not have (`--is-ancestor` cannot answer) counts as `moved` — unproven is not merged.
 
-**The same comparison runs again directly before the deletion**, as part of re-proving the tip: a push that lands between the plan and the yes moves the tip, and a tip that is not the one the plan showed is dropped from the run.
+**The same comparison runs again directly before the deletion**, as part of re-proving the tip.
 
 **Everything after this list is forge-neutral.** The patch comparison below, the age test, the `[gone]` reading and the protection union are `git` and this one list. What follows the forge is the **word in the report**: a closed **PR** on GitHub, a closed **MR** on GitLab.
 
@@ -168,52 +168,51 @@ baseref="$remote/$base"    # …as a remote-tracking ref: what every test below 
 branch=feature/x
 
 # landed:begin
-# Rebase merge (or plain ancestor) — nothing left that the base does not have.
-# git cherry skips merge commits, and one can hold a conflict resolution the base never
-# got: a branch with a merge of its own is left to the squash test, which compares it whole.
+# git cherry skips merge commits and its patch ids ignore whitespace, so neither test sees a
+# conflict resolution the base never got: with merges of its own a branch has not landed here.
 # Test the exit status, never the output alone: git cherry prints nothing on stdout when
 # it fails, so `| grep -q '^+' || echo landed` turns every error into "landed".
 if out=$(git cherry "$baseref" "$branch") && merges=$(git rev-list --merges "$baseref..$branch"); then
-  [ -n "$merges" ] || printf '%s\n' "$out" | grep -q '^+' || echo "landed"
+  if [ -z "$merges" ]; then
+    # Rebase merge (or plain ancestor) — nothing left that the base does not have.
+    printf '%s\n' "$out" | grep -q '^+' || echo "landed"
+    # Squash merge — collapse the branch into one commit on top of the merge base
+    # and ask the same question of that single patch.
+    mb=$(git merge-base "$baseref" "$branch")
+    squashed=$(git commit-tree "$branch^{tree}" -p "$mb" -m _)
+    git cherry "$baseref" "$squashed" | grep -q '^-' && echo "squash-merged"
+  fi
 else
   echo "undetermined"      # hold the branch; never category 1
 fi
-
-# Squash merge — collapse the branch into one commit on top of the merge base
-# and ask the same question of that single patch.
-mb=$(git merge-base "$baseref" "$branch")
-squashed=$(git commit-tree "$branch^{tree}" -p "$mb" -m _)
-git cherry "$baseref" "$squashed" | grep -q '^-' && echo "squash-merged"
 # landed:end
 ```
 
-`git commit-tree` writes a dangling commit object and nothing else — no ref, no branch, no change to the working tree. It is garbage-collected on its own.
+`git commit-tree` writes a dangling commit object and nothing else — no ref, no branch, no change to the working tree.
 
 **The two tests fail in opposite directions, which is why they are written differently.** The squash test's `&&` fails **closed**: a broken ref leaves `mb` or `squashed` empty, the last `git cherry` errors, `grep` matches nothing, and the branch is simply not flagged — which holds it. The rebase test's `||` fails **open**: the same empty stdout satisfies "no `+` lines" and the branch is announced as landed. Hence the `if`. Never rewrite the squash test's `&&` into an `||`, and never collapse the rebase test back into a one-liner.
 
-Verified against four fixtures on a real clone — genuinely unmerged → not landed; fast-forward ancestor merge → landed; a cherry-pick onto the base with a **different** hash → landed; an unresolvable base or branch → **undetermined**.
-
 **Where patch comparison fails, and why the forge comes first:** a squash merge whose conflicts were resolved during the merge produces a **different** patch, and `git cherry` will correctly say it is not there. So a branch that fails both tests is reported as **unmerged**, not as "probably fine" — and the PR state is what catches the conflict-resolved case.
 
-**An unresolvable base breaks every branch at once**, which is why step 1 checks it before classification begins rather than letting each test discover it: a `pr.base` naming a branch the run's remote does not carry — renamed, copied from another repo, absent from a shallow clone — would otherwise make the whole branch list undetermined, or, before this was fixed, the whole branch list "merged".
+**An unresolvable base breaks every branch at once**, which is why step 1 checks it before classification begins rather than letting each test discover it: a `pr.base` naming a branch the run's remote does not carry — renamed, copied from another repo, absent from a shallow clone — would otherwise make the whole branch list undetermined.
 
 ## Protection
 
 Six sources, all applied, every run. A branch matching any of them is removed from the run before classification — it is not a candidate to be dropped from the plan, it never enters it.
 
-| Source                  | GitHub                                                                               | GitLab                                                                                      |
-| :---------------------- | :----------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| Forge default branch    | `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`                   | `glab repo view --output json \| jq -r .default_branch`                                     |
-| Integration branch      | `pr.base`, else the default branch                                                   | same                                                                                        |
-| Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too      | same                                                                                        |
-| Forge branch protection | `gh api "repos/{owner}/{repo}/branches?protected=true" --paginate --jq '.[].name'`   | `glab api --paginate "projects/:id/protected_branches" \| jq -r '.[].name'`                 |
-| Open requests' heads    | `gh pr list --state open --limit 1000 --json headRefName --jq '.[].headRefName'`     | `glab mr list --per-page 100 --output json \| jq -r '.[].source_branch'` (follow the pages) |
-| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next` | same                                                                                        |
+| Source                  | GitHub                                                                                             | GitLab                                                                                                        |
+| :---------------------- | :------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| Forge default branch    | `gh repo view "$project" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$project" --output json \| jq -r .default_branch`                                            |
+| Integration branch      | `pr.base`, else the default branch                                                                 | same                                                                                                          |
+| Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too                    | same                                                                                                          |
+| Forge branch protection | `gh api "repos/$project/branches?protected=true" --paginate --jq '.[].name'`                       | `glab api --paginate "projects/$id/protected_branches" \| jq -r '.[].name'`                                   |
+| Open requests' heads    | `gh pr list --repo "$project" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `glab mr list --repo "$project" --per-page 100 --output json \| jq -r '.[].source_branch'` (follow the pages) |
+| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`               | same                                                                                                          |
 
-Plus `pruneBranches.protect`, which is added to the union — never subtracted from it.
+Plus `pruneBranches.protect`, which is added to the union — never subtracted from it. `$project` is the repository [named below](#git--forge-recipes), `$id` the same URL-encoded for GitLab's API (`grp%2Frepo`).
 
 - **The protection endpoint reports rules, not intent.** On GitHub `branches?protected=true` covers classic branch protection and rulesets alike; on GitLab `protected_branches` returns the project's protected entries, whose names may be **wildcards** (`release/*`) rather than literal branches — match them as globs, never as exact names. Both need only plain read access, and both return nothing for a repo that declares no rules, which is exactly the repo the name fallback exists for. The two are complementary, so neither switches the other off.
-- **A read failure is not an empty list — it is an _unknown_ list, and it ends the run at the report.** If the call errors, every other source still applies and every branch is still classified and listed with its evidence, but the run **offers no deletions at all**: nothing preselected, nothing confirmable, nothing deleted. It names the call that failed and says the run is a report only. Preselecting nothing would not be enough — the branch a rule protects is precisely the one the report cannot identify, so it is also the one a human could tick by hand in good faith. Falling back to the name floor and proceeding was the other candidate, and it is a green light drawn from an unreadable fact — the one thing the guardrails forbid. The report itself is safe and still worth producing, so the run is **disarmed rather than aborted**.
+- **A read failure is not an empty list — it is an _unknown_ list, and it ends the run at the report.** If the call errors, every other source still applies and every branch is still classified and listed with its evidence, but the run **offers no deletions at all**: nothing preselected, nothing confirmable, nothing deleted. It names the call that failed and says the run is a report only. Preselecting nothing would not be enough — the branch a rule protects is precisely the one the report cannot identify, so it is also the one a human could tick by hand in good faith. The report itself is safe and still worth producing, so the run is **disarmed rather than aborted**.
 - **A checked-out branch is protected on both sides.** `git branch -d` refuses it anyway, but the remote counterpart has no such guard, and deleting the remote out from under an active worktree is the same accident one step removed.
 
 <skills-forge>
@@ -278,25 +277,28 @@ fi
 git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
-**Then prove that the remote is one repository**, the one the forge reads came from. A remote can fetch from one repository and push to another (`pushurl`, `pushInsteadOf`), and a deletion would then hit a branch nobody looked at:
+**Name the repository before the first forge read.** It is the one the run's remote **fetches** from, and every forge read names it: the CLI's own pick for a checkout can be a fork, whose requests and rules say nothing about these branches.
 
 ```sh
-# one-repository:begin
-# $repo — the forge's own URLs for the repository it reads, one per line:
-#   gh repo view --json url,sshUrl --jq '.url, .sshUrl'
-#   glab repo view --output json | jq -r '.http_url_to_repo, .ssh_url_to_repo'
-# host/owner/name, so the ssh and the https URL compare equal; never print a URL whole, its
-# user information can be a token. More than one push URL never matches.
-name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-one_repository() {
-  from=$(git remote get-url "$remote") && to=$(git remote get-url --push --all "$remote") || return 1
-  [ -n "$from" ] && [ "$(name "$from")" = "$(name "$to")" ] && name "$repo" | grep -Fxq -- "$(name "$to")"
-}
-# one-repository:end
-one_repository || echo "remote side held — $remote fetches from $(name "$from"), pushes to $(name "$to")"
+# repository:begin
+# $forge as resolved, its CLI pointed at the resolved host.
+# One spelling per endpoint: scp form is ssh; scheme, port and path stay. The user information
+# goes, since it can be a token: never print a URL whole.
+url() { printf '%s\n' "$1" | sed -E -e 's#^([a-z+]+://)([^/]*@)?#\1#' -e t -e 's#^([^/]*@)?([^/:]+):#ssh://\2/#' | sed -E 's#/+$##; s#\.git$##'; }
+# Is $1 one URL, and one the forge lists for the project?
+listed() { [ -n "$1" ] && [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && url "$urls" | grep -Fixq -- "$(url "$1")"; }
+project=$(url "$(git remote get-url "$remote")" | sed -E 's#^[a-z+]+://[^/]*/##')
+case $forge in
+github) urls=$(gh repo view "$project" --json url,sshUrl --jq '.url, .sshUrl') ;;
+gitlab) urls=$(glab repo view "$project" --output json | jq -r '.http_url_to_repo, .ssh_url_to_repo') ;;
+esac
+# repository:end
+listed "$(git remote get-url "$remote")" || echo "report only — $project is not proven to be what $remote fetches"
+listed "$(git remote get-url --push --all "$remote")" || echo "remote side held — $remote pushes elsewhere"
 ```
 
-Held → the remote branches are listed with that reason and none is offered for deletion.
+- **The fetch URL is not listed** (an ssh host alias, a renamed project) → **no forge evidence for either side**: no request counts, and the protected list is [unknown](#protection). Branches are classified on git's own evidence, and the run ends at the report.
+- **The push URL is not listed, or there are several** (`pushurl`, `pushInsteadOf`) → a deletion would hit a repository nobody read: the remote branches are listed with that reason and none is offered.
 
 **Then prove the integration branch resolves, before classifying anything:**
 
@@ -334,16 +336,18 @@ git branch --merged "$remote/$base" --format='%(refname:short)'
 
 ```sh
 # delete:begin
-# $remote, $base and $repo are restated in this call, never carried in from another block, and
-# `name` and `one_repository` are defined in it too.
+# $remote and $base are restated in this call, never carried in from another block, and the
+# repository block above runs in it first.
 baseref="$remote/$base"
 # Re-prove the base: an unresolvable $baseref only makes --is-ancestor error, which would
 # silently downgrade "contained" to the category's own licence instead of stopping.
 git rev-parse --verify --quiet "$baseref^{commit}" >/dev/null \
   || { echo "$baseref does not resolve — deleting nothing" >&2; exit 1; }
+listed "$(git remote get-url "$remote")" \
+  || { echo "the forge evidence is not $remote's — deleting nothing" >&2; exit 1; }
 
-# Per name with a confirmed entry. $b is the SHORT name (feature/x): what `git branch -d` and
-# `git push --delete` each take, never the qualified "$remote/$b". $ltip and $rtip are the full
+# Per name with a confirmed entry. $b is the SHORT name (feature/x), never the
+# qualified "$remote/$b". $ltip and $rtip are the full
 # tip SHAs the plan recorded for the local and for the remote entry, each EMPTY unless that
 # entry itself was confirmed. $category is the local entry's: 1, 2, 3 or 4.
 lstate=unconfirmed; rstate=unconfirmed; via=
@@ -379,11 +383,11 @@ fi
 if [ -n "$rtip" ]; then
   case "$lstate" in
   failed | held) rstate=held; echo "$remote/$b held — the local half came back $lstate" ;;
-  *) if ! one_repository; then
-       rstate=held; echo "$remote/$b held — $remote is not one repository"
+  *) if ! listed "$(git remote get-url --push --all "$remote")"; then
+       rstate=held; echo "$remote/$b held — $remote pushes elsewhere"
      elif [ "$(git ls-remote "$remote" "refs/heads/$b" | cut -f1)" != "$rtip" ]; then
        rstate=held; echo "$remote/$b held — no longer at $rtip"
-     elif git push "$remote" --delete "$b"; then
+     elif git push --no-follow-tags "$remote" --delete "refs/heads/$b"; then
        rstate=deleted
      else
        rstate=failed
@@ -438,14 +442,14 @@ remote (delete)
   Since almost every candidate here is a tracking branch, treating `-d`'s success as proof the work landed would ratify the classification instead of testing it.
 
 - **And its _refusal_ is not the veto it looks like.** Once the upstream is `[gone]` there is no ref left to compare against, so `-d` falls back to `HEAD` and refuses — which is **every category-2 branch**, the category whose entire point is that the remote half is already deleted. A branch that was never pushed at all refuses for the same reason. Read as a verdict, that refusal makes the default deletion set unreachable. It is a signal about which verb to use, not about whether to act.
-- **Two questions, and they must not be collapsed.** _May this branch be deleted?_ — answered by the category the user confirmed, with the tip SHA recorded and printed. _May the deletion be forced past git's refusal?_ — answered by `git merge-base --is-ancestor "$b" "$remote/$base"`, by category 1's own evidence, or by the confirmed category with its SHA on record. Making containment the gate on the **first** question makes categories 2, 3 and 4 undeletable: a branch reaches those categories by failing category 1's merge test, so containment is false for them by construction, and confirming the default set would delete category 1 alone.
+- **Two questions, and they must not be collapsed.** _May this branch be deleted?_ — answered by the category the user confirmed, with the tip SHA recorded and printed. _May the deletion be forced past git's refusal?_ — answered by `git merge-base --is-ancestor "$b" "$remote/$base"`, by category 1's own evidence, or by the confirmed category with its SHA on record. Making containment the gate on the **first** question makes categories 2, 3 and 4 undeletable: a branch reaches them by failing that very test.
 - **`-D` is reached only through a `-d` refusal**, never as the line below it, and only on a licence the report names. The one case that deletes nothing at all is a name that resolves on **neither** side: no SHA is no restore argument, and no branch to delete.
-- **A remote deletion is one push of one refspec.** `git push <remote> --delete <branch>` — the **short** name, never the qualified `<remote>/<branch>` classification used; never `--force`, never a wildcard refspec, never a second remote.
+- **A remote deletion is one push of one refspec.** `git push --no-follow-tags <remote> --delete refs/heads/<branch>` — the full ref, since a tag can have the same name, and no tag published along (`push.followTags`); never `--force`, never a wildcard refspec, never a second remote.
 - **Recovery, per side:**
 
   ```sh
   git branch "$b" "$sha"                    # local
-  git push "$remote" "$sha:refs/heads/$b"   # remote
+  git push --no-follow-tags "$remote" "$sha:refs/heads/$b"   # remote
   ```
 
   Locally the tip also survives in `git reflog` and, failing that, `git fsck --lost-found`, until gc collects it (90 days for reachable-from-reflog objects by default). On GitHub a deleted branch can be restored from its PR page for as long as the PR exists. **Neither is a reason to skip printing the SHA** — both are recovery paths a person has to know to look for.
@@ -464,8 +468,8 @@ remote (delete)
 - ❌ Reaching for `-D` without reading the refusal first, or writing it as the line below `-d` where it can be run on its own.
 - ❌ Reading a merged request as covering whatever now sits under its branch name — it covers the head it merged; a commit pushed afterwards is in no base.
 - ❌ Reading `git branch -d`'s success as "the work landed" — with an upstream set it compares against the remote counterpart, not the integration branch.
-- ❌ Reading `git branch -d`'s refusal as a verdict, so every category-2 branch — the one whose upstream is already `[gone]`, which is why `-d` fell back to `HEAD` — becomes undeletable.
-- ❌ Gating the deletion itself on containment, so categories 2, 3 and 4 can never be deleted: a branch reaches them by failing that very test.
+- ❌ Reading `git branch -d`'s refusal as a verdict, so every category-2 branch becomes undeletable.
+- ❌ Gating the deletion itself on containment, so categories 2, 3 and 4 can never be deleted.
 - ❌ Reaching the remote deletion only through a successful local one, so a branch that lives only on the remote — never checked out here — survives a both-sides run.
 - ❌ Handing `git branch -d` or `git push --delete` the qualified `origin/feature/x`; that is classification's name for the remote side, not the delete verbs'.
 - ❌ Deleting a branch on a fork or a second remote because the name matched.
