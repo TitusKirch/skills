@@ -407,6 +407,12 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       linear({})
     ])
       assert.equal(approval(alpha, moved), 'false', JSON.stringify(moved));
+    // A close on another tracker does not touch that workspace.
+    const github = (workspace: string) => ({
+      ...on,
+      issue: { linear: { workspace } }
+    });
+    assert.equal(approval(github('alpha'), github('beta')), 'true');
   });
 
   it('reads the committed file under the profile this run selected', () => {
