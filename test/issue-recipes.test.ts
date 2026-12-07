@@ -1,7 +1,8 @@
-// The recipes `issue` prints for the local and the GitLab tracker, run as printed.
+// The recipes `issue` prints for the local and the GitLab tracker, run as printed, and the
+// GitLab one it shares with `pull-request`.
 //
 // In a bare clone with linked worktrees the first worktree record is the bare repository, and
-// the local create filed its issue inside it, where no checkout sees it. The GitLab driver
+// the local create filed its issue inside it, where no checkout sees it. The GitLab drivers
 // passed a description as `"$(cat file)"`, which drops the last newlines and sends an empty
 // text for a file that cannot be read.
 
@@ -103,7 +104,10 @@ describe('a local issue is filed where a checkout sees it', () => {
 });
 
 describe('a GitLab description is sent as it was written', () => {
-  for (const path of ['skills/work/issue/trackers/gitlab.md']) {
+  for (const path of [
+    'skills/work/issue/trackers/gitlab.md',
+    'skills/repo/pull-request/REFERENCE.md'
+  ]) {
     const send = (f: string) =>
       spawnSync(
         'sh',
