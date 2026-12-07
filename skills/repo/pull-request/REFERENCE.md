@@ -123,9 +123,9 @@ glab mr list --source-branch "$(git branch --show-current)" --output json \
 
 ```sh
 # glab-description:begin
-# $f is the file with the body. The x keeps the last newlines, which `$(…)` drops, and a file
-# that cannot be read stops here instead of sending an empty description.
-body=$(cat "$f" && printf x) || { echo "cannot read $f, nothing sent" >&2; exit 1; }
+# $f is the file with the body. The x keeps the last newlines, which `$(…)` drops. An unreadable
+# or empty file stops here: glab drops an empty description, so this cannot clear one.
+body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or empty, nothing sent" >&2; exit 1; }
 # glab-description:end
 ```
 
@@ -133,11 +133,11 @@ body=$(cat "$f" && printf x) || { echo "cannot read $f, nothing sent" >&2; exit 
 
 GitHub's [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) are a chain: the bottom PR targets the trunk, and **"each subsequent pull request targets the branch of the pull request below it."** This skill **reads** that shape to pick a base. It never creates, extends, dissolves or reorders a stack — that is the forge's job and `gh stack`'s, not this skill's.
 
-**Why it has to look at all.** Base a PR on the trunk when the branch is really built on another open PR's branch, and the diff carries that PR's unmerged commits as if this change had made them. Nothing errors: a PR opens, it is simply wrong, and the reviewer reads a diff that is mostly someone else's work. Because the failure is silent, the check runs on **every** branch — there is no "this repo uses stacks" flag to gate it on, and a branch built on a colleague's open PR has the same wrong diff whether or not anyone called it a stack.
+**Why it has to look at all.** Base a PR on the trunk when the branch is really built on another open PR's branch, and the diff carries that PR's unmerged commits as if this change had made them. Nothing errors, and the reviewer reads a diff that is mostly someone else's work. Because the failure is silent, the check runs on **every** branch — there is no "this repo uses stacks" flag to gate it on, and a branch built on a colleague's open PR has the same wrong diff whether or not anyone called it a stack.
 
 **The signal is git ancestry, read through branch names.** Only two things are consulted: which branches the open PRs point at, and which commits this branch descends from. No PR body, title or comment is read, so nothing here rests on prose a third party wrote — and nothing rests on a preview API either.
 
-**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --state opened --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`. Everything after the listing is identical.
+**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`. Everything after the listing is identical.
 
 ```bash
 base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
