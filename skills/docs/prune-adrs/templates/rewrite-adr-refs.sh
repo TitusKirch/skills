@@ -493,7 +493,7 @@ function delrow(line,   id) { # an index row of a removed record
 }
 BEGIN {
   FS = "\t"
-  DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]]+\\]:[ \t]*"
+  DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
   while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1 }

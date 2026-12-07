@@ -1444,6 +1444,16 @@ describe('a Markdown link whose target is not beside its label', () => {
       '[empty]:\n[old]: 0002-new.md\n'
     ],
     [
+      'a link in a footnote that starts on the next line',
+      '[^why]:\n    [choice](0001-old.md)\n',
+      '[^why]:\n    [choice](0002-new.md)\n'
+    ],
+    [
+      'a link that opens a footnote',
+      '[^why]: [choice](0001-old.md)\n',
+      '[^why]: [choice](0002-new.md)\n'
+    ],
+    [
       'an inline link over two lines',
       '[x](\n0001-old.md)\n',
       '[x](\n0002-new.md)\n'
