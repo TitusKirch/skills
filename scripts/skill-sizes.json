@@ -1,5 +1,5 @@
 {
-  "total": 2201475,
+  "total": 2201466,
   "aboveLimit": {
     "repo/maintain-repo": 22073,
     "repo/merge-deps": 23805,
@@ -72,8 +72,8 @@
       "markdown": 59971
     },
     "repo/write-gitignore": {
-      "skillMd": 17337,
-      "markdown": 34988
+      "skillMd": 17328,
+      "markdown": 34979
     },
     "work/decide": {
       "skillMd": 17970,
