@@ -2586,15 +2586,11 @@ describe('a printed helper command runs from the repository being worked on', ()
     it(`${skill}: every one, with only its blanks filled in`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'consumer-'));
       try {
-        const git = (...args: string[]) =>
-          spawnSync(
-            'git',
-            ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-            {
-              cwd: dir
-            }
-          );
+        const git = (...args: string[]) => spawnSync('git', args, { cwd: dir });
         git('init', '-q', '-b', 'dev');
+        // The repository's own: a printed command that commits starts a git of its own.
+        git('config', 'user.name', 't');
+        git('config', 'user.email', 't@example.invalid');
         git('commit', '-q', '--allow-empty', '-m', 'init');
         git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
         mkdirSync(join(dir, 'bin'));
