@@ -842,3 +842,171 @@ describe('after the release the earlier stages are fast-forwarded to the release
     );
   });
 });
+
+describe('an issue is marked shipped by its own commits, not by a mention', () => {
+  /** The verdict for ENG-12 after `build` made the history, with `main` as the default branch. */
+  const verdict = (
+    build: (
+      git: (...args: string[]) => string,
+      commitTo: (branch: string, message: string) => void
+    ) => void,
+    first = 'dev'
+  ) =>
+    world(
+      (git, dir) => {
+        commit(git, dir, 'chore: initial');
+        git('branch', 'dev');
+        build(git, (branch, message) => {
+          git('checkout', '-q', branch);
+          git('commit', '-q', '--allow-empty', '-m', message);
+        });
+        git('checkout', '-q', 'main');
+      },
+      (clone) =>
+        spawnSync('sh', ['-c', cut('# shipped:begin', '# shipped:end')], {
+          cwd: clone,
+          encoding: 'utf8',
+          env: { ...process.env, key: 'ENG-12', default: 'main', first }
+        }).stdout.trim()
+    );
+  const promote = (git: (...args: string[]) => string) => {
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'chore: merge dev into main', 'dev');
+  };
+  const fix = 'fix: complete it\n\nThe reason.\n\nRefs ENG-12';
+
+  it('a fix still on the integration branch is not shipped by an older mention', () => {
+    for (const mention of [
+      'docs: document workaround pending ENG-12',
+      'docs: document workaround\n\nSee\nRefs ENG-12\n\nuntil it is fixed.',
+      'docs: document workaround\n\nRefs ENG-12'
+    ])
+      assert.equal(
+        verdict((_git, on) => {
+          on('main', mention);
+          on('dev', fix);
+        }),
+        'not shipped',
+        mention
+      );
+  });
+
+  it('a promoted fix is shipped, with either footer', () => {
+    for (const message of [fix, 'fix: complete it\n\nENG-12'])
+      assert.equal(
+        verdict((git, on) => {
+          on('dev', message);
+          promote(git);
+        }),
+        'shipped',
+        message
+      );
+  });
+
+  it('a later round that was not promoted holds the issue back', () => {
+    assert.equal(
+      verdict((git, on) => {
+        on('dev', fix);
+        promote(git);
+        on('dev', 'fix: the second round\n\nRefs ENG-12');
+      }),
+      'not shipped'
+    );
+  });
+
+  it('the commit of ENG-123 is not the one of ENG-12', () => {
+    assert.equal(
+      verdict((git, on) => {
+        on('dev', 'fix: another\n\nRefs ENG-123');
+        promote(git);
+      }),
+      'not shipped'
+    );
+  });
+
+  it('a branch that cannot be read proves nothing', () => {
+    assert.equal(
+      verdict((git, on) => {
+        on('dev', fix);
+        promote(git);
+      }, 'nope'),
+      'unreadable'
+    );
+  });
+});
+
+describe('nothing after a merge runs before the forge reports it merged', () => {
+  /** The read-back against a `gh` that answers each call with the next of `answers`. */
+  const readBack = (timeout: string, ...answers: string[]) => {
+    const bin = mkdtempSync(join(tmpdir(), 'release-merged-'));
+    try {
+      answers.forEach((answer, i) =>
+        writeFileSync(join(bin, `answer-${i}`), answer)
+      );
+      // The last answer stays; `--jq` is the last argument and runs through the real jq.
+      writeFileSync(
+        join(bin, 'gh'),
+        `#!/bin/sh
+for filter; do :; done
+n=$(cat "${bin}/calls" 2>/dev/null || echo 0)
+echo $((n + 1)) > "${bin}/calls"
+[ -e "${bin}/answer-$n" ] || n=${answers.length - 1}
+jq -r "$filter" "${bin}/answer-$n"
+`,
+        { mode: 0o755 }
+      );
+      writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      return spawnSync(
+        'sh',
+        ['-c', `${cut('# merged:begin', '# merged:end')}\necho "next $merged"`],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            n: '7',
+            timeout
+          }
+        }
+      );
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+  const queued = '{"state":"OPEN","mergeCommit":null}';
+  const merged = '{"state":"MERGED","mergeCommit":{"oid":"abc123"}}';
+
+  it('a queued PR stops the run at the timeout', () => {
+    const done = readBack('0', queued);
+    assert.equal(done.status, 1);
+    assert.equal(done.stdout, '');
+    assert.match(done.stderr, /#7 is not merged/);
+  });
+
+  it('a queue that lands the PR lets the run go on', () => {
+    const done = readBack('60', queued, '', merged);
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(done.stdout.trim(), 'next abc123');
+  });
+});
+
+describe('the fetch before a promotion prunes tracking refs and nothing else', () => {
+  it('keeps a local tag under fetch.pruneTags', () => {
+    world(
+      (git, dir) => commit(git, dir, 'chore: initial'),
+      (clone) => {
+        const git = (...args: string[]) =>
+          execFileSync('git', args, { cwd: clone, encoding: 'utf8' }).trim();
+        git('tag', 'local-release');
+        git('config', 'fetch.pruneTags', 'true');
+        const fetches = text
+          .split('\n')
+          .filter((line) => line.startsWith('git fetch --prune'));
+        assert.ok(fetches.length > 0, 'the fetch recipe is gone');
+        for (const line of fetches)
+          execFileSync('sh', ['-c', line], { cwd: clone, stdio: 'pipe' });
+        assert.equal(git('tag', '--list'), 'local-release');
+      }
+    );
+  });
+});

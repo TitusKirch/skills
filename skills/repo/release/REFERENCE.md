@@ -18,8 +18,6 @@ The root `forge` key accepts `github` and `gitlab` ([ADR-0028](https://github.co
 
 So the limitation is **reachable and not worth reaching**, which is a different statement from "unimplemented", and it is the one a GitLab repo is owed up front rather than on the run that stops.
 
-**Nothing here closes the door.** The two seams that would carry a second tool are deliberately untouched: the release tool is **detected, not configured**, so a new one arrives as detection plus a branch in the workflow rather than as a config break; and the skill's **name** is the tool-neutral noun for the same reason. A repo on GitLab that wants a release flow drives its own — this skill says so and gets out of the way.
-
 ## Config
 
 `release.*` in the repo-root `.tituskirch-skills.json`, or `release: false` to disable the skill for the repo. Resolution per setting: **config → detected → built-in default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Every key, type, enum and default lives once in the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the single source of truth.
@@ -219,6 +217,7 @@ test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head
 # After validating this head and obtaining confirmation for its recorded SHA:
 test -n "$assessed_head" || exit 1
 gh pr merge "$n" --merge --match-head-commit "$assessed_head"   # never squash
+# Then read the merge back — "Merge it", under gh recipes.
 ```
 
 ### `"create"`
@@ -423,31 +422,51 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 
 **Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them instead from the promoted commit range would be the obvious route and is the wrong one: the range is `origin/$base..origin/$head`, which the merge itself empties, so it has to be captured **before** the merge and is lost outright if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
 
-**A filter that does not resolve makes this step inert — it never widens the query.** That is the fourth precondition above, and it is a precondition rather than a footnote because dropping a filter from a query does not shrink its result, it **grows** it, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping — so a schema-valid, explicitly-supported config reaches this query with a filter missing. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` the moment any commit mentions its key: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. That contradicts the guarantee below outright, and it is why the general rule from [Reading the config](#reading-the-config) — resolve into a variable, never let an empty substitution reach a flag — carries a **specific** answer here: unresolvable means the step does not run, not that it runs unfiltered. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip, never proceed on a widened set.
+**A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its commits are on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 
-**Then ask git whether each one actually shipped.** The work loop references its issue in every commit it makes, so the default branch is the record:
+**Then ask git whether each one actually shipped.** The work loop binds every commit to its issue by a footer line, so the branches are the record — a mention anywhere else is not:
 
 ```sh
 default=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
-git fetch origin "$default"
-
-# $key is the issue's tracker key (ENG-123). The trailing class is a boundary, not
-# decoration: a bare match counts ENG-12's commit as ENG-123's ship.
-git log "origin/$default" -E --grep "$key([^0-9]|\$)" --format=%H --max-count=1
+git fetch origin "$default" "$first"
 ```
 
-Non-empty → the work is on the default branch → `save_issue` with the issue's `id` and `states.done`. Empty → leave it alone; it is accepted work that has not shipped yet, which is the state's whole point. **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions. This skill observes a merge; adjudicating a lifecycle belongs to the work loops.
+```sh
+# shipped:begin
+# $key is the issue's tracker key (ENG-123), $first the chain's first stage, where the work lands.
+# A commit is the issue's where the last paragraph of its message has the line `Refs ENG-123`,
+# or the bare key earlier commits carry.
+bound() {
+  commits=$(git rev-list -F --grep="$key" "$1") || return 1
+  printf '%s\n' "$commits" | while IFS= read -r c; do
+    [ -n "$c" ] && git show -s --format=%B "$c" | awk -v RS= -v key="$key" '
+      { n = split($0, line, "\n") }
+      END { for (i = 1; i <= n; i++) if (NR > 1 && (line[i] == "Refs " key || line[i] == key)) exit 0; exit 1 }' &&
+      echo "$c"
+  done
+  return 0
+}
+if on=$(bound "origin/$default") && left=$(bound "origin/$default..origin/$first"); then
+  if [ -n "$on" ] && [ -z "$left" ]; then echo shipped; else echo "not shipped"; fi
+else
+  echo unreadable
+fi
+# shipped:end
+```
 
-**Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — and that holds **because `states.accepted` is the filter**, which is the second thing the fourth precondition buys: a query without it would re-select what it just wrote. A run that dies before writing leaves the issue in `accepted`, and the **next** invocation picks it up from the same tracker query. The genuine gap is a repo that never runs this skill — promoting by hand, or having no release tool for it to drive. There the board rests at accepted with no writer, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked. Silencing that automation removes the **automated** writer; a human moving a card still writes the same field, so the gap narrows rather than closes.
+`shipped` — the issue has commits on the default branch and none still waiting on the first stage → `save_issue` with the issue's `id` and `states.done`. Anything else → leave it alone: accepted work that has not shipped yet is the state's whole point, and a squash that dropped the footer leaves no evidence to write from. **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
 
-**On GitHub the distinction cannot be shown, and is not faked.** A GitHub issue has labels and no workflow state, so `ai: accepted` is the whole terminal signal and it already means AI-accepted. Whether the work shipped is answered by the repo's releases and its default branch, not by the tracker. **Do not invent a second `ai: shipped` label to close the gap**: it would be a tracker mechanic every repo has to create, for information the default branch and the releases already hold, and pretending GitHub can show the distinction costs more than the gap does.
+**Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — **because `states.accepted` is the filter**. The genuine gap is a repo that never runs this skill — promoting by hand, or having no release tool for it to drive. There the board rests at accepted with no writer, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked.
+
+**On GitHub the distinction cannot be shown, and is not faked.** A GitHub issue has labels and no workflow state, so `ai: accepted` is the whole terminal signal and it already means AI-accepted. Whether the work shipped is answered by the repo's releases and its default branch, not by the tracker. **Do not invent a second `ai: shipped` label to close the gap.**
 
 ## gh recipes
 
 **Is there anything to promote?**
 
 ```bash
-git fetch --prune
+# The refspec keeps --prune to the tracking refs: without it, fetch.pruneTags deletes local tags.
+git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
 git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
 ```
 
@@ -567,6 +586,22 @@ test "$(printf '%s' "$meta" | git hash-object --stdin)" = "$assessed_meta" || ex
 # Choose exactly one permitted method; both bind to the confirmed assessment.
 gh pr merge "$n" --squash --match-head-commit "$assessed_head"
 gh pr merge "$n" --merge --match-head-commit "$assessed_head"
+```
+
+**Then read it back, after either merge of this skill.** Where the branch has a merge queue the command succeeds once the PR is queued, and a queued PR can still be thrown out:
+
+```bash
+# merged:begin
+# $timeout is release.timeout.
+end=$(($(date +%s) + timeout))
+while :; do
+  merged=$(gh pr view "$n" --json state,mergeCommit \
+    --jq 'select(.state == "MERGED") | .mergeCommit.oid // empty') || merged=
+  [ -z "$merged" ] && [ "$(date +%s)" -lt "$end" ] || break
+  sleep 20
+done
+[ -n "$merged" ] || { echo "#$n is not merged: queued or pending, nothing after the merge runs" >&2; exit 1; }
+# merged:end
 ```
 
 `rules/branches/<branch>` returns the **effective** rules for that branch — every ruleset that applies, already resolved — so it answers for `~DEFAULT_BRANCH` targeting and overlapping rulesets alike, which a raw `rulesets` listing does not. Why a release branch commonly answers `["merge"]`: [SKILL.md](SKILL.md#5-merge).
