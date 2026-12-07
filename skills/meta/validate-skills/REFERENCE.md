@@ -131,7 +131,7 @@ This repo nests skills at `skills/<category>/<name>/SKILL.md` (categories `repo/
 **Obtain it, cheapest first:**
 
 ```sh
-# 1. Already installed? Say which version — the verdict depends on it.
+# 1. Already installed? Say which version.
 command -v skills-ref && skills-ref --version
 
 # 2. uv — a PINNED release, without a persistent install. The released wheel installs no
@@ -143,9 +143,10 @@ venv=$(mktemp -d) && python -m venv "$venv" &&
   "$venv/bin/python" -m pip install 'skills-ref==0.1.1' &&
   "$venv/bin/python" -m skills_ref.cli validate ./path/to/skill
 
-# After 2 or 3: the version that produced the verdict, for the report, from the same Python —
-# `"$venv/bin/python"`, or recipe 2's `uv run … python`.
-python -c 'import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
+# The version that produced the verdict, for the report, from the Python that ran it.
+version='import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
+uv run --no-project --with 'skills-ref==0.1.1' python -c "$version"   # after 2
+"${venv:?}/bin/python" -c "$version"; rm -rf -- "$venv"   # after 3, once every skill is validated
 ```
 
 **Pin the validator, and report the version that ran.** `skills-ref`'s list of allowed frontmatter fields moves with the spec, so an install from the repository's main branch can change the verdict between two runs in which no skill changed. `0.1.1` is the release this repository's own conformance gate pins; a newer one is a deliberate choice, named in the report. The report says which it was, or that the fallback ran instead.
@@ -186,7 +187,7 @@ Because the [client extensions](#frontmatter-fields) are top-level keys the open
 - **A known client extension** — any key in [the extension matrix](#the-extension-matrix) — is re-tiered to the **client-extension (non-portable)** tier, **named with the clients that define it**: `disallowed-tools` is Claude Code's alone, `paths` is Claude Code's _and_ Cursor's, and those are different portability facts.
 - **Any other key** stays a **spec violation**, carried verbatim (a real unrecognised field, a typo like `descriptoin`).
 
-**The matrix is the list; do not re-type it here.** A second enumeration in this section is how the two go out of step — the copy in prose that a new field is added to, and the one that quietly is not. A consuming repo whose unattended gate reproduces the rule owes the same discipline: mirror the matrix and pin the mirror to it ([this repo does](#this-repo-as-the-worked-example)).
+**The matrix is the list; do not re-type it here.** A second enumeration in this section is how the two go out of step. A consuming repo whose unattended gate reproduces the rule owes the same discipline: mirror the matrix and pin the mirror to it ([this repo does](#this-repo-as-the-worked-example)).
 
 **Why this is not a contradiction of [principle 1](#principle).** Re-tiering is not re-judging: `skills-ref`'s verdict — "this key is not in the open standard" — is accepted in full and **unchanged**. The re-tier only records _why_ the standard rejects a known extension (a named client defines it), turning "malformed" into "non-portable," which is the [distinction this skill exists to draw](SKILL.md). This is the **sole** place the run overrides `skills-ref`'s tiering. Run it over this repo and it is what keeps `implement-issue-queue` and `review-issue-queue` — whose deliberate, [documented](#the-house-style-tier) `disallowed-tools` key is a real Claude Code extension — off the spec-violation list where the verbatim rule would wrongly put them.
 
