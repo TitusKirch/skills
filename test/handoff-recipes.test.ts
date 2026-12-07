@@ -90,8 +90,8 @@ describe('a note that is not in the tree is looked for on every branch of the re
     const found = {
       status: 0,
       lines: [
-        'refs/remotes/origin/feat/auth:.agents/handoffs/0003-auth.md',
-        'refs/remotes/origin/handoff/0004-flaky:.agents/handoffs/0004-flaky.md'
+        'refs/handoff-search/feat/auth:.agents/handoffs/0003-auth.md',
+        'refs/handoff-search/handoff/0004-flaky:.agents/handoffs/0004-flaky.md'
       ]
     };
     assert.deepEqual(find(), found);
@@ -107,8 +107,8 @@ describe('a note that is not in the tree is looked for on every branch of the re
     assert.ok((failed.status ?? 0) > 1, `exit ${failed.status}`);
     // A fetch that ends 1, as one refused a single ref does.
     const partly = clone({ 'feat/auth': ['0003-auth.md'] });
-    partly.git('update-ref', 'refs/remotes/origin/feat', 'HEAD');
-    writeFileSync(join(partly.work, '.git/refs/remotes/origin/feat.lock'), '');
+    partly.git('update-ref', 'refs/handoff-search/feat', 'HEAD');
+    writeFileSync(join(partly.work, '.git/refs/handoff-search/feat.lock'), '');
     const refused = partly.find();
     assert.deepEqual(refused.lines, []);
     assert.ok((refused.status ?? 0) > 1, `exit ${refused.status}`);
@@ -120,10 +120,18 @@ describe('a note that is not in the tree is looked for on every branch of the re
     c.remote('branch', '-m', 'feat/auth', 'feat/auth/new');
     assert.deepEqual(c.find(), {
       status: 0,
-      lines: ['refs/remotes/origin/feat/auth/new:.agents/handoffs/0003-auth.md']
+      lines: ['refs/handoff-search/feat/auth/new:.agents/handoffs/0003-auth.md']
     });
     c.remote('branch', '-D', 'feat/auth/new');
     assert.deepEqual(c.find(), { status: 1, lines: [] });
+  });
+
+  it('leaves the refs the next id is read from', () => {
+    const c = clone({ 'feat/auth': ['0003-auth.md'] });
+    c.git('fetch', '-q', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+    c.remote('branch', '-D', 'feat/auth');
+    assert.deepEqual(c.find(), { status: 1, lines: [] });
+    c.git('rev-parse', '--verify', '-q', 'refs/remotes/origin/feat/auth');
   });
 });
 
@@ -144,5 +152,13 @@ describe('resuming ends on the branch the note names', () => {
     const gone = c.resume('feat/none');
     assert.notEqual(gone.status, 0);
     assert.equal(gone.on, 'main');
+  });
+
+  it('on the local branch of a clone whose remote has another name', () => {
+    const c = clone({ 'feat/auth': ['0003-auth.md'] });
+    c.git('branch', 'feat/auth');
+    c.git('remote', 'rename', 'origin', 'upstream');
+    const done = c.resume('feat/auth');
+    assert.deepEqual([done.status, done.on], [0, 'feat/auth'], done.said);
   });
 });

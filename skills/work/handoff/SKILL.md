@@ -79,13 +79,14 @@ Commit the new file via `atomic-commit` and push. Until it is pushed, the handof
 
 ```sh
 # remote-notes
-git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
-git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/remotes/origin) -- ':(top).agents/handoffs/'
+# Refs of its own: pruning origin's would lose ids the next one is counted from.
+git fetch -q --prune --refmap= origin '+refs/heads/*:refs/handoff-search/*' || exit 2
+git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/handoff-search) -- ':(top).agents/handoffs/'
 ```
 
 Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff". One path on several branches is **one handoff**: the copy on the branch its `branch` field names. Where that branch no longer holds it, the work is finished.
 
-**Never resolve a handoff by recency.** "The latest" is a guess with a plausible-looking answer, and picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
+**Never resolve a handoff by recency.** Picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
 ### 7. Restore the ground, then work
 
@@ -93,14 +94,14 @@ Read the document **fully** before touching anything — and settle **whose text
 
 ```sh
 # resume-branch
-git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || exit
-if git show-ref -q --verify "refs/heads/$branch"; then git checkout -q "$branch" --
-else git checkout -q -b "$branch" "refs/remotes/origin/$branch"; fi
+if git show-ref -q --verify "refs/heads/$branch"; then git fetch -q && git checkout -q "$branch" --
+else git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
+  git checkout -q -b "$branch" "refs/remotes/origin/$branch"; fi
 ```
 
 Confirm the tree matches what `Progress` describes — if it does not, say so before working; the document is the writer's snapshot, and the branch may have moved since.
 
-Then do the work: `Goal` is the target, `Next steps` is the running order, `Context` is what you do not need to rediscover. `Open questions` are for the **human** — put them to the user rather than answering them by fiat.
+Then do the work: `Goal` is the target, `Next steps` is the running order, `Context` is what you need not rediscover. `Open questions` are for the **human**: put them to the user.
 
 **Do not delete the handoff now.** Reading it is not consuming it.
 
