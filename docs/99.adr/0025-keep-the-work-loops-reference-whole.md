@@ -7,6 +7,8 @@ date: '2026-08-02'
 
 # ADR-0025 — Keep the work loop's reference whole
 
+> **Partly superseded by** [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition): the one named entry point and the ownership rules stand; the rejection of deleting content to shrink a reference does not.
+
 ## Context
 
 `skills/work/work-implement/REFERENCE.md` is the largest single file any skill here can pull into context, and four skills name it: `work-implement`, `work-implement-queue`, `work-review` and `work-review-queue`. At 56,388 B it was proposed for a split — a `rules/` directory with `REFERENCE.md` reduced to an index, so a task loads the rules it needs and the entry point stays one named file.

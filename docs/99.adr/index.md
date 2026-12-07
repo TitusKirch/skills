@@ -59,6 +59,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0057](/adr/0057-coordinate-the-work-loops-from-one-clone)                             | Coordinate the work loops from one clone                               | accepted   | 2026-12-04 |
 | [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config)     | Let the operator choose a worker's model and effort in the config      | accepted   | 2026-12-04 |
 | [ADR-0059](/adr/0059-hold-pushes-while-a-review-gate-runs)                                 | Hold pushes while a review gate runs                                   | accepted   | 2026-12-06 |
+| [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition)                        | Let the work loop's references lose repetition                         | accepted   | 2026-12-07 |
 
 ## Numbers without a record
 
