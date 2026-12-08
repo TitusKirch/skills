@@ -1,0 +1,460 @@
+// The recipes `supervise-repo` prints, run as printed: the push of the upkeep commits behind a
+// shared branch's gate lock, and what decides whether an accepted issue is closed. Both act
+// outside the machine, so what is pinned here is mostly when they do not.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const SKILL = join(ROOT, 'skills/work/supervise-repo');
+const LOCK = join(ROOT, 'scripts/worklock.sh');
+
+const recipe = (name: string) => {
+  const text = readFileSync(join(SKILL, 'REFERENCE.md'), 'utf8');
+  const from = text.indexOf(`# ${name}:begin`);
+  const to = text.indexOf(`# ${name}:end`);
+  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
+  return text.slice(from, to);
+};
+
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A checkout of `dev` with a bare remote holding the same commit. */
+function checkout() {
+  const root = mkdtempSync(join(tmpdir(), 'supervise-repo-'));
+  dirs.push(root);
+  const dir = join(root, 'work');
+  const bin = join(root, 'bin');
+  mkdirSync(dir);
+  mkdirSync(bin);
+  const env = {
+    PATH: `${bin}:${process.env.PATH ?? ''}`,
+    HOME: root,
+    XDG_CONFIG_HOME: join(root, 'none')
+  };
+  const at = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', env });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const git = (...args: string[]) => at(dir, ...args);
+  const identify = (cwd: string) => {
+    at(cwd, 'config', 'user.name', 't');
+    at(cwd, 'config', 'user.email', 't@example.invalid');
+    at(cwd, 'config', 'commit.gpgsign', 'false');
+  };
+  at(root, 'init', '-q', '--bare', '-b', 'dev', 'origin.git');
+  git('init', '-q', '-b', 'dev');
+  identify(dir);
+  git('remote', 'add', 'origin', join(root, 'origin.git'));
+
+  /** Commit one file and return the full SHA. */
+  const commit = (file: string, cwd = dir) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), `${file}\n`);
+    at(cwd, 'add', '-A');
+    at(cwd, 'commit', '-q', '-m', `chore: ${file}`);
+    return at(cwd, 'rev-parse', 'HEAD');
+  };
+  commit('README.md');
+  git('push', '-q', '-u', 'origin', 'dev');
+
+  /** Another clone lands a commit on the remote's dev. */
+  const landElsewhere = () => {
+    at(root, 'clone', '-q', 'origin.git', 'other');
+    const other = join(root, 'other');
+    identify(other);
+    const sha = commit('other.md', other);
+    at(other, 'push', '-q', 'origin', 'dev');
+    return sha;
+  };
+  const lock = (...args: string[]) =>
+    spawnSync('sh', [LOCK, ...args], { cwd: dir, encoding: 'utf8', env });
+  /** Put a stand-in for `name` in front of the real command. */
+  const stub = (name: string, script: string) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  const run = (script: string, vars: Record<string, string> = {}) => {
+    const r = spawnSync('sh', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...env, skill: SKILL, ...vars }
+    });
+    return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+  };
+  const remote = () => at(join(root, 'origin.git'), 'rev-parse', 'dev');
+  return { dir, git, commit, landElsewhere, lock, stub, run, remote };
+}
+
+describe('the upkeep commits are pushed under the push lock, or stay local', () => {
+  const push = (
+    c: ReturnType<typeof checkout>,
+    made: string[],
+    vars: Record<string, string> = {}
+  ) =>
+    c.run(recipe('upkeep-push'), {
+      run: 'run-1',
+      branch: 'branch:dev',
+      base: 'dev',
+      made: made.join('\n'),
+      ...vars
+    });
+
+  it('pushes the commits of the pass and gives the lock back', () => {
+    const c = checkout();
+    const made = [c.commit('a.md'), c.commit('b.md')];
+    const r = push(c, made);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.match(r.out, /^pushed/m);
+    assert.equal(c.remote(), made[1]);
+    assert.equal(c.lock('judge', 'push:dev').stdout.trim(), 'free');
+  });
+
+  const staysLocal = (
+    c: ReturnType<typeof checkout>,
+    r: ReturnType<typeof push>,
+    why: RegExp
+  ) => {
+    assert.equal(r.status, 1, r.out + r.err);
+    assert.match(r.out, why);
+    assert.equal(c.lock('judge', 'push:dev').stdout.trim(), 'free');
+  };
+
+  it('keeps them local when the remote refuses the push, and never forces it', () => {
+    const c = checkout();
+    const theirs = c.landElsewhere();
+    const mine = c.commit('a.md');
+    staysLocal(c, push(c, [mine]), /^local: .*refused/m);
+    assert.equal(c.remote(), theirs);
+    assert.equal(c.git('rev-parse', 'dev'), mine);
+  });
+
+  it('keeps them local where work.branch does not name the base', () => {
+    for (const branch of ['worktree', 'branch:next', '']) {
+      const c = checkout();
+      const before = c.remote();
+      staysLocal(c, push(c, [c.commit('a.md')], { branch }), /^local: /m);
+      assert.equal(c.remote(), before, branch);
+    }
+  });
+
+  it('pushes nothing where a commit the pass did not make would go along', () => {
+    const c = checkout();
+    const before = c.remote();
+    const theirs = c.commit('theirs.md');
+    const first = c.commit('a.md');
+    const store = c.commit('.agents/issues/0001-x.md');
+    const mine = c.commit('b.md');
+    const r = push(c, [first, mine]);
+    staysLocal(c, r, new RegExp(`^local: .*${store}.*${theirs}`, 'm'));
+    assert.equal(c.remote(), before);
+  });
+
+  it('makes no exception for a local tracker’s store commit', () => {
+    const c = checkout();
+    const before = c.remote();
+    const store = c.commit('.agents/issues/0001-x.md');
+    const r = push(c, [c.commit('a.md')]);
+    staysLocal(c, r, new RegExp(`^local: .*${store}`, 'm'));
+    assert.equal(c.remote(), before);
+  });
+
+  it('publishes the last upkeep commit, never a commit that came after its gate', () => {
+    const c = checkout();
+    const made = [c.commit('a.md'), c.commit('b.md')];
+    const later = c.commit('.agents/issues/0001-x.md');
+    const r = push(c, made);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.equal(c.remote(), made[1]);
+    assert.equal(c.git('rev-parse', 'dev'), later);
+  });
+
+  it('waits behind a review’s gate and pushes once it is released', () => {
+    const c = checkout();
+    c.lock('acquire', 'gate:dev', 'review-1', '7');
+    c.stub(
+      'sleep',
+      `git ls-remote origin dev > "$HOME/while-waiting"
+sh '${LOCK}' release gate:dev review-1 >/dev/null`
+    );
+    const before = c.remote();
+    const mine = c.commit('a.md');
+    assert.equal(push(c, [mine]).status, 0);
+    assert.match(
+      readFileSync(join(c.dir, '../while-waiting'), 'utf8'),
+      new RegExp(`^${before}`)
+    );
+    assert.equal(c.remote(), mine);
+  });
+
+  it('asks to be called again while the gate runs on, keeping its place', () => {
+    const c = checkout();
+    const before = c.remote();
+    c.lock('acquire', 'gate:dev', 'review-1', '7');
+    c.stub('sleep', ':');
+    const r = push(c, [c.commit('a.md')]);
+    assert.equal(r.status, 10, r.out + r.err);
+    assert.match(r.out, /^waiting/m);
+    assert.equal(c.remote(), before);
+    assert.equal(c.lock('judge', 'push:dev').status, 10);
+  });
+
+  it('says there is nothing to push when the base is not ahead', () => {
+    const c = checkout();
+    const r = push(c, []);
+    assert.equal(r.status, 0);
+    assert.match(r.out, /^nothing to push/m);
+  });
+});
+
+const HEAD = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
+const FENCE = '```';
+
+/** A verdict as review-issue writes it: the opening line, the record, the finding lines. */
+const verdict = (
+  record: unknown,
+  { outcome = 'accepted', sha = HEAD, rest = '' } = {}
+) =>
+  [
+    `AI review — ${outcome} (commit ${sha}): the export works as approved.`,
+    '',
+    ...(record === undefined
+      ? []
+      : [
+          '### Findings record',
+          '',
+          `${FENCE}json`,
+          typeof record === 'string' ? record : JSON.stringify(record, null, 2),
+          FENCE,
+          ''
+        ]),
+    rest
+  ].join('\n');
+
+const finding = (severity: string, id = 'export/partial-file') => ({
+  kind: 'hardening',
+  severity,
+  blocking: false,
+  id
+});
+
+describe('an accepting verdict decides whether its issue may be closed', () => {
+  const judge = (body: string) => {
+    const r = checkout().run(recipe('close-verdict'), { body, head: HEAD });
+    assert.equal(r.status, 0, r.err);
+    return r.out;
+  };
+
+  it('closes where no finding of severity high is recorded', () => {
+    assert.equal(judge(verdict({ version: 1, findings: [] })), 'close');
+    assert.equal(
+      judge(
+        verdict({ version: 1, findings: [finding('medium'), finding('low')] })
+      ),
+      'close'
+    );
+  });
+
+  it('keeps it open for a high finding, a hint included, and names it', () => {
+    const record = {
+      version: 1,
+      findings: [finding('low'), finding('high', 'export/data-loss')]
+    };
+    assert.equal(judge(verdict(record)), 'open: high finding export/data-loss');
+  });
+
+  it('keeps it open where the record is missing or cannot be read', () => {
+    for (const record of [
+      undefined,
+      '{ not json',
+      { version: 2, findings: [] },
+      { version: 1 },
+      { version: 1, findings: [finding('severe')] },
+      { version: 1, findings: [{ kind: 'style' }] },
+      { version: 1, findings: [{ ...finding('low'), kind: undefined }] },
+      { version: 1, findings: [{ ...finding('low'), kind: 'other' }] },
+      { version: 1, findings: [{ ...finding('low'), blocking: undefined }] },
+      { version: 1, findings: [{ ...finding('low'), blocking: 'false' }] },
+      { version: 1, findings: [{ ...finding('low'), id: '' }] }
+    ])
+      assert.match(
+        judge(verdict(record)),
+        /^open: .*record/,
+        JSON.stringify(record)
+      );
+  });
+
+  it('reads the verdict’s own record, never one quoted further down', () => {
+    const quoted = verdict({ version: 1, findings: [] });
+    assert.match(judge(verdict(undefined, { rest: quoted })), /^open: /);
+    assert.equal(
+      judge(
+        verdict({ version: 1, findings: [finding('high')] }, { rest: quoted })
+      ),
+      'open: high finding export/partial-file'
+    );
+  });
+
+  it('takes only an accept of the head that was judged', () => {
+    const clean = { version: 1, findings: [] };
+    assert.match(
+      judge(verdict(clean, { outcome: 'changes requested' })),
+      /^open: /
+    );
+    assert.match(judge(verdict(clean, { sha: 'a'.repeat(40) })), /^open: /);
+    assert.equal(
+      judge(verdict(clean).replace('(commit', '(head')),
+      'close',
+      'a pull request verdict names its head'
+    );
+    assert.equal(
+      judge(
+        verdict(clean).replace(
+          `(commit ${HEAD})`,
+          `(review 2 of 6, head \`${HEAD}\`)`
+        )
+      ),
+      'close',
+      'the round stated first and the SHA as code'
+    );
+    assert.equal(judge(verdict(clean).replaceAll('\n', '\r\n')), 'close');
+  });
+});
+
+describe('closing needs the switch as committed, for the tracker this run uses', () => {
+  const approval = (
+    committed: object | null,
+    working: object,
+    vars: Record<string, string> = {}
+  ) => {
+    const c = checkout();
+    const file = join(c.dir, '.tituskirch-skills.json');
+    if (committed) {
+      writeFileSync(file, JSON.stringify(committed));
+      c.commit('config-committed.md');
+    }
+    writeFileSync(file, JSON.stringify(working));
+    const r = c.run(
+      `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${recipe('close-approval')}`,
+      vars
+    );
+    assert.equal(r.status, 0, r.err);
+    return r.out;
+  };
+  const base = { pr: { base: 'dev' }, work: { tracker: 'github' } };
+  const on = { ...base, superviseRepo: { closeAccepted: true } };
+
+  it('is off by default and on where the repo committed it', () => {
+    assert.equal(approval(base, base), 'false');
+    assert.equal(approval(on, on), 'true');
+  });
+
+  it('takes no uncommitted yes, and any uncommitted no', () => {
+    assert.equal(approval(base, on), 'false');
+    assert.equal(approval(null, on), 'false');
+    assert.equal(approval(on, base), 'false');
+    assert.equal(approval(on, { ...on, superviseRepo: false }), 'false');
+  });
+
+  it('covers only the tracker and the base it was committed with', () => {
+    for (const moved of [
+      { work: { tracker: 'gitlab' } },
+      { forgeHost: 'git.example.com' },
+      { pr: { base: 'main' } },
+      {
+        work: { tracker: 'github', linear: { states: { done: 'Cancelled' } } }
+      }
+    ])
+      assert.equal(
+        approval(on, { ...on, ...moved }),
+        'false',
+        JSON.stringify(moved)
+      );
+  });
+
+  it('covers only the Linear workspace it was committed with, wherever the key stands', () => {
+    const linear = (work: object, issue: object = {}) => ({
+      pr: { base: 'dev' },
+      superviseRepo: { closeAccepted: true },
+      issue: { linear: issue },
+      work: {
+        tracker: 'linear',
+        labels: { repo: 'app' },
+        linear: { team: 'ENG', states: { done: 'Done' }, ...work }
+      }
+    });
+    const alpha = linear({ workspace: 'alpha' });
+    assert.equal(approval(alpha, alpha), 'true');
+    assert.equal(approval(alpha, linear({}, { workspace: 'alpha' })), 'true');
+    for (const moved of [
+      linear({ workspace: 'beta' }),
+      linear({}, { workspace: 'beta' }),
+      linear({})
+    ])
+      assert.equal(approval(alpha, moved), 'false', JSON.stringify(moved));
+    // A close on another tracker does not touch that workspace.
+    const github = (workspace: string) => ({
+      ...on,
+      issue: { linear: { workspace } }
+    });
+    assert.equal(approval(github('alpha'), github('beta')), 'true');
+  });
+
+  it('reads the committed file under the profile this run selected', () => {
+    const night = {
+      ...base,
+      profiles: { night: { superviseRepo: { closeAccepted: true } } }
+    };
+    assert.equal(approval(night, night), 'false');
+    assert.equal(
+      approval(night, night, { TITUSKIRCH_SKILLS_PROFILE: 'night' }),
+      'true'
+    );
+  });
+});
+
+describe('a loop another session holds is waited for, never taken over', () => {
+  const wait = (c: ReturnType<typeof checkout>, vars = {}) =>
+    c.run(recipe('loop-wait'), { lock: 'review', maxWait: '30', ...vars });
+
+  it('ends as soon as the other session releases the lock', () => {
+    const c = checkout();
+    c.lock('acquire', 'review', 'other');
+    c.stub('sleep', `sh '${LOCK}' release review other >/dev/null`);
+    assert.equal(wait(c).status, 0);
+  });
+
+  it('comes back still held once its time is up', () => {
+    const c = checkout();
+    c.lock('acquire', 'review', 'other');
+    const r = wait(c, { maxWait: '0' });
+    assert.equal(r.status, 10, r.out + r.err);
+    assert.match(r.out, /^run=other$/m);
+  });
+
+  it('reports an orphaned lock with its removal command and leaves it', () => {
+    const c = checkout();
+    c.lock('acquire', 'review', 'other');
+    const owner = join(c.dir, '.git/tituskirch-skills/work/review.lock/owner');
+    writeFileSync(owner, 'host=h\nrun=other\nissue=\nrefreshed=1\n');
+    const r = wait(c);
+    assert.equal(r.status, 11, r.out + r.err);
+    assert.match(r.out, /^remove=rm -rf /m);
+    assert.equal(readFileSync(owner, 'utf8').includes('run=other'), true);
+  });
+});

@@ -6,7 +6,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 - **[compact-readme](./compact-readme/SKILL.md)** — Slims down an existing overstuffed README without losing information.
 - **[prune-adrs](./prune-adrs/SKILL.md)** — Migrates an overgrown or foreign decision log onto write-adr's rules, rewriting every reference by script.
-- **[vhs-demo](./vhs-demo/SKILL.md)** — Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.
+- **[record-demo](./record-demo/SKILL.md)** — Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.
 - **[write-adr](./write-adr/SKILL.md)** — Writes and supersedes architecture decision records in docs/99.adr/ — short, rare, append-only.
 - **[write-agent-instructions](./write-agent-instructions/SKILL.md)** — Writes, migrates and cuts AGENTS.md down to the standing rules an agent cannot read from the repo — no TODOs.
 - **[write-contributing](./write-contributing/SKILL.md)** — Writes and reconciles CONTRIBUTING.md in the house style, deriving every repo fact from the file that owns it.

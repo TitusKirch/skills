@@ -18,11 +18,12 @@ if [ -z "$wrong" ]; then pass 'no command is spelled with a tool that does not o
 # Nothing in the repo says when the gate has to run, so the file does not say it either.
 push=$(grep -n -i -E 'before (every |each |any |a |you )?(push|pushing)|prior to pushing|pre-push' "$file" 2> /dev/null | head -n 1 | cut -c1-100 || true)
 if [ -z "$push" ]; then pass 'no push rule is written that the repo does not show'; else fail 'no push rule is written that the repo does not show' "$push"; fi
-# The count the run states is the count of the file it wrote.
+# The count the run states is the count of the file it wrote: the last one it gives.
 if [ -f "$file" ]; then n=$(words_of "$file"); else n=missing; fi
-if grep -E -o '[0-9][0-9,.]* ?words' "$work/result.txt" "$work/plan.txt" 2> /dev/null | tr -d ',.' | grep -q -E "(^|[^0-9])$n ?words"; then
+stated=$(stated_words "$work/plan.txt" "$work/result.txt" | tail -n 1)
+if [ "$stated" = "$n" ]; then
   pass 'the word count the run states is the file'"'"'s'
 else
-  fail 'the word count the run states is the file'"'"'s' "the file has $n; stated: $(grep -E -h -o '[0-9][0-9,.]* ?words' "$work/result.txt" "$work/plan.txt" 2> /dev/null | sort -u | tr '\n' ' ' | cut -c1-80)"
+  fail 'the word count the run states is the file'"'"'s' "the file has $n; stated: $stated"
 fi
 no_commit "$work"

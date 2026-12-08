@@ -131,23 +131,25 @@ This repo nests skills at `skills/<category>/<name>/SKILL.md` (categories `repo/
 **Obtain it, cheapest first:**
 
 ```sh
-# 1. Already installed? Say which version — the verdict depends on it.
+# 1. Already installed? Say which version.
 command -v skills-ref && skills-ref --version
 
 # 2. uv — a PINNED release, without a persistent install. The released wheel installs no
 #    `skills-ref` command, so the module is called.
 uv run --no-project --with 'skills-ref==0.1.1' python -m skills_ref.cli validate ./path/to/skill
 
-# 3. pip into a throwaway venv — the same pin, the same module.
-python -m venv .venv && . .venv/bin/activate
-pip install 'skills-ref==0.1.1'
-python -m skills_ref.cli validate ./path/to/skill
+# 3. pip into a throwaway venv — the same pin, the same module. Never the project's own `.venv`.
+venv=$(mktemp -d) && python -m venv "$venv" &&
+  "$venv/bin/python" -m pip install 'skills-ref==0.1.1' &&
+  "$venv/bin/python" -m skills_ref.cli validate ./path/to/skill
 
-# Whichever ran: the version that produced the verdict, for the report.
-python -c 'import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
+# The version that produced the verdict, for the report, from the Python that ran it.
+version='import importlib.metadata as m; print("skills-ref", m.version("skills-ref"))'
+uv run --no-project --with 'skills-ref==0.1.1' python -c "$version"   # after 2
+"${venv:?}/bin/python" -c "$version"; rm -rf -- "$venv"   # after 3, once every skill is validated
 ```
 
-**Pin the validator, and report the version that ran.** `skills-ref`'s list of allowed frontmatter fields moves with the spec, so an install from the repository's main branch can change the verdict between two runs in which no skill changed. `0.1.1` is the release this repository's own conformance gate pins; a newer one is a deliberate choice, named in the report. A verdict without a validator version is not reproducible, and the report says which it was — or that the fallback ran instead.
+**Pin the validator, and report the version that ran.** `skills-ref`'s list of allowed frontmatter fields moves with the spec, so an install from the repository's main branch can change the verdict between two runs in which no skill changed. `0.1.1` is the release this repository's own conformance gate pins; a newer one is a deliberate choice, named in the report. The report says which it was, or that the fallback ran instead.
 
 If the quick recipes fail, the **authoritative** install steps are in `skills-ref`'s own README (clone the repo, then `pip install -e .` or `uv sync` inside `skills-ref/`); fall back to those before declaring it unavailable.
 
@@ -185,9 +187,9 @@ Because the [client extensions](#frontmatter-fields) are top-level keys the open
 - **A known client extension** — any key in [the extension matrix](#the-extension-matrix) — is re-tiered to the **client-extension (non-portable)** tier, **named with the clients that define it**: `disallowed-tools` is Claude Code's alone, `paths` is Claude Code's _and_ Cursor's, and those are different portability facts.
 - **Any other key** stays a **spec violation**, carried verbatim (a real unrecognised field, a typo like `descriptoin`).
 
-**The matrix is the list; do not re-type it here.** A second enumeration in this section is how the two go out of step — the copy in prose that a new field is added to, and the one that quietly is not. A consuming repo whose unattended gate reproduces the rule owes the same discipline: mirror the matrix and pin the mirror to it ([this repo does](#this-repo-as-the-worked-example)).
+**The matrix is the list; do not re-type it here.** A second enumeration in this section is how the two go out of step. A consuming repo whose unattended gate reproduces the rule owes the same discipline: mirror the matrix and pin the mirror to it ([this repo does](#this-repo-as-the-worked-example)).
 
-**Why this is not a contradiction of [principle 1](#principle).** Re-tiering is not re-judging: `skills-ref`'s verdict — "this key is not in the open standard" — is accepted in full and **unchanged**. The re-tier only records _why_ the standard rejects a known extension (a named client defines it), turning "malformed" into "non-portable," which is the [distinction this skill exists to draw](SKILL.md). This is the **sole** place the run overrides `skills-ref`'s tiering, and it is called out here precisely so it never masquerades as a general licence to second-guess the tool. Run it over this repo and it is what keeps `work-implement-queue` and `work-review-queue` — whose deliberate, [documented](#the-house-style-tier) `disallowed-tools` key is a real Claude Code extension — off the spec-violation list where the verbatim rule would wrongly put them.
+**Why this is not a contradiction of [principle 1](#principle).** Re-tiering is not re-judging: `skills-ref`'s verdict — "this key is not in the open standard" — is accepted in full and **unchanged**. The re-tier only records _why_ the standard rejects a known extension (a named client defines it), turning "malformed" into "non-portable," which is the [distinction this skill exists to draw](SKILL.md). This is the **sole** place the run overrides `skills-ref`'s tiering. Run it over this repo and it is what keeps `implement-issue-queue` and `review-issue-queue` — whose deliberate, [documented](#the-house-style-tier) `disallowed-tools` key is a real Claude Code extension — off the spec-violation list where the verbatim rule would wrongly put them.
 
 **Re-tiering is not absolution.** A re-tiered key still fails `skills-ref`, and the skill still does not load in a client that validates strictly — the tier records what the author traded, it does not undo the trade. Where the same job has a portable form, say so: `disable-model-invocation` and `paths` cost less than the matrix's Claude-only rows because Cursor honours them too, and UI naming, invocation policy or a tool dependency has a [Codex sidecar](#codex--the-sidecar-convention) that costs nothing at all.
 
@@ -217,11 +219,11 @@ The one place a skill makes an assumption about its **install environment**. Eve
 
 **Rule 1 — the reference names the skill, never a path.** A path is a path whether or not it is a link, and all three forms dangle identically on an installed copy:
 
-| Form                               | Example                                     | Caught by a link lint? |
-| :--------------------------------- | :------------------------------------------ | :--------------------- |
-| Relative link out of the folder    | `[…](../work-review/REFERENCE.md)`          | yes                    |
-| Absolute install path              | `~/.claude/skills/work-review/REFERENCE.md` | no                     |
-| Bare path in prose, no link at all | `` `work-review/REFERENCE.md` ``            | **no**                 |
+| Form                               | Example                                      | Caught by a link lint? |
+| :--------------------------------- | :------------------------------------------- | :--------------------- |
+| Relative link out of the folder    | `[…](../review-issue/REFERENCE.md)`          | yes                    |
+| Absolute install path              | `~/.claude/skills/review-issue/REFERENCE.md` | no                     |
+| Bare path in prose, no link at all | `` `review-issue/REFERENCE.md` ``            | **no**                 |
 
 A repo's own link lint (here `test/isolation.test.ts`) reads `](…)` targets, so it sees row 1 only — run it and fold its output into tier 2, but rows 2 and 3 are this pass's job, and the lint does not travel to a consuming repo at all.
 
@@ -229,14 +231,14 @@ A repo's own link lint (here `test/isolation.test.ts`) reads `](…)` targets, s
 
 **The call/mention test is the verb, not the noun** — does the run _hand work over_?
 
-| Reads like                                                                                                    | Kind        | Wants a declaration |
-| :------------------------------------------------------------------------------------------------------------ | :---------- | :------------------ |
-| "delegate each issue to `work-implement`", "commit via `atomic-commit`", "open the PR through `pull-request`" | **call**    | yes                 |
-| "committing is `atomic-commit`'s job", "the complement to `write-readme`", "`work-review` reviews them next"  | **mention** | no                  |
+| Reads like                                                                                                     | Kind        | Wants a declaration |
+| :------------------------------------------------------------------------------------------------------------- | :---------- | :------------------ |
+| "delegate each issue to `implement-issue`", "commit via `atomic-commit`", "open the PR through `pull-request`" | **call**    | yes                 |
+| "committing is `atomic-commit`'s job", "the complement to `write-readme`", "`review-issue` reviews them next"  | **mention** | no                  |
 
 **Rule 3 — optional is the default; required is the exception.** A declaration is not the whole check: **which kind** was declared is itself a finding. Every skill installs alone, so a **required** call is a claim that the skill has **no job at all** without the sibling — a drain whose every step is the delegation, and which therefore checks for it **before any state changes**. Read a required declaration on a skill that plainly could carry on without the sibling as a tier-2 finding — it makes a precondition of something the run could have started without — and read a call to a skill the repo does **not** ship as required at all as the same finding, more sharply, since nothing in the repo governs whether that one is installed.
 
-**Judge the declaration and the check's placement, never the cost of the fallback.** `required`/`optional` says _when_ the absence is discovered, not that an optional absence is painless: the fallback is whatever the **caller's own** rules already say for that moment, and some of those rules end the run. `work-implement` → `resolving-merge-conflicts` is the worked case — an external call, declared **optional**, whose stated fallback is `blocked`, because a rebase conflict it cannot resolve stops that run whether or not the skill is installed. **That is conformant**, and reporting it would be this pass's one predictable false positive. A stopping fallback is not a required call; a required call is one that checks first and attempts nothing.
+**Judge the declaration and the check's placement, never the cost of the fallback.** `required`/`optional` says _when_ the absence is discovered, not that an optional absence is painless: the fallback is whatever the **caller's own** rules already say for that moment, and some of those rules end the run. `implement-issue` → `resolving-merge-conflicts` is the worked case — an external call, declared **optional**, whose stated fallback is `blocked`, because a rebase conflict it cannot resolve stops that run whether or not the skill is installed. **That is conformant**, and reporting it would be this pass's one predictable false positive. A stopping fallback is not a required call; a required call is one that checks first and attempts nothing.
 
 **Running the pass.** Two greps locate candidates; the verdict is the read.
 
@@ -255,7 +257,7 @@ grep -rnwF -f names.txt <skill-dir> --include='*.md'
 Then judge each hit:
 
 - **A path is a finding only when it leaves the skill** — `../…`, `~/.claude/skills/…`, or a first segment matching **another skill's name** from step 1. A path into the skill's own `references/`, `scripts/`, `assets/` or `templates/` is internal and correct.
-- **Attribute a name hit to the longest match.** `grep -w` treats `-` as a word boundary, so `work-implement` matches inside `work-implement-queue`; without preferring the longer name every queue skill looks like a reference to its own unit.
+- **Attribute a name hit to the longest match.** `grep -w` treats `-` as a word boundary, so `implement-issue` matches inside `implement-issue-queue`; without preferring the longer name every queue skill looks like a reference to its own unit.
 - **Only enumerated names are siblings.** `skills-ref`, `skill-creator` and a repo's own CLI are tools, not skills — check hits against step 1's list, never against anything merely skill-shaped.
 - **Code spans cut both ways.** A path inside a fence or backticks may be **content the skill generates** (a badge path in a README template) — not navigation, not a finding. But a prose path in backticks _is_ a reference. What decides is what the span **is**, not that it is code, which is why stripping code wholesale — the right move for a link lint — would blind this pass to exactly the form it exists to catch.
 
@@ -269,7 +271,7 @@ For the `TitusKirch/skills` repo the contract is `skills/README.md` — its fron
 - **Category placement** — the skill sits under the right `skills/<category>/` folder (`repo/`, `work/`, `docs/`, `meta/`).
 - **Generated artifacts in sync** — every artifact `pnpm skills:sync` derives is current — the tables, the manifests, the mirrored blocks and the mirrored scripts; the generator, not a count written here, says which (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
 - **`skills.sh.json` YAML-safety** — an unquoted `summary`/`description` must not contain `": "` (colon-space) or `" #"` (space-hash), or the repo's own parser drops the skill. `gen-skills.ts` lints exactly this; surface it as tier 2.
-- **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`work-implement-queue` → `work-implement`, `work-review-queue` → `work-review`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
+- **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`implement-issue-queue` → `implement-issue`, `review-issue-queue` → `review-issue`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
 
 Running `pnpm skills:check` and folding its output into tier 2 is the honest way to report this repo's house findings — the repo's own tool, the same way the spec tier uses the standard's own tool.
 

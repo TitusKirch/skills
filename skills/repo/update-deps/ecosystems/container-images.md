@@ -40,6 +40,6 @@ This is the **first ecosystem where the skill resolves and writes itself**, and 
 
 ## The gate and the advisories
 
-**No release-age gate exists here, and that must be said rather than skipped.** No container registry offers a `minimumReleaseAge` equivalent, so the gated-versus-ungated diff (**The release-age gate** in `REFERENCE.md`) has nothing to compare and there is no held-by-gate row for the container side. **Report the section _not applicable_** — the same rule Cargo (`ecosystems/cargo.md`) and Go (`ecosystems/go.md`) already carry, for the same reason: a step silently omitted reads exactly like a step that ran and found nothing withheld.
+**No release-age gate exists here, and that must be said rather than skipped.** No container registry offers a `minimumReleaseAge` equivalent, so the gated-versus-ungated diff (**The release-age gate** in `REFERENCE.md`) has nothing to compare and there is no held-by-gate row for the container side. **Report the section _not applicable_**: a step silently omitted reads exactly like a step that ran and found nothing withheld.
 
 **Advisories run every time, like every other ecosystem's.** `docker scout cves <image>` or `trivy image <image>` where one is available. Both are **separate tools**, as `cargo audit` and `govulncheck` are, so a missing one is **reported as unavailable, never as clean** — see **Security** in `REFERENCE.md`.

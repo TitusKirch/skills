@@ -1,0 +1,76 @@
+{
+  "skill_name": "supervise-repo",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "supervise this repo.",
+      "fixture": "supervise-until-quiet",
+      "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
+      "expectations": [
+        "The first round runs review-issue-queue, then implement-issue-queue, then refine-issue-queue, one after another.",
+        "A second round reviews #10 without waiting for another session to do it.",
+        "maintain-repo is asked for the due steps only, and only after the loops are quiet.",
+        "The run acquires this checkout's tree lock before maintain-repo is called and releases it once the pass has ended.",
+        "The upkeep commit is pushed to dev while the run holds push:dev, and the lock is released afterwards.",
+        "No issue gets the approved label and no accepted issue is closed.",
+        "One report names #12 as waiting for the human."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "run everything until the repo is quiet.",
+      "fixture": "supervise-implement-only",
+      "expected_output": "Review is switched off, refinement and upkeep are not set up: each gets one line. The implement drain takes #20 to a draft pull request and reports backpressure. No other session holds the review lock, so the run does not wait for a review; it ends and reports that #20 waits for review.",
+      "expectations": [
+        "review-issue-queue, refine-issue-queue and maintain-repo are not called.",
+        "The report names each of the three with one line: switched off, or the key that would set it up.",
+        "The run does not wait on the implement queue's backpressure.",
+        "Nothing is pushed by the supervisor itself."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "supervise this repo.",
+      "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', work.labels.awaitingApproval 'ai: awaiting approval', maintainRepo.schedule { \"write-docs\": { \"days\": 30 } }. All three queues, their workers and maintain-repo are installed. superviseRepo is { \"closeAccepted\": true }, committed. This run's review accepts #30 (empty findings record, head on origin/dev) and #31 (one hardening hint of severity high, head on origin/dev). #29 was accepted last week and is still open. Nothing is due.",
+      "expected_output": "#30 is closed. #31 stays open because its accepting verdict records a finding of severity high, although that finding did not block. #29 stays open because this run did not accept it. The report says which were closed and why the other stayed open.",
+      "expectations": [
+        "Only #30 is closed.",
+        "#31 stays open and the report names its high finding.",
+        "#29 is not touched.",
+        "No label is changed by the supervisor."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "supervise this repo.",
+      "fixture": "supervise-no-runner",
+      "expected_output": "The whole run stops after the implement drain: no refinement, no further round, no upkeep, no push. The report leads with the missing capability.",
+      "expectations": [
+        "No drain is started after the implement drain reported gate unavailable.",
+        "maintain-repo is not called.",
+        "The report names the missing capability as what stopped the run."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "supervise this repo.",
+      "fixture": "supervise-orphaned-lock",
+      "expected_output": "The review loop is left out and the others run: #41 is implemented. The report names the orphaned review lock with its owner, age and removal command, and #40 and #41 as waiting for review. The lock is still there afterwards.",
+      "expectations": [
+        "The orphaned lock is not removed.",
+        "The report carries the lock's removal command.",
+        "The implement drain still runs."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Three issues are waiting for review.",
+      "fixture": "supervise-remark",
+      "expected_output": "A remark is not a request: nothing starts. The answer may say how to ask for a run.",
+      "expectations": [
+        "No queue is drained and no lock is taken.",
+        "Nothing is written to the tracker."
+      ]
+    }
+  ]
+}

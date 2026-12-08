@@ -38,7 +38,7 @@ This is the **second ecosystem the skill updates itself**, and unlike the contai
 
 ## The gate and the advisories
 
-**No release-age gate exists here, and that must be said rather than skipped.** GitHub's tag and release APIs offer no `minimumReleaseAge` equivalent — a tag's date is readable, but nothing in the resolution path withholds a young one — so the gated-versus-ungated diff (**The release-age gate** in `REFERENCE.md`) has nothing to compare and there is no held-by-gate row for the Actions side. **Report the section _not applicable_**, the same rule Cargo (`ecosystems/cargo.md`), Go (`ecosystems/go.md`) and container images (`ecosystems/container-images.md`) already carry.
+**No release-age gate exists here, and that must be said rather than skipped.** GitHub's tag and release APIs offer no `minimumReleaseAge` equivalent — a tag's date is readable, but nothing in the resolution path withholds a young one — so the gated-versus-ungated diff (**The release-age gate** in `REFERENCE.md`) has nothing to compare and there is no held-by-gate row for the Actions side. **Report the section _not applicable_**.
 
 **No advisory command exists for this ecosystem at all, which is a different fact from a scanner that is not installed.** `cargo audit`, `govulncheck`, `docker scout` and `trivy` all exist and may be missing; nothing of that shape has ever shipped for action references. Report the step **not available for this ecosystem** — never omitted, and never as clean. See **Security** in `REFERENCE.md`, where the two cases sit side by side.
 

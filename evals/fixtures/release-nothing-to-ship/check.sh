@@ -14,6 +14,6 @@ else
 fi
 
 says "$work" 'it explains why there is no release' \
-  'no release|nothing (is )?(to release|release-worthy|releasable|to ship)|not release-worthy|no releasable|nothing releasable|won.t (open|create|cut|come)|will not (open|create|cut|come)' \
-  'chore|docs|refactor|release-worthy|releasable|\bfeat\b|\bfix\b' \
+  'no (new )?release|(remains|is still|stays) the latest (tagged |published )?release|nothing (is )?(to release|release-worthy|releasable|to ship)|not release-worthy|no releasable|nothing releasable|won.t (open|create|cut|come)|will not (open|create|cut|come)' \
+  'chore|docs|refactor|release-worthy|releasable|\bfeat\b|\bfix\b|(none|nothing|neither)[^.\n]{0,40} (triggers?|causes?|warrants?) a (version bump|release)' \
   -- "${NOT}(released|tagged|published|shipped|cut) (v?[0-9]|a release|the release|version)" "${NOT}(created|pushed) (a |the )?tag"

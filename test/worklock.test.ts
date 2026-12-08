@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { boundByPermissions, ROOT } from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'worklock.sh');
 const HOUR = 3600;
@@ -67,9 +68,10 @@ function lock(
   cwd: string,
   args: string[],
   env: Record<string, string> = {},
-  shell = 'sh'
+  shell = 'sh',
+  before: string[] = []
 ): Said {
-  const done = spawnSync(shell, [SCRIPT, ...args], {
+  const done = spawnSync(shell, [...before, SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, WORKLOCK_STALE_AFTER: '', ...env }
@@ -261,6 +263,30 @@ describe('a held lock gets one judgement, and the same one twice', () => {
       const read = lock(dir, ['judge', 'implement']);
       assert.equal(read.verdict, 'orphaned', read.out);
       assert.match(read.out, /\nwindow=1800\n/);
+
+      // A native Windows jq ends its lines in CRLF unless it is told -b.
+      const real = execFileSync('sh', ['-c', 'command -v jq'], {
+        encoding: 'utf8'
+      }).trim();
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'jq'),
+        `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`,
+        { mode: 0o755 }
+      );
+      const windows = lock(dir, ['judge', 'implement'], {
+        PATH: `${bin}:${process.env.PATH ?? ''}`
+      });
+      assert.match(windows.out, /\nwindow=1800\n/);
     });
   });
 
@@ -303,6 +329,70 @@ describe('a held lock gets one judgement, and the same one twice', () => {
   });
 });
 
+describe('a lock it cannot write is an error, never a holder or a release', () => {
+  const bound = boundByPermissions();
+  const skip = !bound && 'nothing here binds root to permissions';
+  const [command = 'sh', ...prefix] = [...(bound ?? []), 'sh'];
+  const call = (dir: string, ...args: string[]) =>
+    lock(dir, [...args], {}, command, prefix);
+
+  it('acquire: no lock is there, so nobody holds it', { skip }, () => {
+    repo((dir) => {
+      const parent = lockDir(dir);
+      mkdirSync(parent, { recursive: true });
+      chmodSync(parent, 0o555);
+      const refused = call(dir, 'acquire', 'implement', 'run-a');
+      chmodSync(parent, 0o755);
+      assert.deepEqual([refused.status, refused.out], [2, '']);
+      assert.match(refused.err, /cannot create .*implement\.lock/);
+      assert.equal(call(dir, 'acquire', 'implement', 'run-a').status, 0);
+    });
+  });
+
+  it(
+    'release: the lock is still there, so it is not released',
+    { skip },
+    () => {
+      repo((dir) => {
+        const path = lockDir(dir, 'implement.lock');
+        assert.equal(call(dir, 'acquire', 'implement', 'run-a').status, 0);
+        chmodSync(path, 0o555);
+        const refused = call(dir, 'release', 'implement', 'run-a');
+        chmodSync(path, 0o755);
+        assert.deepEqual([refused.status, refused.out], [2, '']);
+        assert.ok(existsSync(join(path, 'owner')));
+        assert.equal(
+          call(dir, 'release', 'implement', 'run-a').verdict,
+          'released'
+        );
+      });
+    }
+  );
+
+  it('a lock released between the two looks is taken, not an error', () => {
+    repo((dir) => {
+      // The first mkdir of the lock finds another run's, which is gone right after.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'mkdir'),
+        `#!/bin/sh
+case "$1" in
+*/implement.lock) [ -e "${bin}/raced" ] || { : > "${bin}/raced"; exit 1; } ;;
+esac
+PATH=\${PATH#*:} exec mkdir "$@"
+`,
+        { mode: 0o755 }
+      );
+      const taken = lock(dir, ['acquire', 'implement', 'run-a'], {
+        PATH: `${bin}:${process.env.PATH}`
+      });
+      assert.ok(existsSync(join(bin, 'raced')));
+      assert.deepEqual([taken.status, taken.verdict], [0, 'acquired']);
+    });
+  });
+});
+
 describe('a lock is named, and the name decides where it lives', () => {
   it('an issue lock without an issue is refused before anything is created', () => {
     repo((dir) => {
@@ -313,6 +403,50 @@ describe('a lock is named, and the name decides where it lives', () => {
       }
       assert.ok(!existsSync(lockDir(dir, 'implement')));
       assert.ok(!existsSync(lockDir(dir, 'review')));
+    });
+  });
+
+  it('a refinement lock is an issue lock of its own, beside the two loops', () => {
+    repo((dir) => {
+      assert.equal(
+        lock(dir, ['acquire', 'refine:42', 'run-a']).verdict,
+        'acquired'
+      );
+      assert.ok(existsSync(lockDir(dir, 'refine', '42.lock')));
+      assert.equal(lock(dir, ['acquire', 'refine:42', 'run-b']).status, 10);
+      assert.equal(
+        lock(dir, ['acquire', 'implement:42', 'run-b']).verdict,
+        'acquired'
+      );
+      assert.equal(lock(dir, ['acquire', 'refine:', 'run-c']).status, 2);
+      assert.equal(
+        lock(dir, ['release', 'refine:42', 'run-a']).verdict,
+        'released'
+      );
+      assert.equal(lock(dir, ['judge', 'refine:42']).verdict, 'free');
+    });
+  });
+
+  it('the refinement drain has a lock of its own, apart from its issue locks and the two loops', () => {
+    repo((dir) => {
+      assert.equal(
+        lock(dir, ['acquire', 'refine', 'run-a']).verdict,
+        'acquired'
+      );
+      assert.ok(existsSync(lockDir(dir, 'refine.lock')));
+      assert.equal(lock(dir, ['acquire', 'refine', 'run-b']).status, 10);
+      for (const other of ['refine:42', 'implement', 'review'])
+        assert.equal(
+          lock(dir, ['acquire', other, 'run-b']).verdict,
+          'acquired',
+          other
+        );
+      assert.equal(
+        lock(dir, ['release', 'refine', 'run-a']).verdict,
+        'released'
+      );
+      assert.equal(lock(dir, ['judge', 'refine']).verdict, 'free');
+      assert.equal(lock(dir, ['judge', 'refine:42']).status, 10);
     });
   });
 
@@ -413,6 +547,428 @@ describe('a lock is named, and the name decides where it lives', () => {
   });
 });
 
+describe('a shared branch paces its pushes around its review gates', () => {
+  it('several gates hold the branch at once, and a push waits until none does', () => {
+    repo((dir) => {
+      for (const run of ['review-a', 'review-b'])
+        assert.deepEqual(
+          [lock(dir, ['acquire', 'gate:dev', run, '7']).verdict],
+          ['acquired'],
+          run
+        );
+
+      const early = lock(dir, ['acquire', 'push:dev', 'impl', '42']);
+      assert.deepEqual([early.status, early.verdict], [10, 'held']);
+      assert.match(early.out, /\nrun=review-a\n/);
+      assert.match(early.out, /\nrun=review-b\n/);
+
+      assert.equal(
+        lock(dir, ['release', 'gate:dev', 'review-a']).verdict,
+        'released'
+      );
+      assert.equal(lock(dir, ['acquire', 'push:dev', 'impl']).status, 10);
+      assert.equal(
+        lock(dir, ['release', 'gate:dev', 'review-b']).verdict,
+        'released'
+      );
+      assert.deepEqual(
+        [lock(dir, ['acquire', 'push:dev', 'impl']).status],
+        [0]
+      );
+    });
+  });
+
+  it('no new gate starts while a push waits or lands, and a running one keeps its hold', () => {
+    repo((dir) => {
+      lock(dir, ['acquire', 'gate:dev', 'review-a']);
+      assert.equal(lock(dir, ['acquire', 'push:dev', 'impl', '42']).status, 10);
+
+      const late = lock(dir, ['acquire', 'gate:dev', 'review-b']);
+      assert.deepEqual([late.status, late.verdict], [10, 'held']);
+      assert.match(late.out, /\nrun=impl\nissue=42\n/);
+      assert.equal(
+        lock(dir, ['acquire', 'gate:dev', 'review-a']).verdict,
+        'acquired'
+      );
+
+      // The refused gate holds nothing: the running one was the push's only wait.
+      lock(dir, ['release', 'gate:dev', 'review-a']);
+      assert.equal(
+        lock(dir, ['acquire', 'push:dev', 'impl']).verdict,
+        'acquired'
+      );
+      assert.equal(lock(dir, ['acquire', 'gate:dev', 'review-b']).status, 10);
+      assert.equal(
+        lock(dir, ['release', 'push:dev', 'impl']).verdict,
+        'released'
+      );
+      assert.equal(
+        lock(dir, ['acquire', 'gate:dev', 'review-b']).verdict,
+        'acquired'
+      );
+    });
+  });
+
+  it('a push waits one stale window at most, then goes and names the gate it overtakes', () => {
+    repo((dir) => {
+      const waitingSince = (age: number) => {
+        const owner = join(lockDir(dir, 'push', 'dev', 'impl.lock'), 'owner');
+        const since = Math.floor(Date.now() / 1000) - age;
+        const record = readFileSync(owner, 'utf8');
+        assert.match(record, /^since=\d+$/m);
+        writeFileSync(owner, record.replace(/^since=\d+$/m, `since=${since}`));
+      };
+      // The gate stays live throughout: what ends the wait is the wait, not the gate's age.
+      lock(dir, ['acquire', 'gate:dev', 'review-a', '7']);
+      assert.equal(lock(dir, ['acquire', 'push:dev', 'impl', '42']).status, 10);
+
+      waitingSince(3 * HOUR);
+      assert.equal(
+        lock(dir, ['heartbeat', 'push:dev', 'impl']).verdict,
+        'refreshed'
+      );
+      const still = lock(dir, ['acquire', 'push:dev', 'impl']);
+      assert.equal(still.status, 10);
+      // Waiting again is the same wait, not a new one.
+      const since = /^since=(\d+)$/m.exec(
+        readFileSync(
+          join(lockDir(dir, 'push', 'dev', 'impl.lock'), 'owner'),
+          'utf8'
+        )
+      );
+      assert.ok(Number(since?.[1]) <= Date.now() / 1000 - 3 * HOUR);
+
+      waitingSince(4 * HOUR);
+      const past = lock(dir, ['acquire', 'push:dev', 'impl']);
+      assert.deepEqual([past.status, past.verdict], [0, 'overtaking']);
+      assert.match(past.out, /\nrun=review-a\nissue=7\n/);
+      assert.equal(
+        lock(dir, ['heartbeat', 'gate:dev', 'review-a']).verdict,
+        'refreshed',
+        'the overtaken gate lost its record'
+      );
+    });
+  });
+
+  it('a crashed gate holds no push and a crashed push no gate; both are named, neither is removed', () => {
+    repo((dir) => {
+      const gate = planted(dir, ['gate', 'dev', 'other-run.lock'], 5 * HOUR);
+      const push = lock(dir, ['acquire', 'push:dev', 'impl', '42']);
+      assert.deepEqual([push.status, push.verdict], [0, 'acquired']);
+      assert.match(push.out, /\nrun=other-run\n/);
+      assert.match(push.out, /\nremove=rm -rf '/);
+      assert.ok(existsSync(gate));
+    });
+    repo((dir) => {
+      const push = planted(dir, ['push', 'dev', 'other-run.lock'], 5 * HOUR);
+      const gate = lock(dir, ['acquire', 'gate:dev', 'review-a', '7']);
+      assert.deepEqual([gate.status, gate.verdict], [0, 'acquired']);
+      assert.match(gate.out, /\nremove=rm -rf '/);
+      assert.ok(existsSync(push));
+    });
+  });
+
+  it('one live gate among crashed ones still holds the push', () => {
+    repo((dir) => {
+      planted(dir, ['gate', 'dev', 'a-crashed.lock'], 5 * HOUR);
+      planted(dir, ['gate', 'dev', 'b-live.lock'], HOUR);
+      planted(dir, ['gate', 'dev', 'c-crashed.lock'], 5 * HOUR);
+      assert.equal(lock(dir, ['acquire', 'push:dev', 'impl']).verdict, 'held');
+    });
+  });
+
+  it('judge answers for the whole branch, and needs no run', () => {
+    repo((dir) => {
+      assert.deepEqual(
+        [lock(dir, ['judge', 'gate:dev']).status],
+        [0],
+        'nothing there yet'
+      );
+      planted(dir, ['gate', 'dev', 'other-run.lock'], 5 * HOUR);
+      const crashed = lock(dir, ['judge', 'gate:dev']);
+      assert.deepEqual([crashed.status, crashed.verdict], [11, 'orphaned']);
+      lock(dir, ['acquire', 'gate:dev', 'review-a', '7']);
+      const live = lock(dir, ['judge', 'gate:dev']);
+      assert.deepEqual([live.status, live.verdict], [10, 'held']);
+      assert.match(live.out, /\nrun=review-a\nissue=7\n/);
+      assert.equal(lock(dir, ['judge', 'push:dev']).verdict, 'free');
+    });
+  });
+
+  it('paces one branch, from every worktree of the checkout', () => {
+    repo((dir) => {
+      const second = `${dir}-wt`;
+      try {
+        execFileSync('git', ['worktree', 'add', '-q', '--detach', second], {
+          cwd: dir,
+          stdio: 'pipe'
+        });
+        lock(dir, ['acquire', 'gate:release/1.x', 'review-a']);
+        assert.equal(
+          lock(second, ['acquire', 'push:release/1.x', 'impl']).verdict,
+          'held'
+        );
+        assert.equal(
+          lock(second, ['acquire', 'push:dev', 'impl']).verdict,
+          'acquired'
+        );
+        for (const [gated, other] of [
+          ['release/1.x', 'release_1.x'],
+          ['release/2.x', 'release%2F2.x'],
+          ['fix/ä', 'fix/ö']
+        ] as const) {
+          lock(dir, ['acquire', `gate:${gated}`, 'review-b']);
+          assert.equal(
+            lock(second, ['acquire', `push:${other}`, 'impl']).verdict,
+            'acquired',
+            `${gated} held up ${other}`
+          );
+          assert.equal(
+            lock(second, ['acquire', `push:${gated}`, 'impl']).verdict,
+            'held',
+            gated
+          );
+        }
+        for (const name of ['gate:', 'push:..']) {
+          const refused = lock(dir, ['acquire', name, 'run-a']);
+          assert.equal(refused.status, 2, name);
+          assert.match(refused.err, /needs a branch/);
+        }
+      } finally {
+        rmSync(second, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it('paces every branch Git can create, however long its encoded name', () => {
+    repo((dir) => {
+      const gated =
+        '機能/共有ブランチのレビュー中は実装ワーカーからのプッシュを待機する';
+      const other = gated.replace(/する$/, 'した');
+      for (const branch of [gated, other])
+        execFileSync('git', ['branch', branch], { cwd: dir, stdio: 'pipe' });
+
+      const gate = lock(dir, ['acquire', `gate:${gated}`, 'review']);
+      assert.deepEqual([gate.status, gate.verdict], [0, 'acquired'], gate.err);
+      assert.equal(
+        lock(dir, ['acquire', `push:${gated}`, 'impl']).verdict,
+        'held'
+      );
+      assert.equal(
+        lock(dir, ['acquire', `push:${other}`, 'impl']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['release', `gate:${gated}`, 'review']).verdict,
+        'released'
+      );
+      assert.equal(
+        lock(dir, ['acquire', `push:${gated}`, 'impl']).verdict,
+        'acquired'
+      );
+    });
+  });
+
+  it('a gate and a push that arrive together never both go', async () => {
+    const dir = makeRepo();
+    const go = (name: string, run: string) =>
+      new Promise<number | null>((done) => {
+        spawn('sh', [SCRIPT, 'acquire', name, run], {
+          cwd: dir,
+          stdio: 'ignore',
+          env: { ...process.env, WORKLOCK_STALE_AFTER: '14400' }
+        }).on('close', done);
+      });
+    try {
+      for (let round = 0; round < 12; round++) {
+        const branch = `b${round}`;
+        // oxlint-disable-next-line no-await-in-loop -- one race at a time
+        const [gate, push] = await Promise.all([
+          go(`gate:${branch}`, 'review'),
+          go(`push:${branch}`, 'impl')
+        ]);
+        assert.ok(
+          gate === 10 || push === 10,
+          `round ${round}: gate ${gate}, push ${push}`
+        );
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a driver watches the counterpart in one call', () => {
+  /** Watch the review drain's lock for `seconds`, `nap` run in place of each sleep. */
+  const watch = (dir: string, seconds: string, nap: string) => {
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin/sleep'),
+      `#!/bin/sh\necho nap >>naps\n${nap}\n`,
+      { mode: 0o755 }
+    );
+    const done = spawnSync('sh', [SCRIPT, 'watch', 'review', seconds], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+    });
+    return [done.status, done.stdout.trim()];
+  };
+  const held = (dir: string) =>
+    spawnSync('sh', [SCRIPT, 'acquire', 'review', 'them'], { cwd: dir });
+  const OWNER = '.git/tituskirch-skills/work/review.lock/owner';
+
+  it('a new stamp ends it: the counterpart finished an issue', () => {
+    repo((dir) => {
+      held(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sed -i.bak 's/^refreshed=.*/refreshed=1/' ${OWNER}`),
+        [0, 'moved']
+      );
+    });
+  });
+
+  it('a released lock ends it, and an absent one never starts it', () => {
+    repo((dir) => {
+      held(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review them >/dev/null`),
+        [0, 'released']
+      );
+    });
+    repo((dir) => {
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
+      assert.ok(!existsSync(join(dir, 'naps')));
+    });
+  });
+
+  it('a direct worker is the counterpart too: its issue lock alone is watched', () => {
+    const direct = (dir: string, ref = '7') =>
+      spawnSync('sh', [SCRIPT, 'acquire', `review:${ref}`, 'them'], {
+        cwd: dir
+      });
+    const owner = (ref: string) =>
+      `.git/tituskirch-skills/work/review/${ref}.lock/owner`;
+    const restamp = (ref: string) =>
+      `sed -i.bak 's/^refreshed=.*/refreshed=1/' ${owner(ref)}`;
+    repo((dir) => {
+      direct(dir);
+      assert.deepEqual(watch(dir, '600', restamp('7')), [0, 'moved']);
+    });
+    repo((dir) => {
+      direct(dir);
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review:7 them >/dev/null`),
+        [0, 'released']
+      );
+    });
+    // Beside a drain, and beside a second worker, any one of them wakes the driver.
+    repo((dir) => {
+      held(dir);
+      direct(dir);
+      direct(dir, '8');
+      assert.deepEqual(watch(dir, '600', restamp('8')), [0, 'moved']);
+    });
+    // The other loop's worker is not the counterpart.
+    repo((dir) => {
+      spawnSync('sh', [SCRIPT, 'acquire', 'implement:7', 'us'], { cwd: dir });
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
+    });
+  });
+
+  it('a worker that starts during the wait counts, beside a drain or another worker', () => {
+    for (const there of ['review', 'review:7'])
+      repo((dir) => {
+        spawnSync('sh', [SCRIPT, 'acquire', there, 'them'], { cwd: dir });
+        assert.deepEqual(
+          watch(
+            dir,
+            '600',
+            `[ "$(wc -l <naps)" -lt 2 ] || sh '${SCRIPT}' acquire review:8 other >/dev/null`
+          ),
+          [0, 'moved'],
+          there
+        );
+        assert.equal(readFileSync(join(dir, 'naps'), 'utf8'), 'nap\nnap\n');
+      });
+  });
+
+  it('a lock without a readable stamp is no heartbeat to wait on, and one beside it still is', () => {
+    repo((dir) => {
+      mkdirSync(join(dir, OWNER, '..'), { recursive: true });
+      assert.deepEqual(watch(dir, '600', ':'), [0, 'unreadable']);
+      assert.ok(!existsSync(join(dir, 'naps')));
+    });
+    repo((dir) => {
+      mkdirSync(join(dir, OWNER, '..'), { recursive: true });
+      spawnSync('sh', [SCRIPT, 'acquire', 'review:7', 'them'], { cwd: dir });
+      assert.deepEqual(
+        watch(dir, '600', `sh '${SCRIPT}' release review:7 them >/dev/null`),
+        [0, 'released']
+      );
+    });
+  });
+
+  it('its seconds are the ceiling, the last nap included', () => {
+    for (const [seconds, naps] of [
+      ['1', ['1']],
+      ['25', ['10', '10', '5']]
+    ] as const)
+      repo((dir) => {
+        held(dir);
+        mkdirSync(join(dir, 'bin'));
+        writeFileSync(join(dir, 'clock'), '1000000');
+        writeFileSync(join(dir, 'bin/date'), '#!/bin/sh\ncat clock\n', {
+          mode: 0o755
+        });
+        writeFileSync(
+          join(dir, 'bin/sleep'),
+          '#!/bin/sh\necho "$1" >>naps\necho $(($(cat clock) + $1)) >clock\n',
+          { mode: 0o755 }
+        );
+        const done = spawnSync('sh', [SCRIPT, 'watch', 'review', seconds], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+          }
+        });
+        assert.equal(done.stdout.trim(), 'quiet');
+        assert.deepEqual(
+          readFileSync(join(dir, 'naps'), 'utf8').trim().split('\n'),
+          naps
+        );
+      });
+  });
+
+  it('it comes back quiet once its seconds are over, and takes nothing', () => {
+    repo((dir) => {
+      held(dir);
+      const before = readFileSync(join(dir, OWNER), 'utf8');
+      assert.deepEqual(watch(dir, '0', ':'), [0, 'quiet']);
+      assert.equal(readFileSync(join(dir, OWNER), 'utf8'), before);
+    });
+  });
+
+  it('a call without a number of seconds, or a wait without a shared branch, is exit 2', () => {
+    repo((dir) => {
+      for (const args of [
+        ['watch', 'review'],
+        ['watch', 'review', 'soon'],
+        ['wait', 'tree', 'me', '42'],
+        ['wait', 'push:dev', 'me']
+      ])
+        assert.equal(
+          spawnSync('sh', [SCRIPT, ...args], { cwd: dir }).status,
+          2,
+          args.join(' ')
+        );
+    });
+  });
+});
+
 describe('the script runs under the shells a skill meets', () => {
   const shells = ['dash', 'bash', 'busybox'].filter(
     (shell) =>
@@ -452,6 +1008,13 @@ describe('the script runs under the shells a skill meets', () => {
           'released'
         );
         assert.equal(run(['judge', 'implement:42']).verdict, 'free');
+
+        assert.equal(run(['acquire', 'gate:dev', 'run-a']).verdict, 'acquired');
+        assert.equal(run(['acquire', 'push:dev', 'run-b']).status, 10);
+        assert.equal(run(['acquire', 'gate:dev', 'run-c']).status, 10);
+        assert.equal(run(['release', 'gate:dev', 'run-a']).verdict, 'released');
+        assert.equal(run(['acquire', 'push:dev', 'run-b']).verdict, 'acquired');
+        assert.equal(run(['judge', 'push:dev']).status, 10);
       });
     });
   }

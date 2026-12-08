@@ -183,7 +183,102 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-The `## 🛣️ Versioning` and `## 📄 License` blocks are fixed and live verbatim at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand.
+The `## 🛣️ Versioning` and `## 📄 License` blocks live at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand. The Versioning line has one variant per release setup, all spelled out in the template's comment: release-please named, release-me named, the changelog linked alone where no release tool is detected — and no block where there is neither a tool nor a `CHANGELOG.md`.
+
+## Config
+
+**This skill owns no config section.** It reads one root key, and only to know whether anybody will answer its two questions — the editorial choices at Quick start step 1 and the confirmation at Workflow step 3:
+
+| Key        | Use                                                                                                                            |
+| :--------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `attended` | `false` → nobody is at the terminal; the two questions resolve as below. Absent or `true` → ask, exactly as the workflow says. |
+
+Read it with the resolver's `--attended`, under **Reading the config** below. Unattended, the questions resolve one way each:
+
+- **An editorial choice left open** — a tagline no manifest description fits, a hero emoji, which of several hooks leads, an optional section the request does not settle — is **reported** as open. The run ends at the draft and writes nothing; a guessed choice is the drift this skill exists to prevent.
+- **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, neither the working tree nor the index differs from `HEAD`, and a checkout of `HEAD` gives back the working file **byte for byte**. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
+
+An empty `git status` is not that answer: with `status.showUntrackedFiles=no` an untracked README prints nothing, and so does a tracked one whose edits hide behind `skip-worktree` or `assume-unchanged`, which `git diff` skips too. Both diffs can pass and still lose bytes, too: they compare the working file **after** its clean filter, so a filter that keeps a line out of every commit — a draft, a local note — leaves `git diff` quiet while the file holds bytes no commit has. So the flags are read from the index first, then both diffs are asked, and last the file is hashed raw against what a checkout of `HEAD` would write; a filter or line-ending conversion that does not give back the same bytes holds, and so does one that fails:
+
+```sh
+# readme-restorable:begin
+# From the repository root. `restorable` and exit 0 only where git can give back every byte
+# the write replaces; anything else — a check that fails included — prints `hold: <reason>`.
+f=README.md
+hold() { echo "hold: $1"; exit 1; }
+[ -e "$f" ] || [ -L "$f" ] || hold "$f is missing"
+[ -f "$f" ] && [ ! -L "$f" ] || hold "$f is not a regular file"
+flags=$(git ls-files -v -- "$f") || hold "git could not read the index"
+case $flags in
+  "H $f") ;;
+  "") hold "$f is not tracked (untracked or ignored)" ;;
+  "S $f" | "h $f" | "s $f") hold "an index flag (skip-worktree or assume-unchanged) hides its edits" ;;
+  *) hold "$f is not one cleanly tracked entry: $flags" ;;
+esac
+entry=$(git ls-files -s -- "$f") || hold "git could not read the index"
+case $entry in
+  "100644 "* | "100755 "*) ;;
+  *) hold "$f is not tracked as a regular file" ;;
+esac
+git diff --quiet -- "$f" || hold "$f differs in the working tree, or git diff failed"
+git diff --cached --quiet -- "$f" || hold "$f has a staged change, or git diff failed"
+git cat-file --filters "HEAD:$f" >/dev/null || hold "git could not check out $f from HEAD"
+want=$(git cat-file --filters "HEAD:$f" | git hash-object --no-filters --stdin) || hold "git could not hash a checkout of $f"
+have=$(git hash-object --no-filters -- "$f") || hold "git could not hash $f"
+[ -n "$want" ] && [ "$want" = "$have" ] || hold "a checkout of HEAD does not give back $f byte for byte (a filter or line-ending conversion keeps bytes out of the commit)"
+echo restorable
+# readme-restorable:end
+```
+
+<skills-config>
+
+### Reading the config
+
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+
+```sh
+# Fill in this skill's own directory — the path this file was loaded from, not the
+# repo being worked on. No variable holds it.
+skill=/absolute/path/to/this/skill
+
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
+```
+
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+
+### Attended or not
+
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+
+Wherever a skill acts "only after confirmation", unattended that means:
+
+| The step would …                              | Unattended, the skill                                                                                  |
+| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
+| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
+
+**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
+
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
+
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
+
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+
+</skills-config>
 
 ## Anti-patterns
 

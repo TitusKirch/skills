@@ -53,6 +53,31 @@ describe('configs that actually exist', () => {
   });
 });
 
+describe('the private layers validate against the same schema', () => {
+  test('a repo-local or global file of designated keys validates', () => {
+    accepts(
+      {
+        $schema:
+          'https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json',
+        defaultProfile: 'fast',
+        attended: false,
+        work: { concurrency: 2 },
+        profiles: { fast: { work: { concurrency: 8 } } }
+      },
+      'private layer'
+    );
+  });
+
+  test('defaultProfile is a non-empty name and never part of a profile', () => {
+    rejects({ defaultProfile: '' }, 'empty defaultProfile');
+    rejects({ defaultProfile: 3 }, 'numeric defaultProfile');
+    rejects(
+      { profiles: { ci: { defaultProfile: 'x' } } },
+      'defaultProfile inside a profile'
+    );
+  });
+});
+
 describe('profiles accept fragments the root must still reject', () => {
   test('a bare {tracker:linear} is rejected at the root', () => {
     rejects({ issue: { tracker: 'linear' } }, 'root issue without linear.team');
@@ -181,6 +206,44 @@ describe('the reviewing lease label (opt-in review-loop lease)', () => {
   });
 });
 
+// The lifecycle keys were renamed with no release accepting both names. The schema
+// rejects an old key and its description names the new one, so an editor validating
+// against the schema says what to rename it to.
+describe('the renamed lifecycle label keys', () => {
+  const renamed: [old: string, now: string][] = [
+    ['ready', 'approved'],
+    ['working', 'implementing'],
+    ['reviewRequested', 'awaitingReview'],
+    ['needsHuman', 'escalated'],
+    ['done', 'accepted']
+  ];
+  const labels = (
+    schema as {
+      $defs: {
+        workShape: {
+          properties: {
+            labels: {
+              properties: Record<string, { description?: string }>;
+            };
+          };
+        };
+      };
+    }
+  ).$defs.workShape.properties.labels.properties;
+
+  for (const [old, now] of renamed)
+    test(`rejects ${old} and names ${now}; accepts ${now}`, () => {
+      rejects({ work: { labels: { [old]: 'ai: x' } } }, `the old key ${old}`);
+      rejects(
+        { profiles: { p: { work: { labels: { [old]: 'ai: x' } } } } },
+        `the old key ${old} in a profile`
+      );
+      accepts({ work: { labels: { [now]: 'ai: x' } } }, `the new key ${now}`);
+      accepts({ work: { labels: { [now]: false } } }, `${now} switched off`);
+      assert.match(labels[old]?.description ?? '', new RegExp(`\\b${now}\\b`));
+    });
+});
+
 // The triage flag is the only `work.labels.*` key the loops never write — naming it
 // turns on the contradiction check (untriaged + a lifecycle label → withheld and
 // reported, never worked). It is a repo convention rather than a lifecycle state, so
@@ -197,7 +260,7 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
       'needsTriage switched off'
     );
     accepts(
-      { work: { labels: { ready: 'ai: ready' } } },
+      { work: { labels: { approved: 'ai: approved' } } },
       'needsTriage omitted entirely'
     );
   });
@@ -216,6 +279,40 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
       'needsTriage set true'
     );
   });
+});
+
+// The two states before `approved` are refine-issue's own: one while a pass runs, one while
+// its brief waits for a human. Both stay opt-in, so a repo that never names them keeps
+// today's lifecycle, which starts at `approved`.
+describe('the refinement states before ready (opt-in)', () => {
+  for (const key of ['refining', 'awaitingApproval']) {
+    test(`${key} accepts a label string or false, and is off by default`, () => {
+      accepts(
+        { work: { labels: { [key]: 'ai: some state' } } },
+        `${key} as a label string`
+      );
+      accepts({ work: { labels: { [key]: false } } }, `${key} switched off`);
+      const labels = (
+        schema as {
+          $defs: {
+            workShape: {
+              properties: {
+                labels: {
+                  properties: Record<string, { default?: unknown }>;
+                };
+              };
+            };
+          };
+        }
+      ).$defs.workShape.properties.labels.properties;
+      assert.equal(labels[key]?.default, false);
+    });
+
+    test(`${key} rejects a value that is neither a non-empty string nor false`, () => {
+      rejects({ work: { labels: { [key]: '' } } }, `empty ${key} label`);
+      rejects({ work: { labels: { [key]: true } } }, `${key} set true`);
+    });
+  }
 });
 
 // `cap` bounds the run, `concurrency` the moment. The pair only earns its keep if
@@ -256,6 +353,36 @@ describe('the concurrency bound beside the run cap', () => {
 // merges them without the fast-forward workflow. So the gate has to be opt-in in
 // the schema itself — absent must stay valid and must mean off, or every config
 // written before the key existed would silently acquire the mode.
+// A declined feature is written as an explicit false, so a feature key whose on-value
+// is an object (a schedule) has to accept false beside it; and the catalogue version
+// the last offer showed is recorded once, at the root, so the next run can tell an
+// update's new features from ones already offered.
+describe('recording feature decisions', () => {
+  test('a schedule can be declined with false, or given as a map', () => {
+    accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
+    accepts(
+      { maintainRepo: { schedule: { 'update-deps': { days: 7 } } } },
+      'the on-value'
+    );
+    rejects({ maintainRepo: { schedule: true } }, 'true is not a schedule');
+    rejects({ maintainRepo: { schedule: [] } }, 'an array is not a schedule');
+  });
+
+  test('the last offered catalogue version is a release version at the root', () => {
+    accepts({ featuresOffered: '0.31.0' }, 'a release version');
+    rejects({ featuresOffered: 'latest' }, 'not a version');
+    rejects({ featuresOffered: '0.31' }, 'not a full version');
+    rejects({ featuresOffered: false }, 'not a switch');
+  });
+
+  test('a profile cannot fake the last offer', () => {
+    rejects(
+      { profiles: { ci: { featuresOffered: '0.31.0' } } },
+      'the marker belongs to the base config only'
+    );
+  });
+});
+
 describe('the queue-branch gate', () => {
   test('it is optional, and a boolean when present', () => {
     accepts({ work: { branch: 'worktree' } }, 'absent — the mode stays off');
@@ -353,7 +480,7 @@ describe('the loop pacing mode', () => {
 // ADR-0018 split the tail of the Linear map in two: `accepted` is what the review
 // verdict writes, `done` is the shipped state no work skill writes. The keys are
 // independent — a repo can map either, both, or neither — because a config that maps
-// only `done` has to keep validating while its accept verdict quietly writes no state
+// only `accepted` has to keep validating while its accept verdict quietly writes no state
 // at all. That is the migration path, so the schema must not turn it into an error.
 describe('the accepted/done split in the Linear state map', () => {
   const linearWork = (states: Record<string, string>) => ({
@@ -422,7 +549,7 @@ describe('the local file tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'local', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'local', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a local tracker'
     );
   });
@@ -493,6 +620,201 @@ describe('the review CI-wait timeout', () => {
     rejects(
       { profiles: { ci: { work: { review: { timeout: 0 } } } } },
       'the minimum still applies inside a profile'
+    );
+  });
+});
+
+// work.review.blockOn only ever ADDS to the three blockers every review applies: a red
+// gate, an unmet approved requirement and a severe reachable defect are a floor, not a
+// default a repo could replace. So the key takes the two optional kinds and nothing else —
+// naming a floor kind would read as if leaving it out switched it off.
+describe('the review blocking policy', () => {
+  test('accepts the optional kinds, alone, together, empty and inside a profile', () => {
+    accepts({ work: { review: { blockOn: [] } } }, 'no added kind');
+    accepts(
+      { work: { review: { blockOn: ['hardening'] } } },
+      'hardening blocks'
+    );
+    accepts({ work: { review: { blockOn: ['style'] } } }, 'style blocks');
+    accepts(
+      { work: { review: { blockOn: ['hardening', 'style'] } } },
+      "today's strict behaviour"
+    );
+    accepts(
+      { work: { review: { maxRounds: 3, timeout: 600, blockOn: [] } } },
+      'beside the other review keys'
+    );
+    accepts(
+      { profiles: { strict: { work: { review: { blockOn: ['style'] } } } } },
+      'a profile may tighten it for itself'
+    );
+  });
+
+  test('rejects a floor kind, an unknown kind, a duplicate or a bare string', () => {
+    for (const floor of ['gate', 'requirement', 'severe'])
+      rejects(
+        { work: { review: { blockOn: [floor] } } },
+        `${floor} is a floor, not an option`
+      );
+    rejects(
+      { work: { review: { blockOn: ['nits'] } } },
+      'an unknown finding kind'
+    );
+    rejects(
+      { work: { review: { blockOn: ['style', 'style'] } } },
+      'a duplicate kind'
+    );
+    rejects(
+      { work: { review: { blockOn: 'hardening' } } },
+      'a bare string instead of a list'
+    );
+    rejects(
+      { profiles: { strict: { work: { review: { blockOn: ['gate'] } } } } },
+      'the floor stays out of a profile too'
+    );
+  });
+});
+
+// work.review.hardCap is the emergency brake beside maxRounds: maxRounds counts only the
+// verdicts that carried a blocking finding, hardCap every entry into review. Its default
+// follows maxRounds, so the schema carries none; a value below maxRounds is a relation the
+// schema cannot express across a profile overlay, so the review rejects it at run time.
+describe('the review hard cap', () => {
+  test('accepts it alone, beside maxRounds, and inside a profile', () => {
+    accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
+    accepts(
+      { work: { review: { maxRounds: 3, hardCap: 8 } } },
+      'beside maxRounds'
+    );
+    accepts(
+      { work: { review: { maxRounds: 3 } } },
+      'omitting it stays valid — it follows maxRounds'
+    );
+    accepts(
+      { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
+      'a profile may raise it for itself'
+    );
+  });
+
+  test('rejects a non-positive, fractional or non-numeric value', () => {
+    rejects({ work: { review: { hardCap: 0 } } }, 'a cap of zero');
+    rejects({ work: { review: { hardCap: -1 } } }, 'a negative cap');
+    rejects({ work: { review: { hardCap: 2.5 } } }, 'a fractional cap');
+    rejects({ work: { review: { hardCap: '5' } } }, 'a numeric string');
+    rejects(
+      { work: { review: { hardCap: false } } },
+      'the brake cannot be off'
+    );
+  });
+});
+
+// work.review.hints routes what no longer blocks. Its defaults write nothing to the
+// tracker, so every value that does — a follow-up issue per hint, a collection issue —
+// is something a repo spells out, per hint kind. The kinds are blockOn's two optional
+// ones: the floor kinds always block, so they never reach the routing.
+describe('the review hint routing', () => {
+  test('accepts each setting alone, all together, and inside a profile', () => {
+    accepts({ work: { review: { hints: {} } } }, 'every default');
+    for (const duringRound of ['optional', 'required', 'ignore'])
+      accepts(
+        { work: { review: { hints: { duringRound } } } },
+        `duringRound ${duringRound}`
+      );
+    for (const onDone of ['list', 'drop'])
+      accepts({ work: { review: { hints: { onDone } } } }, `onDone ${onDone}`);
+    for (const route of ['issue', 'collect', 'list', false])
+      accepts(
+        { work: { review: { hints: { followUp: { hardening: route } } } } },
+        `followUp ${String(route)}`
+      );
+    accepts(
+      { work: { review: { hints: { followUp: { style: { collect: 42 } } } } } },
+      'a collection issue by number'
+    );
+    accepts(
+      {
+        work: {
+          review: { hints: { followUp: { style: { collect: 'ENG-123' } } } }
+        }
+      },
+      'a collection issue by key'
+    );
+    accepts(
+      {
+        work: {
+          review: {
+            blockOn: [],
+            hints: {
+              duringRound: 'optional',
+              onDone: 'list',
+              followUp: { hardening: 'issue', style: { collect: 7 } }
+            }
+          }
+        }
+      },
+      'beside blockOn, every key set'
+    );
+    accepts(
+      {
+        profiles: {
+          unattended: {
+            work: { review: { hints: { followUp: { hardening: 'list' } } } }
+          }
+        }
+      },
+      'a profile may narrow it for itself'
+    );
+  });
+
+  test('rejects an unknown setting, value or kind, and a malformed collection', () => {
+    rejects(
+      { work: { review: { hints: { nitPass: true } } } },
+      'there is no nit pass'
+    );
+    rejects(
+      { work: { review: { hints: { duringRound: 'blocking' } } } },
+      'a hint never blocks'
+    );
+    rejects(
+      { work: { review: { hints: { onDone: 'nitPass' } } } },
+      'onDone lists or drops'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { nits: 'list' } } } } },
+      'nits is not a finding kind'
+    );
+    for (const floor of ['gate', 'requirement', 'severe'])
+      rejects(
+        { work: { review: { hints: { followUp: { [floor]: 'list' } } } } },
+        `${floor} always blocks, so it is never routed as a hint`
+      );
+    rejects(
+      { work: { review: { hints: { followUp: { style: true } } } } },
+      'true says nothing about where'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: 'pr' } } } } },
+      'an unknown destination'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: { collect: 0 } } } } } },
+      'issue numbers start at 1'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: { collect: '' } } } } } },
+      'an empty key'
+    );
+    rejects(
+      { work: { review: { hints: { followUp: { style: {} } } } } },
+      'a collection without its issue'
+    );
+    rejects(
+      {
+        work: {
+          review: { hints: { followUp: { style: { collect: 7, label: 'x' } } } }
+        }
+      },
+      'a collection with an unknown key'
     );
   });
 });
@@ -725,7 +1047,7 @@ describe('the GitLab issue tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'gitlab', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'gitlab', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a gitlab tracker'
     );
   });
@@ -770,6 +1092,53 @@ describe('the interview engine', () => {
     rejects({ grillWith: true }, 'true names no skill');
     rejects({ grillWith: ['grilling'] }, 'one engine, not a list');
     rejects({ grillWith: { skill: 'grilling' } }, 'a name, not an object');
+  });
+});
+
+// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
+// drives as optional calls. They sit in `work`, not at the root beside grillWith,
+// because only the work loop drives either one; their three states match grillWith's.
+describe('the work loop’s conflict and diagnosis skills', () => {
+  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
+
+  for (const key of KEYS) {
+    test(`${key} takes a skill name`, () => {
+      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
+    });
+
+    test(`${key} is switched off either way, and absent is not off`, () => {
+      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
+      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
+      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
+    });
+
+    test(`${key} is writable inside a profile`, () => {
+      accepts(
+        { profiles: { ci: { work: { [key]: false } } } },
+        `a profile turns ${key} off`
+      );
+    });
+
+    test(`${key} rejects what cannot name a skill`, () => {
+      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
+      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+      rejects(
+        { work: { [key]: ['some-skill'] } },
+        `${key}: one skill, not a list`
+      );
+      rejects(
+        { work: { [key]: { skill: 'x' } } },
+        `${key}: a name, not an object`
+      );
+    });
+  }
+
+  test('neither key is a root key', () => {
+    rejects(
+      { resolveConflictsWith: 'some-skill' },
+      'root resolveConflictsWith'
+    );
+    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
   });
 });
 
@@ -896,6 +1265,53 @@ describe('docs.locales — the additional locale trees', () => {
   });
 });
 
+// `work` takes its team from `issue` where it names none, so a Linear queue may too. A
+// tracker that is inherited as well requires nothing: triage and refinement read `work`
+// without a queue, and a private layer or a profile may set a single key of it.
+describe('a Linear queue and the team of issue', () => {
+  const issue = { tracker: 'linear', linear: { team: 'ENG' } };
+  const queue = { linear: { statuses: ['Todo'] }, labels: { repo: 'demo' } };
+  const work = { tracker: 'linear', ...queue };
+
+  test('the team is its own or the one of issue', () => {
+    accepts({ issue, work }, 'inherited');
+    accepts(
+      { work: { ...work, linear: { team: 'ENG', ...queue.linear } } },
+      'its own'
+    );
+    rejects({ work }, 'no issue section');
+    rejects({ issue: false, work }, 'issue switched off');
+    rejects({ issue: { tracker: 'github' }, work }, 'no team in either');
+  });
+
+  test('its statuses and its repo label are still required', () => {
+    rejects({ issue, work: { ...work, linear: {} } }, 'no statuses');
+    rejects({ issue, work: { ...work, labels: {} } }, 'no repo label');
+  });
+
+  test('an inherited tracker requires nothing of work', () => {
+    const label = { labels: queue.labels };
+    const partial = { concurrency: 2 };
+    accepts({ issue, work: label }, 'a repo label alone');
+    accepts(
+      { issue, work: label, profiles: { queue: { work: queue } } },
+      'the same with a queue profile'
+    );
+    accepts({ issue, work: queue }, 'that profile selected');
+    accepts(
+      { issue, profiles: { fast: { work: partial } } },
+      'a profile with one key of work'
+    );
+    accepts({ work: partial }, 'a private layer with one key of work');
+    accepts({ issue, work: partial }, 'either of the two, resolved');
+    accepts(
+      { issue, work: queue, profiles: { fast: { work: partial } } },
+      'a complete queue with that profile'
+    );
+    accepts({ issue, work: { ...queue, ...partial } }, 'the same, resolved');
+  });
+});
+
 describe('nothing about existing configs changed', () => {
   test('a config with no profiles key is still valid', () => {
     accepts({ language: 'en', pr: { base: 'dev' } }, 'plain config');
@@ -962,6 +1378,990 @@ describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
     rejects(
       { mergeDeps: { zeroMinorIsMajor: 'major' } },
       'a tier name is not the switch'
+    );
+  });
+});
+
+describe('attended — whether a human is at the terminal', () => {
+  test('a root boolean, true by default', () => {
+    accepts({ attended: false }, 'nobody at the terminal');
+    accepts({ attended: true }, 'attended, said out loud');
+    accepts({}, 'absent is attended');
+    const property = (
+      schema as { properties: Record<string, { default?: unknown }> }
+    ).properties.attended;
+    assert.equal(property?.default, true, 'the default is attended');
+  });
+
+  test('anything but a boolean is refused', () => {
+    rejects({ attended: 'no' }, 'a word is not the switch');
+    rejects({ attended: null }, 'null is not a third state');
+    rejects({ attended: 0 }, 'a number is not the switch');
+  });
+
+  test('the published unattended profile is a valid overlay', () => {
+    accepts(
+      { profiles: { unattended: { attended: false } } },
+      'the copyable unattended profile'
+    );
+    rejects(
+      { profiles: { unattended: { attended: 'false' } } },
+      'a string inside a profile'
+    );
+  });
+});
+
+describe('maintainRepo.schedule: opt-in per step, whole days', () => {
+  test('a schedule of known steps validates, and so does false', () => {
+    accepts(
+      {
+        maintainRepo: {
+          schedule: {
+            'merge-deps': { days: 1 },
+            'update-deps': { days: 7 },
+            'write-docs': { days: 30 }
+          }
+        }
+      },
+      'a schedule'
+    );
+    accepts({ maintainRepo: {} }, 'nothing scheduled');
+    accepts({ maintainRepo: false }, 'the skill switched off');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      {
+        profiles: {
+          unattended: {
+            maintainRepo: { schedule: { 'compact-readme': { days: 30 } } }
+          }
+        }
+      },
+      'profile maintainRepo fragment'
+    );
+  });
+
+  test('a step the pass does not have, or an interval that is not whole days, is rejected', () => {
+    rejects(
+      { maintainRepo: { schedule: { 'prune-branches': { days: 7 } } } },
+      'a skill that is not a step of the pass'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': { days: 0 } } } },
+      'zero days'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': { days: 1.5 } } } },
+      'a fraction'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': 7 } } },
+      'a bare number'
+    );
+    rejects(
+      { maintainRepo: { schedule: { 'update-deps': {} } } },
+      'no interval'
+    );
+    rejects(
+      {
+        maintainRepo: { schedule: { 'update-deps': { days: 7, paths: ['x'] } } }
+      },
+      'per-repo paths — fixed in the catalogue until there is evidence they are needed'
+    );
+  });
+});
+
+// verifyTiers lets a repo declare narrower gates beside the root verify key, so the
+// review can size its own run to what a pull request touched. The repo declares
+// them and the review infers none: each tier is a name, the path patterns it covers
+// and the command it runs. Absent or null means no tiers, the full gate every time,
+// which is what every config written before the key existed means — so an empty
+// list, a tier without patterns or a tier without a command has to be refused rather
+// than read as "covers nothing" or "runs nothing".
+describe('verify tiers — narrower gates the review may size to', () => {
+  const prose = {
+    name: 'prose',
+    paths: ['skills/**/*.md', 'docs/**'],
+    verify: 'pnpm check'
+  };
+
+  test('an ordered list of tiers sits beside the root verify key', () => {
+    accepts(
+      { verify: 'pnpm verify', verifyTiers: [prose] },
+      'one tier beside the full gate'
+    );
+    accepts(
+      {
+        verify: 'pnpm verify',
+        verifyTiers: [
+          prose,
+          {
+            name: 'skills',
+            paths: ['skills/**', 'scripts/*-block.md'],
+            verify: 'pnpm check && pnpm skills:check'
+          }
+        ]
+      },
+      'narrowest first, wider after'
+    );
+  });
+
+  test('absent and null both mean no tiers', () => {
+    accepts({ verify: 'pnpm verify' }, 'absent — the full gate every time');
+    accepts({ verifyTiers: null }, 'null — said out loud');
+  });
+
+  test('a profile may set or clear the tiers for its context', () => {
+    accepts(
+      { profiles: { ci: { verifyTiers: [prose] } } },
+      'a profile declares tiers'
+    );
+    accepts(
+      { verifyTiers: [prose], profiles: { ci: { verifyTiers: null } } },
+      'a profile clears them'
+    );
+    rejects(
+      { profiles: { ci: { verifyTiers: [{ name: 'prose' }] } } },
+      'a profile tier is still a whole tier'
+    );
+  });
+
+  test('a tier is a name, its patterns and its command — nothing less', () => {
+    rejects({ verifyTiers: [] }, 'an empty list declares nothing');
+    rejects(
+      { verifyTiers: [{ paths: ['docs/**'], verify: 'pnpm check' }] },
+      'a tier without a name'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', verify: 'pnpm check' }] },
+      'a tier without patterns'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: [], verify: 'pnpm check' }] },
+      'a tier whose patterns cover nothing'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: ['docs/**'] }] },
+      'a tier without a command'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: ['docs/**'], verify: '' }] },
+      'an empty command'
+    );
+    rejects(
+      { verifyTiers: [{ name: 'docs', paths: [''], verify: 'pnpm check' }] },
+      'an empty pattern'
+    );
+  });
+
+  test('rejects shapes that are not an ordered list of tiers', () => {
+    rejects(
+      { verifyTiers: { prose: { paths: ['docs/**'], verify: 'x' } } },
+      'a map loses the order the review walks'
+    );
+    rejects(
+      { verifyTiers: [{ ...prose, paths: 'docs/**' }] },
+      'patterns are a list'
+    );
+    rejects(
+      { verifyTiers: [{ ...prose, branch: 'dev' }] },
+      'unknown key in a tier'
+    );
+    rejects({ verifyTiers: ['pnpm check'] }, 'a bare command is not a tier');
+  });
+});
+
+// verifyRefs names the Git refs the repo's checks read, so every gate-running skill
+// carries the same ones into its runner instead of working them out per run. Nothing
+// declared carries nothing, which is what every config without the key means.
+describe('verify refs — the Git history the gate needs', () => {
+  test('a list of ref names sits beside the root verify key', () => {
+    accepts(
+      { verify: 'pnpm verify', verifyRefs: ['origin/dev', 'origin/main'] },
+      'remote-tracking branches'
+    );
+    accepts({ verifyRefs: ['refs/tags/v1.0.0'] }, 'a full ref name');
+  });
+
+  test('absent, null and an empty list all carry nothing', () => {
+    accepts({ verify: 'pnpm verify' }, 'absent');
+    accepts({ verifyRefs: null }, 'null — said out loud');
+    accepts({ verifyRefs: [] }, 'an empty list');
+  });
+
+  test('a profile may set or clear them for its context', () => {
+    accepts(
+      {
+        verifyRefs: ['origin/main'],
+        profiles: { ci: { verifyRefs: null }, fork: { verifyRefs: ['main'] } }
+      },
+      'cleared in one profile, replaced in another'
+    );
+    rejects(
+      { profiles: { ci: { verifyRefs: 'origin/main' } } },
+      'a profile holds a list too'
+    );
+  });
+
+  test('an entry names one ref — not a revision, a pattern or an option', () => {
+    rejects({ verifyRefs: 'origin/main' }, 'a bare string');
+    rejects({ verifyRefs: ['origin/main', 'origin/main'] }, 'named twice');
+    for (const entry of [
+      '',
+      'origin/my branch',
+      'origin/*',
+      'HEAD~1',
+      'main^{commit}',
+      'origin/main:main',
+      '--all'
+    ])
+      rejects({ verifyRefs: [entry] }, `the entry "${entry}"`);
+  });
+});
+
+// The standing approval refine-issue's autonomous mode needs before it appends its
+// blocks to an issue body. Off by default: an autonomous run without it returns the
+// proposal and the pending write in its report and writes nothing.
+describe("refine-issue's standing approval to append refinement blocks", () => {
+  test('a boolean under work.refine, off by default, sayable in a profile', () => {
+    accepts({ work: { refine: { append: true } } }, 'the approval granted');
+    accepts(
+      { work: { refine: { append: false } } },
+      'the default, spelled out'
+    );
+    accepts({ work: { refine: {} } }, 'an empty section — the default applies');
+    accepts(
+      {
+        profiles: {
+          unattended: { attended: false, work: { refine: { append: true } } }
+        }
+      },
+      'granted only for the unattended runner'
+    );
+    const refine = (
+      schema as {
+        $defs: {
+          workShape: {
+            properties: {
+              refine?: { properties: { append?: { default?: unknown } } };
+            };
+          };
+        };
+      }
+    ).$defs.workShape.properties.refine;
+    assert.equal(refine?.properties.append?.default, false, 'off by default');
+  });
+
+  test('refuses a non-boolean, an unknown key and an approved label it could set', () => {
+    rejects(
+      { work: { refine: { append: 'yes' } } },
+      'a word is not an approval'
+    );
+    rejects(
+      { work: { refine: { append: null } } },
+      'null is not a third state'
+    );
+    rejects(
+      { work: { refine: { autoReady: true } } },
+      'the approved label stays a human’s — no autoReady key'
+    );
+  });
+});
+
+describe('trust — the root trust policy, which can only tighten', () => {
+  test('refine takes the authority rule or always-manual, authority by default', () => {
+    accepts(
+      { trust: { refine: 'authority' } },
+      'the authority rule as written'
+    );
+    accepts({ trust: { refine: 'manual' } }, 'always manual');
+    accepts({ trust: {} }, 'nothing set is the default');
+    const property = (
+      schema as {
+        properties: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).properties.trust;
+    assert.equal(property?.properties?.refine?.default, 'authority');
+  });
+
+  test('no value lets an author below the authority rule through', () => {
+    rejects({ trust: { refine: 'everyone' } }, 'a value looser than the rule');
+    rejects({ trust: { refine: 'write' } }, 'a permission name, not a policy');
+    rejects({ trust: { triage: 'everyone' } }, 'triage is never gated');
+    rejects({ trust: 'manual' }, 'a bare string is not the policy');
+  });
+
+  test('a profile cannot carry it, so no runner can loosen it', () => {
+    rejects(
+      { profiles: { unattended: { trust: { refine: 'authority' } } } },
+      'trust inside a profile'
+    );
+    rejects(
+      { profiles: { unattended: { trust: { test: 'authority' } } } },
+      'the test action inside a profile'
+    );
+  });
+
+  test('test takes the authority rule or always-manual, authority by default', () => {
+    accepts(
+      { trust: { test: 'authority' } },
+      "an authorized author's head is tested once stage 1 passed"
+    );
+    accepts(
+      { trust: { test: 'manual' } },
+      'every head waits for an approval naming it'
+    );
+    accepts(
+      { trust: { refine: 'manual', test: 'authority' } },
+      'the two actions are set apart'
+    );
+    const property = (
+      schema as {
+        properties: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).properties.trust;
+    assert.equal(property?.properties?.test?.default, 'authority');
+  });
+
+  test('no test value lets an author below the authority rule through', () => {
+    rejects({ trust: { test: 'everyone' } }, 'a value looser than the rule');
+    rejects({ trust: { test: 'write' } }, 'a permission name, not a policy');
+    rejects({ trust: { autoTest: 'write' } }, "the issue's first sketch");
+    rejects({ trust: { test: true } }, 'a switch is not a policy');
+  });
+});
+
+describe('triageInbox — posting is opt-in', () => {
+  test('comment is a boolean that defaults to false, cap a positive integer', () => {
+    accepts({ triageInbox: { comment: true, cap: 5 } }, 'posting on');
+    accepts({ triageInbox: {} }, 'defaults: assess and report only');
+    accepts({ triageInbox: false }, 'the skill switched off');
+    const shape = (
+      schema as {
+        $defs: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).$defs.triageInboxShape;
+    assert.equal(shape?.properties?.comment?.default, false);
+  });
+
+  test('a value that is not the switch is refused', () => {
+    rejects({ triageInbox: { comment: 'yes' } }, 'a word is not the switch');
+    rejects({ triageInbox: { cap: 0 } }, 'a cap of zero');
+    rejects({ triageInbox: { labels: true } }, 'no label-writing key exists');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      { profiles: { unattended: { triageInbox: { comment: true } } } },
+      'profile triageInbox fragment'
+    );
+  });
+});
+
+describe('superviseRepo — one switch per loop, closing is opt-in', () => {
+  const LOOPS = ['refine', 'implement', 'review', 'maintain'] as const;
+
+  test('the section as decided is accepted, and so is each switch alone', () => {
+    accepts(
+      {
+        superviseRepo: {
+          refine: true,
+          implement: true,
+          review: true,
+          maintain: true,
+          closeAccepted: false
+        }
+      },
+      'every key at its default'
+    );
+    for (const loop of LOOPS)
+      accepts({ superviseRepo: { [loop]: false } }, `${loop} switched off`);
+    accepts({ superviseRepo: { closeAccepted: true } }, 'closing on');
+    accepts({ superviseRepo: {} }, 'all defaults');
+    accepts({ superviseRepo: false }, 'the skill switched off');
+  });
+
+  test('every loop is on by default and closing is off', () => {
+    const shape = (
+      schema as {
+        $defs: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).$defs.superviseRepoShape;
+    for (const loop of LOOPS)
+      assert.equal(shape?.properties?.[loop]?.default, true, loop);
+    assert.equal(shape?.properties?.closeAccepted?.default, false);
+  });
+
+  test('a value that is not a switch, or a loop nobody knows, is refused', () => {
+    rejects({ superviseRepo: true }, 'true is not a section');
+    rejects({ superviseRepo: { review: 'yes' } }, 'a word is not the switch');
+    rejects({ superviseRepo: { closeAccepted: 1 } }, 'a number is not either');
+    rejects({ superviseRepo: { release: true } }, 'no such loop');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      { profiles: { night: { superviseRepo: { maintain: false } } } },
+      'profile superviseRepo fragment'
+    );
+    accepts(
+      { profiles: { night: { superviseRepo: false } } },
+      'switched off in a profile'
+    );
+  });
+});
+
+// sync-template's committed record: the scaffold release tag the repo was last synced
+// to, and one entry per change a human decided not to take. It is a record of facts,
+// not a setting, so it has one home — the base config — and no switch.
+describe('syncTemplate — the baseline tag and the deviations held against it', () => {
+  const keep = {
+    item: '.github/workflows/ci.yml',
+    verdict: 'keep',
+    reason: 'this repo runs its gate on a self-hosted runner',
+    revision: 'v0.6.0'
+  };
+
+  test('a baseline tag alone, or with deviations, is a record', () => {
+    accepts({ syncTemplate: { tag: 'v0.6.0' } }, 'a baseline only');
+    accepts(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [
+            keep,
+            { ...keep, item: 'renovate.json', verdict: 'skip' }
+          ]
+        }
+      },
+      'a baseline with a keep and a skip'
+    );
+  });
+
+  test('the baseline is a release tag, and a record without one says nothing', () => {
+    rejects({ syncTemplate: {} }, 'no baseline tag');
+    rejects({ syncTemplate: { tag: 'main' } }, 'a branch is not a release tag');
+    rejects({ syncTemplate: { tag: '0.6.0' } }, 'the tags carry a leading v');
+    rejects({ syncTemplate: false }, 'a record, not a switch');
+  });
+
+  test('every deviation carries the item, the verdict, the reason and the revision', () => {
+    for (const field of ['item', 'verdict', 'reason', 'revision'] as const) {
+      const { [field]: _dropped, ...rest } = keep;
+      rejects(
+        { syncTemplate: { tag: 'v0.6.0', deviations: [rest] } },
+        `a deviation without ${field}`
+      );
+    }
+    rejects(
+      {
+        syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, reason: '' }] }
+      },
+      'an empty reason'
+    );
+    rejects(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [{ ...keep, verdict: 'apply' }]
+        }
+      },
+      'an applied change is not a deviation'
+    );
+    rejects(
+      {
+        syncTemplate: {
+          tag: 'v0.6.0',
+          deviations: [{ ...keep, revision: 'latest' }]
+        }
+      },
+      'the revision is a release tag'
+    );
+    rejects(
+      { syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, note: 'x' }] } },
+      'an unknown field'
+    );
+  });
+
+  test('a profile cannot overlay the record', () => {
+    rejects(
+      { profiles: { ci: { syncTemplate: { tag: 'v0.6.0' } } } },
+      'the record belongs to the base config only'
+    );
+  });
+});
+
+describe('launcher and agents name how workers start and what they run', () => {
+  test('a worker is client:model with an optional effort', () => {
+    accepts(
+      {
+        launcher: 'hc',
+        agents: {
+          'implement-issue': { run: 'claude:opus@high' },
+          'review-issue': { run: 'codex:gpt-6.2-astra@xhigh' }
+        }
+      },
+      'claude and codex workers under hc'
+    );
+    accepts(
+      { agents: { 'review-issue': { run: 'claude:claude-opus-5-5' } } },
+      'a worker without an effort'
+    );
+    accepts(
+      {
+        agents: {
+          'implement-issue': { run: 'opencode:anthropic/claude-opus-5-5@max' }
+        }
+      },
+      'an opencode model carries its provider'
+    );
+    accepts({ launcher: 'builtin' }, 'the default launcher, spelled out');
+  });
+
+  test('a launcher outside the known set is rejected', () => {
+    rejects({ launcher: 'tmux' }, 'an unknown launcher');
+    rejects({ launcher: 'hc --bg' }, 'a command in place of a name');
+  });
+
+  test('a malformed worker string is rejected', () => {
+    for (const run of [
+      'claude',
+      'gemini:pro@high',
+      'claude:@high',
+      'claude:opus@',
+      'claude:opus@turbo',
+      'codex:gpt-6.2-astra@huge',
+      'opencode:claude-opus-5-5',
+      'claude:opus --dangerously-skip-permissions'
+    ]) {
+      rejects({ agents: { 'implement-issue': { run } } }, run);
+    }
+  });
+
+  test('only a skill a queue starts as its own worker takes an entry', () => {
+    rejects(
+      { agents: { 'atomic-commit': { run: 'claude:opus' } } },
+      'a skill that never runs as a worker'
+    );
+    rejects({ agents: { 'review-issue': {} } }, 'an entry with nothing to run');
+    rejects(
+      { agents: { 'review-issue': { run: 'claude:opus', model: 'x' } } },
+      'an unknown field in an entry'
+    );
+  });
+
+  test('a maintenance step takes a worker of its own', () => {
+    for (const step of [
+      'merge-deps',
+      'update-deps',
+      'configure-tituskirch-skills',
+      'write-agent-instructions',
+      'write-contributing',
+      'compact-readme',
+      'write-docs'
+    ]) {
+      accepts({ agents: { [step]: { run: 'claude:sonnet@medium' } } }, step);
+    }
+  });
+
+  test('a maintenance step escalates from a first worker to a second', () => {
+    const escalate = ['claude:haiku@medium', 'claude:opus@high'];
+    accepts(
+      { agents: { 'update-deps': { escalate } } },
+      'update-deps escalates'
+    );
+    accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
+    accepts(
+      { agents: { 'write-docs': { escalate } } },
+      'another step may carry one; the pass reports it as having no effect'
+    );
+    rejects(
+      { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
+      'a single worker is no escalation'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: [...escalate, 'codex:gpt-6.2-astra@high'] }
+        }
+      },
+      'escalation is one level'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: ['claude:haiku@medium', 'claude:opus@x'] }
+        }
+      },
+      'each escalation worker is a worker string'
+    );
+    rejects(
+      { agents: { 'update-deps': { run: 'claude:opus', escalate } } },
+      'run and escalate together'
+    );
+    rejects({ agents: { 'update-deps': {} } }, 'a step entry with nothing');
+    rejects(
+      { agents: { 'implement-issue': { escalate } } },
+      'the work loops take no escalation'
+    );
+    accepts(
+      {
+        profiles: {
+          unattended: { agents: { 'update-deps': { escalate } } }
+        }
+      },
+      'a profile overlays a step entry'
+    );
+  });
+
+  test('refine-issue runs as one worker or as two that must agree', () => {
+    const consensus = [
+      'claude:claude-fable-5-2@high',
+      'codex:gpt-6.2-astra@high'
+    ];
+    accepts(
+      { agents: { 'refine-issue': { run: 'claude:opus@high' } } },
+      'one refinement worker'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus } } },
+      'a consensus pair with the default rounds'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus, rounds: [3, 1] } } },
+      'a consensus pair with its own cross and check rounds'
+    );
+    accepts(
+      {
+        agents: {
+          'refine-issue': {
+            consensus: ['claude:opus@high', 'claude:sonnet@high']
+          }
+        }
+      },
+      'a pair from one provider is the config’s choice'
+    );
+    rejects(
+      { agents: { 'refine-issue': { consensus: ['claude:opus@high'] } } },
+      'one worker is no consensus'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: [...consensus, 'claude:opus@high'] }
+        }
+      },
+      'consensus is exactly two workers'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: ['claude:opus@high', 'codex:gpt@huge'] }
+        }
+      },
+      'each consensus worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', consensus }
+        }
+      },
+      'run and consensus together'
+    );
+    rejects(
+      { agents: { 'refine-issue': { run: 'claude:opus', rounds: [2, 2] } } },
+      'rounds belong to a consensus'
+    );
+    for (const rounds of [[2], [2, 2, 2], [0, 2], [2, 0], [1.5, 2], ['2', 2]]) {
+      rejects(
+        { agents: { 'refine-issue': { consensus, rounds } } },
+        `rounds ${JSON.stringify(rounds)}`
+      );
+    }
+    rejects({ agents: { 'refine-issue': {} } }, 'an entry with nothing to run');
+    rejects(
+      {
+        agents: {
+          'refine-issue': { escalate: ['claude:haiku', 'claude:opus'] }
+        }
+      },
+      'refinement takes no escalation'
+    );
+    rejects(
+      { agents: { 'implement-issue': { consensus } } },
+      'only refinement runs as a consensus'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: { launcher: 'hc', agents: { 'refine-issue': { consensus } } }
+        }
+      },
+      'a profile overlays the refinement entry'
+    );
+    rejects(
+      {
+        profiles: {
+          herdr: { agents: { 'refine-issue': { consensus: ['x', 'y'] } } }
+        }
+      },
+      'the worker pattern still applies to a consensus inside a profile'
+    );
+  });
+
+  test('implement-issue may name a hard worker beside its run worker', () => {
+    accepts(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'claude:claude-fable-5-2@high'
+          }
+        }
+      },
+      'a run worker and a hard worker'
+    );
+    accepts(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'codex:gpt-6.2-astra@xhigh'
+          }
+        }
+      },
+      'the hard worker may be another client'
+    );
+    rejects(
+      { agents: { 'implement-issue': { hard: 'claude:opus@max' } } },
+      'a hard worker without a run worker'
+    );
+    rejects(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'claude:opus@turbo'
+          }
+        }
+      },
+      'the hard worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'review-issue': {
+            run: 'codex:gpt-6.2-astra@high',
+            hard: 'claude:opus'
+          }
+        }
+      },
+      'only implement-issue has a hard worker'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', hard: 'claude:opus@max' }
+        }
+      },
+      'refinement has no hard worker'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: {
+            agents: {
+              'implement-issue': {
+                run: 'claude:opus@high',
+                hard: 'claude:claude-fable-5-2@max'
+              }
+            }
+          }
+        }
+      },
+      'a profile overlays the hard worker'
+    );
+  });
+
+  test('a profile switches the launcher and overlays a worker', () => {
+    accepts(
+      {
+        launcher: 'builtin',
+        profiles: {
+          herdr: {
+            launcher: 'hc',
+            agents: { 'review-issue': { run: 'codex:gpt-6.2-astra@high' } }
+          }
+        }
+      },
+      'profile launcher and agents fragment'
+    );
+    rejects(
+      { profiles: { herdr: { launcher: 'nope' } } },
+      'the enum still applies inside a profile'
+    );
+    rejects(
+      { profiles: { herdr: { agents: { 'review-issue': { run: 'x' } } } } },
+      'the worker pattern still applies inside a profile'
+    );
+  });
+});
+
+// The route a client takes to the running app: a client-visible origin plus how it
+// is reached. Tunnel-product settings belong to whatever provisions the route, so
+// the shape holds those two facts and nothing else.
+describe('preview — where a client reaches the app', () => {
+  test('an origin and its reachability, at the root or cleared with null', () => {
+    accepts(
+      { preview: { origin: 'http://localhost:3000', reachability: 'local' } },
+      'a local origin with a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://server.tailnet.ts.net',
+          reachability: 'private'
+        }
+      },
+      'a private origin without a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://preview.example.com:8443',
+          reachability: 'public'
+        }
+      },
+      'a public origin with a port'
+    );
+    accepts({ preview: null }, 'no route declared');
+  });
+
+  test('the origin is scheme, host and port — never a path or a bare host', () => {
+    for (const origin of [
+      '',
+      'localhost:3000',
+      'server.tailnet.ts.net',
+      'https://preview.example.com/',
+      'https://preview.example.com/app',
+      'https://preview.example.com?x=1',
+      'ftp://preview.example.com',
+      'https://'
+    ]) {
+      rejects({ preview: { origin, reachability: 'public' } }, origin);
+    }
+  });
+
+  test('the origin is one a URL client can open — an IPv6 literal, a port in range', () => {
+    for (const origin of [
+      'http://[::1]:3000',
+      'http://[::ffff:127.0.0.1]:8080',
+      'https://[2001:db8::1]',
+      'http://localhost:1',
+      'http://localhost:65535',
+      'http://192.168.1.255:3000',
+      'http://10.0.0.1',
+      'https://123.example.com',
+      'https://3com.example'
+    ]) {
+      assert.ok(URL.canParse(origin), `${origin} is a URL`);
+      accepts({ preview: { origin, reachability: 'local' } }, origin);
+      accepts(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+    for (const origin of [
+      'http://localhost:65536',
+      'http://localhost:99999',
+      'http://localhost:0',
+      'http://[1:2]:3000',
+      'http://[::1:3000',
+      'http://::1:3000',
+      'http://[::g]',
+      'http://192.168.1.256:3000',
+      'http://1.2.3.4.5',
+      'http://999.1.1.1',
+      'http://preview.123',
+      'http://preview.0x1f:3000'
+    ]) {
+      rejects({ preview: { origin, reachability: 'local' } }, origin);
+      rejects(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+  });
+
+  test('reachability is local, private or public — never a tunnel product', () => {
+    for (const reachability of ['tailscale', 'cloudflared', 'remote', '']) {
+      rejects(
+        { preview: { origin: 'https://x.example.com', reachability } },
+        reachability
+      );
+    }
+  });
+
+  test('both facts are required, and nothing else is accepted', () => {
+    rejects(
+      { preview: { origin: 'http://localhost:3000' } },
+      'no reachability'
+    );
+    rejects({ preview: { reachability: 'local' } }, 'no origin');
+    rejects(
+      {
+        preview: {
+          origin: 'https://x.example.com',
+          reachability: 'public',
+          via: 'cloudflared'
+        }
+      },
+      'a tunnel setting beside the route'
+    );
+  });
+
+  test('a local and a remote profile each declare their own route', () => {
+    accepts(
+      {
+        preview: { origin: 'http://localhost:3000', reachability: 'local' },
+        profiles: {
+          unattended: {
+            preview: {
+              origin: 'https://server.tailnet.ts.net',
+              reachability: 'private'
+            }
+          }
+        }
+      },
+      'a remote profile over a local base'
+    );
+    rejects(
+      {
+        profiles: {
+          unattended: {
+            preview: { origin: 'https://x.example.com', reachability: 'vpn' }
+          }
+        }
+      },
+      'the constraint still applies inside a profile'
     );
   });
 });

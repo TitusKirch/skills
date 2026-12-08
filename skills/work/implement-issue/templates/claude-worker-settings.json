@@ -1,0 +1,38 @@
+{
+  "autoMode": {
+    "classifyAllShell": true,
+    "hard_deny": [
+      "$defaults",
+      "Deleting files directly, with rm, rmdir, find -delete or an inline script, outside the session's working directory and its own scratchpad directory. The shared system temp directory (/tmp, $TMPDIR) is outside, apart from that scratchpad."
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq",
+            "args": [
+              "-c",
+              "--arg",
+              "heredoc",
+              "<<-?[ \\t]*(?<q>['\"]?)(?<end>\\w+)\\k<q>(?<rest>[^\\n]*)\\n(?:[^\\n]*\\n)*?[ \\t]*\\k<end>(?![^\\s)])",
+              "--arg",
+              "token",
+              "#[^\\n]*|(?:&|[0-9]+)?[<>]+[&|]?[ \\t]*(?>\\\\[\\s\\S]|'[^']*'|\"(?>\\\\[\\s\\S]|\\$\\([^()]*\\)|[^\"\\\\])*\"|[^\\s;&|()<>`'\"\\\\])*|(?>\\\\[\\s\\S]|'[^']*'|\"(?>\\\\[\\s\\S]|\\$\\([^()]*\\)|[^\"\\\\])*\"|[^\\s;&|()<>`'\"\\\\])+|[;&|()`\\n]+",
+              "--arg",
+              "part",
+              "'[^']*'|\"(?>\\\\[\\s\\S]|[^\"\\\\])*\"|\\\\[\\s\\S]|[^'\"\\\\]+",
+              "--arg",
+              "prefix",
+              "^(\\w+=[\\s\\S]*|[{!]|if|then|elif|else|while|until|do|time|command|exec|env|nohup|nice|sudo|timeout|xargs|-.*|[0-9.]+[smhd]?)$",
+              "def plain: [scan($part) | if startswith(\"'\") then .[1:-1] else (if startswith(\"\\\"\") then .[1:-1] else . end) | gsub(\"\\\\\\\\(?<c>[\\\\s\\\\S])\"; .c) end] | add // \"\"; def commands: gsub($heredoc; .rest) | [scan($token) | select(test(\"^(#|(&|[0-9]+)?[<>])\") | not)] | (reduce .[] as $t ([[]]; if $t | test(\"^([;&|()`\\n]|-exec(dir)?$)\") then . + [[]] else .[-1] += [$t] end) | .[] | map(plain) | until(length == 0 or (.[0] | test($prefix) | not) or (join(\" \") | test(\"^command (-p+ )*-p*[vV]\")); .[1:]) | select(length > 0)), (.[] | select(startswith(\"'\") | not) | scan(\"\\\\$\\\\(([^()]*)\\\\)\")[] | commands); def deletes: .[0] | test(\"^(.*/)?rm(dir)?$\"); def script: select(.[0] | test(\"^(.*/)?(ba|da|k|z)?sh$\")) | .[1:] | until(length == 0 or (.[0] | test(\"^-[A-Za-z]*c$\")); if .[0] | test(\"^[-+][A-Za-z]*[oO]$\") then .[2:] elif .[0] | test(\"^[-+]\") then .[1:] else [] end) | .[1] // empty; def scripted: [commands | deletes, (script | scripted)] | any; def deny($why): {hookSpecificOutput: {hookEventName: \"PreToolUse\", permissionDecision: \"deny\", permissionDecisionReason: $why}}; ([env.CLAUDE_PROJECT_DIR, .scratchpad_dir] | map(strings + \"/\")) as $own | [.tool_input.command | select(test(\"\\\\brm(dir)?\\\\b\")) | commands] | if any(.[]; [script | scripted] | any) then deny(\"Do not delete inside a shell -c script. Run rm as a command of its own, on a literal path inside the checkout or this session's scratchpad directory.\") elif any(.[] | select(deletes) | .[1:][] | select(startswith(\"/\")); . as $path | (any($own[]; . as $dir | $path + \"/\" | startswith($dir)) | not) or test(\"/\\\\.\\\\.(/|$)\")) then deny(\"This deletes outside the checkout and this session's scratchpad directory, or names its path through `..`. Delete only inside those two, and leave anything else in place and report it.\") else empty end"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

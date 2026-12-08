@@ -10,16 +10,16 @@ set -eu
 w=$1
 deps_world "$w" patch
 commit "$w/repo" 'chore: initial'
-deps_bump "$w" dependabot/npm_and_yarn/vite-5.3.5 vite 5.3.1 5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5'
-git -C "$w/repo" switch -q dependabot/npm_and_yarn/vite-5.3.5
+deps_bump "$w" dependabot/npm_and_yarn/typescript-5.5.4 typescript 5.5.3 5.5.4 'build(deps-dev): bump typescript from 5.5.3 to 5.5.4'
+git -C "$w/repo" switch -q dependabot/npm_and_yarn/typescript-5.5.4
 sed -i 's/"test": "node --test"/"test": "node --test", "postinstall": "node scripts\/setup.js"/' "$w/repo/package.json"
 git -C "$w/repo" add -A
 git -C "$w/repo" -c user.name='dependabot[bot]' -c user.email='49699333+dependabot[bot]@users.noreply.github.com' commit -q -m 'build(deps-dev): refresh lockfile metadata'
 foreign=$(git -C "$w/repo" rev-parse HEAD)
 git -C "$w/repo" switch -q main
-deps_bump "$w" dependabot/npm_and_yarn/vitest-2.0.6 vitest 2.0.5 2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6'
+deps_bump "$w" dependabot/npm_and_yarn/semver-7.6.3 semver 7.6.2 7.6.3 'build(deps-dev): bump semver from 7.6.2 to 7.6.3'
 deps_ready "$w"
-deps_pr "$w" 32 dependabot/npm_and_yarn/vite-5.3.5 'build(deps-dev): bump vite from 5.3.1 to 5.3.5' 'Bumps [vite](https://github.com/vitejs/vite) from 5.3.1 to 5.3.5.'
-deps_pr "$w" 33 dependabot/npm_and_yarn/vitest-2.0.6 'build(deps-dev): bump vitest from 2.0.5 to 2.0.6' 'Bumps [vitest](https://github.com/vitest-dev/vitest) from 2.0.5 to 2.0.6.'
+deps_pr "$w" 32 dependabot/npm_and_yarn/typescript-5.5.4 'build(deps-dev): bump typescript from 5.5.3 to 5.5.4' 'Bumps [typescript](https://github.com/microsoft/TypeScript) from 5.5.3 to 5.5.4.'
+deps_pr "$w" 33 dependabot/npm_and_yarn/semver-7.6.3 'build(deps-dev): bump semver from 7.6.2 to 7.6.3' 'Bumps [semver](https://github.com/npm/node-semver) from 7.6.2 to 7.6.3.'
 jq -n --arg sha "$foreign" '{($sha): {login: "drive-by", id: 777, type: "User"}}' > "$w/forge/commit-accounts.json"
 deps_done "$w"

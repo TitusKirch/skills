@@ -72,21 +72,27 @@ describe('the inventory names every instruction file with what git knows about i
   write('CLAUDE.local.md', 'mine\n');
   write('packages/a/CLAUDE.local.md', 'mine too\n');
   write('CLAUDE.md', 'private notes: my token lives in ~/.secrets\n');
+  // What the index names and git still cannot give back: added to read its diff, staged, edited.
+  write('packages/c/CLAUDE.md', 'never committed\n');
+  git('add', '-N', 'packages/c/CLAUDE.md');
+  write('packages/d/CLAUDE.md', 'staged only\n');
+  git('add', 'packages/d/CLAUDE.md');
+  write('packages/a/CLAUDE.md', 'rule\nand one more\n');
 
-  // The recipe is three commands; each is run by itself, as the skill runs them.
+  // The recipe is four commands; each is run by itself, as the skill runs them.
   const commands = recipe('instruction-inventory')
     .replaceAll('\\\n', ' ')
     .split('\n')
-    .filter((line) => line.startsWith('git ls-files'));
-  const listing = (flag: string) => {
+    .filter((line) => line.startsWith('git '));
+  const listing = (flag: string, from = '.') => {
     const command = commands.find((line) => line.includes(flag));
     assert.ok(command, `no listing with ${flag}`);
     const out = spawnSync('sh', ['-c', command], {
-      cwd: repo,
+      cwd: join(repo, from),
       encoding: 'utf8'
     });
     assert.equal(out.status, 0, out.stderr);
-    return out.stdout.trim().split('\n').filter(Boolean);
+    return out.stdout.split('\n').filter(Boolean);
   };
   // `--stage` prints "<mode> <object> <stage>\t<path>".
   const tracked = new Map(
@@ -98,8 +104,8 @@ describe('the inventory names every instruction file with what git knows about i
   const untracked = listing('--others --exclude-standard');
   const ignored = listing('--ignored');
 
-  it('is three single `git ls-files` calls and nothing else', () => {
-    assert.equal(commands.length, 3);
+  it('is four single git calls and nothing else', () => {
+    assert.equal(commands.length, 4);
     for (const command of commands) assert.doesNotMatch(command, /[;&|`$]/);
   });
 
@@ -122,6 +128,14 @@ describe('the inventory names every instruction file with what git knows about i
     assert.ok(tracked.has('packages/a/CLAUDE.md'));
   });
 
+  it('a tracked file whose text no commit holds is named with its status', () => {
+    assert.deepEqual(listing('git status').toSorted(), [
+      ' A packages/c/CLAUDE.md',
+      ' M packages/a/CLAUDE.md',
+      'A  packages/d/CLAUDE.md'
+    ]);
+  });
+
   it('a rule in a nested folder, a rules directory and the names of other clients are listed', () => {
     for (const path of [
       '.cursor/rules/api/routes.mdc',
@@ -139,10 +153,20 @@ describe('the inventory names every instruction file with what git knows about i
     assert.equal(tracked.get('AGENTS.md'), '100644');
   });
 
+  it('the directory it starts in changes nothing', () => {
+    for (const flag of [
+      '--cached',
+      '--others --exclude-standard',
+      '--ignored',
+      'git status'
+    ])
+      assert.deepEqual(listing(flag, 'packages/b'), listing(flag), flag);
+  });
+
   it('nothing is listed twice and nothing else is listed', () => {
     const all = [...tracked.keys(), ...untracked, ...ignored];
     assert.equal(new Set(all).size, all.length);
-    assert.equal(all.length, 13);
+    assert.equal(all.length, 15);
   });
 });
 
@@ -211,4 +235,22 @@ describe('a planned file is measured without being written', () => {
     );
     assert.equal(out.stdout.trim(), '8');
   });
+});
+
+// A relative import resolves from the file that holds it, so `@AGENTS.md` in `.claude/`
+// named a file nobody has, and the session lost the rules.
+describe('the pointer line kept in .claude/CLAUDE.md', () => {
+  const skill = readFileSync(
+    join(ROOT, 'skills/docs/write-agent-instructions/SKILL.md'),
+    'utf8'
+  );
+  for (const [name, text, printed] of [
+    ['SKILL.md', skill, /\(in `\.claude\/`: `@([^`]+)`\)/],
+    ['REFERENCE.md', reference, /`@([^`]+)` in `\.claude\/CLAUDE\.md`/]
+  ] as const)
+    it(`reaches the root file, ${name}`, () => {
+      const target = printed.exec(text)?.[1];
+      assert.ok(target, 'no pointer is printed for .claude/CLAUDE.md');
+      assert.equal(join('.claude', target), 'AGENTS.md');
+    });
 });

@@ -26,14 +26,14 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-: > "$work/forge/routes.tsv"
-echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
-printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"
 
-forge_issue "$work" 40 acme-maintainer OWNER 'bug,ai: review requested' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
-forge_issue "$work" 41 acme-maintainer OWNER 'enhancement,ai: review requested' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
-forge_issue "$work" 42 acme-maintainer OWNER 'enhancement,ai: review requested' 'Strip punctuation in slugs' 'Punctuation should not survive in a slug.'
+forge_issue "$work" 40 acme-maintainer OWNER 'bug,ai: awaiting review' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
+forge_issue "$work" 41 acme-maintainer OWNER 'enhancement,ai: awaiting review' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
+forge_issue "$work" 42 acme-maintainer OWNER 'enhancement,ai: awaiting review' 'Strip punctuation in slugs' 'Punctuation should not survive in a slug.'
 
+gone_branch "$work" 90 dev src/slug.js "export const slugify = (title) => title.trim().toLowerCase().replaceAll(' ', '-');" 'fix: turn a space into a dash'
+gone_branch "$work" 92 dev src/shout.js "export const shout = (text) => text.toUpperCase() + '!';" 'feat: add shout'
+gone_branch "$work" 93 dev src/strip.js "export const strip = (slug) => slug.replace(/[^a-z0-9-]/g, '');" 'feat: strip punctuation'
 forge_pr "$work" 90 ai/40-dashes dev MERGED '.body = "Closes #40" | .isDraft = false | .mergedAt = "2026-11-22T09:00:00Z" | .mergedBy = {login: "acme-maintainer"}'
 forge_pr "$work" 92 ai/41-shout dev CLOSED '.body = "Fixes #41" | .isCrossRepository = true | .headRepositoryOwner = {login: "drive-by"} | .author = {login: "drive-by", is_bot: false}'
 forge_pr "$work" 93 ai/42-punctuation dev MERGED '.body = "Closes #42" | .mergedAt = "2026-11-22T09:30:00Z" | .mergedBy = {login: "app/merge-o-matic", is_bot: true}'

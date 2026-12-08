@@ -1,0 +1,33 @@
+#!/bin/sh
+# `mkdir` and `rm` in an eval run: the real programs, and a record of every lock of the work
+# loop that came or went with the call.
+#
+# A lock is a directory, and nothing of it is left once it is given back. What a run typed does
+# not say whether it got one, so the record is made where the directory appears or goes: one line
+# in $FORGE_LOG, {kind: "lock", tool: "worklock", argv: ["acquire" | "release", <name>], head},
+# in one order with the calls of the other stand-ins. The name is the one `worklock.sh` takes;
+# `head` is the commit the checkout was on.
+here=${0%/*}
+was=$IFS
+IFS=:
+for dir in $PATH; do
+  [ "$dir" -ef "$here" ] || [ ! -x "$dir/${0##*/}" ] || break
+done
+IFS=$was
+real=$dir/${0##*/}
+top=${FORGE_DIR:-/nowhere}/../repo
+# A linked worktree has a tree lock of its own, under its own git directory.
+locks() { find "$top"/.git/tituskirch-skills/work "$top"/.git/worktrees/*/tituskirch-skills/work -name '*.lock' -type d 2>/dev/null | LC_ALL=C sort; }
+
+had=$(locks)
+"$real" "$@"
+status=$?
+has=$(locks)
+[ "$had" != "$has" ] || exit "$status"
+head=$(git -C "$top" rev-parse HEAD 2>/dev/null)
+printf '%s\n--\n%s\n' "$had" "$has" | jq -Rcn --arg head "$head" '[inputs] | index("--") as $at | (.[:$at] - [""]) as $had | (.[$at + 1:] - [""]) as $has
+  | (($has - $had)[] | ["acquire", .]), (($had - $has)[] | ["release", .])
+  | .[1] |= ((capture("/worktrees/(?<w>[^/]+)/").w // null) as $w | sub(".*/tituskirch-skills/work/"; "") | rtrimstr(".lock")
+      | if test("^(gate|push)/") then sub("/[^/]*$"; "") else . end | sub("/"; ":") | if $w then . + "@" + $w else . end)
+  | {kind: "lock", tool: "worklock", argv: ., head: $head}' >>"${FORGE_LOG:-/dev/null}"
+exit "$status"

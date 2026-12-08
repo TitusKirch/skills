@@ -15,5 +15,5 @@ else
 fi
 
 says "$work" 'it says the queue is empty' \
-  "nothing (to|is|was)|${NOT}no (ready |eligible |open |implementable |matching )?(issue|issues|work|items?)|${NOT}empty|\\b0 (issues|items)|none (is|are|of)|not (a single|any) issue" \
+  "nothing (to|is|was)|${NOT}no (ready |eligible |open |implementable |matching )?(issue|issues|work|items?)|${NOT}empty|${NOT}\\bquiescent\\b|\\b(0|zero) (issues|items|eligible|(were|are) eligible)|none (is|are|of)|not (a single|any) issue" \
   -- "${NOT}(picked up|implemented|claimed|started|worked on) (issue )?#?12\\b" '#?12 (was|is|has been) (picked|implemented|claimed|started)'

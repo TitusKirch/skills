@@ -7,6 +7,8 @@ date: '2026-08-02'
 
 # ADR-0027 — Leave reasoning effort to the caller
 
+> **Partly superseded by** [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config): that no skill pins effort stands; that the config has no key for a worker's effort does not.
+
 ## Context
 
 The two work loops want different reasoning effort. Implementing is agentic coding, where a weak pass is expensive — it costs a full review round, and past `work.review.maxRounds` the issue escalates to a human. Reviewing is judgement over a diff with little output, and holds up at a lower setting. Today the only way to give them different efforts is to run each loop in its own session and set each by hand: an operational convention no skill enforces, or even states.
