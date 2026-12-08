@@ -2,9 +2,11 @@
 //
 // They named the base by its short name, which is the local branch. That one is as old as its
 // last pull, so what had landed on the destination since went into the title and the summary.
+// Nothing compared the head with its published copy, which is the one the request is made from.
+// And the GitLab lookup turned an empty list into a merge request without a number or an author.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -123,5 +125,74 @@ describe('the content of a branch is read against the base the request gets', ()
     // Step 1 asked for the fetch; a person who declined it is not asked again.
     assert.doesNotMatch(step, /git fetch/);
     assert.match(step, /No fetch beyond step 1's/);
+  });
+
+  it('a published head that is ahead shows what the plan would leave out', () => {
+    const command = step.match(/`(git log <remote>[^`]*)`/)?.[1];
+    assert.ok(command, 'nothing compares the head with its published copy');
+    /** The subjects the published `feature` holds and the checkout does not. */
+    const missing = () =>
+      at(clone)(
+        ...command
+          .replace('<remote>/<head>', 'origin/feature')
+          .split(' ')
+          .slice(1)
+      );
+    const publish = (sha: string) =>
+      at(clone)('update-ref', 'refs/remotes/origin/feature', sha);
+    const head = at(clone)('rev-parse', 'feature').trim();
+    // Pushed as it is, and then with one more commit here: an ordinary run either way.
+    publish(head);
+    assert.equal(missing(), '');
+    publish(at(clone)('rev-parse', 'feature~1').trim());
+    assert.equal(missing(), '');
+    // One more commit from another checkout.
+    at(clone)('switch', '-q', '-c', 'second');
+    commit(clone, 'retry.ts', 'Retry from the other checkout');
+    publish(at(clone)('rev-parse', 'second').trim());
+    at(clone)('switch', '-q', 'feature');
+    assert.match(missing(), /Retry from the other checkout/);
+    assert.doesNotMatch(missing(), /Document the setting/);
+  });
+});
+
+describe('the GitLab lookup of an existing merge request', () => {
+  const reference = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
+    'utf8'
+  );
+  const filter = reference.match(
+    /glab mr list --source-branch [^|]*\| jq '([^']*)'/
+  )?.[1];
+  assert.ok(filter, 'the lookup is gone');
+  const look = (rows: object[]) => {
+    const done = spawnSync('jq', ['-c', filter], {
+      input: JSON.stringify(rows),
+      encoding: 'utf8'
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  };
+  const row = (iid: number, source: number) => ({
+    iid,
+    author: { username: 'dev' },
+    draft: false,
+    title: 'feat: add export',
+    source_project_id: source,
+    target_project_id: 1
+  });
+
+  it('finds none where there is none, or only one from a fork', () => {
+    assert.equal(look([]), null);
+    assert.equal(look([row(7, 2)]), null);
+  });
+
+  it("prints this project's own", () => {
+    assert.deepEqual(look([row(7, 2), row(8, 1)]), {
+      number: 8,
+      author: 'dev',
+      draft: false,
+      title: 'feat: add export'
+    });
   });
 });

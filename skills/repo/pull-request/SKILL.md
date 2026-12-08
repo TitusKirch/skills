@@ -56,17 +56,17 @@ Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-co
 - Commits since base: `git log HEAD --not <bases> --` (subjects and bodies for the summary).
 - Change shape: `git merge-base HEAD <bases>`, then `git diff --stat <that commit> HEAD`.
 - Both read the base **step 1 resolved** — on a stacked branch that is the branch below, so the summary and the diff describe this layer alone. `<bases>` is `<remote>/<base>` of the repository the PR goes to where step 1 fetched that ref; otherwise `<base>` and, where it exists, that ref, since either can be behind; on a stack `origin/<base>` alone, as checked. Where both are read and `<base>` holds commits that ref lacks, one plan line names them: unless landed, the PR brings them too. No fetch beyond step 1's, declined or not.
-- Linked issues: scan commit messages and the branch name for `#123` / `Closes #…` / `Fixes #…` / a local issue's path.
-- If the branch isn't pushed (or its upstream is behind), offer to `git push` first — the create call needs the head on the remote either way. Ask before pushing.
+- Linked issues: scan commit messages and the branch name for `#123` / `Closes #…` / `Fixes #…` / another tracker's reference (`ENG-42`, a local issue's path).
+- If the branch isn't pushed (or its upstream is behind), offer to `git push` first — the create call needs the head on the remote either way. Ask before pushing. Where the head is published and `git log <remote>/<head> --not HEAD --` lists commits, **stop** and name them: the PR would bring them, the plan would not.
 
 ### 3. Build the PR
 
 - **Title (umbrella, Conventional)** — one commit → its subject; multiple → a single summarising `type(scope): subject` over the whole branch (dominant type wins; shared scope or none; mark breaking with `!`), within the header limit. Heuristics: [REFERENCE.md](REFERENCE.md#title-derivation-umbrella).
-- **Body** — fill the detected template: **Summary** (what + why, from the commits and diff), tick the matching **Type of change**, carry the **Checklist** (pre-tick only what you verified, e.g. `pnpm check` if run). **Closing keywords last:** end the body with one `Closes #N` per issue the branch resolves (gathered from commit `Refs/Closes #N` footers, the branch name, the session) — each issue needs its own keyword; use `Refs #N` for related ones it doesn't close. A local issue is always `Refs <its file's path>`, never a closing keyword or `#N`: that is another issue on the forge.
+- **Body** — fill the detected template: **Summary** (what + why, from the commits and diff), tick the matching **Type of change**, carry the **Checklist** (pre-tick only what you verified, e.g. `pnpm check` if run). **Closing keywords last:** end the body with one `Closes #N` per issue the branch resolves (gathered from commit `Refs/Closes #N` footers, the branch name, the session) — each issue needs its own keyword; use `Refs #N` for related ones it doesn't close. An issue the forge does not hold is always its tracker's own reference (`Refs ENG-42`, a local issue's `Refs <its file's path>`), never a closing keyword or `#N`: that is another issue on the forge.
 
 ### 4. Present the plan (always, before creating)
 
-Show: title · `base ← head` · the forge and, when it is not the forge's public one, the **host** · ready/draft · existing-PR status · the rendered body. Where the base is another PR's branch, say so on the `base ← head` line — the human is being told the merge is gated on the PR below. Flag anything missing (unpushed branch, guessed base, no linked issue). Format in [REFERENCE.md](REFERENCE.md#plan-output).
+Show: title · `base ← head` · the forge and, when it is not the forge's public one, the **host** · ready/draft · existing-PR status · the rendered body. Where the base is another PR's branch, say so on the `base ← head` line: the merge is gated on the PR below. Flag anything missing (unpushed branch, guessed base, no linked issue). Format in [REFERENCE.md](REFERENCE.md#plan-output).
 
 ### 5. Create — update your own — or stop
 
@@ -101,7 +101,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Only ever touch your own PR.** Never edit another user's or automation's, and never open a duplicate.
 - **Never force-push; never merge** unless explicitly asked. Push the head branch only after confirmation.
 - **No secrets in the body.** Scan the summary and diff for `.env`, keys, tokens; warn and exclude.
-- **Never guess a stacked base — and never refuse over a candidate that was never the parent.** A branch sitting on another open PR's branch takes that branch as its base. Where the chain is genuinely ambiguous or out of sync, **stop**: a mis-based PR fails silently, and a wrong diff costs more to unpick than a run that asked. But a cross-fork, unfetchable or already-merged-into-trunk candidate is **skipped**. **Read stacks, never write them:** this skill does not create, extend, dissolve or reorder a stack, and it never re-targets an existing PR's base — moving a base belongs to the human, or to GitHub: in a confirmed stack when the PR below merges, and outside any stack when the merged branch is deleted. Where neither happens, nothing moves it at all.
+- **Never guess a stacked base — and never refuse over a candidate that was never the parent** (step 1): a wrong diff costs more to unpick than a run that asked. **Read stacks, never write them:** this skill does not create, extend, dissolve or reorder a stack, and it never re-targets an existing PR's base — moving a base belongs to the human, or to GitHub: in a confirmed stack when the PR below merges, and outside any stack when the merged branch is deleted. Where neither happens, nothing moves it at all.
 
 ## Reference
 

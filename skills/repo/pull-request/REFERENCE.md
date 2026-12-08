@@ -101,8 +101,8 @@ gh pr list --head "$(git branch --show-current)" --state open \
 # GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
 me=$(glab api user | jq -r .username)   # `glab api` has no `--jq`
 glab mr list --source-branch "$(git branch --show-current)" --output json \
-  | jq '[.[] | select(.source_project_id == .target_project_id)] | .[0]
-        | {number: .iid, author: .author.username, draft, title}'
+  | jq '[.[] | select(.source_project_id == .target_project_id)
+        | {number: .iid, author: .author.username, draft, title}] | .[0]'
 ```
 
 - No result → **create**. A same-named branch's PR from a **fork** is not a result here: it is filtered out above, so it neither blocks this PR nor gets touched.
@@ -137,7 +137,7 @@ GitHub's [stacked pull requests](https://docs.github.com/en/pull-requests/get-st
 
 **The signal is git ancestry, read through branch names.** Only two things are consulted: which branches the open PRs point at, and which commits this branch descends from. No PR body, title or comment is read, so nothing here rests on prose a third party wrote — and nothing rests on a preview API either.
 
-**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`. Everything after the listing is identical.
+**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`.
 
 ```bash
 base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
@@ -379,7 +379,7 @@ fi
 - **Summary** — what changed and why, from the two ranges of step 2. Plain prose, no filler.
 - **Type of change** — tick the box matching the umbrella type (feat → new skill/feature, fix → bug fix, docs → documentation, breaking → breaking change, chore → internal).
 - **Checklist** — pre-tick only what you actually verified (e.g. `pnpm check` was run); leave the rest for the human.
-- **Closing keywords (at the end)** — gather the issues as step 3 says and put them **last in the body**, one per line: `Closes #1` / `Closes #2` … GitHub does not parse `Closes #1, #2`. A local issue's line is `Refs .agents/issues/0042-….md`. Note: GitHub auto-closes only when the PR merges into the **default branch**; for a `feature → dev` PR the link is recorded but the close happens once it reaches the default branch.
+- **Closing keywords (at the end)** — gather the issues as step 3 says and put them **last in the body**, one per line: `Closes #1` / `Closes #2` … GitHub does not parse `Closes #1, #2`. An issue the forge does not hold: `Refs ENG-42`, `Refs .agents/issues/0042-….md`. Note: GitHub auto-closes only when the PR merges into the **default branch**; for a `feature → dev` PR the link is recorded but the close happens once it reaches the default branch.
 - Write the body to a temp file and pass `--body-file <file>` so multi-line markdown survives the shell.
 
 ## Plan output
