@@ -16,7 +16,7 @@ allowed-tools:
 
 Take **one** tracked issue, implement it, and push it for a **different** agent to review. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
 
-Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or a human took the issue out), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push), and `escalated` for the authority stop of step 3 only. It never sets `accepted` or `changes-requested`.
+Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or a human took the issue out), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push), and `escalated`, for step 3's authority stop only. It never sets `accepted` or `changes-requested`.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*`, and say the work skills are off in `.tituskirch-skills.json`. An _absent_ `work` block takes the defaults.
 
@@ -45,7 +45,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **re-run** (`blocked`, named by a human who asks for it) → the request is the approval. Where the block asked a question, an authorized human must have answered it **in the brief** since; unanswered, leave it `blocked`, write nothing and report. Then **fresh** where nothing of this issue was pushed, else a **re-work** ([an explicit re-run](REFERENCE.md#an-explicit-re-run-of-a-blocked-issue)).
 - **not ours** — any other `blocked`, `awaitingReview`, `reviewing`, `escalated`, `accepted`, and the refinement states `refining` and `awaitingApproval`, also where `labels.approved` is `false` → nothing to do; report whose it is, or why it was blocked.
 
-**Settle whose text the scope is — here, before the claim.** Read **who set the lifecycle label and when**, **who wrote the body and edited it since**, and who wrote each comment the work would rest on, and judge them by [author authority](REFERENCE.md#author-authority). An approval covers the revision it was given for ([which revision the label approved](REFERENCE.md#which-revision-the-label-approved)):
+**Settle whose text the scope is — here, before the claim.** Read **who approved it and when** (the last `approved`, on a re-work too), **who wrote the body and edited it since**, and who wrote each comment the work would rest on, and judge them by [author authority](REFERENCE.md#author-authority). An approval covers the revision it was given for ([which revision the label approved](REFERENCE.md#which-revision-the-label-approved)):
 
 - **Approved text only** → carry on.
 - **Edited after the approval by someone without authority, in plain description** → the scope is the **approved revision**. Name the later text in the report and at the [feedback destination](REFERENCE.md#feedback-destination), and implement none of it.
@@ -66,7 +66,7 @@ In this order:
 4. **Re-read the label**, now that the issue lock is held: an issue that has moved on is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
 5. **Lease**: flip the label to `implementing` and assign the issue to the runner.
 
-**Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. After a `blocked` re-run, **`brief changed`** goes to `approved` or `changes-requested` by what was pushed.
+**Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**: over an edit since the approval that nobody with authority made or adopted, or an approval that cannot be read, the way back is step 3's stop for a human, reported as `escalated`.
 
 **A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
 
@@ -110,7 +110,7 @@ Run the repo's checks (the root `verify` key, else detected) — **always the fu
 - **Red** → drive the `work.diagnoseWith` skill first: **unfixable is earned by a loop that was actually built.** A cause outside this issue, or no loop that can be constructed → **`blocked`**, commenting **which loops were tried and how each failed**. Not installed → block without it; turned off → the comment says diagnosis is turned off ([diagnosis](REFERENCE.md#diagnosis-discipline)).
 - **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
 
-**A `blocked` exit comments its reason at the [feedback destination](REFERENCE.md#feedback-destination)** — the existing pull request of a re-work in `pr` mode, the issue where there is none — and stops. For a design, a product choice or unfinished scope it names the **concrete choice** — one question with its options — or **what is missing**, and the way back: `approved`, or `changesRequested` where a pushed branch or PR exists, naming it ([what the block carries](REFERENCE.md#what-the-block-carries-and-the-way-back)).
+**A `blocked` exit comments its reason at the [feedback destination](REFERENCE.md#feedback-destination)** — the existing pull request of a re-work in `pr` mode, the issue where there is none — and stops. For a design, a product choice or unfinished scope it names the **concrete choice** — one question with its options — or **what is missing**, and the way back ([what the block carries](REFERENCE.md#what-the-block-carries-and-the-way-back)).
 
 ### 8. Commit, PUSH, hand off to review
 
@@ -124,10 +124,10 @@ Until the **push** succeeds the issue stays `implementing`.
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`, or under [`work.queueBranch`](REFERENCE.md#queue-branch) what `queue-base` prints, resolved **here, per issue**. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
-7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd): the seams from the body and the slices driven, or that the change was prose-only or `tdd` absent. A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
+7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd). A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
 8. **Hand off**, the state re-read: `implementing`, with that label off the one it was claimed from, becomes `awaitingReview`. Then release the locks (a drain keeps its own). Report the issue id and PR url.
 
-**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). `station` is `implement` and `recorded` is `null`. The outcome is the state this run wrote and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, `approved` or `changesRequested` for `brief changed`. Where it handed nothing on it is `skipped`, `gateUnavailable`, `preview` or `error`. A `blocked` that asks a concrete question carries it as a decision record in `questions`.
+**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). The outcome is the state this run wrote and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, `approved` or `changesRequested` for `brief changed`. Where it handed nothing on it is `skipped`, `gateUnavailable`, `preview` or `error`. A `blocked` that asks a concrete question carries it as a decision record in `questions`.
 
 ## Guardrails
 

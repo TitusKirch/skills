@@ -11,7 +11,7 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
 - **Eligible** — the recipe of **Selection query** in `REFERENCE.md`.
 - **MR link** — `Closes #<n>` in the merge-request description links and auto-closes on merge **into the default branch only** — the same rule as GitHub, so with a non-default `pr.base` it is traceability, not the route to `accepted` (**Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now** in `REFERENCE.md`).
 - **Reconcile** — find an issue's merge requests with `glab api projects/:id/issues/:iid/related_merge_requests`, whose entries carry `state` and `merged_at` (**Reconcile** in `REFERENCE.md`).
-- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue:
+- **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue and before `approved` is set back:
 
   ```sh
   sh "$skill/templates/work-loop.sh" approved gitlab <iid> approved

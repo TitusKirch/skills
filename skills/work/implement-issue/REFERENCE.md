@@ -583,7 +583,7 @@ A human who names a `blocked` issue and asks for it to be worked has approved it
 
 - **Is the question answered?** Where the block asked one, the answer has to be **in the brief**: a body edit or `Decided` entry an authorized human made after the block. A reply in a comment or an agent-decided entry is none: the issue **stays `blocked`**, the run writes nothing to the tracker and reports the open question. A block that asked nothing (red checks, a rebase conflict) needs only the request.
 - **Fresh or re-work?** **Nothing** of this issue pushed → **fresh**, from the body. A **pushed branch or pull request** → a **re-work** of that artifact, from the block comment and any earlier review feedback.
-- **Which text is approved?** The last `approved` or `changesRequested` label event counts, though the blocked run's lease took that label off ([which revision the label approved](#which-revision-the-label-approved), with `rerun`). Each later revision counts only where its own editor has authority; the recorded answer is one such revision.
+- **Which text is approved?** The last time `approved` was added counts, though the blocked run's lease took it off ([which revision the label approved](#which-revision-the-label-approved), with `rerun`). Each later revision counts only where its own editor has authority; the recorded answer is one such revision.
 
 A stop before the push goes back to `blocked`, except **`brief changed`**, which returns the issue to the queue: `approved` where nothing of it was pushed, `changesRequested` where a pushed branch or pull request exists.
 
@@ -703,7 +703,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it.** Read the revision the label approved ([which revision](#which-revision-the-label-approved)) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
+**The implement queue picks the worker per issue, immediately before it starts it.** Read the approved text ([which revision](#which-revision-the-label-approved), authorized later changes included) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -793,6 +793,7 @@ flowchart LR
 | `implementing → blocked`                       | implement — checks unfixable, an open decision, or scope it cannot finish                                      |
 | `implementing → approved \| changes-requested` | implement — **the brief changed**: a human's `Decided` block landed before the push; work kept, nothing pushed |
 | `approved \| changes-requested → escalated`    | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed    |
+| `implementing → escalated`                     | implement — the same stop where [setting `approved` back](#setting-approved-back) would approve uncovered text |
 | `awaitingReview → reviewing`                   | review — **lease** before reviewing, when `labels.reviewing` is set (opt-in)                                   |
 | `reviewing → accepted`                         | review — AI approve (low-risk), **or** a human "looks good" via `escalated`                                    |
 | `reviewing → changes-requested`                | review — AI requests changes, no round limit reached (feedback posted)                                         |
@@ -833,7 +834,7 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 | a different runner | **leave it**, unless the lease is older than any legitimate run                                                             |
 | this runner        | **distinct per-runner identities**: its own crashed lease → **reclaim**. One **shared** identity: as for a different runner |
 
-**Default to shared**: without positive evidence that runners have distinct identities, take the age-gated path.
+**Default to shared**: without positive evidence that runners have distinct identities, take the age-gated path. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Review reconcile** (`review-issue-queue`) — four jobs:
 
@@ -900,7 +901,14 @@ It prints the range on `origin/<name>` oldest first, so fetch before; the **last
 
 ### Which revision the label approved
 
-An approval covers the **revision of the text that existed when an authorized person set the label**. Before the claim, read three facts, as the tracker's recipe says (**Approved revision**):
+An approval covers the **revision of the text that existed when an authorized person set `approved`**, and **only that label moves the approved text forward**: `changesRequested` opens an issue for work and approves no text, whoever set it.
+
+- **A claim from `approved`** needs the label standing.
+- **A re-work, an explicit re-run and a review** take the last time it was added, also though a claim took it off since.
+- **Never added** → the **first** time `changesRequested` was: a human opened the issue that way.
+- **`labels.approved: false`** → the last `changesRequested`; a review looks for none.
+
+Before the claim, read three facts, as the tracker's recipe says (**Approved revision**):
 
 | Fact                                    | Decides                                                                                        |
 | :-------------------------------------- | :--------------------------------------------------------------------------------------------- |
@@ -910,9 +918,15 @@ An approval covers the **revision of the text that existed when an authorized pe
 
 **A later editor vouches for their own change, not for the revision they changed.** The work is the approved revision plus what authorized editors changed in it. A maintainer's typo fix does not approve an outsider's extension.
 
-**Somebody else's text is adopted by an act that names it**: the approving label set **again** after the addition, or a later comment by an authorized author in their own words ("yes, add that too"). It approves what it names and moves the approved revision forward to that moment. A comment that only **quotes** the text, or an edit elsewhere in the body, approves nothing.
+**Somebody else's text is adopted by an act that names it**: `approved` set **again** after the addition, or a later comment by an authorized author in their own words ("yes, add that too"). It approves what it names and moves the approved revision forward to that moment. A comment that only **quotes** the text, or an edit elsewhere in the body, approves nothing.
 
 **Where the tracker cannot show the approved revision in full, nothing is approved**: stop for a human, never work from the newer text. The stop is the state `escalated` (`blocked` where that label is off), so that no drain picks the issue up again. Its comment names the text, its author, the approval it post-dates and the two ways out: remove the text or confirm it, and then set `approved` again.
+
+<a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
+
+- **Every edit since is covered** → set it, without a comment.
+- **The body still holds an edit that nobody with authority made or adopted, or the read finds no approval, fails or is `unreadable`** → the stop above instead, the assignee dropped. A worker reports `escalated`, why it gave the issue back and where its work is.
+- **The tracker takes no write either** → `error`, like any failed write.
 
 ### Body vs comment precedence
 
@@ -933,7 +947,7 @@ A human may settle a question after the loop picked the issue up, by appending a
 
 - **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
 - **pushes nothing**, opens no PR and runs the gate no further;
-- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), `approved` or `changesRequested` by what was pushed), the assignee dropped, its locks released, issue lock first. Never `blocked` or `escalated`;
+- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), as said there), the assignee dropped, its locks released, issue lock first. Never `blocked`, and `escalated` only by [the check](#setting-approved-back);
 - **reports `brief changed`**: the block, its author and time, and where the kept work is.
 
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
