@@ -509,11 +509,10 @@ gh pr view "$n" --json files --jq '.files[].path'
 
 ```bash
 # release-window:begin
-# The last RELEASE, read from the release branch — not the nearest tag, and not whatever is
-# checked out. Any tag can sit on that branch (a checkpoint, another package's release), and
-# `git describe` takes the nearest one and hides every commit since the real release. The
-# manifest on the release branch names the version that was released; the release tag is the
-# tag that carries that version. "$package" is the manifest key — "." in a one-package repo.
+# The last RELEASE, read from the release branch, not from what is checked out. Not the nearest
+# tag, as `git describe` takes it: a checkpoint or another package's release would hide commits.
+# The manifest there names the released version, and the release tag carries it.
+# "$package" is the manifest key — "." in a one-package repo.
 # Several packages can be at one version, so there "$component" is what stands before the version
 # in this package's tags, by release-please-config.json: "api-v" is the component (else
 # package-name, else the package's own name without its scope), tag-separator and the v; no
@@ -537,23 +536,24 @@ if [ -n "$version" ]; then
     else tag=$found; fi
   fi
   if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
-    # The remote has the tag and this checkout does not. Reading on would print the whole
+    # Only the remote has the tag. Reading on would print the whole
     # history and call a regular release the first one.
     echo "release $version is tagged on the remote but not here${own:+ as $own}: fetch the tags (git fetch --tags)" >&2
     exit 1
   fi
 fi
-if [ -n "$tag" ]; then
-  git log "$tag..origin/$base" --pretty='%s'
-else
-  git log "origin/$base" --pretty='%s'   # never released: the window is the branch's whole history
-fi
+# A package under a path ships the commits that touch it; a plugin such as linked-versions can
+# also bump it for another package's. An empty commit counts for every package and is not listed:
+# git log "$tag..origin/$base" --grep='^Release-As:' shows those
+set --
+[ "${package:-.}" = . ] || set -- --show-pulls -- ":(top)$package"
+git log "${tag:+$tag..}origin/$base" --pretty='%s' "$@" # no tag: never released
 # release-window:end
 ```
 
 **Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. A check or diff fetched for another head does not satisfy this assessment.
 
-**The release PR's title and body are bound the same way.** Editing either moves no head, and the release is cut from both: release-me reads the version back from the title and the notes and a `release-me-version` block from the body. So record them with the head as one digest — a literal a later command can compare against — and show the title in the plan.
+**The release PR's title and body are bound the same way.** Editing either moves no head, and the release is cut from both (step 4). So record them with the head as one digest — a literal a later command can compare against — and show the title in the plan.
 
 ```bash
 assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1

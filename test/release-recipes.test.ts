@@ -7,7 +7,13 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -58,11 +64,13 @@ const commit = (
   git: (...args: string[]) => string,
   dir: string,
   subject: string,
-  manifest?: string
+  manifest?: string,
+  path = '.'
 ) => {
   if (manifest !== undefined)
     writeFileSync(join(dir, '.release-please-manifest.json'), manifest);
-  writeFileSync(join(dir, 'log.txt'), `${subject}\n`, { flag: 'a' });
+  mkdirSync(join(dir, path), { recursive: true });
+  writeFileSync(join(dir, path, 'log.txt'), `${subject}\n`, { flag: 'a' });
   git('add', '-A');
   git('commit', '-qm', subject);
 };
@@ -195,7 +203,7 @@ describe('with several packages the release tag is the one of the package itself
       const manifest = '{ "api": "1.0.0", "web": "1.0.0" }';
       commit(git, dir, 'chore(main): release api 1.0.0', manifest);
       if (api) git('tag', api);
-      commit(git, dir, 'fix(api): retry exports');
+      commit(git, dir, 'fix(api): retry exports', undefined, 'api');
       git('tag', 'web-v1.0.0');
     }, use);
 
@@ -234,6 +242,83 @@ describe('with several packages the release tag is the one of the package itself
       assert.equal(unnamed.stdout, '');
       assert.match(unnamed.stderr, /component.*is not set/);
     });
+  });
+
+  it('the window holds the commits of its own path, tagged or not', () => {
+    const manifest = '{ ".": "1.0.0", "api": "1.0.0", "web": "1.0.0" }';
+    for (const tagged of [true, false])
+      world(
+        (git, dir) => {
+          commit(git, dir, 'chore: release main', manifest);
+          if (tagged)
+            for (const tag of ['v1.0.0', 'api-v1.0.0', 'web-v1.0.0'])
+              git('tag', tag);
+          commit(git, dir, 'feat: add pagination', undefined, 'api');
+          commit(git, dir, 'feat: add a site map', undefined, 'website');
+          git('checkout', '-q', '-b', 'topic');
+          commit(git, dir, 'fix: retry uploads', undefined, 'web');
+          git('checkout', '-q', 'main');
+          // A merge whose title is the pull request's is read too.
+          git('merge', '-q', '--no-ff', '-m', 'fix: uploads', 'topic');
+          // One of another package, cut before that, is not.
+          git('checkout', '-q', '-b', 'pages', 'topic~1');
+          commit(git, dir, 'feat: page the list', undefined, 'api');
+          git('checkout', '-q', 'main');
+          git('merge', '-q', '--no-ff', '-m', 'feat: pages', 'pages');
+        },
+        (clone) => {
+          const read = (set: string, cwd = clone) => {
+            const out = window(cwd, set);
+            assert.equal(out.status, 0, out.stderr);
+            return out.stdout.trim().split('\n').sort();
+          };
+          const web = ['fix: retry uploads', 'fix: uploads'];
+          const at = 'package=web component=web-v';
+          assert.deepEqual(read(at), web);
+          assert.deepEqual(read(at, join(clone, 'api')), web);
+          assert.deepEqual(read('package=api component=api-v'), [
+            'feat: add pagination',
+            'feat: page the list',
+            'feat: pages'
+          ]);
+          // The root package carries the whole range.
+          assert.deepEqual(read('package=. component=v'), [
+            ...(tagged ? [] : ['chore: release main']),
+            'feat: add a site map',
+            'feat: add pagination',
+            'feat: page the list',
+            'feat: pages',
+            ...web
+          ]);
+        }
+      );
+  });
+
+  it('a package the manifest does not hold yet is read by its path too', () => {
+    world(
+      (git, dir) => {
+        commit(git, dir, 'feat: old', '{ "api": "1.0.0" }');
+        commit(git, dir, 'feat: add the cli', undefined, 'cli');
+      },
+      (clone) =>
+        assert.equal(
+          window(clone, 'package=cli component=cli-v').stdout.trim(),
+          'feat: add the cli'
+        )
+    );
+  });
+
+  it('the only package is read by its path too, as release-please reads it', () => {
+    world(
+      (git, dir) => {
+        commit(git, dir, 'chore: release main', '{ "web": "1.0.0" }');
+        git('tag', 'web-v1.0.0');
+        commit(git, dir, 'fix: outside of web');
+        commit(git, dir, 'fix: in web', undefined, 'web');
+      },
+      (clone) =>
+        assert.equal(window(clone, 'package=web').stdout.trim(), 'fix: in web')
+    );
   });
 
   it('a release from before the tags carried a component is read and named', () => {
