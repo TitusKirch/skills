@@ -2,7 +2,8 @@
 //
 // They named the base by its short name, which is the local branch. That one is as old as its
 // last pull, so what had landed on the destination since went into the title and the summary.
-// Nothing compared the head with its published copy, which is the one the request is made from.
+// Nothing compared the head with its published copy, which is the one the request is made from;
+// then that copy was read as last fetched wherever the user had named the base.
 // And the GitLab lookup turned an empty list into a merge request without a number or an author.
 
 import assert from 'node:assert/strict';
@@ -153,6 +154,63 @@ describe('the content of a branch is read against the base the request gets', ()
     at(clone)('switch', '-q', 'feature');
     assert.match(missing(), /Retry from the other checkout/);
     assert.doesNotMatch(missing(), /Document the setting/);
+  });
+});
+
+describe('the published head is refreshed, whoever named the base', () => {
+  const text = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/SKILL.md'),
+    'utf8'
+  );
+  const [command, guard] = [
+    text.match(/^- \*\*Refresh\*\* — `(git fetch [^`]*)`, (.*)$/m),
+    text.match(/`(git log <remote>[^`]*)`/)
+  ];
+  const world = mkdtempSync(join(root, 'published-'));
+  const git = (cwd: string, ...args: string[]) => {
+    const done = spawnSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+      { cwd: join(world, cwd), encoding: 'utf8' }
+    );
+    assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+    return done.stdout;
+  };
+  const refresh = () => {
+    assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
+    return git('here', ...command[1].split(' ').slice(1));
+  };
+
+  it('a branch that is not on the remote yet is an ordinary run', () => {
+    git('.', 'init', '-q', '--bare', '-b', 'main', 'remote.git');
+    git('.', 'clone', '-q', 'remote.git', 'here');
+    git('here', 'switch', '-q', '-c', 'main');
+    git('here', 'commit', '-q', '--allow-empty', '-m', 'Start');
+    git('here', 'push', '-q', 'origin', 'main');
+    git('here', 'switch', '-q', '-c', 'feature');
+    git('here', 'commit', '-q', '--allow-empty', '-m', 'feat: export');
+    refresh();
+  });
+
+  it('a commit another checkout pushed is seen', () => {
+    git('here', 'push', '-q', 'origin', 'feature');
+    git('.', 'clone', '-q', '-b', 'feature', 'remote.git', 'there');
+    git('there', 'commit', '-q', '--allow-empty', '-m', 'fix: retry exports');
+    git('there', 'push', '-q', 'origin', 'feature');
+    refresh();
+    const args = guard?.[1]?.replace('<remote>/<head>', 'origin/feature');
+    assert.match(
+      git('here', ...(args ?? '').split(' ').slice(1)),
+      /fix: retry exports/
+    );
+  });
+
+  it('it holds for a named base, and a failed fetch is a line in the plan', () => {
+    assert.match(command?.[2] ?? '', /also where the user named the base/);
+    assert.match(
+      command?.[2] ?? '',
+      /declined or failing, go on with the refs on hand and say so in the plan/
+    );
   });
 });
 
