@@ -25,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { belowFirstLine, ROOT } from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -475,7 +475,10 @@ describe('the grant is read from the config that governs the destination', () =>
     );
     assert.match(why(commit({ ...local, x: 1 })), /no branch of origin/);
     assert.match(
-      why((r) => revokeElsewhere(r, local) ?? git(r.main, 'fetch', '-q')),
+      why((r) => {
+        revokeElsewhere(r, local);
+        git(r.main, 'fetch', '-q');
+      }),
       /not true at [0-9a-f]/
     );
     assert.match(why(none, { ...local, pr: { base: 'dev' } }), /origin\/dev/);
@@ -1613,15 +1616,15 @@ describe('local: a stale claim is read against the revision the claim committed'
     ],
     [
       'with a code block before its options',
-      asked('OQ-1').replace('\n', '\n```\n1;2\n```\n')
+      belowFirstLine(asked('OQ-1'), '```\n1;2\n```')
     ],
     [
       'with a bullet in a code block before its options',
-      asked('OQ-1').replace('\n', '\n```\n- x\n```\n')
+      belowFirstLine(asked('OQ-1'), '```\n- x\n```')
     ],
     [
       'with another bullet before its options',
-      asked('OQ-1').replace('\n', '\n- x\n')
+      belowFirstLine(asked('OQ-1'), '- x')
     ]
   ]) {
     it(`an appended question reusing the id of one ${where} leaves the claim for a human`, () => {

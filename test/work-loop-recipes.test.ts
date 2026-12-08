@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { build, type World } from '../scripts/eval-run.ts';
-import { ROOT } from './helpers.ts';
+import { belowFirstLine, ROOT } from './helpers.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
@@ -704,7 +704,7 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     ]);
     const done = workLoop(config, ['ci', '5', at, ...expected], '', {
       ...forge('gh', []),
-      glab: glab.replace('\n', '\necho "tried: $*" >&2\n')
+      glab: belowFirstLine(glab, 'echo "tried: $*" >&2')
     });
     assert.equal(done.status, 0, done.stderr);
     // Whatever the answer is, it comes from these two reads and not from a call nobody stubbed.

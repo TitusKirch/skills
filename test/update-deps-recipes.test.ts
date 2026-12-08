@@ -585,8 +585,9 @@ async function npmRegistry(
   );
   const server = createServer((request, response) => {
     const url = request.url ?? '';
-    const asked = /([^/]+)\.tgz$/.exec(url)?.[1];
-    if (asked) return void response.end(tarballs.get(asked));
+    const file = url.slice(url.lastIndexOf('/') + 1);
+    if (file.endsWith('.tgz'))
+      return void response.end(tarballs.get(file.slice(0, -'.tgz'.length)));
     const name = url.slice(1);
     if (!names.includes(name)) return void response.writeHead(404).end('{}');
     const entry = (version: string) => {

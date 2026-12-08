@@ -817,7 +817,10 @@ describe('after the release the earlier stages are fast-forwarded to the release
         );
         const stopped = plan(clone, `file://localhost${remote}`, 'dev');
         assert.notEqual(stopped.status, 0, stopped.stdout);
-        assert.match(stopped.stderr, /github\.com\/someone\/repo/);
+        assert.match(
+          stopped.stderr,
+          /^origin pushes to github\.com\/someone\/repo, not /m
+        );
         const refused = push(
           clone,
           `file://localhost${remote}`,

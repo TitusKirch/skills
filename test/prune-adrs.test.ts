@@ -1534,7 +1534,7 @@ describe('a link out of a log that is left out', () => {
     for (const [at, text] of [
       ['001-invoices.md', link],
       ['index.mdx', link],
-      ['archived/0002-receipts.md', link.replace('../', '../../')]
+      ['archived/0002-receipts.md', '[cache](../../../99.adr/0001-cache.md)\n']
     ] as const) {
       const dir = repo({
         ...files('Nothing.'),

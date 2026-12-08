@@ -20,6 +20,12 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** `text` with `added` as new lines directly below its first one. */
+export function belowFirstLine(text: string, added: string): string {
+  const [first, ...rest] = text.split('\n');
+  return [first, added, ...rest].join('\n');
+}
+
 /**
  * Directories inside a skill folder that hold something other than branch files.
  *
