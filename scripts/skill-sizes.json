@@ -1,11 +1,11 @@
 {
-  "total": 2198029,
+  "total": 2197663,
   "aboveLimit": {
     "repo/maintain-repo": 22024,
     "repo/merge-deps": 23805,
     "repo/release": 22603,
     "repo/update-deps": 25361,
-    "work/implement-issue": 20749,
+    "work/implement-issue": 20747,
     "work/implement-issue-queue": 29462,
     "work/refine-issue-queue": 31640,
     "work/review-issue-queue": 25695,
@@ -28,8 +28,8 @@
       "markdown": 40796
     },
     "repo/atomic-commit": {
-      "skillMd": 12870,
-      "markdown": 35399
+      "skillMd": 12857,
+      "markdown": 35242
     },
     "repo/maintain-repo": {
       "skillMd": 22024,
@@ -48,12 +48,12 @@
       "markdown": 37716
     },
     "repo/pull-request": {
-      "skillMd": 12048,
-      "markdown": 47663
+      "skillMd": 12045,
+      "markdown": 47545
     },
     "repo/release": {
       "skillMd": 22603,
-      "markdown": 95753
+      "markdown": 95739
     },
     "repo/review-external-pr": {
       "skillMd": 16931,
@@ -65,26 +65,26 @@
     },
     "repo/update-deps": {
       "skillMd": 25361,
-      "markdown": 136225
+      "markdown": 136213
     },
     "repo/write-devcontainer": {
       "skillMd": 16028,
-      "markdown": 59928
+      "markdown": 59919
     },
     "repo/write-gitignore": {
-      "skillMd": 17325,
-      "markdown": 34970
+      "skillMd": 17323,
+      "markdown": 34968
     },
     "work/decide": {
       "skillMd": 17955,
       "markdown": 29399
     },
     "work/handoff": {
-      "skillMd": 12711,
-      "markdown": 32075
+      "skillMd": 12709,
+      "markdown": 32044
     },
     "work/implement-issue": {
-      "skillMd": 20749,
+      "skillMd": 20747,
       "markdown": 230246
     },
     "work/implement-issue-queue": {
@@ -97,7 +97,7 @@
     },
     "work/refine-issue": {
       "skillMd": 19807,
-      "markdown": 113071
+      "markdown": 113068
     },
     "work/refine-issue-queue": {
       "skillMd": 31640,
@@ -109,7 +109,7 @@
     },
     "work/review-issue": {
       "skillMd": 19816,
-      "markdown": 117575
+      "markdown": 117570
     },
     "work/review-issue-queue": {
       "skillMd": 25695,
@@ -133,7 +133,7 @@
     },
     "docs/prune-adrs": {
       "skillMd": 9844,
-      "markdown": 50744
+      "markdown": 50729
     },
     "docs/record-demo": {
       "skillMd": 12971,
