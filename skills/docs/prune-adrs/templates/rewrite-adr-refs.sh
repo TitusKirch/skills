@@ -474,8 +474,9 @@ function process(line,   s, pre, rest, lead, h) {
     pre = substr(s, 1, RLENGTH); rest = substr(s, RLENGTH + 1)
     if (match(rest, /^<?[^ \t>)]+/)) {
       h = substr(rest, 1, RLENGTH); lead = ""
+      rest = substr(rest, RLENGTH + 1) # before handle, whose own matches move RLENGTH
       if (substr(h, 1, 1) == "<") { lead = "<"; h = substr(h, 2) }
-      s = pre lead hold(handle(h)) substr(rest, RLENGTH + 1)
+      s = pre lead hold(handle(h)) rest
     }
   }
   WAITING = (line ~ (DEF "$") || line ~ /\]\([ \t]*$/)

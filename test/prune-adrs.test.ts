@@ -1497,6 +1497,19 @@ describe('a Markdown link whose target is not beside its label', () => {
   });
 });
 
+test('a definition with a URL is left as it is in a file that changes', () => {
+  const defs =
+    '[a]: https://example.org/spec\n[b]: <https://example.org/b> "B"\n';
+  const dir = repo({
+    'docs/99.adr/0001-old.md': '# ADR-0001 — Old\n',
+    'docs/99.adr/0002-new.md': '# ADR-0002 — New\n',
+    'README.md': `See ADR-0001.\n\n${defs}`
+  });
+  const out = run(dir, '0001\tmerge\t0002\n', '--apply');
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(read(dir, 'README.md'), `See ADR-0002.\n\n${defs}`);
+});
+
 describe('the pages a trim moved sentences to', () => {
   const trim = (page: string, target: string) => {
     const dir = repo({
