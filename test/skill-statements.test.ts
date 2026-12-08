@@ -57,6 +57,35 @@ describe('the gate detected for a Cargo project', () => {
   });
 });
 
+// Yarn 1 takes `--immutable` without a word and rewrites the lockfile it should have refused.
+describe('the install of a committed lockfile', () => {
+  it('has the flag of each Yarn major', () => {
+    const block = read('scripts/verify-block.md');
+    assert.match(
+      block,
+      /\| `yarn\.lock`, Yarn 1 +\| `yarn install --frozen-lockfile` +\|/
+    );
+    assert.match(
+      block,
+      /\| `yarn\.lock`, Yarn 2\+ +\| `yarn install --immutable` +\|/
+    );
+  });
+});
+
+// The runner compares two lockfiles, and neither says what an installation was made from. pnpm's
+// own copy does not either: a filtered or a production install writes another one.
+describe('an installation that is reused', () => {
+  it('is left out where the lockfile changed, in every skill that carries the runner', () => {
+    const [, base = ''] = read('scripts/verify-block.md').split(
+      /<!-- verify:(?:base|isolated) -->/
+    );
+    assert.match(
+      base.replaceAll(/\s+/g, ' '),
+      /changed the lockfile since the last install, pass no `--deps`: install in the same command/
+    );
+  });
+});
+
 describe('a config a skill shows is one the schema accepts', () => {
   const files = ['repo', 'work', 'docs', 'meta'].flatMap((category) =>
     readdirSync(join(ROOT, 'skills', category)).flatMap((skill) =>

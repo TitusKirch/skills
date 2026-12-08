@@ -437,6 +437,10 @@ only where it pins none. With `--tree`, read the files as they stand. A range or
 `lts/*`) is met by the session's version or the gate is unavailable. A gate that passed on another
 runtime than the declared one has not passed.
 
+**The runner cannot tell which lockfile an installation came from.** Where an edit or a branch
+switch changed the lockfile since the last install, pass no `--deps`: install in the same command,
+`sh -c '<frozen install> || exit; <gate>'`, with the package store as `--input`.
+
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
 refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
@@ -447,8 +451,8 @@ partial clone that lacks part of the history, is **unavailable** — never drop 
 verdict.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
-hook, nobody's Git configuration but the repository's own. Limits and their defaults are in the
-script's header.
+hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
+files. Limits and their defaults are in the script's header.
 
 **It ends in one of three ways, and they are never merged into two:**
 
@@ -461,14 +465,15 @@ script's header.
 Its last line of output is the record: JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
 its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim.
+record is a claim. One exception: a red whose reason names a submodule, and which its missing files
+caused, is treated as **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
-provides every control above — as long as it yields the same three facts: the source it ran on,
+provides every control above — if it yields the same facts: the source it ran on,
 the toolchain it resolved, and the command's own exit status.
 
 **No suitable runner or missing offline inputs means the gate is unavailable, not green.** That is
-a **named halt**: say "gate unavailable" with the reason — the exact missing capability — and hold
+a **named halt**: say "gate unavailable" with the exact missing capability and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
 not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
 lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
@@ -479,18 +484,19 @@ dependency input is unknown, not proof that the change is defective.
 Running the checks anywhere but the working tree — a pull request's head, a pushed branch, a
 worktree created for this run — means a fresh worktree with **no dependencies installed**. `git
 worktree` checks out **tracked** files only, so everything gitignored (`node_modules`, `vendor`,
-build caches) is absent however completely the working tree beside it is installed; that
-follows from the tree being new, not from whose commits it holds. Run the command there
-as-is and it resolves against whatever happens to be on `PATH`: red on a clean machine, falsely
-green wherever the tooling is installed globally, and in neither case touching the versions the head
-actually pins. **Install first, from the head's own lockfile, inside the runner above:**
+build caches) is absent however completely the working tree beside it is installed, whoever's
+commits the tree holds. Run the command there as-is and it resolves against whatever happens to be
+on `PATH`: red on a clean machine, falsely green wherever the tooling is installed globally, and in
+neither case touching the versions the head pins. **Install first, from the head's own
+lockfile, inside the runner above:**
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
 | `pnpm-lock.yaml`         | `pnpm install --frozen-lockfile` |
 | `package-lock.json`      | `npm ci`                         |
 | `bun.lock` / `bun.lockb` | `bun install --frozen-lockfile`  |
-| `yarn.lock`              | `yarn install --immutable`       |
+| `yarn.lock`, Yarn 1      | `yarn install --frozen-lockfile` |
+| `yarn.lock`, Yarn 2+     | `yarn install --immutable`       |
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
@@ -498,13 +504,11 @@ Each installs the lockfile **as committed** rather than re-resolving it: the hea
 are the thing under test.
 
 **The install is part of the gate, not setup before it.** A lockfile that fails to install in a
-correctly provisioned runner is a red result. Distinguish that from missing offline inputs or a
-runner that could not start: those leave verification unknown and also prevent proceeding.
+correctly provisioned runner is red; missing offline inputs or a runner that could not start are
+unavailable, as above.
 
 **For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
 Expose those inputs read-only or copy them into runner scratch, then run the base gate there.
-This can avoid a fresh install; it never skips the execution boundary above. A changed lockfile or
-missing dependencies requires provisioning the corresponding inputs before verification.
 
 </skills-verify-isolated>
 
