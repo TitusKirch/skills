@@ -354,6 +354,9 @@ const SYSTEM = [
   '/opt'
 ];
 
+/** The installation node runs from, which every namespace shows whole. */
+const NODE = dirname(dirname(realpathSync(process.execPath)));
+
 let bubblewrap: boolean | undefined;
 /** Whether a namespace can be made here at all — bubblewrap installed, and allowed to work. */
 export function sealable(): boolean {
@@ -586,8 +589,7 @@ export function enclose(
   client?: Client
 ): Enclosure | null {
   if (!sealable()) return null;
-  const node = dirname(dirname(realpathSync(process.execPath)));
-  const programs = [node, ...(client ? [client.program()] : [])];
+  const programs = [NODE, ...(client ? [client.program()] : [])];
   const args = [
     // An ordinary user inside, whoever started the run. Started as root without this, the
     // run keeps root's capabilities in its namespace and could mount what was bound
@@ -663,7 +665,7 @@ export function enclose(
         : '/bin/sh',
       PATH: [
         join(world.work, 'bin'),
-        join(node, 'bin'),
+        join(NODE, 'bin'),
         '/usr/local/sbin',
         '/usr/local/bin',
         '/usr/sbin',
@@ -2424,6 +2426,18 @@ async function main([mode, ...argv]: string[]): Promise<number> {
             'Codex runs only in a namespace of its own: it has no permission rules that would hold it back on this machine. bubblewrap has to work here, and --unsealed is not for it.';
   if (wrong) {
     console.error(`${wrong}\n\n${USAGE}`);
+    return 2;
+  }
+  // The checks of an unsealed run and of a regrade are sealed too.
+  if (
+    (starts || mode === 'regrade') &&
+    sealable() &&
+    existsSync(homedir()) &&
+    !relative(NODE, realpathSync(homedir())).startsWith('..')
+  ) {
+    console.error(
+      `node runs from ${NODE}, which is your home directory or contains it, and a run would see all of it. Start this with a node installed in a directory of its own.`
+    );
     return 2;
   }
   const models = (flag('models') ?? 'haiku').split(',');

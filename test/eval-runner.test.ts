@@ -12,12 +12,13 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   build,
@@ -701,7 +702,7 @@ function codexHome(dir: string, minutes = 600) {
 
 describe('which client a run is started with', () => {
   /** The runner with clients on the PATH that leave a mark when anything starts them. */
-  const start = (...args: string[]) =>
+  const start = (args: string[], env: Record<string, string> = {}) =>
     inTemp((dir) => {
       for (const name of ['claude', 'codex'])
         writeFileSync(join(dir, name), `#!/bin/sh\ntouch ${dir}/started\n`, {
@@ -709,7 +710,7 @@ describe('which client a run is started with', () => {
         });
       const ran = spawnSync(process.execPath, [RUNNER, ...args], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...env }
       });
       return { ...ran, started: existsSync(join(dir, 'started')) };
     });
@@ -725,7 +726,7 @@ describe('which client a run is started with', () => {
       [...pair, '--client', 'claude,codex'],
       [...pair, '--client', 'toString']
     ]) {
-      const ran = start(...args);
+      const ran = start(args);
       assert.equal(ran.status, 2, args.join(' '));
       assert.match(ran.stderr, /--client claude\|codex/, args.join(' '));
       assert.ok(!ran.started, `${args.join(' ')} started a client`);
@@ -734,26 +735,46 @@ describe('which client a run is started with', () => {
 
   it('is nothing regrade and report take', () => {
     for (const mode of ['regrade', 'report']) {
-      const ran = start(mode, 'nowhere', '--client', 'codex');
+      const ran = start([mode, 'nowhere', '--client', 'codex']);
       assert.equal(ran.status, 2);
       assert.match(ran.stderr, /starts no client/);
     }
   });
 
+  it(
+    'is not started where the folder node runs from would show the home to a run',
+    {
+      skip: !sealable() && 'bubblewrap is missing or not allowed to work here'
+    },
+    () => {
+      const node = dirname(dirname(realpathSync(process.execPath)));
+      for (const HOME of [node, join(node, 'bin')])
+        for (const unsealed of [[], ['--unsealed']]) {
+          const ran = start([...pair, '--client', 'claude', ...unsealed], {
+            HOME
+          });
+          assert.equal(ran.status, 2, ran.stderr);
+          assert.match(ran.stderr, /home directory/);
+          assert.ok(ran.stderr.includes(node));
+          assert.ok(!ran.started);
+        }
+    }
+  );
+
   it('Codex runs sealed or not at all, and on a model that was named', () => {
-    const open = start(...pair, '--client', 'codex', '--unsealed');
+    const open = start([...pair, '--client', 'codex', '--unsealed']);
     assert.equal(open.status, 2);
     assert.match(open.stderr, /namespace/);
     assert.ok(!open.started);
     for (const misnamed of [[], ['--model', 'm']]) {
-      const bare = start(
+      const bare = start([
         'pair',
         'work/issue',
         '2',
         '--client',
         'codex',
         ...misnamed
-      );
+      ]);
       assert.equal(bare.status, 2);
       assert.match(bare.stderr, /^name the models/);
       assert.ok(!bare.started);
