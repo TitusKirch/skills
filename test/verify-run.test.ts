@@ -177,6 +177,58 @@ describe('green, red and "could not run" are three different answers', () => {
   });
 
   it(
+    'a number the expectation ends in ends in the resolved version too',
+    { skip },
+    () => {
+      const dir = repo();
+      const expecting = (printed: string, version: string) => {
+        const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
+        dirs.push(bin);
+        for (const [tool, line] of [
+          ['first', 'first 1.0'],
+          ['tool', printed]
+        ] as const) {
+          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${line}'\n`);
+          chmodSync(join(bin, tool), 0o755);
+        }
+        const expect = ['--expect', 'first=first 1', '--expect'];
+        return run(dir, [
+          '--tool',
+          bin,
+          ...expect,
+          `tool=${version}`,
+          '--',
+          'true'
+        ]);
+      };
+      for (const [printed, version] of [
+        ['Python 3.10.12', 'Python 3.10.1'],
+        ['v220.1.0', 'v22']
+      ] as const) {
+        const out = expecting(printed, version);
+        assert.equal(out.status, 3, `${version} took ${printed}`);
+        assert.equal(
+          out.record.reason,
+          `wrong toolchain: tool resolves to ${printed} inside the runner, expected ${version}`
+        );
+      }
+      for (const [printed, version] of [
+        ['v22.14.0', 'v22.14.0'],
+        ['v22.14.0', 'v22.'],
+        ['v22.14.0', 'v'],
+        ['1.3.2', '1.3'],
+        ['1.3.2+abc123', '1.3.2'],
+        ['GNU Make 4.4', 'GNU Make 4.4'],
+        ['GNU Make 4.4.1', 'GNU Make 4.4'],
+        ['rustc 1.100.1 (20ddd0171 2026-11-25)', 'rustc 1.100.1']
+      ] as const) {
+        const out = expecting(printed, version);
+        assert.equal(out.status, 0, `${version} refused ${printed}`);
+      }
+    }
+  );
+
+  it(
     'an expected version may hold a space, and each expectation stays one',
     { skip },
     () => {

@@ -19,8 +19,9 @@
 #   --tool <dir>       a toolchain to expose read-only and put on PATH (<dir>/bin where it
 #                      exists) — the node installation the session uses, for one. Repeatable.
 #   --expect <t>=<v>   the version the gate needs: `<t> --version` inside the runner has to
-#                      start with <v> (`node=v24.`, `rustc=rustc 1.100.1`). Repeatable. A
-#                      runner that resolves another version has not run the gate — it stops
+#                      start with <v> (`node=v24.`, `rustc=rustc 1.100.1`), and a number <v>
+#                      ends in has to end there too: `Python 3.10.1` is not 3.10.12. Repeatable.
+#                      A runner that resolves another version has not run the gate — it stops
 #                      before it.
 #   --input <dir>      any other read-only input at its own path — a package store for an
 #                      offline install inside the runner. Repeatable.
@@ -352,6 +353,7 @@ while IFS= read -r pair; do
   got=$("$tool" --version 2> /dev/null < /dev/null | head -n 1) || got=
   printf '%s\t%s\t%s\n' "$tool" "$want" "$got" >&3
   case "$got" in "$want"*) ;; *) exit 97 ;; esac
+  case "$want" in *[0-9]) case "$got" in "$want"[0-9]*) exit 97 ;; esac ;; esac
 done < /expects
 # Looked up as exec does it: `command -v` would also answer for a builtin.
 startable() (
@@ -416,7 +418,8 @@ fi
 [ -s "$hold/ready" ] || case "$status" in
   98) unavailable "the runner cannot start the command: $program is missing there or not executable" ;;
   97)
-    wrong=$(awk -F '\t' 'index($3, $2) != 1 { printf "%s resolves to %s inside the runner, expected %s", $1, ($3 == "" ? "nothing" : $3), $2; exit }' "$hold/toolchain")
+    # The check stops at the first tool that does not match, so the last one is it.
+    wrong=$(tail -n 1 "$hold/toolchain" | awk -F '\t' '{ printf "%s resolves to %s inside the runner, expected %s", $1, ($3 == "" ? "nothing" : $3), $2 }')
     unavailable "wrong toolchain: ${wrong:-an expected tool did not resolve}"
     ;;
   96) unavailable 'the runner could not copy the source into its scratch' ;;
