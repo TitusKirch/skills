@@ -60,6 +60,10 @@
 #                     name a record this map removes: nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
+# An import is a run on another --log whose map moves a record into docs/99.adr. Both logs may
+# render under one route, so there a site route is this log's only when id and slug both match one of
+# its records; one with a removed id that fits both logs or neither is refused before any write.
+#
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
 # much as removals — and every renumbering, with the batch and the commit it was applied to,
 # each row once: a map it already holds is refused. It is never scanned or rewritten, and it
@@ -197,6 +201,15 @@ for x in $excludes; do
 done
 set +f; IFS=$oldifs
 tr '\000' '\n' < "$work/excluded.z" > "$work/excluded"
+
+# An import, a map that moves records into docs/99.adr: that log's records, locale trees included.
+: > "$work/house"
+if [ "$log" != docs/99.adr ] && [ -n "$map" ] &&
+  awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; then
+  for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+  done > "$work/house"
+fi
 
 # --- tables: every record in every locale tree, and the anchors each one defines ---------
 tables() {
@@ -342,7 +355,7 @@ function resolve_repo(p,   n, d, b, loc) {
   loc = loglocale(d); if (loc == SUBSEP || !seg(b) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = d "/" CI "-" CS ".md"; return "rec"
 }
-function resolve_route(r,   loc, rest) {
+function resolve_route(r,   loc, rest, s, t, here, there) {
   loc = ""
   if (substr(r, 1, length(ROUTE)) != ROUTE) {
     if (!match(r, /^\/[A-Za-z][A-Za-z](-[A-Za-z0-9]+)?\//)) return "none"
@@ -351,7 +364,14 @@ function resolve_route(r,   loc, rest) {
   }
   rest = substr(r, length(ROUTE) + 1)
   if (index(rest, "/") || !seg(rest) || ((loc, CI, CS) in LEFT)) return "none"
-  CL = loc; CP = ""; return "route"
+  CL = loc; CP = ""
+  if (!IMPORT) return "route"
+  s = CS; if (BARE) sub(/\.+$/, "", s) # the full stop of the sentence a bare path ends
+  here = ((loc SUBSEP CI) in REC) && RSLUG[loc SUBSEP CI] == s; there = ((loc, CI, s) in HOUSE)
+  if (there && !here) return "house"
+  if (MODE != "rewrite" || (here && !there)) return "route"
+  t = TGT[CI]; sub(/\.md$/, "", t)
+  return here && substr(t, lastslash(t) + 1) == CI "-" s ? "route" : "either" # moved under its old name
 }
 function classify(path,   i, r) {
   if (BARE) { r = classify_(path); if (r == "none" && substr(path, 1, 1) != "/" && path !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) r = resolve_repo(path); return r }
@@ -395,7 +415,8 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (path ~ /.\/$/) { ts = "/"; path = substr(path, 1, length(path) - 1) }
   if (path == "") return h
   k = classify(path)
-  if (k == "none") return h
+  if (k == "none" || k == "house") return h
+  if (k == "either") { if (wanted(CI)) ev("either", CI); return h }
   if (k == "url") { if (wanted(CI)) ev("url", CI); return h }
   if (MODE == "cites") { if (CI in KEPT) cite(CI); return h }
   if (MODE == "check") { checklink(k, frag); return h }
@@ -495,6 +516,10 @@ function delrow(line,   id) { # an index row of a removed record
 BEGIN {
   FS = "\t"
   DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
+  while ((getline l < HOUSELIST) > 0) { # docs/99.adr/… or docs/<locale>/99.adr/…
+    n = lastslash(l); if (!seg(substr(l, n + 1))) continue
+    b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; IMPORT = 1
+  }
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
   while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1 }
@@ -537,7 +562,7 @@ AWK
 engine() { # $1 = rewrite | check | cites; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
-    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v IDMAP="$work/idmap" \
+    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v IDMAP="$work/idmap" \
     -v URLS="$work/urls" -v FILES="$work/files" -v OUT="$work/out" -v MANIFEST="$work/manifest" \
     -v EVENTS="$work/events" -v BAREPATH="$barepath" -f "$work/engine.awk" || {
     # Reported here, not left to `set -e`: the check runs in a condition, where a failed
@@ -895,6 +920,7 @@ refused=0
 report dropref "a dropped record is still referenced — merge or move it instead:" && refused=1
 report unsupported "references in a form this script cannot rewrite — fix them by hand first:" && refused=1
 if [ "$fragments" != drop ] && report fragment "links whose #fragment a move would collapse onto the page top (map a fragment-free target, fix them, or pass --fragments=drop):"; then refused=1; fi
+report either "site routes that could name a record of $log or of docs/99.adr — link the file instead:" && refused=1
 report url "note: links to another site's ADR path, left alone:" || true
 
 finals() { # write each changed file's final text to $work/final/N, keeping a final newline

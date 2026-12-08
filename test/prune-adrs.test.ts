@@ -1681,6 +1681,110 @@ describe('importing a log whose ids overlap the new ones', () => {
   });
 });
 
+describe('importing beside a log that renders under the same route', () => {
+  const row = (id: string, to: string) =>
+    `${id}\tmove\tdocs/99.adr/${to}.md\tADR-new-${to.slice(0, 4)}\n`;
+  const CACHE = row('0001', '0002-cache-reads');
+  const files = {
+    'docs/99.adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n',
+    'docs/adr/0001-cache.md': '# 1. Cache\n'
+  };
+
+  test('a route is followed by id and slug, never by the id alone', () => {
+    const dir = repo({
+      ...files,
+      'docs/guide.md':
+        '[Postgres](/adr/0001-use-postgres) [cache](/adr/0001-cache)\n' +
+        'Read /adr/0001-use-postgres.\n' +
+        '[new](/adr/0002-cache-reads)\n'
+    });
+    writeFileSync(join(dir, 'docs/99.adr/0002-cache-reads.md'), '# New\n');
+    const out = run(dir, CACHE, '--log=docs/adr', '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(
+      read(dir, 'docs/guide.md'),
+      '[Postgres](/adr/0001-use-postgres) [cache](99.adr/0002-cache-reads.md)\n' +
+        'Read /adr/0001-use-postgres.\n' +
+        '[new](/adr/0002-cache-reads)\n'
+    );
+    const check = run(dir, CACHE, '--log=docs/adr', '--check');
+    assert.equal(check.status, 0, check.stdout + check.stderr);
+    // A route to a record that is gone is still a finding afterwards.
+    writeFileSync(join(dir, 'docs/late.md'), '[cache](/adr/0001-cache)\n');
+    const late = run(dir, CACHE, '--log=docs/adr', '--check');
+    assert.equal(late.status, 1, late.stdout + late.stderr);
+    assert.match(late.stdout, /late\.md:1:/);
+  });
+
+  test('a route that fits both logs or neither stops before the first write', () => {
+    for (const [extra, link] of [
+      [{ 'docs/99.adr/0001-cache.md': '# Another\n' }, '/adr/0001-cache'],
+      [{}, '/adr/0001-renamed']
+    ] as const) {
+      const dir = repo({
+        ...files,
+        ...extra,
+        'docs/guide.md': `[x](${link})\n`
+      });
+      if ('docs/99.adr/0001-cache.md' in extra)
+        rmSync(join(dir, 'docs/99.adr/0001-use-postgres.md'));
+      writeFileSync(join(dir, 'docs/99.adr/0002-cache-reads.md'), '# New\n');
+      for (const flags of [[], ['--apply']]) {
+        const out = run(dir, CACHE, '--log=docs/adr', ...flags);
+        assert.equal(out.status, 1, out.stdout + out.stderr);
+        assert.match(
+          out.stdout,
+          /could name a record of.*\ndocs\/guide\.md:1:/
+        );
+      }
+      assert.equal(read(dir, 'docs/guide.md'), `[x](${link})\n`);
+      assert.ok(existsSync(join(dir, 'docs/adr/0001-cache.md')));
+    }
+  });
+
+  test("another log's own batch does not look at docs/99.adr", () => {
+    const flags = ['--log=billing/adr', '--route=/billing/'];
+    const billing = {
+      'docs/99.adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n',
+      'billing/adr/0002-b.md': '# ADR-0002 — B\n',
+      'guide.md': '[x](/billing/0001-use-postgres)\n'
+    };
+    // Both logs have the name: the link follows this log's merge.
+    const merged = repo({
+      ...billing,
+      'billing/adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n'
+    });
+    const out = run(merged, '0001\tmerge\t0002\n', ...flags, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(merged, 'guide.md'), '[x](/billing/0002-b)\n');
+    // Only the other log has it: the link is broken here.
+    const broken = repo({
+      ...billing,
+      'billing/adr/0001-use-redis.md': '# ADR-0001 — Use Redis\n'
+    });
+    const check = run(broken, '0001\tkeep\n', ...flags, '--check');
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    assert.match(check.stdout, /guide\.md:1:/);
+  });
+
+  test('a record that keeps its id and slug is no question', () => {
+    const dir = repo({
+      'docs/adr/0001-cache.md': '# 1. Cache\n',
+      'docs/guide.md': '[x](/adr/0001-cache)\n'
+    });
+    mkdirSync(join(dir, 'docs/99.adr'));
+    writeFileSync(join(dir, 'docs/99.adr/0001-cache.md'), '# ADR-new-0001\n');
+    const out = run(
+      dir,
+      row('0001', '0001-cache'),
+      '--log=docs/adr',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, 'docs/guide.md'), '[x](99.adr/0001-cache.md)\n');
+  });
+});
+
 describe('a link pinned to a commit', () => {
   test('keeps the path that commit has', () => {
     const at = (rev: string) =>
