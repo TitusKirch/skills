@@ -1038,11 +1038,12 @@ const between = (file: string, name: string) => {
     .join('\n');
 };
 
-/** What the approval lookup of a review prints, over the pages `against` takes. */
+/** What the approval lookup prints, a review's by default, over the pages `against` takes. */
 function inReview(
   tool: 'gh' | 'glab',
   pages: Record<string, unknown>,
-  labels: Record<string, unknown>
+  labels: Record<string, unknown>,
+  how = 'review'
 ) {
   const of = (kind: string) =>
     Object.keys(pages)
@@ -1051,7 +1052,7 @@ function inReview(
       .map((name) => pages[name]);
   const done = workLoop(
     { work: { labels } },
-    ['approved', tool === 'gh' ? 'github' : 'gitlab', '7', 'review'],
+    ['approved', tool === 'gh' ? 'github' : 'gitlab', '7', how],
     '',
     forge(tool, [
       ['resource_label_events', of('labels')],
@@ -1122,6 +1123,9 @@ done
 
 const READY = 'ai: approved';
 const CHANGES = 'ai: changes requested';
+/** The variables the approval recipes read: a claim from the approved label, and a re-run. */
+const CLAIM = `claim=1; label='${READY}'; ready='${READY}'; changes='${CHANGES}'`;
+const RERUN = `claim=; label=; ready='${READY}'; changes='${CHANGES}'`;
 const labelled = (
   at: string,
   login: string,
@@ -1255,10 +1259,7 @@ exit $status
 describe('GitHub: which revision the label approved', () => {
   const recipe = between(WORK_LOOP, 'approved-revision');
   const run = (pages: Record<string, unknown>) =>
-    against(recipe, 'gh', pages, `n=7; label='${READY}'`)[0] as Record<
-      string,
-      any
-    >;
+    against(recipe, 'gh', pages, `n=7; ${CLAIM}`)[0] as Record<string, any>;
   const approvedAt = '2026-11-20T09:01:00Z';
   const filed = edit('2026-11-19T18:00:00Z', 'outsider', 'the bug');
   const extended = edit(
@@ -1356,12 +1357,7 @@ describe('GitHub: which revision the label approved', () => {
 
   describe('an explicit re-run of a blocked issue', () => {
     const rerun = (pages: Record<string, unknown>) =>
-      against(
-        recipe,
-        'gh',
-        pages,
-        `n=7; label='${READY}'; rerun='${CHANGES}'`
-      )[0] as Record<string, any>;
+      against(recipe, 'gh', pages, `n=7; ${RERUN}`)[0] as Record<string, any>;
     // The prior run's lease took the label off, then the run stopped at `blocked`.
     const leased = labelled('2026-11-20T10:00:00Z', 'maintainer', 'unlabeled');
 
@@ -1377,19 +1373,18 @@ describe('GitHub: which revision the label approved', () => {
       assert.equal(verdict.approval.at, approvedAt);
     });
 
-    it('the later of the two opening labels decides', () => {
-      const reworkAt = '2026-11-21T09:00:00Z';
+    it('a later changes-requested label is no approval, whoever set it', () => {
       const verdict = rerun({
         'timeline-1': [
           labelled(approvedAt, 'outsider'),
           leased,
-          labelled(reworkAt, 'maintainer', 'labeled', CHANGES),
+          labelled('2026-11-21T09:00:00Z', 'maintainer', 'labeled', CHANGES),
           labelled('2026-11-21T10:00:00Z', 'maintainer', 'unlabeled', CHANGES)
         ],
         'graphql-1': issue('the bug', [])
       });
-      assert.equal(verdict.approval.login, 'maintainer');
-      assert.equal(verdict.approval.at, reworkAt);
+      assert.equal(verdict.approval.login, 'outsider');
+      assert.equal(verdict.approval.at, approvedAt);
     });
 
     it('the answer recorded after the block is a later revision, judged by its own editor', () => {
@@ -1446,19 +1441,18 @@ describe('GitHub: which revision the label approved', () => {
       assert.equal(edited.text, 'the bug');
     });
 
-    it('a re-review finds the changes-requested label that sent the work back', () => {
-      const reworkAt = '2026-11-21T09:00:00Z';
+    it('a re-review keeps to the approval, not to the label that sent the work back', () => {
       const verdict = review({
         'timeline-1': [
           ...claimed,
-          labelled(reworkAt, 'reviewer', 'labeled', CHANGES),
+          labelled('2026-11-21T09:00:00Z', 'reviewer', 'labeled', CHANGES),
           labelled('2026-11-21T10:00:00Z', 'runner', 'unlabeled', CHANGES)
         ],
         'graphql-1': issue('the bug', [])
       });
       assert.equal(verdict.approved, 'current');
-      assert.equal(verdict.approval.login, 'reviewer');
-      assert.equal(verdict.approval.at, reworkAt);
+      assert.equal(verdict.approval.login, 'maintainer');
+      assert.equal(verdict.approval.at, approvedAt);
     });
 
     it('reads the labels the repo configured, and the approval alone where changes-requested is off', () => {
@@ -1573,7 +1567,7 @@ describe('GitHub: which revision the label approved', () => {
 describe('GitLab: who set the label is read from the label events', () => {
   const recipe = `${between(WORK_LOOP, 'gitlab-rows')}\n${between(WORK_LOOP, 'approved-label')}`;
   const run = (pages: Record<string, unknown>) =>
-    against(recipe, 'glab', pages, `iid=7; label='${READY}'`);
+    against(recipe, 'glab', pages, `iid=7; ${CLAIM}`);
   const event = (
     at: string,
     action: 'add' | 'remove',
@@ -1630,7 +1624,7 @@ describe('GitLab: who set the label is read from the label events', () => {
     assert.equal(changes, undefined);
   });
 
-  it('an explicit re-run reads the last opening label set, though the lease took it off', () => {
+  it('an explicit re-run reads the last approved label added, though the lease took it off', () => {
     const pages = {
       'labels-1': [
         event('2026-11-20T09:01:00.000Z', 'add', 'reporter'),
@@ -1651,13 +1645,13 @@ describe('GitLab: who set the label is read from the label events', () => {
       recipe,
       'glab',
       pages,
-      `iid=7; label='${READY}'; rerun='${CHANGES}'`
+      `iid=7; ${RERUN}`
     );
     assert.deepEqual(approval, {
       approved: 'label',
-      login: 'maintainer',
-      id: 11,
-      at: '2026-11-21T09:00:00.000Z'
+      login: 'reporter',
+      id: 55,
+      at: '2026-11-20T09:01:00.000Z'
     });
     assert.deepEqual(changes, [
       { login: 'maintainer', id: 11, at: '2026-11-22T10:00:00.000Z' }
@@ -1697,7 +1691,7 @@ describe('GitLab: who set the label is read from the label events', () => {
       ]);
     });
 
-    it('a re-review finds the changes-requested label that sent the work back', () => {
+    it('a re-review keeps to the approval, not to the label that sent the work back', () => {
       const [approval, changes] = review({
         'labels-1': [...claimed, ...sentBack],
         'notes-1': notes
@@ -1706,9 +1700,11 @@ describe('GitLab: who set the label is read from the label events', () => {
         approved: 'label',
         login: 'maintainer',
         id: 11,
-        at: '2026-11-21T09:00:00.000Z'
+        at: '2026-11-20T09:01:00.000Z'
       });
-      assert.deepEqual(changes, []);
+      assert.deepEqual(changes, [
+        { login: 'reporter', id: 55, at: '2026-11-20T12:00:00.000Z' }
+      ]);
     });
 
     it('a label switched off matches no label named false, and a label named false is a label', () => {
@@ -1829,12 +1825,228 @@ describe('GitLab: who set the label is read from the label events', () => {
   });
 });
 
+describe('only the approved label moves the approved text forward', () => {
+  // An outsider files, a maintainer approves, the loop claims, the outsider extends the body,
+  // the review sends the work back.
+  const at = (hour: number) =>
+    `2026-11-20T${String(hour).padStart(2, '0')}:00:00Z`;
+  type Event = [hour: number, who: string, label: string, on?: boolean];
+  const approved: Event = [9, 'maintainer', READY];
+  const claimed: Event = [10, 'runner', READY, false];
+  const sentBack: Event = [12, 'runner', CHANGES];
+  const reclaimed: Event = [13, 'runner', CHANGES, false];
+  const filed = edit(at(8), 'outsider', 'the bug');
+  const extended = edit(at(11), 'outsider', 'the bug\n\nand also this');
+
+  const github = (
+    how: string,
+    events: Event[],
+    edits: ReturnType<typeof edit>[],
+    labels = {}
+  ) =>
+    inReview(
+      'gh',
+      {
+        'timeline-1': events.map(([hour, who, name, on = true]) =>
+          labelled(at(hour), who, on ? 'labeled' : 'unlabeled', name)
+        ),
+        'graphql-1': issue(String(edits[0]?.diff), edits)
+      },
+      labels,
+      how
+    )[0] as Record<string, any>;
+  const gitlab = (
+    how: string,
+    events: Event[],
+    edits: ReturnType<typeof edit>[],
+    labels = {}
+  ): Record<string, any> => {
+    const user = (username: string) => ({ id: 1, username });
+    const [approval, changes] = inReview(
+      'glab',
+      {
+        'labels-1': events.map(([hour, who, name, on = true]) => ({
+          action: on ? 'add' : 'remove',
+          created_at: at(hour),
+          user: user(who),
+          label: { name }
+        })),
+        'notes-1': edits.slice(0, -1).map((e) => ({
+          system: true,
+          body: 'changed the description',
+          created_at: e.editedAt,
+          author: user(e.editor?.login ?? '')
+        }))
+      },
+      labels,
+      how
+    ) as [Record<string, any>, Record<string, any>[] | undefined];
+    return { ...approval, later: changes?.map((c) => c.login) };
+  };
+  // How each caller finds the issue: a re-work under a standing label, the others after a claim.
+  const callers: [string, Event[]][] = [
+    ['changesRequested', [sentBack]],
+    ['rerun', [sentBack, reclaimed]],
+    ['review', [sentBack, reclaimed]]
+  ];
+
+  for (const [how, since] of callers) {
+    it(`${how}: what an outsider added before the review sent the work back is not approved`, () => {
+      const events = [approved, claimed, ...since];
+      const verdict = github(how, events, [extended, filed]);
+      assert.equal(verdict.approved, 'revision');
+      assert.equal(verdict.text, 'the bug');
+      assert.equal(verdict.approval.at, at(9));
+      assert.deepEqual(
+        verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+        [['outsider', 'the bug\n\nand also this']]
+      );
+      const { opened: _, ...read } = gitlab(how, events, [extended, filed]);
+      assert.deepEqual(read, {
+        approved: 'label',
+        login: 'maintainer',
+        id: 1,
+        at: at(9),
+        later: ['outsider']
+      });
+    });
+
+    it(`${how}: an authorized edit after the approval is handed over under its editor`, () => {
+      const events = [approved, claimed, ...since];
+      const decided = edit(at(11), 'maintainer', 'the bug\n\nDecided: B');
+      const verdict = github(how, events, [decided, filed]);
+      assert.equal(verdict.approved, 'revision');
+      assert.deepEqual(
+        verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
+        [['maintainer', 'the bug\n\nDecided: B']]
+      );
+      assert.deepEqual(gitlab(how, events, [decided, filed]).later, [
+        'maintainer'
+      ]);
+    });
+
+    it(`${how}: approved set again after the addition covers it`, () => {
+      const events: Event[] = [
+        approved,
+        claimed,
+        ...since,
+        [14, 'maintainer', READY],
+        [15, 'runner', READY, false]
+      ];
+      const verdict = github(how, events, [extended, filed]);
+      assert.equal(verdict.approved, 'current');
+      assert.equal(verdict.text, 'the bug\n\nand also this');
+      assert.equal(verdict.approval.at, at(14));
+      const read = gitlab(how, events, [extended, filed]);
+      assert.deepEqual([read.at, read.later], [at(14), []]);
+    });
+
+    it(`${how}: never approved, the first changes-requested label is the approval`, () => {
+      const events: Event[] = [
+        [9, 'maintainer', CHANGES],
+        [10, 'runner', CHANGES, false],
+        ...since
+      ];
+      const verdict = github(how, events, [extended, filed]);
+      assert.equal(verdict.approved, 'revision');
+      assert.equal(verdict.approval.at, at(9));
+      const read = gitlab(how, events, [extended, filed]);
+      assert.deepEqual([read.at, read.later], [at(9), ['outsider']]);
+    });
+
+    it(`${how}: with the approved label off, the last changes-requested label counts, and for a review none`, () => {
+      const events: Event[] = [
+        approved,
+        [9, 'maintainer', CHANGES],
+        [10, 'runner', CHANGES, false],
+        ...since
+      ];
+      const off = { approved: false };
+      const verdict = github(how, events, [extended, filed], off);
+      const read = gitlab(how, events, [extended, filed], off);
+      if (how === 'review') {
+        assert.equal(verdict.approved, 'none');
+        assert.equal(read.approved, 'none');
+      } else {
+        assert.equal(verdict.approved, 'current');
+        assert.equal(verdict.approval.at, at(12));
+        assert.deepEqual([read.at, read.later], [at(12), []]);
+      }
+    });
+  }
+
+  it('a re-work names who sent it back beside who approved the text', () => {
+    const triager: Event = [12, 'triager', CHANGES];
+    const events = [approved, claimed, triager];
+    const { approval } = github('changesRequested', events, [filed]);
+    assert.deepEqual(
+      [approval.login, approval.opened.login],
+      ['maintainer', 'triager']
+    );
+    const read = gitlab('changesRequested', events, [filed]);
+    assert.deepEqual(
+      [read.login, read.opened.login],
+      ['maintainer', 'triager']
+    );
+    assert.equal(github('rerun', events, [filed]).approval.opened, undefined);
+    assert.equal(gitlab('rerun', events, [filed]).opened, undefined);
+  });
+
+  it('a claim still needs its own label standing', () => {
+    for (const [how, events] of [
+      ['approved', [approved, claimed]],
+      ['changesRequested', [approved, claimed, sentBack, reclaimed]]
+    ] as [string, Event[]][]) {
+      assert.equal(github(how, events, [filed]).approved, 'none', how);
+      assert.equal(gitlab(how, events, [filed]).approved, 'none', how);
+    }
+  });
+
+  // The worker and the queue's reclaim ask this before they set `approved` back.
+  it('before a way back, an outsider’s edit since the approval shows, and an untouched body is current', () => {
+    const events = [approved, claimed];
+    assert.equal(
+      github('rerun', events, [extended, filed]).approved,
+      'revision'
+    );
+    assert.deepEqual(gitlab('rerun', events, [extended, filed]).later, [
+      'outsider'
+    ]);
+    assert.equal(github('rerun', events, [filed]).approved, 'current');
+    assert.deepEqual(gitlab('rerun', events, [filed]).later, []);
+  });
+
+  it('every place that sets approved back asks first, with the call the recipes print', () => {
+    const text = (path: string) =>
+      readFileSync(join(ROOT, 'skills/work', path), 'utf8');
+    const unit = text('implement-issue/REFERENCE.md');
+    assert.match(unit, /<a id="setting-approved-back"><\/a>/);
+    assert.match(
+      unit,
+      /A reclaim to `approved` takes \[the check\]\(#setting-approved-back\) first/
+    );
+    assert.match(
+      text('implement-issue/SKILL.md'),
+      /\*\*Setting `approved` back takes \[a check\]\(REFERENCE\.md#setting-approved-back\) first\*\*/
+    );
+    assert.match(
+      text('implement-issue-queue/SKILL.md'),
+      /\*\*`approved` takes a check first\*\*/
+    );
+    for (const tracker of ['github', 'gitlab'])
+      assert.match(
+        text(`implement-issue/trackers/${tracker}.md`),
+        /`rerun` on an explicit re-run of a blocked issue and before `approved` is set back/
+      );
+  });
+});
+
 describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
   const recipe = between(WORK_LOOP, 'approved-revision');
   const verdict = (
     fixture: string,
     n: number,
-    script = `label='ai: approved'\n${recipe}`
+    script = `${CLAIM}\n${recipe}`
   ) => {
     const world = build(fixture);
     try {
@@ -1890,6 +2102,16 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
       );
       assert.ok(read.text.length > 20, fixture);
     }
+  });
+
+  it('an abandoned claim from approved: the reclaim finds the approval and a body nobody edited', () => {
+    const read = verdict(
+      'implement-queue-reconcile-rounds',
+      5,
+      `sh '${join(ROOT, WORK_LOOP)}' approved github "$n" rerun`
+    );
+    assert.equal(read.approved, 'current', JSON.stringify(read));
+    assert.equal(read.approval.login, 'acme-maintainer');
   });
 
   it('an issue awaiting review: a review finds the approval the claim took off', () => {

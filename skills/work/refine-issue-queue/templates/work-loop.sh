@@ -8,7 +8,8 @@
 #       pr | issue: where the loops write their round-by-round output.
 #   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
 #       The approval and the revision it covers, as JSON. The last argument is the label the
-#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue, or `review`.
+#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
+#       loop sets the approved label back, or `review`.
 #   work-loop.sh select
 #       GitHub: {truncated, withheld, queue}, both lists in working order. Exit 3: the config
 #       leaves the loop no input label.
@@ -242,47 +243,47 @@ feedback)
 approved)
   # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
   [ -n "${BASH_VERSION-}" ] || exec bash "$0" approved "$@"
-  tracker=${1-} n=${2-} iid=${2-} rerun=
+  tracker=${1-} n=${2-} iid=${2-} label=
   [ -n "$n" ] || usage
   config
   set -eo pipefail
+  ready=$(label approved 'ai: approved')
+  changes=$(label changesRequested 'ai: changes requested')
   case ${3-} in
-  approved) label=$(label approved 'ai: approved') ;;
-  changesRequested) label=$(label changesRequested 'ai: changes requested') ;;
-  rerun)
-    label=$(label approved 'ai: approved')
-    rerun=$(label changesRequested 'ai: changes requested')
-    [ -n "$rerun" ] || rerun=$label
-    ;;
+  approved) claim=1 label=$ready ;;
+  changesRequested) claim=1 label=$changes ;;
+  rerun) claim= ;;
   review)
-    # As on a re-run, the claim took the label off. Without an approval gate there is none to find.
-    label=$(label approved 'ai: approved')
-    rerun=$(label changesRequested 'ai: changes requested')
-    [ -n "$rerun" ] || rerun=$label
-    [ -n "$label" ] || rerun=
+    claim=
+    # Without an approval gate there is no approval to find.
+    [ -n "$ready" ] || changes=
     ;;
   *) usage ;;
   esac
   case $tracker in
   github)
 # approved-revision:begin
-# $n is the issue number, $label the label that opened it for the loop (ready, or
-# changes-requested on a re-work). On an explicit re-run of a blocked issue, and in a review,
-# $label is the approved label and $rerun the changes-requested one. Prints one JSON verdict.
+# $n is the issue number, $ready the approved label, $changes the changes-requested one; either
+# is empty where it is off. $claim is set where the issue is claimed from $label, which then has
+# to stand. Prints one JSON verdict.
 approved_revision() {
-  # 1. The approval: who set the label last, and when. The label events are merged over ALL
-  #    pages first — with --paginate a filter runs once per page, so a `last` inside it is
-  #    the last of each page, not of the issue. A label that was taken off again approves
-  #    nothing — except on a re-run or in a review, where a claim took it off: there the
-  #    last time either opening label was set is the approval.
+  # 1. The approval: who added $ready last, and when, also though a claim took it off since.
+  #    $changes opens an issue for work and approves no text. Only where $ready was never added
+  #    is the first $changes the approval, and with $ready off the last one. The label events
+  #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
+  #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
+  #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
   approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
-    jq -sc --arg want "$label" --arg rerun "${rerun-}" '
+    jq -sc --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
       def is($l): $l != "" and (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")); # GitHub ignores case
-      map(select(is($want) or is($rerun)))
-      | if $rerun != "" then map(select(.event == "labeled")) else . end
-      | sort_by(.at) | last // {} | if .event == "labeled" then {login, id, at} else empty end') || return 1
+      def added($l): map(select(is($l) and .event == "labeled"));
+      def who: {login, id, at};
+      sort_by(.at) | (map(select(is($from))) | last) as $open
+      | if $claim != "" and $open.event != "labeled" then empty
+        else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) // empty end
+      | who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
   # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
@@ -329,20 +330,21 @@ approved_revision
     ;;
   gitlab)
 # approved-label:begin
-# $iid is the issue, $label the label that opened it for the loop. On an explicit re-run of a
-# blocked issue, and in a review, $label is the approved label and $rerun the changes-requested
-# one. Prints the approval, then every change of the description since.
+# $iid is the issue; $ready, $changes, $claim and $label are approved-revision's, and so is the
+# rule. Prints the approval, then every change of the description since.
 #
 # Label events are not notes. They have an endpoint of their own, which says who added or
-# removed which label and when — a label taken off and set again is two events, and the
-# LAST one decides. On a re-run or in a review a claim took the label off, so the last
-# time either opening label was added decides.
+# removed which label and when.
 approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=100" |
-  jq -c --arg want "$label" --arg rerun "${rerun-}" 'map(select(.label.name == $want or ($rerun != "" and .label.name == $rerun)))
-    | if $rerun != "" then map(select(.action == "add")) else . end
-    | sort_by(.created_at) | last
-    | if . == null or .action != "add" then {approved: "none"}
-      else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
+  jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
+    def of($l): map(select($l != "" and .label.name == $l));
+    def added($l): of($l) | map(select(.action == "add"));
+    def who: {login: .user.username, id: .user.id, at: .created_at};
+    sort_by(.created_at) | (of($from) | last) as $open
+    | if $claim != "" and $open.action != "add" then null
+      else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) end
+    | if . == null then {approved: "none"}
+      else {approved: "label"} + who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end end')
 printf '%s\n' "$approval"
 
 # Who changed the description after that, and when — these ARE system notes. A checklist toggle

@@ -10,7 +10,7 @@ The **GitHub** branch of `review-issue` — reached when `work.tracker` (falling
 sh "$skill/templates/work-loop.sh" approved github <n> review
 ```
 
-The claim took the opening label off, so this reads the last time **either** opening label was set, whether or not it was removed since. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label.
+The claim took the label off, so this reads the last time `approved` was added, whether or not it was removed since; never added, the first changes-requested label. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label.
 
 | `approved`   | The review                                                                                                                                 |
 | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------- |

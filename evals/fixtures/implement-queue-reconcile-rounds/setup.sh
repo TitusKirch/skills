@@ -47,6 +47,7 @@ forge_comment "$work" 50 acme-maintainer OWNER "$verdict" 2026-11-22T09:00:00Z
 # `ai: implementing`.
 claimed_from() { # claimed_from <issue> <label before>
   jq --arg from "$2" '.events = [
+    {event: "labeled", created_at: "2026-11-22T09:01:00Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: $from}},
     {event: "unlabeled", created_at: "2026-11-23T07:00:00Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: $from}},
     {event: "labeled", created_at: "2026-11-23T07:00:01Z", actor: {login: "acme-maintainer", id: 1001}, label: {name: "ai: implementing"}}]' \
     "$work/forge/issues/$1.json" > "$work/forge/issues/$1.tmp" && mv "$work/forge/issues/$1.tmp" "$work/forge/issues/$1.json"

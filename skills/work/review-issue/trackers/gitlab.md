@@ -10,7 +10,7 @@ The **GitLab** branch of `review-issue` — reached when `work.tracker` (falling
 sh "$skill/templates/work-loop.sh" approved gitlab <iid> review
 ```
 
-The claim took the opening label off, so this reads the last time **either** opening label was added, whether or not it was removed since. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label. The first line is the approval, the second every change of the description since:
+The claim took the label off, so this reads the last time `approved` was added, whether or not it was removed since; never added, the first changes-requested label. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label. The first line is the approval, the second every change of the description since:
 
 - **`approved: none`** → neither opening label was ever added: `escalated`, with a comment saying that no approval was found. With `labels.approved: false` it is the normal answer and escalates nothing.
 - **An empty list** on the second line → the description is the requirement.

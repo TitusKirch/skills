@@ -215,7 +215,7 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 | Source                    | The label before it                                              |
 | :------------------------ | :--------------------------------------------------------------- |
 | **review**                | `awaitingReview` or `reviewing`                                  |
-| **implement — authority** | `approved` or `changesRequested`, with no `implementing` between |
+| **implement — authority** | `approved`, `changesRequested`, or `implementing` to `escalated` |
 | **implement — blocked**   | `implementing`, to `blocked`                                     |
 | **other**                 | anything else, or set by hand outside the loop's moves           |
 
