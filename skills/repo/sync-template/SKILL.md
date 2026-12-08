@@ -54,11 +54,10 @@ The tag to sync **to**: the one the human names, else the template's newest rele
 
 ### 4. Compute — git, never by hand
 
-Fetch the template into a cache under the git common dir, list what changed between baseline and target, capture the repo's side of every path the plan touches **once** into a run directory made for this preview alone, and merge each changed item three-way from that capture — **nothing in the work tree is touched yet**:
+Fetch the template into a cache under the git common dir, list what changed between baseline and target, capture the repo's side of every path the plan touches **once** into a run directory made for this preview alone, and merge each changed item three-way from that capture, with the `git merge-file` recipe of [The change set](REFERENCE.md#the-change-set) — **nothing in the work tree is touched yet**:
 
 ```bash
 git -C "$cache" diff --name-status -M "$base" "$target"
-git merge-file -p --diff3 --marker-size=97 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
 Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `configure-tituskirch-skills` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).

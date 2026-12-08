@@ -82,6 +82,19 @@ describe('fetching the template', () => {
   });
 });
 
+// Step 4 printed a merge of its own, which lacked the directory a nested file needs.
+it('the merge is printed once, in the reference', () => {
+  const skill = readFileSync(
+    join(ROOT, 'skills/repo/sync-template/SKILL.md'),
+    'utf8'
+  );
+  assert.doesNotMatch(skill, /^git merge-file /m);
+  assert.match(
+    skill,
+    /`git merge-file` recipe of \[The change set\]\(REFERENCE\.md#the-change-set\)/
+  );
+});
+
 describe('a conflict marker left in a written file', () => {
   const merge =
     /^(?:mkdir .*\n)?git merge-file [^>]*> "\$run\/merged\/\$new"$/m.exec(
