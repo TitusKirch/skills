@@ -175,7 +175,6 @@ const PLAN_CARRIERS = [
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-devcontainer',
-  'repo/write-gitignore',
   'work/decide',
   'work/issue',
   'work/refine-issue',
@@ -219,7 +218,6 @@ const TLDR_CARRIERS = [
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-devcontainer',
-  'repo/write-gitignore',
   'work/refine-issue-queue',
   'work/report-loop',
   'work/supervise-repo',
@@ -338,7 +336,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      31,
+      30,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -615,10 +613,6 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "an existing devcontainer's comments and hand-written Dockerfile steps"
-  },
-  'repo/write-gitignore': {
-    tier: 'reduced',
-    reads: "a .gitignore's comments, generated third-party blocks included"
   },
   'work/implement-issue-queue': {
     tier: 'reduced',

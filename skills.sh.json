@@ -15,8 +15,7 @@
         "review-external-pr",
         "sync-template",
         "update-deps",
-        "write-devcontainer",
-        "write-gitignore"
+        "write-devcontainer"
       ]
     },
     {

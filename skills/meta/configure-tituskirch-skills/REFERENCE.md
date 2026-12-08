@@ -110,7 +110,7 @@ git check-ignore -q -- .tituskirch-skills.local.json || echo not-ignored
 ```
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
-- **Not ignored** → offer the ignore rule first, as its own confirmed step: through `write-gitignore` where gitignore-sync manages the `.gitignore` (the rule goes in the free zone, never the managed region), else as one line in the committed `.gitignore`, never `.git/info/exclude`, which covers one clone only. The rule belongs in gitignore-sync's `agents` stack; until it is there, the repo holds it itself. Declined → write nothing to the local file.
+- **Not ignored** → offer the ignore rule first, as its own confirmed step: where gitignore-sync manages the `.gitignore`, its `tituskirch-skills` stack (`gitignore-sync add tituskirch-skills`, or the `gitignore-sync` skill from `kirchDev/gitignore-sync`), else as one line in the committed `.gitignore`, never `.git/info/exclude`, which covers one clone only. Declined → write nothing to the local file.
 
 **Explain a surprising value from its layer.** `sh "$skill/templates/resolve-config.sh" --explain`, `$skill` being this skill's directory, prints per resolved leaf key the layer and profile that set it, never a value; `selectedBy` names what selected the profile: the environment, CI detection or the `local` or `global` default. In a check or reconcile report, name only the private layer a finding rests on — never print the private files whole.
 

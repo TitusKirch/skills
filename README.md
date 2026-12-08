@@ -107,7 +107,6 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`sync-template`](skills/repo/sync-template/SKILL.md)           | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
 | [`update-deps`](skills/repo/update-deps/SKILL.md)               | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
 | [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md) | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
-| [`write-gitignore`](skills/repo/write-gitignore/SKILL.md)       | Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.                                                        |
 
 ### Tracked work
 
@@ -154,6 +153,14 @@ Configure the skills themselves, per repo.
 | [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
 <!-- skills:end -->
+
+### Maintained elsewhere
+
+For a repo's `.gitignore`, install the `/gitignore-sync` skill, which ships with the [gitignore-sync](https://github.com/kirchDev/gitignore-sync) CLI and replaces the former `write-gitignore`:
+
+```bash
+npx skills add kirchDev/gitignore-sync
+```
 
 ## 🧪 What is verified, per client
 
