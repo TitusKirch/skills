@@ -84,7 +84,7 @@ git fetch -q --prune --refmap= origin '+refs/heads/*:refs/handoff-search/*' || e
 git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/handoff-search) -- ':(top).agents/handoffs/'
 ```
 
-Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff": go by the tree's notes and say so. One path is **one handoff**: the copy on the branch its `branch` field names, or one never pushed. Where that branch no longer holds it, the work is finished.
+Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff": say so and go by the tree's notes; with no id asked, list them and ask, a single one too. One path is **one handoff**: the copy on the branch its `branch` field names, or one never pushed. Several copies that each name their own branch → **ask**. Where that branch no longer holds it, the work is finished.
 
 **Never resolve a handoff by recency.** Picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
@@ -118,16 +118,13 @@ Then do the work: `Goal` is the target, `Next steps` is the running order, `Cont
 
 The file is deleted **in the same commit that finishes the work** — not on read, not on resume, not on the first green test.
 
-A handoff deleted on read exists nowhere the moment the resuming session crashes — the very situation it was written to survive.
-
 ### 9. Unfinished? Update in place
 
-Resumed work that is being parked again **updates the existing document** — same id, same file — between [step 2](#2-make-the-work-reachable--before-writing-anything) for the work and [step 5](#5-commit-the-handoff) for the document. Refresh `Progress`, `Next steps`, `updated`, and `branch` if it changed; fold what you learned into `Context`. Never open a second handoff for the same thread of work: one thread, one id, until it is done.
+Resumed work that is being parked again **updates the existing document** — same id, same file — between [step 2](#2-make-the-work-reachable--before-writing-anything) for the work and [step 5](#5-commit-the-handoff) for the document. Refresh `Progress`, `Next steps`, `updated`, and `branch` if it changed; fold what you learned into `Context`. Parked on another branch than before → the report names the old branch, whose copy is now outdated, for the user to remove. Never open a second handoff for the same thread of work: one thread, one id, until it is done.
 
 ## Guardrails
 
 - **Reachable or honest.** Never write a handoff that implies work is available elsewhere when it was never pushed ([step 2](#2-make-the-work-reachable--before-writing-anything)).
-- **Ids are permanent and never reused** — even though the files are not ([REFERENCE.md](REFERENCE.md#id-allocation)).
 - **Attribution-free.** No agent or model name, no `Generated with`/🤖 line, no session url, in the document, the commit, or anything this skill writes. The frontmatter has no author field on purpose — a handoff is a note to the next worker, not a signed artifact.
 - **Secret-free.** Scan what you paste into `Context` — logs, env dumps and config excerpts are where secrets get in.
 - **A handoff is not an ADR.** Same `NNNN-title.md` shape, opposite lifecycle — an ADR (`write-adr`) is a permanent record that must never be deleted; a handoff is working state that is consumed and removed. Never file a decision as a handoff, and never let a handoff's deletion take a decision's record with it — if the work settled something architectural, that belongs in an ADR before the handoff goes ([REFERENCE.md](REFERENCE.md#relationship-to-the-siblings)).
