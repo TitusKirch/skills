@@ -459,11 +459,6 @@ const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
     why: 'undemonstrated',
     detail:
       'the body is built from `git log` and `git diff` over the branch; no recipe reads a PR diff'
-  },
-  'work/handoff Bash(git rev-parse:*)': {
-    why: 'undemonstrated',
-    detail:
-      "as with the config skill, the folder's only `git rev-parse` is inside the resolver it ships and runs as one `sh` call"
   }
 };
 

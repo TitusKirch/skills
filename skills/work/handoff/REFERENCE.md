@@ -123,12 +123,12 @@ The slug names the work, not the moment (`0004-flaky-payment-tests`, not `0004-t
 
 **Next id = highest ever used + 1**, read from **git history**, not the working tree.
 
-Handoffs are deleted when their work lands, so at any moment the folder holds only the live ones — `ls` sees `0007` and nothing else, and would happily hand out `0001` again. History is the only witness that remembers the rest.
+Handoffs are deleted when their work lands, so at any moment the folder holds only the live ones — `ls` sees `0007` and nothing else, and would happily hand out `0001` again. Only history remembers the rest.
 
 ```bash
 # Highest handoff id ever added on any branch, live files included
-{ git log --all --diff-filter=A --name-only --pretty=format: -- '.agents/handoffs/*.md'
-  ls .agents/handoffs/ 2>/dev/null
+{ git log --all --diff-filter=A --name-only --pretty=format: -- ':(top).agents/handoffs/*.md'
+  ls "$(git rev-parse --show-toplevel)/.agents/handoffs/" 2>/dev/null
 } | sed -n 's|.*/||; s|^\([0-9]\{4\}\)-.*\.md$|\1|p' | sort -n | tail -1
 ```
 

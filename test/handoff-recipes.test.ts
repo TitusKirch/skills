@@ -1,6 +1,6 @@
-// The search `handoff` prints for a note that is not in the tree, and the checkout of the branch
-// it names, run as printed: the work and its note sit on whatever branch carried them, and
-// another machine starts on the default one.
+// The search `handoff` prints for a note that is not in the tree, the checkout of the branch
+// it names and the highest id used, run as printed: the work and its note sit on whatever branch
+// carried them, and another machine starts on the default one.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -19,6 +19,11 @@ import { ROOT } from './helpers.ts';
 const text = readFileSync(join(ROOT, 'skills/work/handoff/SKILL.md'), 'utf8');
 const printed = (name: string) =>
   text.split(`# ${name}\n`)[1]?.split('```')[0] ?? '';
+
+const highestId =
+  /```bash\n(# Highest handoff id[\s\S]*?)```/.exec(
+    readFileSync(join(ROOT, 'skills/work/handoff/REFERENCE.md'), 'utf8')
+  )?.[1] ?? '';
 
 const dirs: string[] = [];
 after(() => {
@@ -69,6 +74,8 @@ function clone(notes: Record<string, string[]>) {
     work,
     remote: (...args: string[]) => git(remote, ...args),
     git: (...args: string[]) => git(work, ...args),
+    highest: (cwd = 'work') =>
+      run(join(root, cwd), 'sh', ['-c', highestId]).stdout.trim(),
     /** The branch the work is on after the printed checkout, and what that said. */
     resume: (branch: string) => {
       const done = run(work, 'sh', [
@@ -160,5 +167,33 @@ describe('resuming ends on the branch the note names', () => {
     c.git('remote', 'rename', 'origin', 'upstream');
     const done = c.resume('feat/auth');
     assert.deepEqual([done.status, done.on], [0, 'feat/auth'], done.said);
+  });
+
+  it('in the checkout as it is for a local note, which names no branch', () => {
+    const c = clone({});
+    c.git('checkout', '-qb', 'wip');
+    const done = c.resume('');
+    assert.deepEqual([done.status, done.on], [0, 'wip'], done.said);
+  });
+});
+
+describe('the highest id is the repository’s, wherever the session stands', () => {
+  it('a deleted note and an uncommitted one both count from a subdirectory', () => {
+    const c = clone({});
+    const notes = join(c.work, '.agents/handoffs');
+    c.git('config', 'user.name', 't');
+    c.git('config', 'user.email', 't@example.invalid');
+    c.git('config', 'commit.gpgsign', 'false');
+    const both = () => [c.highest(), c.highest('work/sub')];
+    assert.deepEqual(both(), ['', '']);
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(join(notes, '0001-export.md'), '---\n');
+    assert.deepEqual(both(), ['0001', '0001']);
+    writeFileSync(join(notes, '0002-import.md'), '---\n');
+    c.git('add', '-A');
+    c.git('commit', '-qm', 'notes');
+    c.git('rm', '-q', '.agents/handoffs/0002-import.md');
+    c.git('commit', '-qm', 'done');
+    assert.deepEqual(both(), ['0002', '0002']);
   });
 });
