@@ -52,6 +52,20 @@ it('a migration is written by init, which takes a file without a region', () => 
   );
 });
 
+// Without a terminal a bare `init` takes its own detection and writes, and no one is asked.
+it('an adoption is written with the set a human confirmed', () => {
+  const skill = readFileSync(
+    join(ROOT, 'skills/repo/write-gitignore/SKILL.md'),
+    'utf8'
+  );
+  const adoption = /^- \*\*Adoption\*\*: .*$/m.exec(skill)?.[0];
+  assert.ok(adoption, 'step 6 has no instruction for adopt mode');
+  assert.deepEqual(adoption.match(/`gitignore-sync [^`]+`/g), [
+    '`gitignore-sync init --stacks=<list>`',
+    '`gitignore-sync init --dry-run`'
+  ]);
+});
+
 const base = mkdtempSync(join(tmpdir(), 'write-gitignore-'));
 after(() => rmSync(base, { recursive: true, force: true }));
 

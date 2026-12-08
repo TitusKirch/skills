@@ -118,7 +118,7 @@ fix  .vscode           smothers !.vscode/extensions.json +2 — remove, vscode@v
 ### 6. Apply — through the CLI, and nowhere else
 
 - **Header changes**: `gitignore-sync add <stacks>` / `gitignore-sync remove <stacks>`, then `gitignore-sync sync` to re-render. Preview any of them with `--dry-run` first where the result is not obvious.
-- **Adoption**: `gitignore-sync init` and let it prompt, or `gitignore-sync init --stacks=<list>` with the set a human confirmed. Never `--yes` — taking detection unreviewed is the one thing this skill is for.
+- **Adoption**: `gitignore-sync init --stacks=<list>` with the set a human confirmed; `gitignore-sync init --dry-run` shows what it detects. A bare `init` prompts in a terminal only; without one, as in most agent shells, it writes what it detected. Never `--yes` — taking detection unreviewed is the one thing this skill is for.
 - **Migration**: after step 7's backup and its `when=before` snapshots, `gitignore-sync init --stacks=<list>` with the confirmed set, `--dry-run` first. `add` refuses a file without a region.
 - **Free-zone edits only, and only the ones step 4 justified** — a smothered line, a pattern the human agreed is ballast. **Never inside the region markers**, for any reason: `sync` would overwrite it, and a hand-edited region is a `.gitignore` the CLI no longer round-trips.
 - **`gitignore-sync check` after every write.** Non-zero means the region and the header disagree, and the run stops there rather than reporting a green it did not get.
@@ -185,12 +185,12 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Guardrails
 
-- **No CLI, no run.** Absent or below the floor and the install declined → stop and say so. There is no hand-written fallback, not for one line and not "just this once".
+- **No CLI, no run.** Absent or below the floor and the install declined → stop and say so. There is no hand-written fallback.
 - **Never hand-edit the managed region.** Header and blocks change through `init` / `add` / `remove` / `sync` only. Free-zone edits are permitted, justified one at a time, and always outside the markers.
 - **Never reimplement `reconcile`, `discover` or the coverage arithmetic.** `audit --json` and `check` exist so that a second implementation does not.
 - **Frequency never carries a template on its own.** A pattern whose every carrier is a generated block is rejected at any count.
-- **Never touch a `keeper` or a `framework` file.** Something else owns it; a "fix" there is a change to another tool's output.
-- **Estate mode reports and writes nothing** — no repo it measured, and never a template version into the `gitignore-sync` repo. Template work is a separate, human-driven change.
+- **Never touch a `keeper` or a `framework` file.** Something else owns it.
+- **Estate mode reports and writes nothing** — no repo it measured, and never a template version into the `gitignore-sync` repo.
 - **Presents first; writes nothing without confirmation.** Plan-only triggers ("just show me", "dry run", "nur den Plan") → print the verdicts and stop.
 - **Never verify by reading the file.** A migration is proven by what git ignores, before and after, or it is not proven.
 - **Never commit, push, open a PR or merge.** The deliverable is a reviewed tree with `check` green — committing is `atomic-commit`'s job, a pull request is `pull-request`'s. Name them; do not do them.
