@@ -11,7 +11,7 @@ Mechanics for the [`address-review`](SKILL.md) skill: the keys it reads, whose h
 | `forge` _(root)_       | which CLI drives the request — [The forge and its host](#the-forge-and-its-host).                                                    |
 | `forgeHost` _(root)_   | which instance it talks to — the same section.                                                                                       |
 | `trustedBots` _(root)_ | the apps and bots whose comments count — [Author authority](#author-authority). A review bot not listed here is context.             |
-| `verify` _(root)_      | the repo's own check command, run after a confirmed change — [Running the repo's checks](#running-the-repos-checks).                 |
+| `verify` _(root)_      | the repo's own check command, run after a confirmed change, with `--tree` — [Running the repo's checks](#running-the-repos-checks).  |
 | `verifyRefs` _(root)_  | the Git refs that command reads, carried into the runner — [Running the repo's checks](#running-the-repos-checks). Absent → none.    |
 | `attended` _(root)_    | `false` → plan only: nothing is posted, edited, committed or pushed — [Attended or not](#attended-or-not).                           |
 | `language` _(root)_    | the plan and the report. A reply is written in the language of the thread it answers, and in `language` where the thread gives none. |
