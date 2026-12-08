@@ -38,7 +38,9 @@
 #   --log=DIR          the log directory (default docs/99.adr); DIR's siblings' DIR-named
 #                      children are its locale trees (docs/<locale>/99.adr). One that is neither
 #                      named like a locale nor holds only file names DIR has too is a log of its
-#                      own: every mode stops until --exclude names it
+#                      own: every mode stops until --exclude names it. Its links are still read:
+#                      one to a record this run removes or renumbers is named, and refused before
+#                      any write
 #   --width=N          digits per id (default: read from the log's file names, else 4)
 #   --route=PATH       the site route the log renders under (default /adr/)
 #   --repo-url=PREFIX  an absolute URL prefix that maps to the repo root (repeatable). The
@@ -47,8 +49,9 @@
 #   --batch=NAME       the protocol's batch name (default: the map's file name)
 #   --fragments=drop   let a move collapse links with a #fragment onto the page top
 #   --exclude=PATH     leave PATH out (repeatable): a vendored tree, an imported log. Nothing
-#                      under it is rewritten, removed, renamed or checked. Refused where it
-#                      covers a record of the log itself, or part of a locale tree
+#                      under it is rewritten, removed, renamed or checked, but for the links of
+#                      a log beside DIR (--log). Refused where it covers a record of the log
+#                      itself, or part of a locale tree
 #
 # MAP is tab-separated, one record per line, `#` comments and blank lines ignored:
 #   <id> <TAB> <action> [<TAB> <target> [<TAB> <label>]]
@@ -245,6 +248,20 @@ tables() {
       printf "%s\t%s\t%s\t%s\n", $0, id, slug, loc }
   ' > "$work/records" || { echo "could not list the records of $log" >&2; exit 2; }
   cut -f1 "$work/records" > "$work/record-paths"
+  # The pages of each log left out, whatever its numbering, changelogs and what git ignores aside:
+  # read for their links into this one only.
+  for d in "$lp"*/"$logbase"; do
+    for f in "${d%/.}"/[0-9]*-*.md; do # one record left out makes it such a log
+      grep -qxF -e "$f" "$work/excluded" || continue
+      git ls-files -z --cached --others --exclude-standard -- ":()$d" || exit 2
+      break
+    done
+  done > "$work/apart.z"
+  tr '\000' '\n' < "$work/apart.z" | sort -u | while IFS= read -r f; do
+    case ${f##*/} in CHANGELOG*) ;; *.md | *.mdx | *.markdown)
+      if [ -f "$f" ] && grep -qxF -e "$f" "$work/excluded"; then printf '%s\n' "$f"; fi ;;
+    esac
+  done > "$work/apart"
   : > "$work/anchors"
   if [ -s "$work/record-paths" ]; then
     # GitHub-style heading slugs (ASCII punctuation dropped, other bytes kept), explicit
@@ -387,7 +404,7 @@ function resolve_route(r,   loc, rest, here, there) {
   CL = loc; CP = ""
   if (!SHARED) return "route"
   here = ((loc SUBSEP CI) in REC) && RSLUG[loc SUBSEP CI] == CS; there = ((loc, CI, CS) in HOUSE)
-  if (there && !here) return "house"
+  if (there && (!here || (MODE == "apart" && housed(CI) == CI "-" CS))) return "house"
   if (MODE != "rewrite" || (here && !there)) return "route"
   return here && housed(CI) == CI "-" CS ? "route" : "either" # moved under its old name
 }
@@ -429,6 +446,13 @@ function checklink(k, frag,   key, a) {
   if (!(key in REC) || (k == "rec" && REC[key] != CP) || (k == "route" && RSLUG[key] != CS)) { ev("deadfile", CI); return }
   if (length(frag) > 1) { a = substr(frag, 2); if (!((REC[key] SUBSEP a) in ANCH)) ev("deadanchor", CI) }
 }
+function apart(k,   key) { # a link out of a log left out: does it lose its record?
+  key = CL SUBSEP CI
+  if ((key in REC) && (k == "rec" ? REC[key] == CP : RSLUG[key] == CS)) { ev("apart", CI); return }
+  # A removed record's name is unknown once it is gone, so its id decides, unless the link can
+  # mean that log's own record.
+  if ((CI in REMOVED) && !(CL in THEIRS) && !(k == "route" && ((CI, CS) in OWN))) ev("apart", CI)
+}
 function handle(h,   frag, path, p, qs, ts, k, pre) {
   frag = ""; qs = ""; ts = ""
   p = index(h, "#"); if (p) { frag = substr(h, p); path = substr(h, 1, p - 1) } else path = h
@@ -440,6 +464,7 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (k == "either") { if (wanted(CI)) ev("either", CI); return h }
   if (k == "url") { if (wanted(CI)) ev("url", CI); return h }
   KNOWN = 1
+  if (MODE == "apart") { if (CI in REWRITE) apart(k); return h }
   if (MODE == "cites") { if (CI in KEPT) cite(CI); return h }
   if (MODE == "check") { checklink(k, frag); return h }
   if (!(CI in REWRITE)) return h
@@ -554,7 +579,7 @@ BEGIN {
   }
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
-  while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1 }
+  while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1; THEIRS[a[1]] = 1; OWN[a[2], a[3]] = 1 }
   while ((getline l < IDMAP) > 0) {
     split(l, a, "\t"); ACT[a[1]] = a[2]; NEW[a[1]] = a[3]; NSLUG[a[1]] = a[4]; TGT[a[1]] = a[5]; LABEL[a[1]] = a[6]
     if (a[2] == "merge" || a[2] == "move" || a[2] == "drop") REMOVED[a[1]] = 1
@@ -566,7 +591,7 @@ BEGIN {
   while ((getline f < FILES) > 0) {
     FILE = f; n = lastslash(f); DIR = n ? substr(f, 1, n - 1) : "."; b = n ? substr(f, n + 1) : f
     FREC = ""; if (loglocale(DIR) != SUBSEP && seg(b)) FREC = CI
-    if (FREC in REMOVED) continue
+    if (MODE != "apart" && (FREC in REMOVED)) continue # in a log left out the id is its own
     ISINDEX = (b == "index.md" && loglocale(DIR) != SUBSEP)
     DOC = (tolower(b) ~ /\.(md|mdx|markdown|html?|rst|adoc)$/)
     LN = 0; CH = 0; WAITING = 0; buf = ""; first = 1
@@ -592,7 +617,7 @@ BEGIN {
 }
 AWK
 
-engine() { # $1 = rewrite | check | cites; reads $work/files and $work/idmap
+engine() { # $1 = rewrite | check | cites | apart; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
     -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
@@ -610,6 +635,12 @@ report() { # $1 = kind, $2 = heading; prints path:line:text once per line, in sc
   [ -s "$work/rep" ] || return 1
   echo "$2"; cat "$work/rep"
   return 0
+}
+apart() { # a log left out keeps its text, so its links hold what they point at
+  [ -s "$work/apart" ] || return 1
+  cat "$work/apart" > "$work/files"
+  engine apart
+  report apart "links from a log left out to a record that goes or gets a new id — its owner settles them first:"
 }
 
 # --- the protocol: every row a run applied, once ---------------------------------------
@@ -921,6 +952,7 @@ fi
 check() {
   found=0
   tables
+  apart && found=1
   scan "$any_ref"
   engine check
   report remains "references to removed records remain:" && found=1
@@ -956,6 +988,8 @@ if [ "$mode" = renumber ] || [ "$mode" = renumber-apply ]; then
 fi
 
 # --- dry run / apply -------------------------------------------------------------------
+refused=0
+apart && refused=1
 # The whole search, as the closing check runs it: what that would refuse stops the run here.
 scan "$any_ref"
 engine rewrite
@@ -972,7 +1006,6 @@ if [ "$mode" = dry ] || [ "$mode" = apply ]; then
   fi
 fi
 
-refused=0
 report dropref "a dropped record is still referenced — merge or move it instead:" && refused=1
 report unsupported "references in a form this script cannot rewrite — fix them by hand first:" && refused=1
 if [ "$fragments" != drop ] && report fragment "links whose #fragment a move would collapse onto the page top (map a fragment-free target, fix them, or pass --fragments=drop):"; then refused=1; fi

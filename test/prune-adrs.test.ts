@@ -1495,6 +1495,151 @@ describe('a log beside the one being worked on', () => {
   });
 });
 
+describe('a link out of a log that is left out', () => {
+  const THEIRS = 'docs/billing/99.adr/0001-invoices.md';
+  const LEFT_OUT = '--exclude=docs/billing/99.adr';
+  const files = (theirs: string) => ({
+    'docs/99.adr/0001-cache.md': '# ADR-0001 — Cache\n',
+    'docs/99.adr/0003-api.md': '# ADR-0003 — Api\n',
+    'docs/guide.md': '# Guide\n',
+    [THEIRS]: `# ADR-0001 — Invoices\n\n${theirs}\n`
+  });
+  const CACHE = '[cache](../../99.adr/0001-cache.md)';
+
+  test('holds every removal of its target before the first write', () => {
+    for (const link of [
+      CACHE,
+      '[cache](../../99.adr/0001-cache.md#context)',
+      '[cache]: ../../99.adr/0001-cache.md',
+      '[cache](/adr/0001-cache)'
+    ])
+      for (const map of [
+        '0001\tdrop\n',
+        '0001\tmerge\t0003\n',
+        '0001\tmove\tdocs/guide.md\tthe guide\n'
+      ]) {
+        const dir = repo(files(link));
+        for (const flags of [[], ['--apply']]) {
+          const out = run(dir, map, LEFT_OUT, ...flags);
+          assert.equal(out.status, 1, `${link}: ${out.stdout}${out.stderr}`);
+          assert.ok(out.stdout.includes(`${THEIRS}:3:${link}\n`), out.stdout);
+          assert.match(out.stdout, /nothing (would be|was) written/);
+        }
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+  });
+
+  test('is found whatever the numbering, the page or the folder, never in an ignored file', () => {
+    const link = '[cache](../../99.adr/0001-cache.md)\n';
+    for (const [at, text] of [
+      ['001-invoices.md', link],
+      ['index.mdx', link],
+      ['archived/0002-receipts.md', link.replace('../', '../../')]
+    ] as const) {
+      const dir = repo({
+        ...files('Nothing.'),
+        [`docs/billing/99.adr/${at}`]: text
+      });
+      const out = run(dir, '0001\tdrop\n', LEFT_OUT, '--apply');
+      assert.equal(out.status, 1, `${at}: ${out.stdout}${out.stderr}`);
+      assert.ok(out.stdout.includes(`docs/billing/99.adr/${at}:1:`));
+      assert.ok(existsSync(join(dir, 'docs/99.adr/0001-cache.md')));
+    }
+    // Numbered in its own way throughout.
+    const own = repo({
+      'docs/99.adr/0001-cache.md': '# ADR-0001 — Cache\n',
+      'docs/99.adr/0003-api.md': '# ADR-0003 — Api\n',
+      'docs/billing/99.adr/001-invoices.md': link
+    });
+    const held = run(own, '0001\tdrop\n', LEFT_OUT, '--apply');
+    assert.equal(held.status, 1, held.stdout + held.stderr);
+    const dir = repo({ ...files('Nothing.'), '.gitignore': '*.local.md\n' });
+    writeFileSync(join(dir, 'docs/billing/99.adr/draft.local.md'), link);
+    const out = run(dir, '0001\tdrop\n', LEFT_OUT, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+
+  test('is not looked for in another tree that is left out', () => {
+    const dir = repo({
+      '0001-cache.md': '# ADR-0001 — Cache\n',
+      '0003-api.md': '# ADR-0003 — Api\n',
+      'vendor/example.md': '[cache](/adr/0001-cache)\n'
+    });
+    const flags = ['--log=.', '--exclude=vendor', '--apply'];
+    const out = run(dir, '0001\tdrop\n', ...flags);
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+
+  test('is named by the closing check too, and settled by its owner', () => {
+    const dir = repo(files('Nothing yet.'));
+    const applied = run(dir, '0001\tmerge\t0003\n', LEFT_OUT, '--apply');
+    assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+    writeFileSync(join(dir, THEIRS), `${CACHE}\n`);
+    const open = run(dir, '0001\tmerge\t0003\n', LEFT_OUT, '--check');
+    assert.equal(open.status, 1, open.stdout + open.stderr);
+    assert.ok(open.stdout.includes(`${THEIRS}:1:${CACHE}\n`), open.stdout);
+    assert.doesNotMatch(open.stdout, /clean/);
+    writeFileSync(join(dir, THEIRS), '[api](../../99.adr/0003-api.md)\n');
+    const settled = run(dir, '0001\tmerge\t0003\n', LEFT_OUT, '--check');
+    assert.equal(settled.status, 0, settled.stdout + settled.stderr);
+  });
+
+  test('holds a renumbering until it names the new file', () => {
+    const dir = repo(
+      files('[api](../../99.adr/0003-api.md) [cache](/adr/0001-cache)')
+    );
+    for (const flags of [[], ['--apply']]) {
+      const out = renumber(dir, {}, LEFT_OUT, ...flags);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.ok(out.stdout.includes(`${THEIRS}:3:[api]`), out.stdout);
+    }
+    assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    const settled = '[api](../../99.adr/0002-api.md)\n';
+    writeFileSync(join(dir, THEIRS), settled);
+    const out = renumber(dir, {}, LEFT_OUT, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.ok(existsSync(join(dir, 'docs/99.adr/0002-api.md')));
+    assert.equal(read(dir, THEIRS), settled);
+  });
+
+  test('changes nothing where its target stays or is a record of its own', () => {
+    const theirs = [
+      '[api](../../99.adr/0003-api.md) and [api](/adr/0003-api)',
+      'ADR-0001, [own](0001-invoices.md), [own](/adr/0001-invoices)',
+      '[renamed since](0001-bills.md), [[0001-invoices]]',
+      '[elsewhere](https://example.org/adr/0001-cache)'
+    ].join('\n');
+    const dir = repo(files(theirs));
+    const before = read(dir, THEIRS);
+    const plain = repo(files('Nothing.'));
+    for (const flags of [[], ['--apply'], ['--check']]) {
+      const out = run(dir, '0001\tdrop\n', LEFT_OUT, ...flags);
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(
+        out.stdout,
+        run(plain, '0001\tdrop\n', LEFT_OUT, ...flags).stdout
+      );
+    }
+    assert.equal(read(dir, THEIRS), before);
+  });
+
+  test('is no question where the import keeps the route it names', () => {
+    const dir = repo({
+      'docs/adr/0001-cache.md': '# 1. Cache\n',
+      'docs/99.adr/0001-cache.md': '# ADR-new-0001\n',
+      'docs/billing/adr/0001-invoices.md': '[cache](/adr/0001-cache)\n'
+    });
+    const out = run(
+      dir,
+      '0001\tmove\tdocs/99.adr/0001-cache.md\tADR-new-0001\n',
+      '--log=docs/adr',
+      '--exclude=docs/billing/adr',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+});
+
 describe('two records with one id', () => {
   test('stop every mode, and both are named', () => {
     const dir = repo({
