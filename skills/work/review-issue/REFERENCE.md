@@ -849,7 +849,7 @@ glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` t
 
 ```bash
 gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'
-glab mr list --source-branch <branch> --output json
+glab mr list --source-branch <branch> --all --output json
 ```
 
 **No request exists** → the issue's own commit range ([review-after-land](#review-after-land-branchname)). A plain diff against `pr.base` is **not** the substitute: on a shared branch it carries every issue that landed before this one.
@@ -901,11 +901,13 @@ git fetch origin "$source_ref" &&
 
 # $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's.
 # $refs is the root verifyRefs, one per line, as Running the repo's checks reads it.
+# $node is the version $assessed_head itself pins, as `node --version` prints it (v22.14.0), and
+# the session's own only where it pins none.
 set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")
 sh "$skill/templates/verify-run.sh" --commit "$assessed_head" \
-  --tool "$tool" --expect "node=$(node --version)" "$@" \
+  --tool "$tool" --expect "node=$node" "$@" \
   -- sh -c "$install && $verify"
 # 0 green · 1 red · 3 unavailable — and the last line of output is the record.
 ```
@@ -971,10 +973,10 @@ The first row that applies decides:
 
 The implement loop opens every pull request as a **draft** and never un-drafts it, so marking it ready says that **the review believes this is finished** (**The draft gate** in `implement-issue`'s REFERENCE).
 
-**The verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head); only one that would be **`accepted`** un-drafts. Every other verdict leaves the draft alone.
+**The verdict comes first, the un-draft second.** Reach the verdict from the diff and [step 5's own gate](#verifying-the-pushed-head); only one that would be **`accepted`** un-drafts.
 
 ```sh
-# The bound PR, its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
+# The bound PR (GitLab: the MR's iid), its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
 sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```
 
@@ -989,6 +991,8 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]     # {"ci":…,"left":…,"ready":…}
 ```
+
+**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where `.gitlab-ci.yml` creates one for it. Only a pipeline of the head itself counts; one that ran on a merged result is `unreadable`. Where its rules read the draft state, the draft's pipeline settles nothing: `escalated`, saying so.
 
 Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
 
@@ -1013,7 +1017,7 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 
 **Never re-draft, on any verdict.**
 
-**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr); an attachment alone authorizes no ready transition, check query or timeline read.
+**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
 
 ## Attributing a red check
 
@@ -1060,11 +1064,11 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 | **red**                                            | [attribute it](#attributing-a-red-check), and route as that table says                                                                  |
 | **still pending, still missing, none, unreadable** | write nothing — the issue stays `escalated` with its marker, and the next drain looks again                                             |
 
-**Re-read the four conditions immediately before the first write**, the hint routing of an `accepted` and an inconclusive red's comment included: the bound pull request's state and head, the issue's labels and newest verdict, and the activity on both since the marker comment. A reproduction can run for minutes while a person acts. One failing now → nothing written.
+**Re-read the four conditions immediately before the first write**, the hint routing of an `accepted` and an inconclusive red's comment included: a reproduction can run for minutes while a person acts. One failing now → nothing written.
 
 The verdict comment names the escalation it resolves and the late result it rests on. A late result never writes `escalated` a second time: an inconclusive red adds a comment with the attribution and leaves the label.
 
-**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person and changes no label: the review queue lists it with the failing job, the head and the log link, and writes nothing to the tracker, whether the bound pull request is open, merged or closed. Only the **pull request's** own checks on the head the `accepted` verdict named are read. Re-opening is a person's decision.
+**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person and changes no label (sweep (d) in `review-issue-queue` step 2). Re-opening is a person's decision.
 
 ## Feedback recipes
 
@@ -1180,7 +1184,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- <path>`), committed or not                                                                                      |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live
@@ -1266,13 +1270,12 @@ anything is written:
 Then the **complete edit is previewed and confirmed once per target**, and **the target is read
 again after the confirmation, immediately before the write** — for an issue, **its revision and
 its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed again. **Either one
+compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
 moved → the preview is discarded, nothing is written, and the target is reported stale**: the
 confirmation covered an edit to a text that no longer stands, and writing it would replace
 whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
 undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5,
-without a write.
+still names the old one. A retry whose exact answer is already recorded is still done at step 5.
 Only a target that still stands is written, through the **same path as an answer given in a
 dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
 write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
