@@ -817,10 +817,10 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 
 **Implement reconcile** — an **open** `implementing` issue whose worker crashed. One that is closed, or carries another lifecycle state beside it, was taken out by a human and is never moved. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
 
-| Pushed artifact? | Action                                                                                                                                                                                                                   |
-| :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                                                                                 |
-| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from (`approved`, or `changes-requested` for a re-work), assignee dropped; `blocked` if it left an unrecoverable partial state |
+| Pushed artifact? | Action                                                                                                                                                                                                               |
+| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                                                                             |
+| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from (`approved`, or `changes-requested` for a re-work), the claim's assignee dropped; `blocked` on an unrecoverable state |
 
 **The guard, for the `none` row only**, protects the live work of a second clone, whose locks are invisible here:
 
@@ -1055,7 +1055,7 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 # gitlab-queue:end
 ```
 
-**Linear** — `list_issues` by team + label(s) + states, ordered by the native priority field; withhold by the labels it returns.
+**Linear** — `list_issues` as `trackers/linear.md` says; withhold by the labels it returns.
 
 **`local`** — the issue files' `state` field, which holds the **config key** and not the label string (`trackers/local.md`).
 

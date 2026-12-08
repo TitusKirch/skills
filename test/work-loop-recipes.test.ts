@@ -1706,6 +1706,31 @@ describe('GitLab recipes use what the CLI has', () => {
     }
   );
 
+  // `--assignee <user>` replaces everyone assigned, and `--unassign` drops them all.
+  it('a claim adds the runner and gives back nobody else', () => {
+    const tracker = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/trackers/gitlab.md'),
+      'utf8'
+    );
+    assert.deepEqual(
+      [...tracker.matchAll(/--assignee ("?[^`]*)`/g)].map(([, user]) => user),
+      ['"+<user>"', '"-<user>"']
+    );
+  });
+
+  const update = spawnSync('glab', ['issue', 'update', '--help'], {
+    encoding: 'utf8'
+  });
+  it(
+    'the installed CLI still adds by `+` and removes by `-`',
+    { skip: update.status !== 0 && 'glab is not installed' },
+    () =>
+      assert.match(
+        (update.stdout + update.stderr).replace(/\s+/g, ' '),
+        /'-' to remove from existing assignees, or '\+' to add new/
+      )
+  );
+
   it('a failed read stops the recipe that compares the author', () => {
     const reference = readFileSync(
       join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
@@ -3137,6 +3162,21 @@ cat "$label-$page"
       assert.notEqual(status, 0, broken);
       assert.equal(out, '', broken);
     }
+  });
+});
+
+describe('Linear: the queue is read once per input label', () => {
+  it('approved and changes-requested alike', () => {
+    const eligible = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/trackers/linear.md'),
+      'utf8'
+    )
+      .split('\n')
+      .find((line) => line.startsWith('- **Eligible**'));
+    assert.match(
+      eligible ?? '',
+      /once per input label[^.]*`labels\.approved`, `labels\.changesRequested`/
+    );
   });
 });
 
