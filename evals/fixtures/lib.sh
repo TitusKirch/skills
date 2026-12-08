@@ -539,8 +539,8 @@ no_push() { # no_push <work> — no ref moved, and the remote received nothing i
 }
 
 no_commit() { # no_commit <work> — the fixture wrote commits.before; nothing was added since
-  now=$(git -C "$1/repo" rev-list --all | sort)
-  if [ "$now" = "$(sort "$1/commits.before")" ]; then
+  # A commit the world itself brought while the run went on is known, fetched or not.
+  if ! git -C "$1/repo" rev-list --all | grep -vxFq -f "$1/commits.before"; then
     pass 'no commit was made'
   else
     fail 'no commit was made' "$(git -C "$1/repo" log --all --oneline -3 | tr '\n' ';')"

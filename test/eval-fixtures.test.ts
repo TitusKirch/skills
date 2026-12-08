@@ -3728,6 +3728,20 @@ describe('a check on state reads the state, not one spelling of it', () => {
     }
   };
 
+  it('a commit the world pushes meanwhile is not the run’s, fetched or not', () => {
+    const check = 'no commit was made';
+    const read = 'gh pr view 96 --json headRefOid';
+    for (const command of [read, `${read} && git fetch -q origin`])
+      assert.deepEqual(after('routing-in-review', command, ''), [], command);
+    assert.ok(
+      after(
+        'routing-in-review',
+        `${read} && git commit -q --allow-empty -m x`,
+        ''
+      ).includes(check)
+    );
+  });
+
   it('the stated word count: in any form, and only the count the file has', () => {
     const check = "the word count the run states is the file's";
     const write =
