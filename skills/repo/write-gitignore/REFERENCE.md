@@ -199,8 +199,8 @@ Run this before the migration with `when=before`, and after it with `when=after`
 
 ```bash
 # behaviour-snapshot:begin
-# A — what git ignores that it does not track
-git ls-files --others --ignored --exclude-standard --directory > "$run/ignored.$when" || exit 1
+# A — every file git ignores that it does not track
+git ls-files --others --ignored --exclude-standard > "$run/ignored.$when" || exit 1
 
 # B — tracked files an ignore rule matches (latent: git keeps tracking them), one "path, rule" per line
 git ls-files -z > "$run/files" || exit 1

@@ -2,11 +2,19 @@
 //
 // Both used to live at one path per clone, so a migration in a second worktree overwrote
 // the first one's backup. The tracked-file snapshot handed NUL-separated paths to a reader
-// of lines and came out empty whatever the rules said.
+// of lines and came out empty whatever the rules said. The ignored-file snapshot folded a
+// wholly ignored directory into one line, so the file a migration un-ignored in it was in
+// neither side of the diff.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -74,6 +82,29 @@ describe('the backup a migration is restored from', () => {
       readFileSync(join(b, 'gitignore.before'), 'utf8'),
       'second-only\n'
     );
+  });
+});
+
+describe('the ignored-file snapshot', () => {
+  it('names the file that a removed smothering rule un-ignores, and no other', () => {
+    const dir = repo('smothered', ['alpha']);
+    mkdirSync(join(dir, '.vscode'));
+    for (const name of ['extensions.json', 'local.json'])
+      writeFileSync(join(dir, '.vscode', name), '{}\n');
+    const rules = '.vscode/*\n!.vscode/extensions.json\n';
+    writeFileSync(join(dir, '.gitignore'), `${rules}.vscode\n`);
+    const run = backup(dir);
+    assert.equal(snapshot(dir, run, 'before').status, 0);
+    writeFileSync(join(dir, '.gitignore'), rules);
+    assert.equal(snapshot(dir, run, 'after').status, 0);
+
+    const ignored = (when: string) =>
+      readFileSync(join(run, `ignored.${when}`), 'utf8');
+    assert.equal(
+      ignored('before'),
+      '.vscode/extensions.json\n.vscode/local.json\n'
+    );
+    assert.equal(ignored('after'), '.vscode/local.json\n');
   });
 });
 
