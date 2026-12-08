@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { boundByPermissions, ROOT } from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'worklock.sh');
 const HOUR = 3600;
@@ -67,9 +68,10 @@ function lock(
   cwd: string,
   args: string[],
   env: Record<string, string> = {},
-  shell = 'sh'
+  shell = 'sh',
+  before: string[] = []
 ): Said {
-  const done = spawnSync(shell, [SCRIPT, ...args], {
+  const done = spawnSync(shell, [...before, SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, WORKLOCK_STALE_AFTER: '', ...env }
@@ -299,6 +301,70 @@ describe('a held lock gets one judgement, and the same one twice', () => {
         12
       );
       assert.ok(existsSync(path));
+    });
+  });
+});
+
+describe('a lock it cannot write is an error, never a holder or a release', () => {
+  const bound = boundByPermissions();
+  const skip = !bound && 'nothing here binds root to permissions';
+  const [command = 'sh', ...prefix] = [...(bound ?? []), 'sh'];
+  const call = (dir: string, ...args: string[]) =>
+    lock(dir, [...args], {}, command, prefix);
+
+  it('acquire: no lock is there, so nobody holds it', { skip }, () => {
+    repo((dir) => {
+      const parent = lockDir(dir);
+      mkdirSync(parent, { recursive: true });
+      chmodSync(parent, 0o555);
+      const refused = call(dir, 'acquire', 'implement', 'run-a');
+      chmodSync(parent, 0o755);
+      assert.deepEqual([refused.status, refused.out], [2, '']);
+      assert.match(refused.err, /cannot create .*implement\.lock/);
+      assert.equal(call(dir, 'acquire', 'implement', 'run-a').status, 0);
+    });
+  });
+
+  it(
+    'release: the lock is still there, so it is not released',
+    { skip },
+    () => {
+      repo((dir) => {
+        const path = lockDir(dir, 'implement.lock');
+        assert.equal(call(dir, 'acquire', 'implement', 'run-a').status, 0);
+        chmodSync(path, 0o555);
+        const refused = call(dir, 'release', 'implement', 'run-a');
+        chmodSync(path, 0o755);
+        assert.deepEqual([refused.status, refused.out], [2, '']);
+        assert.ok(existsSync(join(path, 'owner')));
+        assert.equal(
+          call(dir, 'release', 'implement', 'run-a').verdict,
+          'released'
+        );
+      });
+    }
+  );
+
+  it('a lock released between the two looks is taken, not an error', () => {
+    repo((dir) => {
+      // The first mkdir of the lock finds another run's, which is gone right after.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'mkdir'),
+        `#!/bin/sh
+case "$1" in
+*/implement.lock) [ -e "${bin}/raced" ] || { : > "${bin}/raced"; exit 1; } ;;
+esac
+PATH=\${PATH#*:} exec mkdir "$@"
+`,
+        { mode: 0o755 }
+      );
+      const taken = lock(dir, ['acquire', 'implement', 'run-a'], {
+        PATH: `${bin}:${process.env.PATH}`
+      });
+      assert.ok(existsSync(join(bin, 'raced')));
+      assert.deepEqual([taken.status, taken.verdict], [0, 'acquired']);
     });
   });
 });

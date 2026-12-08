@@ -34,7 +34,8 @@
 #
 # The first line it prints is the verdict; for a lock somebody else holds the lines after it
 # are that lock's path, its owner record, its age and the window it was judged under. Exit 2
-# is a call it cannot serve: a bad verb, a bad lock name, an issue lock without an issue.
+# is a call it cannot serve: a bad verb, a bad lock name, an issue lock without an issue, a lock
+# it cannot write or remove.
 #
 # It is a script, not a recipe, for two reasons. A lock is three operations that have to be
 # exactly right — an atomic `mkdir`, a stamp written by rename, a release only by the run
@@ -245,7 +246,7 @@ acquire:gate:*)
   mkdir -p "$lock" && stamp || exit 2
   survey "$base/push/$branch"
   if [ "$found" -eq 10 ]; then
-    rm -rf "$lock"
+    rm -rf "$lock" || exit 2
     echo "held$said"
     exit 10
   fi
@@ -312,16 +313,21 @@ acquire)
   implement) rm -f "$common/implement.lock" 2>/dev/null ;;
   review) rm -f "$common/tituskirch-work-review-queue.lock" 2>/dev/null ;;
   esac
-  if mkdir "$lock" 2>/dev/null; then
+  # A failed mkdir is contention only while the lock is there. Where it is not, the second try
+  # tells a lock released in between from a directory this run cannot write.
+  if mkdir "$lock" 2>/dev/null || { [ ! -d "$lock" ] && why=$(mkdir "$lock" 2>&1); }; then
     stamp || exit 2
     echo acquired
   elif [ "$(holder)" = "$run" ]; then
     # This run already holds it — a step repeated, not a second run.
     stamp || exit 2
     echo acquired
-  else
+  elif [ -d "$lock" ]; then
     judge
     exit $?
+  else
+    echo "worklock: cannot create $lock: ${why-}" >&2
+    exit 2
   fi
   ;;
 
@@ -344,7 +350,7 @@ heartbeat)
 release)
   if [ -d "$lock" ] && [ "$(holder)" = "$run" ]; then
     case $lock in
-    */tituskirch-skills/work/*.lock) rm -rf "$lock" ;;
+    */tituskirch-skills/work/*.lock) rm -rf "$lock" || exit 2 ;;
     *) exit 2 ;;
     esac
     echo released
