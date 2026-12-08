@@ -995,7 +995,7 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 | `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
 | `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
-**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. Then poll, each workflow name one quoted argument. **Poll at least once, also where none is expected**: a deployment preview or another app's check is in no workflow file.
+**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. One that matches but for `types` without `ready_for_review` is expected too where its draft gate skipped this head. Then poll, each workflow name one quoted argument. **Poll at least once, also where none is expected**: a deployment preview or another app's check is in no workflow file.
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]     # {"ci":…,"left":…,"ready":…}
@@ -1003,7 +1003,7 @@ sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow
 
 **On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
-Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
+Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span. `left: null` → no deadline could be derived: `escalated`, saying so.
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                                                                     |
 | :-------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1022,13 +1022,13 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 - **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
 - **Checks that are not marked required count too.**
 
-**A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight.
+**A red can come back while sibling jobs still run**: the feedback then says that the run was still in flight.
 
 **Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
 
 ## Attributing a red check
 
-**A red forge check is attributed before it is routed**: the red [after the un-draft](#marking-ready-then-waiting-for-ci), the one a ready PR already carries at step 5, and the one a [late CI result](#a-late-ci-result) brings. Only what the change broke is the implementer's to fix.
+**A red forge check is attributed before it is routed**: the red [after the un-draft](#marking-ready-then-waiting-for-ci), the one a ready PR already carries at step 5, and the one a [late CI result](#a-late-ci-result) brings.
 
 | Attribution        | The evidence it needs                                                                                                                                                                                                                                                                                           | Verdict                                                                                                   |
 | :----------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
