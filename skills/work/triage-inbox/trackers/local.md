@@ -14,7 +14,7 @@ The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` fr
 
 ## Writing the entry
 
-The entry is the last thing in the file. A new one is **appended after every original byte** — the file is copied, never re-printed line by line, and a missing final newline gets one so the marker starts a line. An earlier one is replaced only where `own_region` found it — the trailing entry, recorded in the ledger as this clone's: everything above it is kept as it stands, so the frontmatter (`state` and `labels` with it) stays byte-identical by construction. Every write records the entry it wrote. Where the markers are ambiguous, or the trailing entry is not one this clone wrote, nothing is written.
+The entry is the last thing in the file. A new one is **appended after every original byte** — the file is copied, never re-printed line by line, and a missing final newline gets one so the marker starts a line. An earlier one is replaced only where `own_region` found it — the trailing entry, recorded in the ledger as this clone's: everything above it is kept as it stands, so the frontmatter (`state` and `labels` with it) stays byte-identical by construction. Every write records the entry it wrote.
 
 ```sh
 # local-entry:begin
@@ -79,14 +79,15 @@ write_entry() {
     { last = $0 }
     END { exit !(!bad && marks == 2 && last == "<!-- triage-inbox:end -->") }' || return 2
   we_r=$(own_region "$1") || return 3
-  cp -p "$1" "$1.tmp" || return 1
+  we_new=$(mktemp "$1.XXXXXX") || return 1
+  cp -p "$1" "$we_new" || { rm -f "$we_new"; return 1; }
   if [ -z "$we_r" ]; then
-    [ -s "$1.tmp" ] && [ "$(tail -c 1 "$1.tmp" | wc -l | tr -d ' ')" = 0 ] && printf '\n' >> "$1.tmp"
-    printf '\n%s\n' "$2" >> "$1.tmp" || { rm -f "$1.tmp"; return 1; }
+    [ -s "$we_new" ] && [ "$(tail -c 1 "$we_new" | wc -l | tr -d ' ')" = 0 ] && printf '\n' >> "$we_new"
+    printf '\n%s\n' "$2" >> "$we_new" || { rm -f "$we_new"; return 1; }
   else
-    { head -n "$((${we_r%% *} - 1))" "$1" && printf '%s\n' "$2"; } > "$1.tmp" || { rm -f "$1.tmp"; return 1; }
+    { head -n "$((${we_r%% *} - 1))" "$1" && printf '%s\n' "$2"; } > "$we_new" || { rm -f "$we_new"; return 1; }
   fi
-  mv "$1.tmp" "$1" || return 1
+  mv "$we_new" "$1" || { rm -f "$we_new"; return 1; }
   we_r=$(entry_region "$1") && [ -n "$we_r" ] || return 1
   ledger_add local "$1" "$(entry_hash "$1" $we_r)" written
 }

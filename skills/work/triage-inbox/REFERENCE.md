@@ -40,7 +40,7 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 
 ### Posting approval
 
-**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile — the profile the resolver actually selects for each, compared, since a default profile the committed file does not define falls back to its base — and it has to name the **same target** the run is about to post to — tracker, host, Linear team and repo label, the local store's directory. `--repo` gives the committed copy the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
+**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile — the profile the resolver actually selects for each, compared, since a default profile the committed file does not define falls back to its base — and it has to name the **same target** the run is about to post to — tracker, host, Linear workspace, team and repo label, the local store's directory. `--repo` gives the committed copy the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
 
 ```sh
 # post-approval:begin
@@ -61,8 +61,9 @@ post_approval() {
     [ "$(printf '%s' "$selected" | jq -c .profile)" = "$(printf '%s' "$wanted" | jq -c .profile)" ]; then
     verdict=$(printf '%s' "$committed" | jq -r --argjson w "$2" '
       def posts: (.triageInbox // {}) | type == "object" and .comment == true;
-      def target: {
-        tracker: (.work.tracker? // .issue.tracker? // null), host: (.forgeHost? // null),
+      def target: (.work.tracker? // .issue.tracker? // null) as $t | {
+        tracker: $t, host: (.forgeHost? // null),
+        workspace: (if $t == "linear" then .work.linear.workspace? // .issue.linear.workspace? else null end),
         team: (.work.linear.team? // .issue.linear.team? // null), repo: (.work.labels.repo? // null),
         dir: (.work.local.dir? // .issue.local.dir? // null) };
       if posts and ($w | posts) and target == ($w | target) then "true" else "false" end' 2>/dev/null)
@@ -203,10 +204,10 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 
 **Named issues** are assessed as named, whatever the ledger below says. Otherwise the inbox is every open issue that is
 
-1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of;
+1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first, page by page, and takes each one the second filter lets through, until `triageInbox.cap` are taken. An issue already covered costs a look and no slot. And a run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox, and no run reads only the same newest stretch: every issue is reached in turn, however many covered ones come first.
+**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first, page by page, and takes each one the second filter lets through, until `triageInbox.cap` are taken. An issue already covered costs a look and no slot. And a run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox: every issue is reached in turn, however many covered ones come first.
 
 ```sh
 # walk:begin
@@ -268,7 +269,7 @@ EOF
 # walk:end
 ```
 
-**A page that cannot be read ends the walk with a failure, never as the last page.** Each `inbox_page` returns non-zero where its read failed, and the walk checks what came back is a page before it takes anything from it or moves the cursor past it — empty output, an error body and a page without its `next` are all no page. The walk then exits `1`, the cursor it started from stays saved, and the report says the inbox could not be read: the candidates already printed are assessed, and nobody is told the inbox is empty. A successful page with no issues on it is a page, and the walk goes on.
+**A page that cannot be read ends the walk with a failure, never as the last page.** The walk then exits `1`, the cursor it started from stays saved, and the report says the inbox could not be read: the candidates already printed are assessed, and nobody is told the inbox is empty. A successful page with no issues on it is a page, and the walk goes on.
 
 The cursor lives beside [the ledger](#the-ledger), one per tracker, and is the same kind of thing: a per-clone cache, never a tracker write. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**): GitHub pages by GraphQL cursor, GitLab by page number, Linear by its `cursor`, and `local` is one page — every file, read each run.
 

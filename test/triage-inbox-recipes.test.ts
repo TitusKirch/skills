@@ -26,7 +26,15 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -157,6 +165,20 @@ describe('a local entry is written only where the file says unambiguously where 
     assert.equal(
       after.slice(original.length),
       `\n\n${ENTRY('aaaaaaaaaaaa')}\n`
+    );
+  });
+
+  it('leaves a file somebody keeps beside the issue alone, and the issue’s mode', () => {
+    const w = issue('---\nid: 1\n---\n\nBody.\n');
+    writeFileSync(`${w.f}.tmp`, 'My draft\n');
+    chmodSync(w.f, 0o640);
+    for (const rev of ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+      assert.equal(w.write(ENTRY(rev)).status, 0);
+    assert.equal(readFileSync(`${w.f}.tmp`, 'utf8'), 'My draft\n');
+    assert.equal(statSync(w.f).mode & 0o777, 0o640);
+    assert.deepEqual(
+      readdirSync(w.dir).filter((name) => name !== '.git'),
+      ['0001-issue.md', '0001-issue.md.tmp']
     );
   });
 
@@ -454,6 +476,19 @@ describe('posting is approved by the committed config only', () => {
       approval(on, { ...on, forgeHost: 'git.example.com' }),
       'false'
     );
+    // A team key is unique only inside its workspace, which either section may name.
+    const linear = (section: 'issue' | 'work', workspace: string) => ({
+      ...on,
+      issue: { tracker: 'linear', linear: { team: 'ENG' } },
+      [section]: { tracker: 'linear', linear: { team: 'ENG', workspace } }
+    });
+    for (const section of ['issue', 'work'] as const) {
+      const alpha = linear(section, 'alpha');
+      assert.equal(approval(alpha, alpha), 'true');
+      assert.equal(approval(alpha, linear(section, 'beta')), 'false');
+    }
+    const unused = { ...on, work: { linear: { workspace: 'beta' } } };
+    assert.equal(approval(on, unused), 'true');
   });
 
   it('resolves the committed file under the same profile', () => {
@@ -750,6 +785,22 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [9]
     );
     assert.equal(issues[0].anchor, 'body:0@none;title:2@2026-12-02T00:00:00Z');
+  });
+});
+
+describe('the inbox leaves out every lifecycle state', () => {
+  it('names the states the refinement intake leaves out, refinement’s own two included', () => {
+    const script = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8');
+    const intake = /\| \{(approved: "ai: approved"[^}]+)\}/.exec(script)?.[1];
+    const named =
+      /none of the resolved `work\.labels\.\*` strings \(([^)]+)\)/.exec(
+        read('REFERENCE.md')
+      )?.[1];
+    assert.ok(intake && named, 'one of the two lists moved');
+    assert.deepEqual(
+      [...named.matchAll(/`(\w+)`/g)].map((m) => m[1]).toSorted(),
+      [...intake.matchAll(/(\w+): "/g)].map((m) => m[1]).toSorted()
+    );
   });
 });
 
