@@ -67,8 +67,11 @@ const commit = (
   git('commit', '-qm', subject);
 };
 
-const window = (cwd: string) =>
-  spawnSync('bash', ['-c', `base=main\n${recipe}`], { cwd, encoding: 'utf8' });
+const window = (cwd: string, set = '') =>
+  spawnSync('bash', ['-c', `base=main ${set}\n${recipe}`], {
+    cwd,
+    encoding: 'utf8'
+  });
 
 describe('the release window starts at the last release, not at the nearest tag', () => {
   it('a checkpoint tag after the release does not hide the feature it sits on', () => {
@@ -181,6 +184,133 @@ describe('the release window starts at the last release, not at the nearest tag'
           rmSync(shallow, { recursive: true, force: true });
         }
       }
+    );
+  });
+});
+
+describe('with several packages the release tag is the one of the package itself', () => {
+  /** Two packages at 1.0.0, a fix to `api` between their releases. */
+  const two = <T>(api: string | undefined, use: (clone: string) => T): T =>
+    world((git, dir) => {
+      const manifest = '{ "api": "1.0.0", "web": "1.0.0" }';
+      commit(git, dir, 'chore(main): release api 1.0.0', manifest);
+      if (api) git('tag', api);
+      commit(git, dir, 'fix(api): retry exports');
+      git('tag', 'web-v1.0.0');
+    }, use);
+
+  it('another package at the same version does not end the window', () => {
+    two('api-v1.0.0', (clone) => {
+      const api = window(clone, 'package=api component=api-v');
+      assert.equal(api.status, 0, api.stderr);
+      assert.equal(api.stdout.trim(), 'fix(api): retry exports');
+      const web = window(clone, 'package=web component=web-v');
+      assert.equal(web.status, 0, web.stderr);
+      assert.equal(web.stdout, '');
+    });
+  });
+
+  it('a tag without a component, or without the v, is found too', () => {
+    for (const [tag, component] of [
+      ['v1.0.0', 'v'],
+      ['1.0.0', '']
+    ])
+      two(tag, (clone) => {
+        const api = window(clone, `package=api component=${component}`);
+        assert.equal(api.status, 0, api.stderr);
+        assert.equal(api.stdout.trim(), 'fix(api): retry exports');
+      });
+  });
+
+  it('its tag on the remote alone stops the reading, and no component is guessed', () => {
+    two('api-v1.0.0', (clone) => {
+      execFileSync('git', ['tag', '-d', 'api-v1.0.0'], { cwd: clone });
+      const api = window(clone, 'package=api component=api-v');
+      assert.equal(api.status, 1, api.stdout);
+      assert.equal(api.stdout, '');
+      assert.match(api.stderr, /not here as api-v1\.0\.0/);
+      const unnamed = window(clone, 'package=api');
+      assert.notEqual(unnamed.status, 0);
+      assert.equal(unnamed.stdout, '');
+      assert.match(unnamed.stderr, /component.*is not set/);
+    });
+  });
+
+  it('a release from before the tags carried a component is read and named', () => {
+    world(
+      (git, dir) => {
+        commit(git, dir, 'chore(main): release 1.0.0', '{ ".": "1.0.0" }');
+        git('tag', 'v1.0.0');
+        // The same version under the new name, on a maintenance branch.
+        git('checkout', '-q', '-b', 'maintenance');
+        commit(git, dir, 'fix: backport');
+        git('tag', 'api-v1.0.0');
+        git('checkout', '-q', 'main');
+        commit(git, dir, 'feat: add web', '{ ".": "1.0.0", "web": "0.1.0" }');
+      },
+      (clone) => {
+        const out = window(clone, 'package=. component=api-v');
+        assert.equal(out.status, 0, out.stderr);
+        assert.equal(out.stdout.trim(), 'feat: add web');
+        assert.match(
+          out.stderr,
+          /no tag api-v1\.0\.0 on main: read from v1\.0\.0/
+        );
+      }
+    );
+  });
+
+  it('a single package needs no component, whatever its tags are called', () => {
+    for (const [older, release] of [
+      [undefined, ['1.0.0', 'v1.0.0']],
+      ['v1.0.0', ['web-v1.0.0']]
+    ] as const)
+      world(
+        (git, dir) => {
+          commit(git, dir, 'feat: shipped');
+          if (older) git('tag', older);
+          commit(git, dir, 'chore(main): release 1.0.0', '{ ".": "1.0.0" }');
+          for (const tag of release) git('tag', tag);
+          commit(git, dir, 'fix: after');
+        },
+        (clone) => {
+          const out = window(clone);
+          assert.equal(out.status, 0, out.stderr);
+          assert.equal(out.stdout.trim(), 'fix: after');
+        }
+      );
+  });
+});
+
+describe('a promotion that just merged is in the release window', () => {
+  it("once step 1's fetch has run again", () => {
+    world(
+      (git, dir) => {
+        commit(git, dir, 'chore(main): release 1.0.0', '{ ".": "1.0.0" }');
+        git('tag', 'v1.0.0');
+        git('checkout', '-q', '-b', 'dev');
+        commit(git, dir, 'feat: add export');
+        git('checkout', '-q', 'main');
+      },
+      (clone, remote) => {
+        // The forge merges: the branch moves there, and this checkout does not hear of it.
+        execFileSync('git', ['update-ref', 'refs/heads/main', 'dev'], {
+          cwd: remote
+        });
+        assert.equal(window(clone).stdout, '');
+        const fetch = text.match(/^git fetch --prune origin .*$/m)?.[0];
+        assert.ok(fetch, 'the fetch recipe is gone');
+        execFileSync('sh', ['-c', fetch], { cwd: clone, stdio: 'pipe' });
+        assert.equal(window(clone).stdout.trim(), 'feat: add export');
+      }
+    );
+    const skill = readFileSync(
+      join(ROOT, 'skills/repo/release/SKILL.md'),
+      'utf8'
+    );
+    assert.match(
+      skill,
+      /After a promotion into the release branch, run step 1's fetch again/
     );
   });
 });

@@ -259,8 +259,8 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 
 - **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: `base`'s commit pushed to the stage's ref, leased on the stage's planned commit so nothing but that update can land. Never a merge commit, never a back-merge pull request, never `--force` or a `+` refspec.
 - **Edge by edge, nearest `base` first.** On `dev → staging → main`, `staging` is synced to `main`, then `dev`. A stage that cannot fast-forward stops the walk: every stage below it is reported as not reached, since the release never arrived on the stage it would come from.
-- **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`. Report the skip and the commits that blocked it, and leave both branches as they are; the next release whose promotion carries that work leaves the stage an ancestor again.
-- **One repository, read and written.** The release PR was merged in one repository, and the sync reads that repository's branches and pushes to that repository alone. git can give a remote a push URL of its own (`remote.<name>.pushurl`, `url.<base>.pushInsteadOf`), so a checkout whose remote fetches from the release repository may push to a fork; the plan finds the remote that fetches from the release repository and stops where any of its push URLs names another one, and the push checks it again. A remote with more than one push URL is refused before the plan too, since git pushes once per URL and its second visit would answer a done update as a refusal. A stopped plan is reported with both repositories as host and path; it is never answered by pushing somewhere else.
+- **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`; the next release whose promotion carries that work leaves the stage an ancestor again.
+- **One repository, read and written.** The sync reads the repository the release PR was merged in and pushes to that one alone. git can give a remote a push URL of its own (`remote.<name>.pushurl`, `url.<base>.pushInsteadOf`), so a checkout whose remote fetches from the release repository may push to a fork; the plan finds the remote that fetches from the release repository and stops where any of its push URLs names another one, and the push checks it again. A remote with more than one push URL is refused before the plan too, since git pushes once per URL and its second visit would answer a done update as a refusal. A stopped plan is reported with both repositories as host and path; it is never answered by pushing somewhere else.
 - **The recipes speak, git does not.** No URL is printed whole, because its user information can be a token, and git's own output can carry one: every fetch and push is captured and read, and the recipe prints its own message naming the repository as host and path, the stage and the reason — a refusal and a failed transport included.
 - **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists the destination repository and each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed update is the only one pushed, and no tag goes with it whatever `push.followTags` says: the push is leased on the stage's `from`, so a stage deleted since the plan, or moved — even along the release's own history, or all the way to the release — is refused rather than recreated or carried on. git answers that last case with "up to date" and a zero exit whatever the lease said, so the push reads git's own result for the ref and takes that answer as a stage that moved. That stage is reported as skipped with the reason git's per-ref result gives — moved or deleted, rejected by the remote — every stage below it as not reached, and a refused push — a moved branch, a ruleset — is never worked around.
 
@@ -514,6 +514,10 @@ gh pr view "$n" --json files --jq '.files[].path'
 # `git describe` takes the nearest one and hides every commit since the real release. The
 # manifest on the release branch names the version that was released; the release tag is the
 # tag that carries that version. "$package" is the manifest key — "." in a one-package repo.
+# Several packages can be at one version, so there "$component" is what stands before the version
+# in this package's tags, by release-please-config.json: "api-v" is the component (else
+# package-name, else the package's own name without its scope), tag-separator and the v; no
+# component under "include-component-in-tag": false, no v under "include-v-in-tag": false.
 [ "$(git rev-parse --is-shallow-repository)" = false ] || {
   echo "this checkout is shallow: fetch the history first (git fetch --unshallow --tags)" >&2
   exit 1
@@ -523,10 +527,19 @@ tag=
 if [ -n "$version" ]; then
   suffix=$(printf '%s' "$version" | sed 's/[.]/[.]/g')
   tag=$(git tag --list --merged "origin/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
+  own=
+  if git show "origin/$base:.release-please-manifest.json" | jq -e 'length > 1' > /dev/null; then
+    own=${component?"is not set: what stands before the version in the tags of $package"}$version
+    found=$(git tag --list --merged "origin/$base" "$own")
+    if ! git show-ref -q --verify "refs/tags/$own" &&
+      [ -n "$(git ls-remote --tags origin "refs/tags/$own" 2>/dev/null)" ]; then tag=
+    elif [ -z "$found" ]; then echo "no tag $own on $base: read from ${tag:-the start}" >&2 # older tag names
+    else tag=$found; fi
+  fi
   if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
     # The remote has the tag and this checkout does not. Reading on would print the whole
     # history and call a regular release the first one.
-    echo "release $version is tagged on the remote but not here: fetch the tags (git fetch --tags)" >&2
+    echo "release $version is tagged on the remote but not here${own:+ as $own}: fetch the tags (git fetch --tags)" >&2
     exit 1
   fi
 fi
