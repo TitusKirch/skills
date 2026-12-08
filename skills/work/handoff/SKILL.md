@@ -95,12 +95,20 @@ Read the document **fully** before touching anything — and settle **whose text
 ```sh
 # resume-branch
 if [ -z "$branch" ]; then : # local note: stay here
-elif git show-ref -q --verify "refs/heads/$branch"; then git fetch -q && git checkout -q "$branch" --
+elif git show-ref -q --verify "refs/heads/$branch"; then
+  remote=$(git config "branch.$branch.pushRemote" || git config remote.pushDefault || {
+    [ "$(git config "branch.$branch.merge")" = "refs/heads/$branch" ] && # else it tracks its base
+      git config "branch.$branch.remote"
+  } || git remote | grep -x origin || git remote)
+  git fetch -q && git checkout -q "$branch" -- &&
+    if git fetch -q "$remote" "refs/heads/$branch" 2> /dev/null; then
+      git merge-base --is-ancestor FETCH_HEAD HEAD || echo "parked again since: $(git rev-parse FETCH_HEAD)"
+    fi
 else git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
   git checkout -q -b "$branch" "refs/remotes/origin/$branch"; fi
 ```
 
-Confirm the tree matches what `Progress` describes — if it does not, say so before working; the document is the writer's snapshot, and the branch may have moved since.
+**`parked again since: <sha>`** → the remote's branch holds newer work. On a clean tree run `git merge --ff-only --no-overwrite-ignore <sha>`; with a dirty tree, or where that refuses, change nothing and ask the user. Then **read the document again**: the branch may hold a newer one. Confirm the tree matches what `Progress` describes — if it does not, say so before working; the document is the writer's snapshot, and the branch may have moved since.
 
 Then do the work: `Goal` is the target, `Next steps` is the running order, `Context` is what you need not rediscover. `Open questions` are for the **human**: put them to the user.
 

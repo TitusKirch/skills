@@ -73,6 +73,15 @@ function clone(notes: Record<string, string[]>) {
     find,
     work,
     remote: (...args: string[]) => git(remote, ...args),
+    /** A commit on a branch of the remote that rewrites this note. */
+    repark: (branch: string, file: string, note: string) => {
+      git(remote, 'checkout', '-q', branch);
+      writeFileSync(join(remote, '.agents/handoffs', file), note);
+      git(remote, 'add', '-A');
+      git(remote, 'commit', '-qm', 'park again');
+      git(remote, 'checkout', '-q', 'main');
+    },
+    head: () => run(work, 'git', ['rev-parse', 'HEAD']).stdout.trim(),
     git: (...args: string[]) => git(work, ...args),
     highest: (cwd = 'work') =>
       run(join(root, cwd), 'sh', ['-c', highestId]).stdout.trim(),
@@ -83,7 +92,8 @@ function clone(notes: Record<string, string[]>) {
         `branch='${branch}'\n${printed('resume-branch')}`
       ]);
       const on = run(work, 'git', ['symbolic-ref', '--short', 'HEAD']);
-      return { status: done.status, said: done.stderr, on: on.stdout.trim() };
+      const said = done.stdout + done.stderr;
+      return { status: done.status, said, on: on.stdout.trim() };
     }
   };
 }
@@ -150,7 +160,7 @@ describe('resuming ends on the branch the note names', () => {
     assert.ok(readFileSync(join(c.work, '.agents/handoffs/0003-auth.md')));
   });
 
-  it('on the local branch as it is where there is one, and nowhere else on a failure', () => {
+  it('on the local branch where there is one, and nowhere else on a failure', () => {
     const c = clone({ 'feat/auth': ['0003-auth.md'] });
     c.git('branch', 'feat/auth');
     const done = c.resume('feat/auth');
@@ -159,6 +169,117 @@ describe('resuming ends on the branch the note names', () => {
     const gone = c.resume('feat/none');
     assert.notEqual(gone.status, 0);
     assert.equal(gone.on, 'main');
+  });
+
+  describe('with a local copy from an earlier session', () => {
+    const note = '.agents/handoffs/0003-auth.md';
+    const resumed = () => {
+      const c = clone({ 'feat/auth': ['0003-auth.md'] });
+      c.git('config', 'user.name', 't');
+      c.git('config', 'user.email', 't@example.invalid');
+      c.git('config', 'commit.gpgsign', 'false');
+      assert.equal(c.resume('feat/auth').status, 0);
+      return { ...c, read: () => readFileSync(join(c.work, note), 'utf8') };
+    };
+
+    /** The printed command, with the commit the recipe named. */
+    const takeOver = (c: ReturnType<typeof resumed>, said: string) => {
+      const sha = /^parked again since: ([0-9a-f]{40})$/m.exec(said)?.[1];
+      assert.ok(sha, said);
+      const command = /`git (merge --ff-only [^`]*)<sha>`/.exec(text)?.[1];
+      assert.ok(command);
+      return spawnSync('git', [...command.trim().split(' '), sha], {
+        cwd: c.work,
+        encoding: 'utf8'
+      }).status;
+    };
+
+    it('names what was parked on it since, from the branch and from another', () => {
+      const c = resumed();
+      c.repark('feat/auth', '0003-auth.md', 'JSON\n');
+      assert.equal(takeOver(c, c.resume('feat/auth').said), 0);
+      assert.equal(c.read(), 'JSON\n');
+      c.git('checkout', '-q', 'main');
+      c.repark('feat/auth', '0003-auth.md', 'XML\n');
+      const done = c.resume('feat/auth');
+      assert.deepEqual([done.status, done.on], [0, 'feat/auth'], done.said);
+      assert.equal(c.read(), 'JSON\n');
+      assert.equal(takeOver(c, done.said), 0);
+      assert.equal(c.read(), 'XML\n');
+    });
+
+    it('keeps a diverged branch and an ignored file the newer work would replace', () => {
+      const diverged = resumed();
+      diverged.repark('feat/auth', '0003-auth.md', 'JSON\n');
+      diverged.git('commit', '-q', '--allow-empty', '-m', 'mine');
+      assert.notEqual(takeOver(diverged, diverged.resume('feat/auth').said), 0);
+      assert.equal(diverged.read(), '---\n');
+
+      const ignored = resumed();
+      writeFileSync(join(ignored.work, '.git/info/exclude'), '0004-mine.md\n');
+      const own = join(ignored.work, '.agents/handoffs/0004-mine.md');
+      writeFileSync(own, 'mine\n');
+      ignored.repark('feat/auth', '0004-mine.md', 'theirs\n');
+      assert.notEqual(takeOver(ignored, ignored.resume('feat/auth').said), 0);
+      assert.equal(readFileSync(own, 'utf8'), 'mine\n');
+    });
+
+    it('asks the remote the branch is published on, not a fork of the same branch', () => {
+      const c = resumed();
+      c.git('remote', 'rename', 'origin', 'upstream');
+      c.git('config', 'branch.feat/auth.remote', 'upstream');
+      c.git('config', 'branch.feat/auth.merge', 'refs/heads/feat/auth');
+      const fork = join(c.work, '../fork');
+      c.git('clone', '-q', '--bare', '.', fork);
+      c.git('remote', 'add', 'origin', fork);
+      c.git('commit', '-q', '--allow-empty', '-m', 'of the fork');
+      c.git('push', '-q', 'origin', 'feat/auth');
+      c.git('reset', '-q', '--hard', 'HEAD~1');
+      assert.doesNotMatch(c.resume('feat/auth').said, /parked again/);
+      c.repark('feat/auth', '0003-auth.md', 'JSON\n');
+      const { said } = c.resume('feat/auth');
+      assert.equal(takeOver(c, said), 0);
+      assert.equal(c.read(), 'JSON\n');
+      // Published on the fork instead, by its own setting.
+      c.git('push', '-qf', 'origin', 'feat/auth');
+      c.git('config', 'remote.pushDefault', 'origin');
+      c.repark('feat/auth', '0003-auth.md', 'XML\n');
+      assert.doesNotMatch(c.resume('feat/auth').said, /parked again/);
+    });
+
+    it('reads a sole remote of another name too', () => {
+      const c = resumed();
+      c.git('remote', 'rename', 'origin', 'team');
+      c.repark('feat/auth', '0003-auth.md', 'JSON\n');
+      assert.equal(takeOver(c, c.resume('feat/auth').said), 0);
+    });
+
+    it('goes on where the remote holds nothing newer, a dirty tree included', () => {
+      const c = resumed();
+      c.git('commit', '-q', '--allow-empty', '-m', 'mine');
+      writeFileSync(join(c.work, 'sub/a'), 'mine\n');
+      const before = c.head();
+      const quiet = () => {
+        const done = c.resume('feat/auth');
+        assert.equal(done.status, 0);
+        assert.doesNotMatch(done.said, /parked again/);
+      };
+      quiet();
+      c.remote('branch', '-D', 'feat/auth');
+      quiet();
+      assert.equal(c.head(), before);
+    });
+
+    it('is not measured against the base it was cut from and still tracks', () => {
+      const c = resumed();
+      c.git('branch', '-q', '--set-upstream-to=origin/main', 'feat/auth');
+      c.remote('commit', '-q', '--allow-empty', '-m', 'base moved');
+      c.repark('feat/auth', '0003-auth.md', 'JSON\n');
+      const done = c.resume('feat/auth');
+      assert.deepEqual([done.status, done.on], [0, 'feat/auth'], done.said);
+      assert.equal(takeOver(c, done.said), 0);
+      assert.equal(c.read(), 'JSON\n');
+    });
   });
 
   it('on the local branch of a clone whose remote has another name', () => {
