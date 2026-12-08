@@ -13,11 +13,12 @@ The issue files are **committed**, so under `work.branch: worktree` — and unde
 **The store is the main working tree's `<dir>`, resolved absolutely** — the same directory from inside any worktree, and the one path both drains can derive rather than carry. A per-issue worktree's copy is a **checkout artifact: read nothing from it, write nothing to it.** It is a snapshot of the state at branch-off and goes stale the moment the drain advances the issue.
 
 ```sh
-# The tracker's tree. `git worktree list` always prints the main working tree first,
-# and this resolves identically from inside a linked worktree — derived, never carried
-# (the same reason the drains derive their worktree paths instead of passing them).
-main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-[ -n "$main" ] || { echo "cannot resolve the main working tree" >&2; exit 1; }
+# main-tree:begin
+# The tracker's tree: `git worktree list` prints the main working tree first, from inside a
+# linked worktree too. A bare repository has none, and so no store.
+main=$(git worktree list --porcelain | awk 'NR == 1 { t = substr($0, 10) } NR == 2 && $0 != "bare" { print t }')
+[ -n "$main" ] || { echo "no main working tree (a bare repository has none)" >&2; exit 1; }
+# main-tree:end
 ```
 
 Skip that rule and the failure is **silent**:
