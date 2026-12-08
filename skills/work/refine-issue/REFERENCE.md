@@ -988,7 +988,8 @@ request for `awaitingReview`, the comment or Linear state for `blocked`.
 
 **A lease is never an outcome, and neither is giving one back.** A run that restores the label it claimed
 the issue from, before any hand-off or verdict, reports why it stopped: `skipped`, `gateUnavailable` or
-`error`. Every end that is not a transition has a value of its own:
+`error`. **One exception:** an `implement` run giving the issue back on a changed brief reports the
+confirmed state, `approved` or `changesRequested`, with `head: null`. The other ends:
 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1023,16 +1024,14 @@ record also printed under a `Decision records` heading is the same, byte for byt
 
 ### A report, never state
 
-- **It goes to the final output only.** The unit writes no copy to the tracker, a comment, a file or a
-  label.
+- **It goes to the final output only**, never to the tracker, a comment, a file or a label.
 - **A consumer reads the tracker instead where the block is missing, unparseable, of an unknown
   `version`, short of a key, or breaks a rule of its version**: a key of the wrong type, a value outside
   the vocabulary or not open to its station, an `implement` or `review` result whose `recorded` is not
   `null`, a `refine` record beside an outcome other than `recommendReady` or `awaitingAnswers`, a `review`
   head that breaks the rule above, a `refine` result with a `round`. The outcome is then unknown. A key
   the consumer does not know breaks nothing.
-- **The tracker stays the state.** The result says what this run saw and did, and goes stale the moment
-  anyone else acts on the issue.
+- **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
 

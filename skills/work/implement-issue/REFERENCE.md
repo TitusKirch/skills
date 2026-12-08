@@ -719,7 +719,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 **The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
 
-- **A hand-off or a verdict** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
+- **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
 - **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
 - **`gateUnavailable`** — the issue stands again in the state it was claimed from, and in no lease.
 - **`error`** confirms nothing: reconcile that issue.
@@ -1636,7 +1636,8 @@ request for `awaitingReview`, the comment or Linear state for `blocked`.
 
 **A lease is never an outcome, and neither is giving one back.** A run that restores the label it claimed
 the issue from, before any hand-off or verdict, reports why it stopped: `skipped`, `gateUnavailable` or
-`error`. Every end that is not a transition has a value of its own:
+`error`. **One exception:** an `implement` run giving the issue back on a changed brief reports the
+confirmed state, `approved` or `changesRequested`, with `head: null`. The other ends:
 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1671,16 +1672,14 @@ record also printed under a `Decision records` heading is the same, byte for byt
 
 ### A report, never state
 
-- **It goes to the final output only.** The unit writes no copy to the tracker, a comment, a file or a
-  label.
+- **It goes to the final output only**, never to the tracker, a comment, a file or a label.
 - **A consumer reads the tracker instead where the block is missing, unparseable, of an unknown
   `version`, short of a key, or breaks a rule of its version**: a key of the wrong type, a value outside
   the vocabulary or not open to its station, an `implement` or `review` result whose `recorded` is not
   `null`, a `refine` record beside an outcome other than `recommendReady` or `awaitingAnswers`, a `review`
   head that breaks the rule above, a `refine` result with a `round`. The outcome is then unknown. A key
   the consumer does not know breaks nothing.
-- **The tracker stays the state.** The result says what this run saw and did, and goes stale the moment
-  anyone else acts on the issue.
+- **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
 

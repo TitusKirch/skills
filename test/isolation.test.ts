@@ -1221,6 +1221,23 @@ describe('a unit result is one shape, not one per unit', () => {
     );
     assert.deepEqual(missing, []);
   });
+
+  test('a changed brief has the one outcome the implementer reports', () => {
+    const read = (path: string) =>
+      readFileSync(join(ROOT, path), 'utf8').replace(/\s+/g, ' ');
+    assert.match(
+      read('skills/work/implement-issue/SKILL.md'),
+      /`approved` or `changesRequested` for `brief changed`/
+    );
+    assert.match(
+      read('scripts/result-block.md'),
+      /exception:\*\*[^.]*changed brief[^.]*`approved` or `changesRequested`, with `head: null`/
+    );
+    assert.match(
+      read('skills/work/implement-issue-queue/SKILL.md'),
+      /`approved` or `changesRequested` without a `head` for `brief changed`/
+    );
+  });
 });
 
 describe('a decision record is one shape, not one per skill', () => {
