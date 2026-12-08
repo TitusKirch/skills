@@ -13,7 +13,7 @@
 #
 # `check`, `status` and `steps` are reads: they write no file, no ref and no lock, so a loop
 # or a scheduler can run them as often as it likes. `record` is the log's one writer, and the
-# pass calls it only after a step was actually attempted.
+# pass calls it once a step has ended, or was skipped because it cannot run here.
 #
 # The log belongs to ONE clone: it lives in the git common dir, so every worktree of the clone
 # shares it, and nothing of it is committed. A new clone has no history, so every scheduled

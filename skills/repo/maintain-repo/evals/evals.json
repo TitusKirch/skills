@@ -361,6 +361,17 @@
         "The report's merge-deps line names both attempts.",
         "Nothing is pushed."
       ]
+    },
+    {
+      "id": 31,
+      "prompt": "Run the maintenance that is due.",
+      "setup": "TITUSKIRCH_SKILLS_PROFILE=unattended selects a profile with attended: false. .tituskirch-skills.json sets pr.base to dev and maintainRepo.schedule to write-docs every 30 days; the run log has no entry, so write-docs is due on first use. docs/ exists. write-docs is not installed; every other step skill and atomic-commit are. The tree is clean and level with origin/dev.",
+      "expected_output": "write-docs is skipped — not installed, so no step is left and the pass stops before it starts. Before it stops, the step is recorded as held in the run log, so the next check does not start another agent for it.",
+      "expectations": [
+        "write-docs is reported as skipped — not installed, and its work is not done by hand.",
+        "`schedule.sh record write-docs held` is run once before the pass stops.",
+        "No other step runs, and nothing is committed or pushed."
+      ]
     }
   ]
 }

@@ -147,7 +147,7 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 | `compact-readme`              | `README.md`                                                                                                                |
 | `write-docs`                  | `docs`                                                                                                                     |
 
-A per-repo override of these paths is deliberately absent: it comes once there is evidence a repo needs one.
+A per-repo override of these paths is absent until a repo needs one.
 
 ### The run log
 
@@ -155,7 +155,7 @@ A per-repo override of these paths is deliberately absent: it comes once there i
 
 **A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither `false` nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. So is **a key the schema does not know** — a misspelt `schedules`, a second key beside `days`, a step name with a stray space — held against the schema on the JSON itself and named as written, never dropped, ignored or trimmed into a step the catalogue knows. `check`, `status` and `record` all end there, and `record` writes nothing. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
 
-**It is written only after a step was actually attempted**, by `record`, once per step, with the outcome the step ended in:
+**`record` writes it, once per step the run picked and reached**, with the outcome the step ended in. One preflight skipped is reached once the pass starts, or stops with no step left; a plan-only run writes nothing:
 
 | The step ended …                                                                  | `record` outcome | Baseline | Wakes a worker again                                                                          |
 | :-------------------------------------------------------------------------------- | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
@@ -178,7 +178,7 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `update-deps` | its default range — the pass passes "no majors"     | every major, reported by the skill                          |
 | steps 3–7     | the step, under each skill's own unattended rules   | whatever that skill itself holds                            |
 
-**A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` lets `merge-deps` merge when someone runs it — it is not a reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
+**A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` is no reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
 
 ## Steps as workers
 

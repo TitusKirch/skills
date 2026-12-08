@@ -35,7 +35,7 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 **The order is the dependency order.** Dependencies come first because they can replace the tools and the skills every later step runs on; the config next, because the writers after it read it; the instruction file and the guide before the README and the docs, which link to them; the docs last, because they describe the result.
 
-**Every call is optional.** A skill that is not installed makes its step **skipped — not installed**: the pass carries on and the report says so. It never imitates a missing skill. A pass with no step left to run stops before it starts.
+**Every call is optional.** A skill that is not installed makes its step **skipped — not installed**: the pass carries on and the report says so. A pass with no step left to run stops before it starts.
 
 **Upkeep reconciles what exists; it starts nothing.** A missing config, instruction file, guide, README or docs tree is not created — the report names it, with the skill that scaffolds it ([step catalogue](REFERENCE.md#step-catalogue)). A request may widen that ("and set up what is missing"); then that step's skill scaffolds, on its own plan.
 
@@ -53,7 +53,7 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 **The check needs no model.** [`templates/schedule.sh`](templates/schedule.sh) `check` reads the local clock, the [run log](REFERENCE.md#the-run-log) and git history — never the forge, never a registry — and exits `0` due, `10` nothing to act on, anything else unknown. **Only what the config at `HEAD` schedules is ever due**; an uncommitted edit only narrows that. A loop or scheduler runs it and starts an agent **on `0` only**; that agent is then asked for **due only**. With no schedule it says so and asks for no run.
 
-**The run log belongs to this clone**: in the git common dir, shared by its worktrees, scoped to the maintenance base, never committed. A due-only or forced run **records every step it attempted**, right after it ends — `sh "$skill/templates/schedule.sh" record <step> <outcome>` with the outcome mapped as [the run log](REFERENCE.md#the-run-log) says — and nothing for one it did not attempt. A completed or checked-and-unchanged run advances the step's baseline; a failed, declined or held one does not. A check that ends **unknown** — a corrupt log, no base, a schedule it cannot read — stops the mode before any step: it is reported, never treated as nothing due, and a corrupt log never as a missing one.
+**The run log belongs to this clone**: in the git common dir, shared by its worktrees, scoped to the maintenance base, never committed. A due-only or forced run **records every step it picked** — `sh "$skill/templates/schedule.sh" record <step> <outcome>` with the outcome mapped as [the run log](REFERENCE.md#the-run-log) says — right after the step ends; one preflight skipped, when the pass starts or, with no step left, before it stops. A step it never reached and a plan-only run record nothing. A completed or checked-and-unchanged run advances the step's baseline; a failed, declined or held one does not. A check that ends **unknown** — a corrupt log, no base, a schedule it cannot read — stops the mode before any step: it is reported, never treated as nothing due, and a corrupt log never as a missing one.
 
 **Unattended** (`attended: false`), a scheduled run takes **only the part of a step its own skill can be limited to**: step 1 runs as "merge nothing", step 2 as "no majors", and **every merge and every major update is held** for a human — also where `mergeDeps.merge` would let `merge-deps` merge, because a standing approval permits a merge, it does not make scheduled upkeep perform one. A step whose skill cannot enforce the limit is **held as a whole**. Held work is recorded once (`--note`), shown in the status and the report, and delivered nowhere else; it does not wake a worker again ([Unattended](REFERENCE.md#unattended)).
 
@@ -103,7 +103,7 @@ For each step that runs:
 2. **Tree changed → run the gate, in a runner** — after a worker too, whatever its result says — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
 3. **Green → commit the step**, once, through `atomic-commit` under the pass's confirmation. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
 4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
-5. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report — and, in a due-only or forced run, in the run log too ([which outcome](REFERENCE.md#the-run-log)). The ordinary pass writes no log.
+5. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report — and, in a due-only or forced run, in the run log too ([which outcome](REFERENCE.md#the-run-log)).
 
 **Step 1 is the one step that changes the forge, not the tree.** Under the pass `merge-deps` takes only the requests whose base is the pass's branch; a request into another branch **stays where it is** and is named in the report — a run of `merge-deps` on its own is what takes it. After a merge: pull, then run the gate on the base — each request was verified on its own head, not all of them together.
 
@@ -169,7 +169,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due. A scheduler asking for **due only** after the check exited `0` is such a request — the schedule it reads is one a human committed.
-- **The schedule is opt-in and narrows only.** Unattended, merges and majors are held, whatever a config key would otherwise permit.
+- **The schedule is opt-in and narrows only**: unattended, merges and majors are held.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
 - **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A worker does not answer it either: a launcher that cannot reach the human cannot run an attended step. A limit the request states is the exception in one direction only: it narrows.
 - **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
