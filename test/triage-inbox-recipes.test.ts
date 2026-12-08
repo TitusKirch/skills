@@ -675,6 +675,31 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     assert.deepEqual(w.walk(1), { status: 4, taken: [1] });
   });
 
+  it('takes no issue twice when a new one moved the pages since the last run', () => {
+    // The last run stopped in the page behind #5, with #3 to #6 covered. Since then #7 was filed,
+    // so the newest pages are 7 6, 5 4, 3 2 and 1, and none of them begins behind #5.
+    const out = repo().run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+      String.raw`inbox_page() {
+  jq -nc --arg c "$1" '[range(if $c == "" then 7 else ($c | tonumber) - 1 end; 0; -1)][:2]
+    | {next: (if .[-1] > 1 then "\(.[-1])" else null end), issues: map({number: ., title: "a  \\ b"})}'
+}
+take() { case $1 in '{"number":'[3-6],*) return 1 ;; esac; }
+mkdir -p "$(dirname "$(ledger_file)")" && echo 5 > "$(ledger_file).cursor-github"
+walk_inbox github 10`
+    );
+    assert.equal(out.status, 0, out.stderr);
+    const taken = out.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      taken.map((issue) => issue.number),
+      [2, 1, 7]
+    );
+    assert.equal(taken[0].title, 'a  \\ b'); // the issue as the page had it
+  });
+
   it('fails, keeping its cursor, when a page read fails', () => {
     const w = walker();
     w.walk(3);
@@ -878,7 +903,10 @@ describe('the GitLab anchor and notes are read over every page', () => {
     writeFileSync(join(r.dir, 'p2.json'), JSON.stringify(PAGE2));
     return r.run([recipe('trackers/gitlab.md', 'gitlab-notes'), glab], script);
   };
-  const PAGED = `glab() { printf '%s\n' "$@" > glab-args; cat p1.json; printf '\n'; cat p2.json; }`;
+  /** glab with these two pages: the one a call names, or both in a row as `--paginate` has them. */
+  const paged = (second: string, first = 'cat p1.json') =>
+    `glab() { case $2 in *'&page=1') ${first} ;; *'&page=2') ${second} ;; *'&page='*) echo '[]' ;; *) ${first}; ${second} ;; esac; }`;
+  const PAGED = paged('cat p2.json');
 
   it('reads every page of notes, not the first twenty', () => {
     const out = run(PAGED, 'issue_notes 5 | jq length');
@@ -896,14 +924,16 @@ describe('the GitLab anchor and notes are read over every page', () => {
   });
 
   it('names no edit for an issue nobody edited', () => {
-    const out = run(`glab() { cat p1.json; }`, 'notes_anchor 5');
+    const out = run(paged("echo '[]'"), 'notes_anchor 5');
     assert.equal(out.stdout.trim(), 'title:0@none;body:0@none');
   });
 
   it('is unknown, and the notes read fails, where a page cannot be read', () => {
     for (const glab of [
-      `glab() { cat p1.json; echo 'HTTP 500' >&2; return 1; }`,
-      `glab() { cat p1.json; printf '{"message":"500"}'; }`,
+      paged(`echo 'HTTP 500' >&2; return 1`),
+      paged(`printf '{"message":"500"}'`),
+      paged(':'), // a blank page, which `--paginate` passes over
+      paged("echo '[]'", ':'),
       `glab() { return 1; }`
     ]) {
       assert.equal(run(glab, 'notes_anchor 5').stdout.trim(), 'unknown', glab);
@@ -964,7 +994,7 @@ describe('the GitLab anchor and editors read the notes in the forms the API retu
     return r.run(
       [
         recipe('trackers/gitlab.md', 'gitlab-notes'),
-        `glab() { cat notes.json; }`
+        `glab() { case $2 in *'&page=1') cat notes.json ;; *) echo '[]' ;; esac; }`
       ],
       script
     );

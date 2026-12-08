@@ -3,16 +3,22 @@
 The **GitLab** branch of `triage-inbox` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the host this repo resolves (`forgeHost`, else the remote), never `gitlab.com` by assumption — a self-hosted instance is the normal deployment.
 
 - **Inbox** — `inbox_page` for `walk_inbox` (**The inbox** in `REFERENCE.md`) is `glab issue list --opened --order created_at --sort desc --per-page 100 --page <p> --output json`, the cursor is the page number (`""` is page 1), and `next` is `p + 1` while a page comes back full, `null` once one comes back short. The lifecycle exclusion is applied **locally** over each issue's `labels`: `glab` has no negation qualifier to put it in. A `glab` call that fails, or prints anything but a list of issues, makes `inbox_page` return non-zero — never an empty page, which the walk would read as the end of the inbox. A page number is an offset, so issues closed above a saved page shift the rest up and the resumed run passes some of them by — the wrap reaches them; new issues shift it down, and a few are looked at twice.
-- **The notes** — every note of the issue, **over all pages**, is `issue_notes` below: the one read the anchor, the editors and the comments a hold names are taken from. `glab issue view --comments` is **not** that read — it returns the oldest 20 notes and stops, so a retitle and its reversal after the twentieth note leave both its output and the final title unchanged. A read that fails, or a page that is not a list of notes, fails the whole read: a prefix of the notes is never taken for all of them.
+- **The notes** — every note of the issue, **over all pages**, is `issue_notes` below: the one read the anchor, the editors and the comments a hold names are taken from. `glab issue view --comments` is **not** that read — it returns the oldest 20 notes and stops, so a retitle and its reversal after the twentieth note leave both its output and the final title unchanged.
 
   ```sh
   # gitlab-notes:begin
   # issue_notes <iid>: every note of the issue, all pages, as one JSON array. Non-zero where any
-  # page failed or was not a list of notes — never the notes read so far.
+  # page failed or was not a list of notes — never the notes read so far. Page by page up to the
+  # empty list behind the last one: `--paginate` exits 0 over a page that came back blank.
   issue_notes() {
-    in_raw=$(glab api "projects/:id/issues/$1/notes?per_page=100" --paginate) || return 1
-    printf '%s' "$in_raw" |
-      jq -se 'if length > 0 and all(.[]; type == "array") then add else error("not every page is a list of notes") end'
+    in_all= in_page=0
+    while in_page=$((in_page + 1)); do
+      in_rows=$(glab api "projects/:id/issues/$1/notes?per_page=100&page=$in_page") &&
+        in_rows=$(printf '%s' "$in_rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no list") else .[0][] end') || return 1
+      [ -n "$in_rows" ] || break
+      in_all="$in_all $in_rows"
+    done
+    printf '%s' "$in_all" | jq -sc .
   }
   # edit_kind: what a system note changed — "title", "body" or "" — read in every form GitLab
   # writes it: tags stripped, so the HTML retitle (`<p>changed title from <code class="idiff">`)

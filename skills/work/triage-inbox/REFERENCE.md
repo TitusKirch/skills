@@ -212,19 +212,18 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 ```sh
 # walk:begin
 # walk_inbox <tracker> <cap>: prints the inbox's candidates, one issue JSON per line, until <cap>
-# are taken. It starts on the page where the last run stopped, runs to the last page, wraps round
-# to the newest and stops where it began. Needs ledger_file, and two functions:
+# are taken. Needs ledger_file, and two functions:
 #   inbox_page <cursor>  the tracker recipe's: {"next": <the following page's cursor or null>,
 #                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
+#                        Its issues have a number, iid or id.
 #                        Non-zero where the read failed — never an empty page in its place
 #   take <issue-json>    the run's: 0 take it (not covered at its revision) · 1 pass over it
 # Exit 0 the whole inbox was examined · 4 the cap stopped the walk; the rest waits for the next
-# run · 1 a page could not be read, or was not a page: the inbox is unread past that point, and
-# the saved cursor is left as it was.
+# run · 1 a page could not be read, or was not a page.
 walk_inbox() {
   w_state="$(ledger_file).cursor-$1"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
-  w_cur=$w_start w_taken=0 w_wrapped=false
+  w_cur=$w_start w_taken=0 w_wrapped=false w_seen=' '
   while :; do
     # A page is read and checked before anything on it is taken or the cursor moves past it:
     # a failed read and an output that is not a page are one thing, and neither is the end.
@@ -239,8 +238,11 @@ walk_inbox() {
       w_start= w_cur=
       continue
     fi
-    while IFS= read -r w_issue; do
+    while IFS=' ' read -r w_id w_issue; do
       [ -n "$w_issue" ] || continue
+      # A new issue moves the pages, so the wrap can miss the one it began on.
+      case $w_seen in *" $w_id "*) continue ;; esac
+      w_seen="$w_seen$w_id "
       take "$w_issue" < /dev/null || continue
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
@@ -249,7 +251,7 @@ walk_inbox() {
         return 4
       fi
     done <<EOF
-$(printf '%s' "$w_page" | jq -c '.issues[]')
+$(printf '%s' "$w_page" | jq -r '.issues[] | "\(.number // .iid // .id) \(tojson)"')
 EOF
     w_next=$(printf '%s' "$w_page" | jq -r '.next // empty')
     if [ -n "$w_next" ]; then
