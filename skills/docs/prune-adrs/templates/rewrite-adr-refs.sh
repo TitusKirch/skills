@@ -375,7 +375,7 @@ function housed(id,   t) { # the id-slug of the docs/99.adr record a move target
 function houselocale(b) { # "/<locale>" of the link where that tree of docs/99.adr has the record
   return CL != "" && (("docs/" CL "/99.adr/" b ".md") in LANDED) ? "/" CL : ""
 }
-function resolve_route(r,   loc, rest, s, here, there) {
+function resolve_route(r,   loc, rest, here, there) {
   loc = ""
   if (substr(r, 1, length(ROUTE)) != ROUTE) {
     if (!match(r, /^\/[A-Za-z][A-Za-z](-[A-Za-z0-9]+)?\//)) return "none"
@@ -386,11 +386,10 @@ function resolve_route(r,   loc, rest, s, here, there) {
   if (index(rest, "/") || !seg(rest) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = ""
   if (!SHARED) return "route"
-  s = CS; if (BARE) sub(/\.+$/, "", s) # the full stop of the sentence a bare path ends
-  here = ((loc SUBSEP CI) in REC) && RSLUG[loc SUBSEP CI] == s; there = ((loc, CI, s) in HOUSE)
+  here = ((loc SUBSEP CI) in REC) && RSLUG[loc SUBSEP CI] == CS; there = ((loc, CI, CS) in HOUSE)
   if (there && !here) return "house"
   if (MODE != "rewrite" || (here && !there)) return "route"
-  return here && housed(CI) == CI "-" s ? "route" : "either" # moved under its old name
+  return here && housed(CI) == CI "-" CS ? "route" : "either" # moved under its old name
 }
 function classify(path,   r) { # sets ROOTED: a bare path that was read from the repo root
   ROOTED = 0; r = classify_(path)
@@ -463,14 +462,16 @@ function restore(s, bare,   out, n) { # bare: without the links this script reso
   while (match(s, /\034[0-9]+\035/)) { n = substr(s, RSTART + 1, RLENGTH - 2); out = out substr(s, 1, RSTART - 1) (bare && OURS[n] ? " " : PH[n]); s = substr(s, RSTART + RLENGTH) }
   return out s
 }
-function links(s, re, skip,   out, m, lead, h) { # replace each href the regex finds
+function links(s, re, skip,   out, m, lead, h, stop) { # replace each href the regex finds
   out = ""
   while (match(s, re)) {
     m = substr(s, RSTART, RLENGTH); out = out substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
     lead = substr(m, 1, skip); h = substr(m, skip + 1)
     if (skip == 2 && match(h, /^[ \t]+/)) { lead = lead substr(h, 1, RLENGTH); h = substr(h, RLENGTH + 1) }
     if (substr(h, 1, 1) == "<" && skip == 2) { lead = lead "<"; h = substr(h, 2) }
-    out = out lead hold(handle(h))
+    # The full stop of the sentence a bare path ends. `0001-...` elides a name and stays whole.
+    stop = ""; if (BARE && match(h, /[^.-]\.+$/)) { stop = substr(h, RSTART + 1); h = substr(h, 1, RSTART) }
+    out = out lead hold(handle(h)) stop
   }
   return out s
 }

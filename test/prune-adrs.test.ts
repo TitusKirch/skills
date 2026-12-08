@@ -467,6 +467,44 @@ describe('the origin remote', () => {
       '[b](https://github.com/o/r/blob/main/docs/99.adr/0001-keep-a.md)\n'
     );
   });
+
+  // The full stop rode along as the last byte of the name, so a merge lost the `.md` with it
+  // and a move lost the stop.
+  test('a bare url or path that ends a sentence keeps its suffix and its full stop', () => {
+    const blob = 'https://forge.invalid/o/r/blob/main/docs/99.adr';
+    const dir = repo({
+      ...FILES,
+      'README.md': [
+        `See ${blob}/0002-old-b.md.`,
+        'See docs/99.adr/0002-old-b.md.',
+        'See docs/99.adr/0002-old-b.md, then /adr/0002-old-b.',
+        'See docs/99.adr/0003-feature-c.md.',
+        'See docs/99.adr/0001-keep-a.md.',
+        ''
+      ].join('\n')
+    });
+    spawnSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://forge.invalid/o/r.git'],
+      { cwd: dir }
+    );
+    const out = run(dir, MAP, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.deepEqual(read(dir, 'README.md').split('\n'), [
+      `See ${blob}/0001-keep-a.md.`,
+      'See docs/99.adr/0001-keep-a.md.',
+      'See docs/99.adr/0001-keep-a.md, then /adr/0001-keep-a.',
+      'See docs/2.concepts/c.md.',
+      'See docs/99.adr/0001-keep-a.md.',
+      ''
+    ]);
+  });
+
+  test('an elided name of a removed record is still reported', () => {
+    const dir = repo({ ...FILES, 'README.md': 'See docs/99.adr/0002-...\n' });
+    const out = run(dir, '0002\tdrop\n');
+    assert.match(out.stdout, /README\.md:1:See docs\/99\.adr\/0002-\.\.\./);
+  });
 });
 
 describe('an apply refused before anything is written', () => {
