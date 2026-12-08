@@ -654,8 +654,9 @@ ci)
   config
   timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
   # The deadline counts from the latest of the un-draft, the head's own commit and its newest
-  # pull-request run, where one was read: a round that flips nothing starts with its push, which
-  # can come long after the commit. It bounds the wait and never decides which rows count.
+  # pull-request run or check without one, where one was read: a round that flips nothing starts
+  # with its push, which can come long after the commit. It bounds the wait and never decides
+  # which rows count.
   pushed=
   answer() {
     since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
@@ -707,7 +708,7 @@ ci)
   # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
   # gh says on stderr only. Anything else that is no list is a failed read.
   log=$(mktemp) || exit 1
-  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link 2>"$log") || :
+  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link,startedAt 2>"$log") || :
   [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
   rm -f "$log"
   # The rows that concern this pull request, each with its run id. A run for another event on the
@@ -729,7 +730,9 @@ ci)
       run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
         run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
     done
-    pushed=$(printf '%s' "$runs" | jq -r '[.[].created_at | strings] | max // empty') || exit 1
+    # A check without a run counts by its own start, which is Go's zero time before it has one.
+    pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
+      | strings | select(. > "0002")] | max // empty') || exit 1
     ci=$(
 # review-ci:begin
 printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '

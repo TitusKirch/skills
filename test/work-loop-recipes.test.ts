@@ -489,6 +489,37 @@ describe('review-issue reads CI against what was expected, never the first green
     // A first round counts from the un-draft: the draft's runs are older.
     near(left(ago(400), ago(1800), [ago(1700)]), 200);
   });
+
+  it('a check without an Actions run has its time from the start the forge reports', () => {
+    const ago = (seconds: number) =>
+      new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
+    const left = (starts: string[], head = ago(7200)) => {
+      const rows = starts.map((at) => app('pending', at));
+      const answer = poll(rows, [], { flip: ago(172800), head });
+      assert.equal(answer.ci, 'pending');
+      return answer.left;
+    };
+    const near = (got: number | null, want: number) =>
+      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
+    near(left([ago(60)]), 540);
+    near(left([ago(60), ago(300)]), 540);
+    near(left([ago(60)], ago(20)), 580); // an earlier start moves nothing
+    // gh prints Go's zero time for a check that has not started.
+    const zero = '0001-01-01T00:00:00Z';
+    near(left([zero, ago(60), '']), 540);
+    for (const none of ['', zero]) {
+      near(left([none], ago(200)), 400);
+      const alone = poll([app('pending', none)], [], { flip: '', head: null });
+      assert.deepEqual([alone.ci, alone.left], ['pending', null]);
+    }
+    // A job of an Actions run still counts by its run, however late it started.
+    const late = row('CI', 'pending', ago(10), 'pull_request', BEFORE);
+    const { left: rest } = poll([late], [], {
+      flip: ago(400),
+      runs: 'in_progress'
+    });
+    near(rest, 200);
+  });
 });
 
 describe('review-issue marks ready only the head it reviewed', () => {
