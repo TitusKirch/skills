@@ -4,7 +4,7 @@
 // the first one's backup. The tracked-file snapshot handed NUL-separated paths to a reader
 // of lines and came out empty whatever the rules said. The ignored-file snapshot folded a
 // wholly ignored directory into one line, so the file a migration un-ignored in it was in
-// neither side of the diff.
+// neither side of the diff. Migration was sent to `add`, which refuses a file without a region.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -30,6 +30,22 @@ const recipe = (name: string) => {
   assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
   return reference.slice(from, to);
 };
+
+it('a migration is written by init, which takes a file without a region', () => {
+  const skill = readFileSync(
+    join(ROOT, 'skills/repo/write-gitignore/SKILL.md'),
+    'utf8'
+  );
+  const step = skill.slice(
+    skill.indexOf('### 6. Apply'),
+    skill.indexOf('### 7. Verify')
+  );
+  const migration = /^- \*\*Migration\*\*: .*$/m.exec(step)?.[0];
+  assert.ok(migration, 'step 6 has no instruction for migrate mode');
+  assert.deepEqual(migration.match(/`gitignore-sync [^`]+`/g), [
+    '`gitignore-sync init --stacks=<list>`'
+  ]);
+});
 
 const base = mkdtempSync(join(tmpdir(), 'write-gitignore-'));
 after(() => rmSync(base, { recursive: true, force: true }));
