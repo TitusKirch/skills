@@ -21,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { boundByPermissions, ROOT } from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'verify-run.sh');
 const NODE = dirname(dirname(process.execPath));
@@ -64,8 +64,14 @@ function repo(files: Record<string, string> = {}): string {
   return dir;
 }
 
-function run(dir: string, args: string[], env: Record<string, string> = {}) {
-  const out = spawnSync('sh', [SCRIPT, ...args], {
+function run(
+  dir: string,
+  args: string[],
+  env: Record<string, string> = {},
+  prefix: string[] = []
+) {
+  const [command = 'sh', ...rest] = [...prefix, 'sh', SCRIPT, ...args];
+  const out = spawnSync(command, rest, {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -344,6 +350,57 @@ describe('the source', () => {
     }
   );
 
+  const bound = boundByPermissions();
+  for (const locked of ['locked.txt', 'locked'])
+    it(
+      `--tree: a source that cannot be read in full is no verdict (${locked})`,
+      { skip: skip || (!bound && 'nothing here binds root to permissions') },
+      () => {
+        const dir = repo({
+          'locked.txt': 'x\n',
+          'locked/deep/file.txt': 'x\n'
+        });
+        const tree = () =>
+          run(dir, ['--tree', '--', 'echo', 'ran'], {}, bound ?? []);
+        const whole = tree();
+        assert.equal(whole.status, 0, whole.stderr);
+
+        chmodSync(join(dir, locked), 0o000);
+        const out = tree();
+        chmodSync(join(dir, locked), 0o755);
+        assert.equal(out.status, 3, out.stderr);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.match(
+          out.record.reason,
+          /cannot copy the working tree: .*locked/
+        );
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+    );
+
+  it(
+    '--tree: the identity follows an executable bit and a link, and a link to nothing is no obstacle',
+    { skip },
+    () => {
+      const dir = repo({ 'tool.sh': 'true\n', 'sub/a.txt': 'x\n' });
+      symlinkSync('nowhere', join(dir, 'dangling'));
+      symlinkSync('sub', join(dir, 'to-directory'));
+      const content = () => {
+        const out = run(dir, ['--tree', '--', 'true']);
+        assert.equal(out.status, 0, out.stderr);
+        return out.record.source.content as string;
+      };
+      const before = content();
+      assert.equal(content(), before);
+      chmodSync(join(dir, 'tool.sh'), 0o755);
+      const executable = content();
+      assert.notEqual(executable, before);
+      rmSync(join(dir, 'dangling'));
+      symlinkSync('elsewhere', join(dir, 'dangling'));
+      assert.notEqual(content(), executable);
+    }
+  );
+
   it(
     '--commit is that commit, whatever the working tree holds now',
     { skip },
@@ -588,7 +645,7 @@ describe('the Git history a gate needs', () => {
         '--',
         'git',
         'rev-parse',
-        'v1'
+        'v1^{commit}'
       ]);
       assert.equal(out.status, 0, out.stderr);
       assert.equal(out.stdout.trim(), main);
@@ -604,6 +661,32 @@ describe('the Git history a gate needs', () => {
       const without = run(dir, ['--', 'sh', '-c', 'test ! -e .git']);
       assert.equal(without.status, 0, without.stderr);
       assert.deepEqual(without.record.refs, []);
+    }
+  );
+
+  it(
+    'an annotated tag stays one, so a check can describe the source by it',
+    { skip },
+    () => {
+      const dir = repo();
+      git(dir, 'tag', '-a', 'v1.0', '-m', 'release');
+      git(dir, 'tag', 'light');
+      const out = run(dir, [
+        '--ref',
+        'v1.0',
+        '--ref',
+        'light',
+        '--',
+        'sh',
+        '-c',
+        'git describe HEAD; git rev-parse v1.0; git cat-file -t light'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        'v1.0',
+        git(dir, 'rev-parse', 'v1.0'),
+        'commit'
+      ]);
     }
   );
 

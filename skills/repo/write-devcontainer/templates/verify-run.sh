@@ -45,8 +45,9 @@
 #   --record <file>    write the record there instead of as the last line of stdout
 #
 # The record is one line of JSON: the boundary, the source identity (the commit, or the head
-# and a hash of the tree's content), the carried refs with the commit each one named, what
-# each expected tool resolved to, the limits, the command, its exit status and the verdict.
+# and a hash of the tree's content, executable bits included), the carried refs with the commit
+# each one named, what each expected tool resolved to, the limits, the command, its exit status
+# and the verdict.
 #
 # Exit status — taken from the command BEFORE anything is cleaned up:
 #   0  green        the command ran in the boundary and exited 0
@@ -179,8 +180,10 @@ resolve_refs() {
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     full=$(full_ref "$ref") || unavailable "no such ref: $ref"
-    at=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
-    printf '%s %s\n' "$at" "$full" >> "$hold/refs"
+    # An annotated tag is carried as the object it is; the record names the commit behind it.
+    object=$(git rev-parse --verify -q "$full" 2> /dev/null) || unavailable "no such ref: $ref"
+    at=$(git rev-parse --verify -q "$object^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
+    printf '%s %s\n' "$object" "$full" >> "$hold/refs"
     carried="$carried${carried:+,}$(printf '{"ref":"%s","commit":"%s"}' "$(json "$full")" "$at")"
   done << REFS
 $refs
@@ -190,7 +193,7 @@ REFS
 # Git's own error names an object. What the caller can fetch is a ref, so each history is walked
 # by itself to find the ones that lack something. The empty shallow file makes Git walk past the
 # cut of a shallow clone instead of ending there as if the history were whole.
-lacking() { # lacking < lines of "<commit> <name>"
+lacking() { # lacking < lines of "<object> <name>"
   names=$(while read -r at name; do
     GIT_SHALLOW_FILE='' git_quiet rev-list --objects "$at" > /dev/null 2>&1 || printf '%s, ' "$name"
   done)
@@ -215,17 +218,36 @@ else
   if grep -q "$(printf '[\t"\\\\]')" "$hold/files"; then
     unavailable 'a file name holds a tab, a quote or a backslash: the working tree cannot be snapshotted by name'
   fi
-  # What is listed and still there — a tracked file deleted in the tree is part of the change.
+  # What is listed and still there — a tracked file deleted in the tree is part of the change. One
+  # in a directory this account may not enter only looks deleted.
+  : > "$hold/present"
   while IFS= read -r file; do
-    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file"; fi
-  done < "$hold/files" > "$hold/present"
+    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file" >> "$hold/present"; continue; fi
+    dir=$file
+    while case "$dir" in */*) dir=${dir%/*} ;; *) dir=. ;; esac; [ ! -d "$dir" ]; do :; done
+    [ -x "$dir" ] || unavailable "cannot copy the working tree: no access to $dir"
+  done < "$hold/files"
   if [ -s "$hold/present" ]; then
-    tar -cf - -T "$hold/present" 2> "$hold/err" | tar -xf - -C "$hold/src" 2>> "$hold/err" ||
+    # Both ends count: an archive that lacks a file it could not read still unpacks cleanly.
+    { tar -cf - -T "$hold/present" 2> "$hold/err" || : > "$hold/partial"; } |
+      tar -xf - -C "$hold/src" 2>> "$hold/err" && [ ! -e "$hold/partial" ] ||
       unavailable "cannot copy the working tree: $(head -n 1 "$hold/err")"
   fi
-  content=$(while IFS= read -r file; do
-    printf '%s %s\n' "$(git hash-object --no-filters -- "$file" 2> /dev/null || echo unreadable)" "$file"
-  done < "$hold/present" | sha256sum | cut -d' ' -f1)
+  # The identity is the snapshot's: the bytes of each file, where each link points, and which
+  # files are executable. A directory is a nested repository.
+  : > "$hold/entries"
+  while IFS= read -r file; do
+    if [ -L "$hold/src/$file" ]; then
+      entry="link:$(readlink "$hold/src/$file")"
+    elif [ -d "$hold/src/$file" ]; then
+      entry=directory
+    else
+      entry=$(git hash-object --no-filters -- "$hold/src/$file" 2> /dev/null) || unavailable "cannot read $file in the snapshot"
+    fi
+    printf '%s %s\n' "$entry" "$file" >> "$hold/entries"
+  done < "$hold/present"
+  (cd "$hold/src" && find . -type f -perm -100 | LC_ALL=C sort) >> "$hold/entries"
+  content=$(sha256sum < "$hold/entries" | cut -d' ' -f1)
   identity=$(printf '"kind":"tree","head":"%s","content":"sha256:%s"' "$head" "$content")
   tip=$head
 fi

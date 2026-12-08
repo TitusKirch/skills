@@ -158,6 +158,24 @@ export function resolve(
   };
 }
 
+/**
+ * What to put before a command so that file permissions bind it. Root reads and writes past
+ * them, so its command runs without the two capabilities that let it. Null where that cannot
+ * be arranged here.
+ */
+export function boundByPermissions(): string[] | null {
+  if (process.getuid?.() !== 0) return [];
+  const prefix = [
+    'setpriv',
+    '--bounding-set=-dac_override,-dac_read_search',
+    '--'
+  ];
+  const works =
+    spawnSync('setpriv', [...prefix.slice(1), 'true'], { stdio: 'ignore' })
+      .status === 0;
+  return works ? prefix : null;
+}
+
 /** A PATH that has everything the resolver needs except jq. */
 export function pathWithoutJq(box: Sandbox): string {
   const bin = join(box.repo, '..', 'bin-no-jq');
