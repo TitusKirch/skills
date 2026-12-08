@@ -370,13 +370,19 @@ describe("a commit beside somebody else's staging", () => {
     assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
   });
 
-  /** The commands plan-only mode prints, run beside `timeout` staged or not. */
-  const planned = (foreign: boolean) => {
-    const plan = reference.slice(reference.indexOf('In plan-only mode'));
-    const [first = '', plain = ''] = [
-      ...plan.matchAll(/```bash\n([\s\S]*?)```/g)
-    ].map((block) => block[1]);
-    const printed = foreign ? first : `${first.split('\n')[0]}\n${plain}`;
+  /**
+   * The commands plan-only mode prints, run beside `timeout` staged or not, and where the
+   * router moved on since the plan or a hook rejects the message.
+   */
+  const planned = (foreign: boolean, fails?: 'stale' | 'hook') => {
+    const from = reference.indexOf('In plan-only mode');
+    const plan = reference.slice(from, reference.indexOf('\n## ', from));
+    // Every case runs the last block: a form of its own for an empty index would be that one.
+    const blocks = [...plan.matchAll(/```bash\n([\s\S]*?)```/g)].map(
+      (block) => block[1] ?? ''
+    );
+    const setup = blocks[0]?.split('\n')[0];
+    const printed = foreign ? blocks[0] : `${setup}\n${blocks.at(-1)}`;
     const { dir, git } = repository('beside-plan-');
     const at = (path: string) => join(dir, path);
     const patches = at('.git/tituskirch-skills');
@@ -393,10 +399,25 @@ describe("a commit beside somebody else's staging", () => {
     writeFileSync(at('src/router.ts'), 'routes\nlogin\n');
     const patch = git('diff', '--', 'src/router.ts');
     writeFileSync(join(patches, 'router-login.patch'), patch);
+    if (fails === 'stale') {
+      writeFileSync(at('src/router.ts'), 'other routes\n');
+      git('commit', '-q', '-m', 'chore: move on', '--', 'src/router.ts');
+    } else if (fails) {
+      mkdirSync(at('.git/hooks'), { recursive: true });
+      writeFileSync(at('.git/hooks/commit-msg'), '#!/bin/sh\nexit 1\n');
+      chmodSync(at('.git/hooks/commit-msg'), 0o755);
+    }
+    const head = git('rev-parse', 'HEAD');
     const done = spawnSync('sh', ['-c', `${beside}\n${printed}`], {
       cwd: dir,
       encoding: 'utf8'
     });
+    if (fails) {
+      assert.equal(git('rev-parse', 'HEAD'), head, 'half a group is committed');
+      assert.equal(git('diff', '--cached'), staged);
+      assert.equal(done.status, 1, done.stderr);
+      return;
+    }
     assert.equal(done.status, 0, done.stderr);
     assert.equal(
       git('show', '--format=%s', '--name-only', 'HEAD').trim(),
@@ -408,8 +429,13 @@ describe("a commit beside somebody else's staging", () => {
   it("the plan's commands leave the staging the plan names where it is", () =>
     planned(true));
 
-  it("the plan's plain commands read the patch from where it is kept", () =>
+  it("the plan's commands commit the group where nothing was staged", () =>
     planned(false));
+
+  it('a group that no longer applies, or that a hook rejects, is not half committed', () => {
+    for (const foreign of [false, true])
+      for (const fails of ['stale', 'hook'] as const) planned(foreign, fails);
+  });
 
   it('with nothing staged beforehand it is an ordinary commit', () => {
     const { dir, git } = repository('beside-plain-');

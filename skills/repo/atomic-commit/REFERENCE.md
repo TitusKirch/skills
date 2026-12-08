@@ -307,7 +307,7 @@ commit_beside() {
     staged > "$dir/mine.patch"
     [ ! -s "$dir/mine.patch" ] || git -C "$top" apply --cached -R - < "$dir/mine.patch"
     [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
-    echo 'not staged: the group does not apply without the pre-staged changes — index as found' >&2
+    echo 'not staged: the group does not apply on its own — index as found' >&2
     return 1
   fi
   staged > "$dir/mine.patch"
@@ -375,21 +375,13 @@ Already staged, not by this session — left staged as is:
    └─ src/config.ts       (hunk: timeout 30 → 60)
 ```
 
-In plan-only mode, follow the plan with the runnable commands, per commit. Where something was staged before, as above, print [`commit_beside`](#committing-beside-somebody-elses-staging) first:
+In plan-only mode, follow the plan with the runnable commands, per commit. Print [`commit_beside`](#committing-beside-somebody-elses-staging) first, without its comments (an interactive zsh runs them), also where nothing was staged before: it un-stages a group that fails.
 
 ```bash
 dir=$(git rev-parse --git-common-dir)/tituskirch-skills
 group() { git add src/auth/login.ts && git apply --cached "$dir/router-login.patch"; }
 echo "feat(auth): add password-based login endpoint" > "$dir/msg"
 commit_beside "$dir" "$dir/msg" group
-```
-
-With nothing staged before, after the same `dir=` line:
-
-```bash
-git add src/auth/login.ts
-git apply --cached "$dir/router-login.patch"
-git commit -m "feat(auth): add password-based login endpoint"
 ```
 
 ## Worked example — a file that mixes concerns
