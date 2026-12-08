@@ -146,6 +146,24 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=true');
   });
 
+  it('a worktree of a bare repository has no main tree, so local grants nothing', () => {
+    const r = repo(local);
+    const clone = join(r.base, 'bare.git');
+    const linked = join(r.base, 'of-bare');
+    git(r.base, 'clone', '-q', '--bare', r.origin, clone);
+    git(
+      clone,
+      'config',
+      'remote.origin.fetch',
+      '+refs/heads/*:refs/remotes/origin/*'
+    );
+    git(clone, 'fetch', '-q', 'origin');
+    git(clone, 'remote', 'set-head', 'origin', 'main');
+    git(clone, 'worktree', 'add', '-q', linked, 'main');
+    assert.equal(r.granted(linked), 'granted=false');
+    assert.match(r.why(), /bare repository/);
+  });
+
   it('a linked worktree cut before the revocation does not keep the grant', () => {
     const r = repo(local);
     const linked = join(r.base, 'linked');

@@ -29,15 +29,19 @@
 #       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
 #   work-loop.sh rounds <github | gitlab> <issue>
 #       How often the issue entered review. Exit 3: the label is off.
+#   work-loop.sh notes <issue>
+#       GitLab: every note of the issue as one JSON array, system notes included.
 #   work-loop.sh limits
 #       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
 #   work-loop.sh tier <base rev> <head sha>
 #       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
 #   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
-#       Marks a draft ready. `ready`, or exit 1 with `moved [<head>]` or `unreadable`.
+#       Marks a draft ready. `ready`, or exit 1 with `moved [<head>]` or `unreadable`. On GitLab,
+#       here and in `ci`, <pr> is the merge request's iid.
 #   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
 #       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
-#       left the seconds until the deadline, null where none could be derived.
+#       left the seconds until the deadline, null where none could be derived. On GitLab any
+#       expected name asks for the merge request's pipeline.
 #   work-loop.sh hint-route <hardening | style>
 #       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
 #   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
@@ -83,6 +87,26 @@ label() {
     (if (.work | type) == "object" then .work.labels[$k] else null end)
     | if . == false then "" else . // $d end'
 }
+
+# The forge, which picks the CLI.
+forge() { printf '%s' "$resolved" | jq -r '.forge // "github"'; }
+
+# gitlab-rows:begin
+# Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
+# glab is not to pick it. Page by page up to the empty list behind the last one: `--paginate`
+# exits 0 over a page that came back blank, and the rest then passes for the whole list.
+gitlab_rows() {
+  all= page=0
+  while page=$((page + 1)); do
+    rows=$(glab api "$1&page=$page" ${2:+--hostname "$2"}) &&
+      rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no list") else .[0][] end') || return 1
+    [ -n "$rows" ] || break
+    all="$all$rows
+"
+  done
+  printf '%s' "$all" | jq -sc .
+}
+# gitlab-rows:end
 
 # Issue lists on stdin, one array per page or per input label, into one queue. The search
 # already matched the input labels, so they are not matched again here. A label is an object
@@ -165,6 +189,13 @@ bound() {
 review_label() {
   review=$(label awaitingReview 'ai: awaiting review') || exit 1
   [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
+}
+
+# The merge request $pr of $pr_repo as $mr, with its $host and API path $api. Not read: $mr is empty.
+merge_request() {
+  host=${pr_repo%%/*}
+  api=projects/$(jq -nr --arg p "${pr_repo#*/}" '$p | @uri') || exit 1
+  mr=$(glab api "$api/merge_requests/$pr" --hostname "$host") || mr=
 }
 
 # What a hint's entry is found and traced by, checked, and its text from stdin.
@@ -297,11 +328,9 @@ approved_revision
 # Label events are not notes. They have an endpoint of their own, which says who added or
 # removed which label and when — a label taken off and set again is two events, and the
 # LAST one decides. On a re-run or in a review a claim took the label off, so the last
-# time either opening label was added decides. `glab api --paginate` prints one array per
-# page, hence the `add`.
-approval=$(glab api "projects/:id/issues/$iid/resource_label_events" --paginate |
-  jq -sc --arg want "$label" --arg rerun "${rerun-}" 'add // []
-    | map(select(.label.name == $want or ($rerun != "" and .label.name == $rerun)))
+# time either opening label was added decides.
+approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=100" |
+  jq -c --arg want "$label" --arg rerun "${rerun-}" 'map(select(.label.name == $want or ($rerun != "" and .label.name == $rerun)))
     | if $rerun != "" then map(select(.action == "add")) else . end
     | sort_by(.created_at) | last
     | if . == null or .action != "add" then {approved: "none"}
@@ -310,8 +339,8 @@ printf '%s\n' "$approval"
 
 # Who changed the description after that, and when — these ARE system notes.
 at=$(printf '%s' "$approval" | jq -r '.at // empty')
-[ -z "$at" ] || glab api "projects/:id/issues/$iid/notes?sort=asc" --paginate |
-  jq -sc --arg at "$at" 'add // [] | map(select(.system and (.body | test("changed the description")) and .created_at > $at)
+[ -z "$at" ] || gitlab_rows "projects/:id/issues/$iid/notes?sort=asc&per_page=100" |
+  jq -c --arg at "$at" 'map(select(.system and (.body | test("changed the description")) and .created_at > $at)
     | {login: .author.username, id: .author.id, at: .created_at})'
 # approved-label:end
     ;;
@@ -338,7 +367,7 @@ select)
       while
         rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json) || exit 1
         issues="$issues $rows"
-        count=$(printf '%s' "$rows" | jq length) || exit 1
+        count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
         [ "$count" = 100 ]
       do page=$((page + 1)); done
     fi
@@ -385,7 +414,7 @@ queue-base)
   base=${1-}
   [ -n "$base" ] || usage
   config
-  forge=$(printf '%s' "$resolved" | jq -r '.forge // "github"') || exit 1
+  forge=$(forge) || exit 1
   # A fork can push a branch of that name; its request is not a queue.
   case $forge in
   github)
@@ -395,10 +424,8 @@ queue-base)
     ;;
   gitlab)
     target=$(jq -nr --arg b "$base" '$b | @uri') || exit 1
-    # Captured first, so that a page that fails is no shorter list.
-    found=$(glab api "projects/:id/merge_requests?state=opened&target_branch=$target&per_page=100" --paginate) || exit 1
-    found=$(printf '%s' "$found" | jq -sc 'if length == 0 or any(type != "array") then error("no request list") else add end
-      | [.[] | select(.source_project_id == .target_project_id and (.source_branch | startswith("ai/queue-"))) | .source_branch] | unique') || exit 1
+    found=$(gitlab_rows "projects/:id/merge_requests?state=opened&target_branch=$target&per_page=100") || exit 1
+    found=$(printf '%s' "$found" | jq -c '[.[] | select(.source_project_id == .target_project_id and (.source_branch | startswith("ai/queue-"))) | .source_branch] | unique') || exit 1
     ;;
   *)
     echo "work-loop: no queue lookup for forge '$forge'" >&2
@@ -507,7 +534,7 @@ rounds)
   if [ "$1" = github ]; then
     events=$(gh api "repos/{owner}/{repo}/issues/$2/timeline" --paginate) || exit 1
   else
-    events=$(glab api "projects/:id/issues/$2/resource_label_events" --paginate) || exit 1
+    events=$(gitlab_rows "projects/:id/issues/$2/resource_label_events?per_page=100") || exit 1
   fi
   count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
     if length == 0 or any(type != "array") then error("no event list") else add end
@@ -515,6 +542,11 @@ rounds)
         then .event == "labeled" and (.label.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"))
         else .action == "add" and .label.name == $l end)) | length') || exit 1
   printf '%s\n' "$count"
+  ;;
+
+notes)
+  [ $# -eq 1 ] && [ -n "$1" ] || usage
+  gitlab_rows "projects/:id/issues/$1/notes?per_page=100" || { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
   ;;
 
 limits)
@@ -568,12 +600,25 @@ tier)
 ready)
   pr=${1-} pr_repo=${2-} reviewed=${3-}
   [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
+  config
+  forge=$(forge) || exit 1
   # The flip says "this is finished" about the reviewed head and no other.
-  now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) || now=
+  if [ "$forge" = gitlab ]; then
+    merge_request
+    now=$(printf '%s' "$mr" | jq -r '.sha // empty') || now=
+  else
+    now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) || now=
+  fi
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
-  draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
+  if [ "$forge" = gitlab ]; then
+    draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
+    flip() { glab mr update "$pr" --repo "https://$pr_repo" --ready --yes; }
+  else
+    draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
+    flip() { gh pr ready "$pr" --repo "$pr_repo"; }
+  fi
   case $draft in
-  true) gh pr ready "$pr" --repo "$pr_repo" >&2 || { echo unreadable; exit 1; } ;;
+  true) flip >&2 || { echo unreadable; exit 1; } ;;
   false) ;;
   *) echo unreadable; exit 1 ;; # never "already ready"
   esac
@@ -587,16 +632,50 @@ ci)
   expected=$(printf '%s\n' "$@")
   config
   timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
+  # The deadline counts from the later of the un-draft and the head's own commit, so a round
+  # that flips nothing has a base too. It bounds the wait and never decides which rows count.
+  answer() {
+    since=$(printf '%s\n%s\n' "$ready" "$head" | grep '^[0-9]' | sort | tail -n 1)
+    jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
+      left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
+  }
+  forge=$(forge) || exit 1
+  if [ "$forge" = gitlab ]; then
+    merge_request
+    # GitLab's times have milliseconds and an offset; `fromdateiso8601` takes neither.
+    utc='def utc: capture("^(?<t>.{19})(\\.[0-9]+)?(?<z>Z|[+-][0-9:]+)$") | (.z | gsub("[^0-9]"; "")) as $z
+      | (.t + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ($z[0:2] | tonumber) * 3600 + ($z[2:4] | tonumber) * 60 end
+          * (if .z[0:1] == "-" then -1 else 1 end)) | todateiso8601;'
+    sha=$(printf '%s' "$mr" | jq -r '.sha // empty') || sha=
+    ready=$(gitlab_rows "$api/merge_requests/$pr/notes?per_page=100" "$host") &&
+      ready=$(printf '%s' "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
+        | test("^\\s*marked this merge request as \\**ready"))) | .created_at | utc] | max // empty') || ready=unreadable
+    head=
+    [ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
+      head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
+    # The pipeline GitLab shows for the merge request, and only where it ran on the head itself. A
+    # merged result's ran on a commit of its own, which does not say which head it merged.
+    ci=
+    [ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
+      (if $expected == "" then "none" else "missing" end) as $silent
+      | .sha as $head | if has("head_pipeline") then .head_pipeline else {sha: $head} end
+      | if . == null then $silent
+        elif .sha != $head then if (.ref // "" | test("^refs/merge-requests/.*/(merge|train)$")) then "unreadable" else $silent end
+        elif .status == "success" then "green"
+        elif .status == "failed" then "red"
+        elif .status == "skipped" then $silent
+        elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
+        else "unreadable" end') || ci=
+    answer
+    exit
+  fi
   host=${pr_repo%%/*} repo=${pr_repo#*/}
   # The newest un-draft, one candidate per page. Empty: the PR never was a draft.
   ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
     --jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
   [ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
-  # The deadline counts from the later of the un-draft and the head's own commit, so a round
-  # that flips nothing has a base too. It bounds the wait and never decides which rows count.
   head=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) &&
     head=$(gh api "repos/$repo/commits/$head" --hostname "$host" --jq '.commit.committer.date // empty') || head=
-  since=$(printf '%s\n%s\n' "$ready" "$head" | grep '^[0-9]' | sort | tail -n 1)
   # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
   # gh says on stderr only. Anything else that is no list is a failed read.
   log=$(mktemp) || exit 1
@@ -648,8 +727,7 @@ printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --arg
 # review-ci:end
     ) || exit 1
   fi
-  jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
-    left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
+  answer
   ;;
 
 hint-route)
@@ -827,17 +905,8 @@ candidates)
       --jq '.[] | select(.pull_request == null)
             | {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
   else
-    # Page by page up to the empty list behind the last one: `--paginate` exits 0 over a page
-    # that came back blank.
-    issues= page=0
-    while page=$((page + 1)); do
-      rows=$(glab api "projects/:id/issues?state=opened&per_page=100&page=$page") &&
-        rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no issue list") else .[0][] end
-          | {number: .iid, title, labels, createdAt: .created_at}') || { issues=unread; break; }
-      [ -n "$rows" ] || break
-      issues="$issues$rows
-"
-    done
+    issues=$(gitlab_rows 'projects/:id/issues?state=opened&per_page=100') &&
+      issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
   fi
   [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" '
@@ -877,7 +946,11 @@ grant)
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
   case $(printf '%s' "$want" | jq -r .tracker) in
-    local) gov=$(git worktree list --porcelain) && gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p') ;;
+    local)
+      gov=$(git worktree list --porcelain) || unread "no tree governs the write"
+      [ "$(printf '%s\n' "$gov" | sed -n 2p)" != bare ] || refuse "a bare repository has no main working tree to hold the store"
+      gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p')
+      ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
   esac && [ -n "$gov" ] || unread "no tree governs the write"
   # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on

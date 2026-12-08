@@ -69,7 +69,8 @@ function workLoop(
 
 /**
  * A forge CLI for `workLoop`: each answer is a list of pages keyed by a pattern of the call, the
- * first match wins, and --jq runs once per page as in the real tool. `null` is a failed call.
+ * first match wins, and --jq runs once per page as in the real tool. A call that names a `page=`
+ * gets that one, and `[]` past the last. `null` is a failed call, `''` a page that came back blank.
  */
 function forge(
   tool: 'gh' | 'glab',
@@ -80,13 +81,20 @@ function forge(
       ? `*'${call}'*) echo '{"message":"Bad Gateway"}'; echo 'HTTP 502' >&2; exit 1 ;;`
       : typeof pages === 'string'
         ? `*'${call}'*) ${pages} ;;`
-        : `*'${call}'*)\n${pages.map((page) => `page <<'DATA'\n${JSON.stringify(page)}\nDATA\n`).join('')};;`
+        : `*'${call}'*)\n${pages.map((page) => `page <<'DATA'\n${page === '' ? '' : JSON.stringify(page)}\nDATA\n`).join('')}past ${pages.length} ;;`
   );
   return {
     [tool]: `#!/bin/bash
 q=
 for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
-page() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
+at= n=0
+re='[?&]page=([0-9]+)'
+[[ "$*" =~ $re ]] && at=\${BASH_REMATCH[1]}
+page() {
+  n=$((n + 1))
+  if [ -n "$at" ] && [ "$at" != "$n" ]; then cat > /dev/null; elif [ -n "$q" ]; then jq -r "$q"; else cat; fi
+}
+past() { [ -z "$at" ] || [ "$1" = 0 ] || [ "$at" -le "$1" ] || echo '[]'; }
 case "$*" in
 ${branches.join('\n')}
 *) echo "unexpected call: $*" >&2; exit 1 ;;
@@ -471,6 +479,147 @@ describe('review-issue marks ready only the head it reviewed', () => {
   });
 });
 
+describe('on GitLab the merge request is marked ready and its pipeline is the CI', () => {
+  const config = { forge: 'gitlab', work: { review: { timeout: 600 } } };
+  const at = 'gitlab.example.invalid/group/sub/app';
+  const path = 'api projects/group%2Fsub%2Fapp';
+  const host = '--hostname gitlab.example.invalid';
+  const flipped = `mr update 5 --repo https://${at} --ready`;
+
+  it('a draft at the reviewed head is marked, and no other', () => {
+    const flip = (mr: unknown[] | null, update = 'exit 0') => {
+      const done = workLoop(config, ['ready', '5', at, 'aaa'], '', {
+        ...forge('gh', []),
+        ...forge('glab', [
+          [`${path}/merge_requests/5 ${host}`, mr],
+          [flipped, `echo flipped >&2; ${update}`]
+        ])
+      });
+      return [
+        done.stdout.trim(),
+        done.status,
+        done.stderr.includes('flipped')
+      ] as const;
+    };
+    assert.deepEqual(flip([{ sha: 'aaa', draft: true }]), ['ready', 0, true]);
+    assert.deepEqual(flip([{ sha: 'aaa', draft: false }]), ['ready', 0, false]);
+    assert.deepEqual(flip([{ sha: 'bbb', draft: true }]), [
+      'moved bbb',
+      1,
+      false
+    ]);
+    for (const unread of [null, ['']])
+      assert.deepEqual(flip(unread), ['moved', 1, false]);
+    assert.deepEqual(flip([{ sha: 'aaa' }]), ['unreadable', 1, false]);
+    assert.deepEqual(flip([{ sha: 'aaa', draft: true }], 'exit 1'), [
+      'unreadable',
+      1,
+      true
+    ]);
+  });
+
+  /** An instant `ago` seconds back as GitLab prints it, in the instance's own offset. */
+  const stamp = (ago: number, hours = 0) => {
+    const local = new Date(Date.now() - ago * 1000 + hours * 3_600_000);
+    const zone = `${hours < 0 ? '-' : '+'}0${Math.abs(hours)}:00`;
+    return local.toISOString().replace('Z', hours === 0 ? 'Z' : zone);
+  };
+  const note = (created_at: string, body: string, system = true) => ({
+    created_at,
+    body,
+    system
+  });
+  const flipNote = 'marked this merge request as **ready**';
+  const poll = (
+    mr: Record<string, unknown> | null | '',
+    {
+      expected = [] as string[],
+      notes = [[]] as unknown[] | null,
+      commit = { committed_date: stamp(100) } as unknown
+    } = {}
+  ) => {
+    const done = workLoop(config, ['ci', '5', at, ...expected], '', {
+      ...forge('gh', []),
+      ...forge('glab', [
+        [`${path}/merge_requests/5 ${host}`, mr === null ? null : [mr]],
+        [`${path}/merge_requests/5/notes?per_page=100&page=`, notes],
+        [
+          `${path}/repository/commits/aaa ${host}`,
+          commit === null ? null : [commit]
+        ]
+      ])
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout) as {
+      ci: string;
+      left: number | null;
+      ready: string;
+    };
+  };
+  const on = (
+    status: string,
+    sha = 'aaa',
+    ref = 'refs/merge-requests/5/head'
+  ) => ({
+    sha: 'aaa',
+    head_pipeline: { sha, ref, status }
+  });
+
+  it('the pipeline of the head decides', () => {
+    for (const [status, ci] of [
+      ['success', 'green'],
+      ['failed', 'red'],
+      ['running', 'pending'],
+      ['manual', 'pending'],
+      ['canceled', 'pending'],
+      ['new-in-a-later-version', 'unreadable']
+    ] as const)
+      assert.equal(poll(on(status), { expected: ['pipeline'] }).ci, ci, status);
+  });
+
+  it('no pipeline, a skipped one or an earlier head’s says nothing about this head', () => {
+    for (const mr of [
+      { sha: 'aaa', head_pipeline: null },
+      on('skipped'),
+      on('success', 'bbb')
+    ]) {
+      assert.equal(poll(mr).ci, 'none');
+      assert.equal(poll(mr, { expected: ['pipeline'] }).ci, 'missing');
+    }
+  });
+
+  it('what cannot be read or tied to the head is unreadable, never none or green', () => {
+    const merged = on('success', 'ccc', 'refs/merge-requests/5/merge');
+    for (const ci of [
+      poll(merged).ci,
+      poll({ sha: 'aaa' }).ci, // an account that may not read pipelines is shown no key
+      poll(null).ci,
+      poll('').ci,
+      poll(on('success'), { notes: null }).ci,
+      poll(on('success'), { notes: [''] }).ci
+    ])
+      assert.equal(ci, 'unreadable');
+  });
+
+  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
+    const left = (notes: unknown[], commit: unknown) =>
+      poll(on('running'), { notes: [notes], commit }).left;
+    const near = (value: number | null, want: number) =>
+      assert.ok(
+        value !== null && Math.abs(value - want) <= 15,
+        `${value}, not ${want}`
+      );
+    const commit = { committed_date: stamp(400, 2) };
+    near(left([], commit), 200);
+    near(left([note(stamp(100), flipNote)], commit), 500);
+    near(left([note(stamp(100), `<p>${flipNote}</p>`)], commit), 500);
+    near(left([note(stamp(500, -5), flipNote)], commit), 200);
+    near(left([note(stamp(100), flipNote, false)], commit), 200); // a person's comment
+    assert.equal(left([note(stamp(900), flipNote)], null), 0);
+    assert.equal(left([], null), null);
+  });
+});
+
 describe('implement-issue aims a queued pull request at exactly one queue branch', () => {
   /** An open pull request in the world's forge. */
   function pr(
@@ -631,7 +780,12 @@ describe('implement-issue aims a queued pull request at exactly one queue branch
     });
 
     it('a list that cannot be read names no base', () => {
-      for (const pages of [null, [{ message: '401 Unauthorized' }]]) {
+      for (const pages of [
+        null,
+        [{ message: '401 Unauthorized' }],
+        [''],
+        [[mr('ai/queue-a1')], '', [mr('ai/queue-b2')]]
+      ]) {
         const done = lookup(pages);
         assert.notEqual(done.status, 0);
         assert.equal(done.stdout, '');
@@ -706,7 +860,8 @@ function against(
   try {
     for (const [name, body] of Object.entries(pages))
       writeFileSync(join(dir, `${name}.json`), JSON.stringify(body));
-    // Like the real tools with --paginate: one answer per page, a --jq filter run on each.
+    // Like the real tools with --paginate: one answer per page, a --jq filter run on each. A call
+    // that names its page gets that one, and an empty list past the last.
     writeFileSync(
       join(dir, tool),
       `#!/bin/bash
@@ -719,6 +874,11 @@ case "$*" in
   *graphql*) kind=graphql ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
+re='[?&]page=([0-9]+)'
+if [[ "$*" =~ $re ]]; then
+  cat "${dir}/$kind-\${BASH_REMATCH[1]}.json" 2> /dev/null || echo '[]'
+  exit 0
+fi
 for f in "${dir}"/$kind-*.json; do
   [ -e "$f" ] || continue
   if [ -n "$q" ]; then jq -r "$q" "$f"; else cat "$f"; fi
@@ -1158,7 +1318,7 @@ describe('GitHub: which revision the label approved', () => {
 });
 
 describe('GitLab: who set the label is read from the label events', () => {
-  const recipe = between(WORK_LOOP, 'approved-label');
+  const recipe = `${between(WORK_LOOP, 'gitlab-rows')}\n${between(WORK_LOOP, 'approved-label')}`;
   const run = (pages: Record<string, unknown>) =>
     against(recipe, 'glab', pages, `iid=7; label='${READY}'`);
   const event = (
@@ -1339,14 +1499,30 @@ describe('GitLab: who set the label is read from the label events', () => {
     });
 
     it('a failed read is no verdict, never none', () => {
-      const out = workLoop(
+      for (const pages of [null, [''], [claimed, '', sentBack]]) {
+        const out = workLoop(
+          {},
+          ['approved', 'gitlab', '7', 'review'],
+          '',
+          forge('glab', [['api', pages]])
+        );
+        assert.notEqual(out.status, 0);
+        assert.equal(out.stdout, '');
+      }
+    });
+
+    it('notes that came back blank are not "no change since"', () => {
+      const blank = workLoop(
         {},
         ['approved', 'gitlab', '7', 'review'],
         '',
-        forge('glab', [['api', null]])
+        forge('glab', [
+          ['resource_label_events', [claimed]],
+          ['/notes', ['']]
+        ])
       );
-      assert.notEqual(out.status, 0);
-      assert.equal(out.stdout, '');
+      assert.notEqual(blank.status, 0);
+      assert.doesNotMatch(blank.stdout, /\[\]/);
     });
   });
 
@@ -2009,6 +2185,40 @@ describe('the local recipes hold on their own', () => {
       rmSync(main, { recursive: true, force: true });
     }
   }
+
+  it('the main tree is found from a linked worktree, and a bare repository has none', () => {
+    const find = `${between('skills/work/implement-issue/trackers/local.md', 'main-tree')}\nprintf %s "$main"`;
+    const ignore =
+      /^main=\$\(git worktree list[\s\S]*?not-ignored$/m.exec(
+        readFileSync(
+          join(ROOT, 'skills/meta/configure-tituskirch-skills/REFERENCE.md'),
+          'utf8'
+        )
+      )?.[0] ?? assert.fail('the repo-local check moved');
+    tracker(({ main, git }) => {
+      const at = (cwd: string, command: string) => {
+        const done = spawnSync('sh', ['-c', command], {
+          cwd,
+          encoding: 'utf8'
+        });
+        return [done.status, done.stdout, done.stderr] as const;
+      };
+      const linked = join(main, 'a linked tree');
+      git('worktree', 'add', '-q', '-b', 'side', linked);
+      writeFileSync(join(main, '.gitignore'), '*.local.json\n');
+      assert.deepEqual(at(linked, find), [0, main, '']);
+      assert.deepEqual(at(linked, `${ignore}\npwd`), [0, `${main}\n`, '']);
+      const clone = join(main, 'clone.git');
+      git('clone', '-q', '--bare', main, clone);
+      git('-C', clone, 'worktree', 'add', '-q', join(main, 'of-bare'), 'dev');
+      for (const command of [find, ignore]) {
+        const [status, stdout, stderr] = at(join(main, 'of-bare'), command);
+        assert.equal(status, 1);
+        assert.equal(stdout, '');
+        assert.match(stderr, /bare/);
+      }
+    });
+  });
 
   it('the state before a push is the store’s branch’s, not the issue branch’s copy', () => {
     const recipe = between(
@@ -3142,7 +3352,14 @@ describe('review-issue counts every entry into review', () => {
 
   it('a history that cannot be read is no number, and a label that is off is exit 3', () => {
     for (const tracker of ['github', 'gitlab'] as const) {
-      for (const pages of [null, [{ message: 'Not Found' }], []]) {
+      const blank = [[{ action: 'add', label: { name } }], ''];
+      for (const pages of [
+        null,
+        [{ message: 'Not Found' }],
+        [],
+        // gh stops at a page it cannot parse, so only glab hands one on.
+        ...(tracker === 'gitlab' ? [blank] : [])
+      ]) {
         const done = rounds(tracker, name, pages);
         assert.notEqual(done.status, 0);
         assert.notEqual(done.status, 3);
@@ -3151,6 +3368,88 @@ describe('review-issue counts every entry into review', () => {
       const off = rounds(tracker, false, [[]]);
       assert.equal(off.status, 3);
       assert.equal(off.stdout, '');
+    }
+  });
+});
+
+describe('review-issue gates the head on the toolchain that head pins', () => {
+  it('the runner is told that version, not the session’s', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
+    );
+    const recipe =
+      /```sh\n(# \$assessed_head is the full SHA[\s\S]*?)```/.exec(text)?.[1] ??
+      assert.fail('the gate recipe moved');
+    const dir = mkdtempSync(join(tmpdir(), 'review-gate-'));
+    try {
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('commit', '-q', '--allow-empty', '-m', 'init');
+      git('remote', 'add', 'origin', dir);
+      mkdirSync(join(dir, 'templates'));
+      writeFileSync(join(dir, 'templates/verify-run.sh'), 'echo "$@"\n');
+      const done = spawnSync('sh', ['-c', recipe], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          skill: dir,
+          assessed_head: git('rev-parse', 'HEAD'),
+          source_ref: 'refs/heads/dev',
+          node: 'v0.0.1',
+          refs: 'refs/remotes/origin/main',
+          install: 'i',
+          verify: 'v'
+        }
+      });
+      assert.equal(done.status, 0, done.stderr);
+      assert.match(
+        done.stdout,
+        / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i && v$/m
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a merge request is looked up by its branch in every state, as a pull request is', () => {
+    const lookups = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
+    ).match(/^g(?:h pr|lab mr) list .*<branch>.*$/gm);
+    assert.equal(lookups?.length, 2);
+    assert.match(lookups[0] ?? '', / --state all /);
+    assert.match(lookups[1] ?? '', / --all /);
+  });
+});
+
+describe('GitLab: the notes of an issue are read in full or not at all', () => {
+  const notes = (pages: unknown[] | null) =>
+    workLoop(
+      {},
+      ['notes', '7'],
+      '',
+      forge('glab', [['issues/7/notes?per_page=100&page=', pages]])
+    );
+
+  it('every page, as one list', () => {
+    const page = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ id: from + i, body: 'b' }));
+    const done = notes([page(1, 100), page(101, 1)]);
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(JSON.parse(done.stdout).at(-1).id, 101);
+    assert.equal(notes([[]]).stdout, '[]\n');
+  });
+
+  it('a page that fails, comes back blank or is no list leaves none', () => {
+    for (const pages of [null, [''], [[{ id: 1 }], ''], [[{ id: 1 }], {}]]) {
+      const done = notes(pages);
+      assert.notEqual(done.status, 0);
+      assert.equal(done.stdout, '');
     }
   });
 });
@@ -3275,9 +3574,11 @@ describe('the review loop selects what awaits review, in working order', () => {
     const done = select('gitlab', { labels }, glab([page(101, 1)]));
     assert.equal(done.status, 0, done.stderr);
     assert.equal(JSON.parse(done.stdout).queue.length, 101);
-    const broken = select('gitlab', { labels }, glab(null));
-    assert.notEqual(broken.status, 0);
-    assert.equal(broken.stdout, '');
+    for (const second of [null, ['']]) {
+      const broken = select('gitlab', { labels }, glab(second));
+      assert.notEqual(broken.status, 0);
+      assert.equal(broken.stdout, '');
+    }
   });
 
   it('a label that is off never becomes an unfiltered query, and a failed read no empty queue', () => {
@@ -3541,7 +3842,7 @@ esac
       ['approved', 'gitlab', '7', 'rerun'],
       '',
       {
-        glab: `#!/bin/sh\ncase "$*" in *resource_label_events*) cat <<'DATA'\n${JSON.stringify(events)}\nDATA\n;; *) echo '[]' ;; esac\n`
+        glab: `#!/bin/sh\ncase "$*" in *resource_label_events*page=1) cat <<'DATA'\n${JSON.stringify(events)}\nDATA\n;; *) echo '[]' ;; esac\n`
       }
     );
     assert.equal(done.status, 0, done.stderr);
