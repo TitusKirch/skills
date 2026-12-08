@@ -666,14 +666,34 @@ describe('the gate recipe reads verifyRefs', () => {
   };
 
   /** Both printed recipes in order, with a runner that only prints the refs it was handed. */
-  const gate = (config?: string, jq = true) => {
+  const gate = (
+    config?: string,
+    jq = true,
+    runner = 'echo ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n',
+    commit: Record<string, string> = {}
+  ) => {
     const box = open(null);
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: box.repo });
+    if (Object.keys(commit).length) {
+      for (const [name, body] of Object.entries(commit))
+        writeFileSync(join(box.repo, name), body);
+      git('add', '-A');
+      git(
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        'commit',
+        '-qm',
+        'pins'
+      );
+      // The checkout around the commit says something else.
+      writeFileSync(join(box.repo, '.node-version'), '1.2.3\n');
+    }
     if (config !== undefined)
       writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
-    writeFileSync(
-      join(box.skill, 'templates', 'verify-run.sh'),
-      'echo ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n'
-    );
+    writeFileSync(join(box.skill, 'templates', 'verify-run.sh'), runner);
     const script = [
       fenced('config-block.md', 'resolved=').replace(
         '/absolute/path/to/this/skill',
@@ -715,6 +735,37 @@ describe('the gate recipe reads verifyRefs', () => {
       assert.equal(refs(config), 'ran\n', config);
     assert.equal(refs(), 'ran\n', 'no config file');
     assert.equal(refs(undefined, false), 'ran\n', 'no config file, no jq');
+  });
+
+  test('it expects the Node version the checked commit pins, the session’s only where it pins none', () => {
+    const expected = (commit: Record<string, string>) => {
+      const run = gate(
+        undefined,
+        true,
+        'while [ $# -gt 0 ]; do [ "$1" != --expect ] || echo "$2"; shift; done\n',
+        commit
+      );
+      assert.equal(run.status, 0, run.stderr);
+      return run.stdout;
+    };
+    const engines = (node: string) => JSON.stringify({ engines: { node } });
+    const session = execFileSync('node', ['--version'], { encoding: 'utf8' });
+    for (const [commit, want] of [
+      [{ '.node-version': '22.14.0' }, 'node=v22.14.0\n'],
+      [{ '.node-version': '22\n', '.nvmrc': 'v20.1.0\n' }, 'node=v22.\n'],
+      [{ '.nvmrc': 'v20.1\r\n' }, 'node=v20.1.\n'],
+      [
+        { '.tool-versions': 'python 3.12.1\nnodejs 22.1.0 20.1.0\n' },
+        'node=v22.1.0\n'
+      ],
+      [{ 'package.json': engines('22.14.0') }, 'node=v22.14.0\n'],
+      [
+        { '.nvmrc': 'lts/*\n', 'package.json': engines('>=20') },
+        `node=${session}`
+      ],
+      [{ 'package.json': '{}' }, `node=${session}`]
+    ] as [Record<string, string>, string][])
+      assert.equal(expected(commit), want, JSON.stringify(commit));
   });
 });
 

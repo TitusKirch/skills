@@ -6,22 +6,18 @@ fails if a copy drifts. Edit it here, never in a skill.
 Everything below is self-contained on purpose: a skill can be installed on its own, so it must not
 link to another skill or to a file at the repo root — name the other skill instead.
 
-Which body a skill carries is decided by **what tree the command runs in**, not by a roster kept in
-step with the skills — so a skill added later is classified by what it does, not by whether anyone
-remembered to list it:
+Which body a skill carries is decided by **what tree the command runs in**, not by a roster:
 
 - **Base** — the command runs in the **working tree**, where the repo's dependencies are already
   installed and the change under test is already applied.
 - **Isolated** — the command runs in a tree that is **not** the working tree: a pull request's head,
   a pushed branch, a worktree the run created for its own work. Nothing is installed there, so
-  nothing about the result means anything until it is. Whose change is under test does not enter
-  into it — a worktree holding the run's _own_ commits is as empty as one holding a stranger's.
+  nothing about the result means anything until it is — whoever's commits the tree holds.
 - **Either, decided by config** — carries **isolated**. A skill whose tree depends on how the repo
   configures it (`implement-issue`, sequential in the working tree but in a fresh worktree once
   `parallel` is on) cannot be classified per run from here, and the isolated body is the safe
   superset: its install section is scoped by its own heading to the non-working-tree case, so the
-  working-tree path reads past it unchanged. Carrying **base** and hand-writing the install into the
-  skill would be the same text un-mirrored, which is what this file exists to prevent.
+  working-tree path reads past it unchanged.
 
 <!-- verify:base -->
 
@@ -106,8 +102,15 @@ refs=
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
+# The Node version $sha pins, the first of these that names one; else the session's own.
+pin=$({
+  for file in .node-version .nvmrc; do git show "$sha:$file"; echo; done
+  git show "$sha:.tool-versions" | sed -n 's/^nodejs[[:space:]]*\([^[:space:]]*\).*/\1/p'
+  git show "$sha:package.json" | jq -r '.engines.node'
+} 2>/dev/null | sed -n 's/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/v\1/p' | head -n 1)
+case $pin in '') pin=$(node --version) ;; *.*.*) ;; *) pin=$pin. ;; esac   # 24 is v24., never v240
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
-  --tool "$tool" --expect "node=$(node --version)" \
+  --tool "$tool" --expect "node=$pin" \
   --deps node_modules --lock pnpm-lock.yaml "$@" \
   -- pnpm verify
 ```
@@ -121,11 +124,12 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
 | `--ref <ref>`                                | A Git ref the checks read, one option per entry of the root `verifyRefs` key. The snapshot becomes a repository of its own, with the source as `HEAD`.      |
 | `--input <dir>`                              | Any other read-only input at its own path: a package store for an offline install inside the runner.                                                        |
 
-**`--expect` names what the gate needs, not what happens to be installed.** Where the repo pins a
-version — `.node-version`, `.nvmrc`, `engines` or `packageManager` in `package.json`, a
+**`--expect` names what the gate needs, not what happens to be installed.** Where the source under
+test pins a version — `.node-version`, `.nvmrc`, `engines` or `packageManager` in `package.json`, a
 `rust-toolchain`, a `.tool-versions` — that pin is the expectation, and the session's own version
-only where the repo pins none. A gate that passed on another runtime than the one the repo
-declares has not passed: the runner stops before the command and says which version it found.
+only where it pins none. With `--tree`, read the files as they stand. A range or an alias (`>=24`,
+`lts/*`) is met by the session's version or the gate is unavailable. A gate that passed on another
+runtime than the declared one has not passed.
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
@@ -150,8 +154,8 @@ script's header.
 
 Its last line of output is the record — one line of JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
-its exit status. **Quote the
-verdict and the reason from it in the report**; a green without its record is a claim.
+its exit status. **Quote the verdict and the reason from it in the report**; a green without its
+record is a claim.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — as long as it yields the same three facts: the source it ran on,
@@ -160,9 +164,7 @@ the toolchain it resolved, and the command's own exit status.
 **No suitable runner or missing offline inputs means the gate is unavailable, not green.** That is
 a **named halt**: say "gate unavailable" with the reason — the exact missing capability — and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
-not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
-lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
-dependency input is unknown, not proof that the change is defective.
+not retry natively with operator privileges; there is no host fallback to opt into.
 
 <!-- verify:isolated -->
 
