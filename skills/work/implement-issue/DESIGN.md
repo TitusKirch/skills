@@ -4,7 +4,7 @@ The decision record behind the work skills. The "why"; `REFERENCE.md` holds the 
 
 ## Core principle
 
-**The queue is the tracker; the worker is stateless.** State lives in the issue's lifecycle label, not the agent. Each run reads tracker + git fresh, so runs are **resumable** (a crash continues, not restarts) and **idempotent** (a repeat is safe). Every decision below serves this.
+**The queue is the tracker; the worker is stateless.** State lives in the issue's lifecycle label, not the agent. Each run reads tracker + git fresh, so runs are **resumable** (a crashed run's work is built on) and **idempotent** (a repeat is safe). Every decision below serves this.
 
 ## Four skills, two loops
 

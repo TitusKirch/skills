@@ -14,7 +14,7 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it so a **different** agent can review it — the stateless implement-unit behind `implement-issue-queue`. State lives in the issue's **lifecycle label**, never in the agent, so a crashed run **resumes** instead of restarting.
+Take **one** tracked issue, implement it, and push it so a **different** agent can review it — the stateless implement-unit behind `implement-issue-queue`. State lives in the issue's **lifecycle label**, never in the agent, so a crashed run's work is **built on**.
 
 Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or a human took the issue out), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push), and `escalated` for the authority stop of step 3 only. It never sets `accepted` or `changes-requested`.
 
@@ -24,7 +24,7 @@ Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated. Reuse the `issue` catalog cache.
+Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated.
 
 - **Start at [REFERENCE.md](REFERENCE.md)'s [reading map](REFERENCE.md#reading-this-file)**, which names the sections this run needs, instead of loading the whole file. Open the one tracker recipe that applies: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).
 - **An undecided feature gets one line, nothing more.** Where `work.labels.needsTriage` or, under `work.branch: worktree`, `work.queueBranch` is **unset**, print once per key: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by a queue, print none.**
@@ -38,9 +38,9 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 
 ### 3. Read the issue's state → pick the action
 
-- **fresh** (`approved`) → implement from the body. An issue an earlier run gave back with **`brief changed`** is fresh too, and its kept work is built on, never cut again from scratch.
+- **fresh** (`approved`) → implement from the body. An issue an earlier run gave back with **`brief changed`** is fresh too, and its kept work is built on.
 - **re-work** (`changes-requested`) → implement from the body **plus the review feedback**.
-- **resume** (`implementing`) → a previous run leased it and crashed; continue where it left off, on a clean tree.
+- **resume** (`implementing`) → an earlier run crashed; continue its work, on a clean tree. **Where the read below finds no approval, taken off by its claim** (GitHub, GitLab), write nothing, stop and report: once no run is on it, a maintainer sets `approved` (a re-work: `changes-requested`) in place of `implementing`; the next run continues the kept branch.
 - **re-run** (`blocked`, named by a human who asks for it) → the request is the approval. Where the block asked a question, an authorized human must have answered it **in the brief** since; unanswered, leave it `blocked`, write nothing and report. Then **fresh** where nothing of this issue was pushed, else a **re-work** ([an explicit re-run](REFERENCE.md#an-explicit-re-run-of-a-blocked-issue)).
 - **not ours** — any other `blocked`, `awaitingReview`, `reviewing`, `escalated`, `accepted`, and the refinement states `refining` and `awaitingApproval`, also where `labels.approved` is `false` → nothing to do; report whose it is, or why it was blocked.
 
@@ -62,10 +62,10 @@ In this order:
    - **Tree lock held** → **stop before any tracker write**, name the issue the holder is on, and **offer to continue in a worktree of its own** (not where the issue's branch is checked out in the held tree). Unattended, stop and report.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
-4. **Re-read the label**, now that the issue lock is held: an issue that has moved on is not leased. `implementing` with committed work is a **resume**.
+4. **Re-read the label**, now that the issue lock is held: an issue that has moved on is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
 5. **Lease**: flip the label to `implementing` and assign the issue to the runner.
 
-**Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. After a `blocked` re-run, **`brief changed`** goes to `approved` or `changes-requested` by whether this issue has a pushed branch or PR.
+**Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. After a `blocked` re-run, **`brief changed`** goes to `approved` or `changes-requested` by what was pushed.
 
 **A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
 
@@ -83,7 +83,7 @@ A tree that has turned dirty since step 4 is not this run's to build on: take th
 **Re-read the issue body and its comments each run**, held to the approved revision. The body is the **scope**; eligibility was the label's:
 
 - A body line contradicting the label ("early idea", "not `ai: approved`") is stale text: **do the work and surface the conflict** in the report and at the [feedback destination](REFERENCE.md#feedback-destination) ([label vs body](REFERENCE.md#label-vs-body-precedence)).
-- A newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Name both statements, their timestamps and the one followed in the report and at the feedback destination ([body vs comment](REFERENCE.md#body-vs-comment-precedence)).
+- A newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Report both and which won ([body vs comment](REFERENCE.md#body-vs-comment-precedence)).
 
 **A re-work reads the review feedback first**, on the PR **and** on the issue, and addresses exactly its **blocking** findings, then the body. Each gets the **smallest behaviour change that removes it**, across every demonstrated instance of the defect. A **hint** never blocks: `work.review.hints.duringRound` makes it `optional` (default), `required` or `ignore`d ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
 
@@ -109,7 +109,7 @@ Run the repo's checks (the root `verify` key, else detected) — **always the fu
 - **Red** → drive the `work.diagnoseWith` skill before calling it unfixable. **Unfixable is earned by a loop that was actually built.** A cause outside this issue, or no loop that can be constructed → **`blocked`**, commenting **which loops were tried and how each failed**. Not installed → block without it; turned off → the comment says diagnosis is turned off ([diagnosis](REFERENCE.md#diagnosis-discipline)).
 - **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
 
-**A `blocked` exit comments its reason at the [feedback destination](REFERENCE.md#feedback-destination)** — the existing pull request of a re-work in `pr` mode, the issue where there is none — and stops. For a design, a product choice or unfinished scope it names the **concrete choice** — one question with its options — or **what is missing**, and the way back: `approved` where nothing of this issue was pushed, `changesRequested` where a pushed branch or PR exists, naming it ([what the block carries](REFERENCE.md#what-the-block-carries-and-the-way-back)).
+**A `blocked` exit comments its reason at the [feedback destination](REFERENCE.md#feedback-destination)** — the existing pull request of a re-work in `pr` mode, the issue where there is none — and stops. For a design, a product choice or unfinished scope it names the **concrete choice** — one question with its options — or **what is missing**, and the way back: `approved`, or `changesRequested` where a pushed branch or PR exists, naming it ([what the block carries](REFERENCE.md#what-the-block-carries-and-the-way-back)).
 
 ### 8. Commit, PUSH, hand off to review
 
@@ -118,7 +118,7 @@ Until the **push** succeeds the issue stays `implementing`.
 1. **Commit** via `atomic-commit` (not installed: directly, in the repo's Conventional Commits style). Every commit carries the issue's reference on its own line in the **footer**, the message's last paragraph: `Refs #42` / `Refs ENG-42` / `Refs <issue file path>` under `tracker: local`. Only that line [binds it](REFERENCE.md#binding-the-pushed-artifact).
 2. **Under `branch:<name>`: rebase onto the fetched tip, and re-run the checks whenever that changed the tree.** Red → `blocked`. **A conflict stops the run, it does not retry**: resolve it out of both sides' **intents** with the skill `work.resolveConflictsWith` names (absent: `resolving-merge-conflicts`), handing in the sibling issue, then re-run the checks. Intents that do not carry, red checks, no such skill, or the key off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 3. **Under `branch:<name>`: heartbeat both locks, take the push's turn**, with `wait push:<name> <run> <ref>` of `worklock.sh`, sequential, parallel and direct alike. It waits for running review gates, one stale window at most; on `overtaking`, push and name the overtaken reviews in the report. Release it straight after the push, after a rejected push **before** the rebase, and on every stop ([the gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
-4. **Re-read the state and the body immediately before the push**, after that wait. Taken out → as at the claim. A `Decided` block an authorized human added **after this run's lease** → **stop without pushing**: keep the work (under `branch:<name>` move it to `ai/kept/<ref>` by `keep-work`), take the way back, and report **`brief changed`** with the block and where the work is. An agent-decided entry, or a block nobody with authority wrote, triggers nothing ([a human's `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
+4. **Re-read the state and the body immediately before the push**, after that wait. Taken out → as at the claim. A `Decided` block an authorized human added **after this run's lease** → **stop without pushing**: keep the work (under `branch:<name>` move it to `ai/kept/<ref>` by `keep-work`), take the way back, and report **`brief changed`** with the block and where the work is. No other entry triggers it ([a human's `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
 5. **Under `branch:<name>`: check that every commit the push would publish is this issue's**, or a `local` tracker's store commit. Otherwise take the way back, never push it ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push the commits. Rejected → release the turn and go back to 2. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**

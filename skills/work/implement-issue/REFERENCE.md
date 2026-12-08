@@ -24,7 +24,7 @@ A section this table does not name is still binding when the run reaches what it
 
 ## Principle
 
-> The **queue is the tracker**, the **worker is stateless.** Each issue's state lives in its lifecycle label, not in the agent. Every run reads state fresh from tracker + git, so a crashed run **resumes** instead of restarting and a repeated run is **idempotent**.
+> The **queue is the tracker**, the **worker is stateless.** Each issue's state lives in its lifecycle label, not in the agent. Every run reads state fresh from tracker + git, so a crashed run's work is **built on** and a repeated run is **idempotent**.
 
 **States are named by their config key** — `awaitingReview`, `changesRequested` — never by the label string, which a repo may pin under `work.labels.<key>`.
 
@@ -821,10 +821,10 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 
 **Implement reconcile** — an **open** `implementing` issue whose worker crashed. One that is closed, or carries another lifecycle state beside it, was taken out by a human and is never moved. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
 
-| Pushed artifact? | Action                                                                                                                                                                                                               |
-| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                                                                             |
-| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from (`approved`, or `changes-requested` for a re-work), the claim's assignee dropped; `blocked` on an unrecoverable state |
+| Pushed artifact? | Action                                                                                                                                                            |
+| :--------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                          |
+| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from, the claim's assignee dropped; `blocked` on an unrecoverable state |
 
 **The guard, for the `none` row only**, protects the live work of a second clone, whose locks are invisible here:
 
@@ -1258,7 +1258,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
 - **A worktree the drain itself added is removed once its work is on the remote**, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**. That deletes gitignored files too, so any other tree **stays**, like one that fails either test, and the report names its path.
-- **Dependencies** — under `branch:<name>` the drain works prerequisites first; under `worktree` it defers the dependent ([dependency ordering](#dependency-ordering)). Stacked branches are not supported.
+- **Dependencies** — [dependency ordering](#dependency-ordering). Stacked branches are not supported.
 
 ### Queue branch
 
@@ -1344,13 +1344,13 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 
 | A's state                                                                                                                    | Satisfied?                     |
 | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
+| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority, or as below      | **yes**, under either strategy |
 | `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
 | **worked earlier in this run**                                                                                               | **`branch:<name>` only**       |
 | **closed** with neither of the above                                                                                         | **no**                         |
 | anything else                                                                                                                | **no**                         |
 
-Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
+Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. **Here its base may also be an `ai/queue-*` branch whose own pull request is no longer open**: merged there with authority, A has landed once `git merge-base --is-ancestor <merge commit> origin/<pr.base>`, freshly fetched, exits 0. That commit is `mergeCommit` of `gh pr view --json`, on GitLab the first one set of `merge_commit_sha`, `squash_commit_sha` and `sha`. No such commit, or any other exit → **no**. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
 **An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
 
@@ -1376,7 +1376,7 @@ A cycle (A → B → A) is a **tracker-data error a human must fix**. **Skip eve
 
 ### Parallel
 
-`branch:<name>` + `parallel: true` — run the graph in **topological levels**: a level's independent issues may run together, and each level is [integrated](#branch-strategy) before the next starts. `work.concurrency` bounds a level's width, never the levels. `worktree` + `parallel: true` needs no levels: the gate removed every issue with an unlanded prerequisite.
+`branch:<name>` + `parallel: true` — run the graph in **topological levels**: a level's independent issues may run together, and each level is [integrated](#branch-strategy) before the next starts. `work.concurrency` bounds a level's width, never the levels.
 
 ## Parallel-batch mutex
 

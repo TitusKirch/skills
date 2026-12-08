@@ -10,7 +10,7 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
 - **Mutex** — the same `mutex: <group>` label convention as GitHub, read off the labels the issue list already returns (**Parallel-batch mutex** in `REFERENCE.md`).
 - **Eligible** — the recipe of **Selection query** in `REFERENCE.md`.
 - **MR link** — `Closes #<n>` in the merge-request description links and auto-closes on merge **into the default branch only** — the same rule as GitHub, so with a non-default `pr.base` it is traceability, not the route to `accepted` (**Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now** in `REFERENCE.md`).
-- **Reconcile** — find an issue's merge requests with `glab api projects/:id/issues/:iid/related_merge_requests`, whose entries carry `state` and `merged_at`. That is **Reconcile** in `REFERENCE.md`'s artifact query on this tracker.
+- **Reconcile** — find an issue's merge requests with `glab api projects/:id/issues/:iid/related_merge_requests`, whose entries carry `state` and `merged_at` (**Reconcile** in `REFERENCE.md`).
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue:
 
   ```sh
@@ -19,4 +19,4 @@ The same lifecycle over GitLab Issues, driven by `glab` against the resolved hos
 
   The first line is the approval, the second every change of the description since. A non-zero exit is a failed read, not a verdict.
 
-  `approved: none` → the label is not on record as standing (on a re-run: neither opening label was ever added), and nothing was approved. Otherwise the member API settles the approver, and each later change is judged by its own author. **An empty second line** → the description is the approved text. **A change by someone below Developer** → GitLab does not hand back the earlier description on every instance, so there is usually no approved revision to read — which is the rule's stop for a human, not a reason to work from the newer text. A change by an authorized author vouches for what it changed, and for nothing an earlier change by someone else put there.
+  `approved: none` → the label is not on record as standing (on a re-run: neither opening label was ever added), and nothing was approved; `implementing` → the **resume** of step 3. Otherwise the member API settles the approver, and each later change is judged by its own author. **An empty second line** → the description is the approved text. **A change by someone below Developer** → GitLab does not hand back the earlier description on every instance, so there is usually no approved revision to read — which is the rule's stop for a human, not a reason to work from the newer text. A change by an authorized author vouches for what it changed, and for nothing an earlier change by someone else put there.
