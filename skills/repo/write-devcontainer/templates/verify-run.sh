@@ -19,14 +19,16 @@
 #   --tool <dir>       a toolchain to expose read-only and put on PATH (<dir>/bin where it
 #                      exists) — the node installation the session uses, for one. Repeatable.
 #   --expect <t>=<v>   the version the gate needs: `<t> --version` inside the runner has to
-#                      start with <v> (`node=v24.`). Repeatable. A runner that resolves
-#                      another version has not run the gate — it stops before it.
+#                      start with <v> (`node=v24.`, `rustc=rustc 1.100.1`). Repeatable. A
+#                      runner that resolves another version has not run the gate — it stops
+#                      before it.
 #   --input <dir>      any other read-only input at its own path — a package store for an
 #                      offline install inside the runner. Repeatable.
 #   --deps <path>      a dependency directory of the working tree (`node_modules`) to expose
 #                      read-only at the same place in the snapshot. Repeatable; needs --lock.
 #   --lock <file>      the lockfile those dependencies were installed from. The snapshot's
-#                      copy has to be the working tree's, byte for byte.
+#                      copy has to be the working tree's, byte for byte. That the installation
+#                      is up to date with it is the caller's part: nothing here can tell.
 #   --ref <ref>        a ref of this repository the checks read (`origin/main`). Repeatable.
 #                      With one, the snapshot is a Git repository of its own: HEAD is the
 #                      source, each ref is there under its full name with its whole history,
@@ -216,14 +218,15 @@ if [ "$source_kind" = commit ]; then
   identity=$(printf '"kind":"commit","commit":"%s"' "$sha")
   tip=$sha
 else
-  git ls-files --cached --others --exclude-standard > "$hold/files" 2> "$hold/err" || unavailable 'cannot list the working tree'
+  # Unquoted as far as Git can: by default it also quotes every name that is not ASCII.
+  git -c core.quotePath=false ls-files --cached --others --exclude-standard > "$hold/files" 2> "$hold/err" || unavailable 'cannot list the working tree'
   if grep -q "$(printf '[\t"\\\\]')" "$hold/files"; then
     unavailable 'a file name holds a tab, a quote or a backslash: the working tree cannot be snapshotted by name'
   fi
   # What is listed and still there — a tracked file deleted in the tree is part of the change. One
   # that a sparse checkout leaves out, or in a directory this account may not enter, only looks
   # deleted.
-  git ls-files -t 2> "$hold/err" > "$hold/tagged" || unavailable 'cannot list the working tree'
+  git -c core.quotePath=false ls-files -t 2> "$hold/err" > "$hold/tagged" || unavailable 'cannot list the working tree'
   : > "$hold/present"
   while IFS= read -r file; do
     if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file" >> "$hold/present"; continue; fi
@@ -343,13 +346,13 @@ cd /work/src || exit 96
 # The copy has other timestamps than the index recorded: without this, every file of a carried
 # repository reads as modified to a check that compares them (`git diff-files`).
 [ ! -d .git ] || git update-index -q --refresh > /dev/null 2>&1 3>&- 4>&-
-for pair in ${VERIFY_RUN_EXPECTS-}; do
+while IFS= read -r pair; do
   tool=${pair%%=*}
   want=${pair#*=}
-  got=$("$tool" --version 2> /dev/null | head -n 1) || got=
+  got=$("$tool" --version 2> /dev/null < /dev/null | head -n 1) || got=
   printf '%s\t%s\t%s\n' "$tool" "$want" "$got" >&3
   case "$got" in "$want"*) ;; *) exit 97 ;; esac
-done
+done < /expects
 # Looked up as exec does it: `command -v` would also answer for a builtin.
 startable() (
   case "$1" in */*) [ -f "$1" ] && [ -x "$1" ]; exit ;; esac
@@ -360,9 +363,10 @@ startable() (
 )
 startable "$1" || exit 98
 echo ready >&4
-unset VERIFY_RUN_EXPECTS
 exec "$@" 3>&- 4>&-
 INSIDE
+# One expectation per line: a version can hold a space (`rustc 1.100.1`).
+printf '%s' "$expects" > "$hold/expects"
 
 # --- the namespace ---------------------------------------------------------------------------
 
@@ -380,14 +384,12 @@ INSIDE
     if [ -d "$tool/bin" ]; then path="$path$tool/bin:"; else path="$path$tool:"; fi
   done
   for input in $inputs; do printf '%s\n' --ro-bind "$input" "$input"; done
-  printf '%s\n' --ro-bind "$hold/src" /source --ro-bind "$hold/inside.sh" /inside.sh
+  printf '%s\n' --ro-bind "$hold/src" /source --ro-bind "$hold/inside.sh" /inside.sh --ro-bind "$hold/expects" /expects
   for dep in $binds; do printf '%s\n' --ro-bind "$top/$dep" "/work/src/$dep"; done
   IFS=$old_ifs
   printf '%s\n' --chdir /work --clearenv \
     --setenv PATH "${path}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     --setenv HOME /work/home --setenv TMPDIR /work/tmp --setenv LANG C.UTF-8 --setenv CI true
-  # Never an empty line: an argument is a line here, and an empty one would vanish.
-  [ -z "$expects" ] || printf '%s\n' --setenv VERIFY_RUN_EXPECTS "$(printf '%s' "$expects" | tr '\n' ' ')"
 } > "$hold/args"
 
 # One argument per line, in front of the command. Lines are split on newlines only, and no
@@ -427,5 +429,13 @@ esac
 if [ "$status" -eq 0 ]; then
   finish 0 green 'the command exited 0 inside the boundary' 0
 fi
-say "red — the command exited $status inside the boundary"
-finish 1 red "the command exited $status inside the boundary" "$status"
+
+# A commit holds a submodule as a commit id alone, and a working tree may not have it checked out:
+# the record says so, since a failure can come from those files alone.
+[ "$source_kind" = tree ] || export GIT_INDEX_FILE="$hold/index"
+empty=$(git -c core.quotePath=false ls-files --stage | grep '^160000 ' | cut -f2- | while IFS= read -r path; do
+  [ ! -d "$hold/src/$path" ] || [ -n "$(ls -A "$hold/src/$path")" ] || printf '%s, ' "$path"
+done)
+why="the command exited $status inside the boundary${empty:+, without the files of a submodule: ${empty%, }}"
+say "red — $why"
+finish 1 red "$why" "$status"

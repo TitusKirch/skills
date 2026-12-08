@@ -177,6 +177,50 @@ describe('green, red and "could not run" are three different answers', () => {
   });
 
   it(
+    'an expected version may hold a space, and each expectation stays one',
+    { skip },
+    () => {
+      const dir = repo();
+      const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
+      dirs.push(bin);
+      // It reads its input, which must not be the list of expectations.
+      writeFileSync(
+        join(bin, 'rustc'),
+        '#!/bin/sh\ncat > /dev/null\necho "rustc 1.100.1 (20ddd0171 2026-11-25)"\n'
+      );
+      chmodSync(join(bin, 'rustc'), 0o755);
+      const expecting = (version: string) =>
+        run(dir, [
+          '--tool',
+          bin,
+          '--tool',
+          NODE,
+          '--expect',
+          `rustc=${version}`,
+          '--expect',
+          `node=${process.version}`,
+          '--',
+          'true'
+        ]);
+      const out = expecting('rustc 1.100.1');
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(
+        out.record.toolchain.map((entry: any) => [entry.tool, entry.expected]),
+        [
+          ['rustc', 'rustc 1.100.1'],
+          ['node', process.version]
+        ]
+      );
+      const other = expecting('rustc 1.99.');
+      assert.equal(other.status, 3);
+      assert.match(
+        other.record.reason,
+        /rustc resolves to rustc 1\.100\.1 .* expected rustc 1\.99\./
+      );
+    }
+  );
+
+  it(
     'a command the runner cannot start is no verdict, and is named',
     { skip },
     () => {
@@ -379,6 +423,80 @@ describe('the source', () => {
       writeFileSync(join(dir, 'untracked.txt'), 'newer\n');
       const again = run(dir, ['--tree', '--', 'true']);
       assert.notEqual(again.record.source.content, out.record.source.content);
+    }
+  );
+
+  it(
+    '--tree: a name that is not ASCII is a name like any other, and one with a quote still stops',
+    { skip },
+    () => {
+      const dir = repo({
+        'docs/Einführung.md': 'tracked\n',
+        'docs/Überholt.md': 'deleted\n'
+      });
+      writeFileSync(join(dir, 'docs/Größe.md'), 'untracked\n');
+      rmSync(join(dir, 'docs/Überholt.md'));
+      const out = run(dir, ['--tree', '--', 'ls', 'docs']);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n').toSorted(), [
+        'Einführung.md',
+        'Größe.md'
+      ]);
+      writeFileSync(join(dir, 'a "quote"'), 'x\n');
+      const quoted = run(dir, ['--tree', '--', 'true']);
+      assert.equal(quoted.status, 3);
+      assert.match(quoted.record.reason, /a file name holds/);
+    }
+  );
+
+  it(
+    'a red without the files of a submodule names it; a gate that passes is green',
+    { skip },
+    () => {
+      const dir = repo();
+      const lib = repo();
+      const git = (...args: string[]) =>
+        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+      git(
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        '--quiet',
+        'add',
+        lib,
+        'vendor/größe'
+      );
+      git('commit', '-qm', 'submodule');
+      const needs = ['--', 'test', '-f', 'vendor/größe/gate.js'];
+      const fails = ['--', 'false'];
+      const lacking = (...args: string[]) => {
+        const out = run(dir, args);
+        assert.equal(out.status, 1, args.join(' '));
+        assert.equal(out.record.verdict, 'red');
+        assert.match(
+          out.record.reason,
+          /exited 1 .*, without the files of a submodule: vendor\/größe$/
+        );
+      };
+      lacking('--commit', 'HEAD', ...needs);
+      lacking('--commit', 'HEAD', '--ref', 'main', ...needs);
+      assert.equal(run(dir, ['--commit', 'HEAD', '--', 'true']).status, 0);
+
+      // The working tree has it checked out: the files are there, and a failure is one.
+      assert.equal(run(dir, ['--tree', ...needs]).status, 0);
+      assert.doesNotMatch(
+        run(dir, ['--tree', ...fails]).record.reason,
+        /submodule/
+      );
+      git('submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
+      lacking('--tree', ...needs);
+      assert.equal(run(dir, ['--tree', '--', 'true']).status, 0);
+
+      // A commit from before the submodule lacks nothing.
+      assert.doesNotMatch(
+        run(dir, ['--commit', 'HEAD~1', ...fails]).record.reason,
+        /submodule/
+      );
     }
   );
 
