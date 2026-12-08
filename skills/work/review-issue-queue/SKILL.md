@@ -44,8 +44,8 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 **(a) Out-of-band human actions on the PR** — for every issue in `awaitingReview`, check whether a human acted on **its** PR out-of-band. "Its" is settled first: the pull request **bound** to the issue — this repository, the issue's branch, an allowed base, exactly one (**Binding the pushed artifact** in `implement-issue`'s REFERENCE) — looked up in every state, on GitLab with `--all`. A fork's pull request that says `Fixes #<n>` is not it and moves no label; two candidates are an ambiguity to report, not a choice.
 
-- **PR merged by someone with authority** → set `accepted` — that merge is the acceptance. Merged by anyone else → leave the issue and name the merge in the report.
-- **PR closed, unmerged** → set `blocked` + comment at the configured feedback destination (`work.feedback`; a closed PR still takes a comment) — a human closed it without merging.
+- **PR merged by someone with authority** → post or reuse the `accepted` comment with the merged head, then set `accepted`. Merged by anyone else → leave the issue and name the merge in the report.
+- **PR closed, unmerged** → comment, then set `blocked`. Both comments: **A request no longer open** in `review-issue`'s REFERENCE.
 - **PR open / no PR** → leave it — it is a normal review candidate (the drain will review it).
 - **The lookup failed** → leave it and say so; an unreadable pull request is neither merged nor closed.
 
