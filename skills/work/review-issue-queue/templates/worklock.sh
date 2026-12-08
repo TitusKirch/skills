@@ -166,7 +166,7 @@ since=$(field since)
 # resolver ships beside this script), else four hours. Seconds.
 window=${WORKLOCK_STALE_AFTER-}
 if [ -z "$window" ] && [ -f "$(dirname "$0")/resolve-config.sh" ]; then
-  window=$(sh "$(dirname "$0")/resolve-config.sh" 2>/dev/null | jq -er '.work.lock.staleAfter // empty' 2>/dev/null) || window=
+  window=$(sh "$(dirname "$0")/resolve-config.sh" --get work.lock.staleAfter 2>/dev/null)
 fi
 case $window in '' | *[!0-9]*) window=14400 ;; esac
 

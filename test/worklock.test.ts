@@ -263,6 +263,30 @@ describe('a held lock gets one judgement, and the same one twice', () => {
       const read = lock(dir, ['judge', 'implement']);
       assert.equal(read.verdict, 'orphaned', read.out);
       assert.match(read.out, /\nwindow=1800\n/);
+
+      // A native Windows jq ends its lines in CRLF unless it is told -b.
+      const real = execFileSync('sh', ['-c', 'command -v jq'], {
+        encoding: 'utf8'
+      }).trim();
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'jq'),
+        `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`,
+        { mode: 0o755 }
+      );
+      const windows = lock(dir, ['judge', 'implement'], {
+        PATH: `${bin}:${process.env.PATH ?? ''}`
+      });
+      assert.match(windows.out, /\nwindow=1800\n/);
     });
   });
 
