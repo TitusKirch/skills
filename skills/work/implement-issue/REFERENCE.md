@@ -465,8 +465,9 @@ files. Limits and their defaults are in the script's header.
 Its last line of output is the record: JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
 its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim. One exception: a red whose reason names a submodule, and which its missing files
-caused, is treated as **unavailable**.
+record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
+and which its missing files caused; and one of an offline install that stopped on a locked package
+which, as you checked, its store lacks.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
@@ -476,8 +477,7 @@ the toolchain it resolved, and the command's own exit status.
 a **named halt**: say "gate unavailable" with the exact missing capability and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
 not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
-lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
-dependency input is unknown, not proof that the change is defective.
+lockfile or test failure is still red; a sandbox or setup failure is no proof against the change.
 
 ### When the tree is not the working tree
 
@@ -504,8 +504,7 @@ Each installs the lockfile **as committed** rather than re-resolving it: the hea
 are the thing under test.
 
 **The install is part of the gate, not setup before it.** A lockfile that fails to install in a
-correctly provisioned runner is red; missing offline inputs or a runner that could not start are
-unavailable, as above.
+correctly provisioned runner is red; missing offline inputs are unavailable, as above.
 
 **For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
 Expose those inputs read-only or copy them into runner scratch, then run the base gate there.
