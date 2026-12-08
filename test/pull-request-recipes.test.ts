@@ -3,7 +3,8 @@
 // They named the base by its short name, which is the local branch. That one is as old as its
 // last pull, so what had landed on the destination since went into the title and the summary.
 // Nothing compared the head with its published copy, which is the one the request is made from;
-// then that copy was read as last fetched wherever the user had named the base.
+// then that copy was read as last fetched wherever the user had named the base. A head deleted on
+// the remote kept its tracking ref here, and a new branch of that name was stopped by it.
 // And the GitLab lookup turned an empty list into a merge request without a number or an author.
 
 import assert from 'node:assert/strict';
@@ -203,6 +204,39 @@ describe('the published head is refreshed, whoever named the base', () => {
       git('here', ...(args ?? '').split(' ').slice(1)),
       /fix: retry exports/
     );
+  });
+
+  it('a head deleted on the remote is not published, whatever ref is left here', () => {
+    const lookup = text.match(/`(git ls-remote [^`]*)`/)?.[1];
+    assert.ok(lookup, 'nothing asks the remote for the head');
+    const ask = () =>
+      git(
+        'here',
+        ...lookup
+          .replace('<remote>', 'origin')
+          .replace('<head>', 'feature')
+          .split(' ')
+          .slice(1)
+      );
+    const ahead = () =>
+      git('here', 'log', 'origin/feature', '--not', 'HEAD', '--');
+    // Published and ahead, as above: the lookup has an answer, and the stop stays.
+    assert.notEqual(ahead(), '');
+    assert.match(ask(), /\trefs\/heads\/feature\n$/);
+    // Another branch that only ends in the name is no answer.
+    git('there', 'push', '-q', 'origin', 'feature:team/feature');
+    git('there', 'push', '-q', 'origin', '--delete', 'feature');
+    git('here', 'config', 'fetch.prune', 'false'); // git's default, whatever this machine sets
+    refresh();
+    assert.notEqual(ahead(), '', 'the fetch dropped the stale ref by itself');
+    assert.equal(ask(), '');
+    assert.match(
+      text,
+      /where `git ls-remote [^`]*` exits 0 without a row, the head was deleted and the branch isn't pushed\. Otherwise \*\*stop\*\*/
+    );
+    // The way on is the ordinary push, and nothing here pruned a ref.
+    git('here', 'push', '-q', 'origin', 'feature');
+    assert.equal(ahead(), '');
   });
 
   it('it holds for a named base, and a failed fetch is a line in the plan', () => {
