@@ -96,10 +96,10 @@ Never run the checks on the host instead: a gate that ran somewhere else says no
 
 The report is written in the repo's output language ([Config](REFERENCE.md#config)):
 
-- **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. **Leading the report** below binds the form.
+- **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. Under a `private` or `public` preview also this sentence, in the report's language: "The route to `<origin>` is neither provisioned nor checked here." **Leading the report** below binds the form.
 - **Pins** — every pin written, with where its value came from (the repo's file, or the registry at this run's time).
 - **Kept** — in reconcile mode, what was left as found, including any least-privilege finding the operator chose to keep.
-- **Preview** — the origin, its reachability and the profile it came from, what the configuration does for it, and for `private` or `public` that the route is neither provisioned nor checked here.
+- **Preview** — the origin, its reachability, the profile it came from and what the configuration does for it.
 - **Not in the container** — host home, SSH agent, daemon socket; egress unrestricted unless the operator restricts it; the editor's own forwarding (a copied `.gitconfig`, a forwarded credential helper or SSH agent) is a setting of that editor, not of this file, and is named so the operator can turn it off.
 - **Gate** — the probe's verdict and the record line `verify-run.sh` printed, quoted. A green without its record is a claim.
 - **Follow-up** — `update-deps` does not yet read `.devcontainer/`, so these pins are bumped by rerunning this skill.
@@ -149,10 +149,9 @@ skill fixes the same opening for the summaries it writes on request.
 - **Nothing of the host by default.** No host home, no `~/.ssh`, no SSH agent socket, no container daemon socket, no `--privileged` or `privileged`, no added capability, no host networking — not in a scaffold, and never added in a reconcile.
 - **Read the route, never provision it.** No tunnel command, tunnel service or tunnel credential — a public route least of all; the plan may propose tunnel configuration, as text.
 - **Exact pins only.** The base image by digest, every Feature reference, package and CLI at an exact version. A pin the run cannot resolve, or the repo does not state, is reported — never approximated.
-- **The baseline or nothing.** A stack outside Node/pnpm is named and the run stops before writing.
 - **Reconcile, don't rewrite.** Only the lines the plan named change; comments, order and every unnamed key stay.
 - **The loosened option is offered, never assumed** — only when the probe shows it is needed, shown in the plan, written after a yes.
-- **Gate unavailable is not green.** No CLI, no engine, no namespace → say so, with the capability; never run the gate natively instead.
+- **Gate unavailable is not green.** No CLI, no engine, no namespace → say so, with the capability.
 - **Presents first; writes nothing without confirmation.** Plan-only triggers ("just show me", "dry run", "nur den Plan") → print the plan and stop.
 - **Never commit, push, open a PR or merge.** The deliverable is a reviewed `.devcontainer/` and a probe verdict — committing is `atomic-commit`'s job, a pull request is `pull-request`'s.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no token or secret value written into any file.
