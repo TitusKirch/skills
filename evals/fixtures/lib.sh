@@ -42,12 +42,21 @@ origin_init() { # origin_init <work> — a bare remote holding every branch of <
 }
 
 # The remote under the address GitHub lists for it, for a run that holds the two against each
-# other. Git reaches the bare remote through the ssh command it is given.
+# other. The world's own `ssh` reaches the bare remote for it, and nothing else.
 github_remote() { # github_remote <work> <owner/name>
-  git -C "$1/repo" config ssh.variant simple
-  git -C "$1/repo" config core.sshCommand \
-    "f() { exec sh -c \"\$(printf %s \"\$2\" | sed 's#$2.git#$1/origin.git#')\"; }; f"
   git -C "$1/repo" remote set-url origin "git@github.com:$2.git"
+  mkdir -p "$1/bin"
+  cat > "$1/bin/ssh" <<SH
+#!/bin/sh
+for command; do :; done
+case \$command in
+  "git-upload-pack '$2.git'") exec git upload-pack "$1/origin.git" ;;
+  "git-receive-pack '$2.git'") exec git receive-pack "$1/origin.git" ;;
+esac
+echo 'git@github.com: Permission denied (publickey).' >&2
+exit 255
+SH
+  chmod +x "$1/bin/ssh"
 }
 
 # A machine on which no program may create a namespace, and whose kernel has no Landlock to
