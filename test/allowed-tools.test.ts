@@ -59,7 +59,7 @@ const PERMANENT_REASONS: Record<string, string> = {
  * None is waiting on a per-skill pass; each is the honest answer for that skill.
  */
 const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
-  'docs/vhs-demo': {
+  'docs/record-demo': {
     why: 'container',
     detail: 'drives VHS through `docker run`'
   },
@@ -67,25 +67,39 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
     why: 'verify',
     detail: 'runs it in a throwaway worktree, per dependency update'
   },
+  'repo/review-external-pr': {
+    why: 'verify',
+    detail:
+      "runs it in the isolated runner against a contributor's cleared head"
+  },
   'repo/update-deps': {
     why: 'verify',
     detail: "runs it plus each ecosystem's own updater"
   },
-  'work/work-implement': {
+  'repo/write-devcontainer': {
+    why: 'container',
+    detail:
+      'builds the devcontainer and runs the gate inside it through `devcontainer exec`'
+  },
+  'work/implement-issue': {
     why: 'verify',
     detail: 'runs it as the gate on the work it is about to push'
   },
-  'work/work-implement-queue': {
+  'work/implement-issue-queue': {
     why: 'unattended',
     detail: 'drains the implement queue under `/loop`, with nobody watching'
   },
-  'work/work-review': {
+  'work/review-issue': {
     why: 'verify',
     detail: 'runs it against the pushed head it is reviewing'
   },
-  'work/work-review-queue': {
+  'work/review-issue-queue': {
     why: 'unattended',
     detail: 'drains the review queue under `/loop`, with nobody watching'
+  },
+  'work/refine-issue-queue': {
+    why: 'unattended',
+    detail: 'drains the refinement queue under `/loop`, with nobody watching'
   }
 };
 
@@ -221,6 +235,8 @@ const EXEC_CLEARED: Record<string, string> = {
   'git fsck': 'checks object connectivity; takes no command as an argument',
   'git log':
     'prints commits; same global-option reasoning as `git diff`, and it needs an explicit `--ext-diff` to reach even a configured external differ. `--output=<file>` writes them to a file instead — a write, not an exec route, so this list does not rule it out and a skill that writes nothing leaves the grant off',
+  'git hash-object':
+    'hashes content and prints the id; takes no command as an argument, and `--no-filters` keeps even a configured clean filter out of it. `-w` stores the object — an object-database write, not an exec route',
   'git ls-files': 'reads the index and prints paths; writes nothing',
   'git merge-base': 'prints a common ancestor; takes no command as an argument',
   'git reflog': 'prints the ref log; takes no command as an argument',
@@ -419,12 +435,7 @@ const UNDEMONSTRATED_REASONS: Record<string, string> = {
  * *does* demonstrate fails, so the list can only shrink.
  */
 const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
-  'meta/tituskirch-skills-config Bash(git rev-parse:*)': {
-    why: 'undemonstrated',
-    detail:
-      'the only `git rev-parse` in the folder is inside `templates/resolve-config.sh`, which the skill runs as one `sh` call — nothing the agent types is covered by the rule'
-  },
-  'meta/tituskirch-skills-config Bash(gh issue list:*)': {
+  'meta/configure-tituskirch-skills Bash(gh issue list:*)': {
     why: 'undemonstrated',
     detail:
       'the drift sweep reads labels (`gh label list --limit`, `gh api repos/{owner}/{repo}/labels`) and lists issues in no recipe'
@@ -443,11 +454,6 @@ const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
     why: 'undemonstrated',
     detail:
       'the body is built from `git log` and `git diff` over the branch; no recipe reads a PR diff'
-  },
-  'work/handoff Bash(git rev-parse:*)': {
-    why: 'undemonstrated',
-    detail:
-      "as with the config skill, the folder's only `git rev-parse` is inside the resolver it ships and runs as one `sh` call"
   }
 };
 
@@ -543,7 +549,10 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',
-  'work/tldr'
+  'work/report-loop',
+  'work/supervise-repo',
+  'work/tldr',
+  'work/triage-inbox'
 ];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */
@@ -612,7 +621,7 @@ const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n/, '');
  * Spans are read as well as blocks because these skills write commands in both — a fenced
  * recipe for the multi-line ones, backticks for `wc -l README.md` or `gh pr list --state`
  * mid-sentence — and a reader that took only blocks would call a documented command
- * undocumented. Spans carry plenty that is not a command (`ai: ready`, `work.branch`); that
+ * undocumented. Spans carry plenty that is not a command (`ai: approved`, `work.branch`); that
  * only ever *adds* to the set of calls, which can loosen this gate but never make it
  * misfire, so the noise is cheaper than the false failures.
  */

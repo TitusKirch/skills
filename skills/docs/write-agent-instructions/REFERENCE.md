@@ -53,33 +53,37 @@ All reads. Nothing here writes.
 
 ```sh
 # instruction-inventory:begin
-# Every instruction file of any client, root and nested: three listings, one status each.
-# Each is a single `git ls-files` call, which this skill may run without asking.
+# Every instruction file of any client, root and nested: three listings, then what changed.
+# Each is a single git call, which this skill may run without asking, and covers the
+# whole repo from any directory in it; paths count from the root.
 
-# In a commit. The mode comes first: 120000 is a link — a pointer to wherever
+# Tracked. The mode comes first: 120000 is a link — a pointer to wherever
 # `readlink <path>` says, not a copy.
-git ls-files --cached --stage -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --cached --stage -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
 
 # In no commit and not ignored. Git cannot bring these back.
-git ls-files --others --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --others --exclude-standard -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
 
 # Ignored: local by intent, and as unrecoverable.
-git ls-files --others --ignored --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --others --ignored --exclude-standard -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
+
+# A tracked file named here holds text no commit has — with an `A`, all of it.
+git status --porcelain --untracked-files=no
 # instruction-inventory:end
 
 # The budget is measured, before and after — and BEFORE the file exists, from the text
@@ -89,16 +93,15 @@ wc -w <<'DRAFT'
 …the planned file, as the plan shows it…
 DRAFT
 
-# Gate command — the root key, then the script the manifest declares.
-# Take the script's KEY and prefix the package manager; never take its VALUE.
+# Gate command — the root key, then a declared script, run by its own manifest's manager.
+# Take the script's KEY; never take its VALUE. Empty: the table's next fallback.
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
-if [ -z "$verify" ]; then
-  key=$(jq -er '.scripts | if has("verify") then "verify"
-                           elif has("check") then "check"
-                           elif has("test")  then "test"
-                           else empty end' package.json 2>/dev/null) || key=
-  [ -n "$key" ] && [ -n "$pm" ] && verify="$pm run $key"
-fi
+declares() { jq -e --arg k "$2" '.scripts | has($k)' "$1" >/dev/null 2>&1; }
+for key in verify check test; do
+  [ -z "$verify" ] || break
+  if [ -n "$pm" ] && declares package.json "$key"; then verify="$pm run $key"
+  elif declares composer.json "$key"; then verify="composer run $key"; fi
+done
 
 # status-scan:begin
 # A search aid for "What never goes in": the wording of that table, and nothing more.
@@ -109,11 +112,11 @@ grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|ea
 
 **Above the repo is not git's to list.** Look for a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` in each directory from the repo's parent upwards: one there counts for Claude Code as one in the repo does, and no migrate job can remove it.
 
-**`$pm` is the package manager the lockfile names** — `pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn, `composer.lock` → composer, `Cargo.lock` → cargo. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
+**`$pm` is the package manager of `package.json`** — the one its lockfile names (`pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn), else its `packageManager` / `engines.packageManager` pin. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
 **The scan is an optional search aid, and it finds candidates, not verdicts.** It knows the wording of the table — "early stage", "may change", "is migrating" — and no more: a status note needs none of these words ("we will revisit this", "this section is a draft"), and a rule may hold one of them. "Use the currently checked-out branch" and "Temporary files go in `tmp/`" are rules, which is why `currently` and `temporary` are not on the list. So read each hit in its sentence, and read the whole file whether or not anything hit: what is measured is the file that results, not what the pattern caught.
 
-**A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops only the config resolution, which the [config section](#config) covers.
+**A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops the run only where a config file exists ([config section](#config)).
 
 ### Finding traps
 
@@ -129,8 +132,6 @@ A trap is something the repo does that an agent would not guess from the file it
 | Release configuration                            | Which commit types reach the changelog, and from which branch a release is cut                       |
 
 **State each as what happens and what to do**, not as a description of the tool. "pnpm only; an `.npmrc` setting other than auth is silently ignored" is a trap. "This project uses pnpm" is the lockfile's statement, repeated.
-
-**Finding none is a result.** A trap is never invented to fill the section, and never carried over from another repo because it was true there.
 
 ## Cut rules
 
@@ -152,24 +153,24 @@ One file states the repo's rules; every other repo-wide instruction file is a se
 
 | File                                                                                                                                                 | Its statements                                                                                                                         | The file                                                                                                                                                                                      |
 | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`, `.claude/CLAUDE.md` — tracked                                                                                                           | **Fold**                                                                                                                               | **Deleted** where every Claude Code session in use reads `AGENTS.md` by itself; otherwise **one pointer line**, `@AGENTS.md` ([below](#the-pointer-that-may-stay))                            |
+| `CLAUDE.md`, `.claude/CLAUDE.md` — tracked                                                                                                           | **Fold**                                                                                                                               | **Deleted** where every Claude Code session in use reads `AGENTS.md` by itself; otherwise **one pointer line** ([below](#the-pointer-that-may-stay))                                          |
 | `.github/copilot-instructions.md` — tracked                                                                                                          | **Fold**                                                                                                                               | **Deleted** only where every Copilot surface in use reads `AGENTS.md`. Chat in JetBrains, Visual Studio, Xcode, Eclipse and on github.com does not — there the file **stays**                 |
 | `GEMINI.md` — tracked                                                                                                                                | **Fold**                                                                                                                               | **Deleted** where a committed `.gemini/settings.json` lists `AGENTS.md` under `context.fileName`; otherwise **one pointer line**, `@AGENTS.md` — Gemini CLI imports, and has rules either way |
 | `.cursorrules` — tracked                                                                                                                             | **Fold**                                                                                                                               | **Deleted** where Cursor is the client that read it: it reads `AGENTS.md`. Named in the report where Zed is in use — it takes the first file it finds, and this one comes before `AGENTS.md`  |
 | A path-scoped rule — `.cursor/rules/**/*.mdc` with globs, `.claude/rules/*.md` with `paths`, `.github/instructions/*.instructions.md` with `applyTo` | **Stay** — report one that repeats the root file                                                                                       | **Stays.** Its scope is information `AGENTS.md` cannot carry                                                                                                                                  |
 | `AGENTS.override.md` — **tracked**                                                                                                                   | **Reported**, not folded                                                                                                               | **Stays, and is named first in the report**: while it exists, Codex reads it **instead of** the `AGENTS.md` beside it, for everyone who clones the repo. Removing it is a decision to ask for |
 | A **local** file in no commit — `CLAUDE.local.md`, an `AGENTS.override.md` nobody committed                                                          | **Not folded** — its content is one person's                                                                                           | **Left alone.** Deleted only on a yes that names it: git cannot bring it back. Report it where it changes what a client loads ([below](#a-file-can-switch-the-root-file-off))                 |
-| A **repo-wide** file in no commit — a `CLAUDE.md` that was never added                                                                               | **Fold where the request names it** — classified like any other, and what is personal or secret stays out. Not named → ask whose it is | **Kept.** It is as unrecoverable as a local file: deleted only on a yes that names it, never on the plan's yes                                                                                |
+| A **repo-wide** file in no commit — a `CLAUDE.md` that was never added                                                                               | **Fold where the request names it** — classified like any other, and what is personal or secret stays out. Not named → ask whose it is | **Kept.** Deleted or made a pointer only on a yes that names it                                                                                                                               |
 | A `CLAUDE.md` **above the repo**                                                                                                                     | **Not read**                                                                                                                           | **Not this repo's.** Reported: while it exists, Claude Code does not read this repo's `AGENTS.md` by default                                                                                  |
 | A `CLAUDE.md` that is one import line, or a symlink **to** `AGENTS.md`                                                                               | Nothing to fold                                                                                                                        | **A pointer, not a copy.** Stays where a client needs it; removed only on its own yes                                                                                                         |
 | `AGENTS.md` that is a symlink **to** `CLAUDE.md` (or another client's file)                                                                          | **Fold** the target's                                                                                                                  | The link is replaced by a real `AGENTS.md` holding the result — **before** the target is touched, so no step leaves a link pointing at nothing                                                |
 | Any other client's file, and any name not in this table — `.rules`, `AGENT.md`, `.clinerules`, `.windsurfrules`                                      | **Not folded**                                                                                                                         | **Left in place**, named in the gap report. An unknown name is not a deletion order                                                                                                           |
 
-**Whose file it is comes from git, not from its name.** The [inventory](#recipes) says for each file whether it is tracked, untracked, ignored, a link and where to, or above the repo — and the row follows from that: an `AGENTS.override.md` is a shared file in one repo and a private one in the next, and a `CLAUDE.md` nobody ever committed is as unrecoverable as a `CLAUDE.local.md`. Where that cannot be settled — a file modified but never staged, a link whose target is outside the repo — the file is held and asked about.
+**Whose file it is comes from git, not from its name.** The [inventory](#recipes) says for each file whether it is tracked, changed, untracked, ignored, a link and where to, or above the repo — and the row follows from that: an `AGENTS.override.md` is a shared file in one repo and a private one in the next. A file only the index holds is in no commit, and one with uncommitted changes is held and asked about, before a pointer as before a deletion. So is one where that cannot be settled — a link whose target is outside the repo.
 
 **Folding is classifying.** Nothing is copied across wholesale: every statement of a folding file goes through [What earns a line](SKILL.md#what-earns-a-line) and [What never goes in](SKILL.md#what-never-goes-in), and the plan lists what does not come along. A file is deleted only when each of its statements has a place in the plan — kept, dropped with a reason, or held.
 
-**A file is deleted only where the loading is shown.** "Shown" is one of three things: the request names the clients and surfaces in use; a committed client configuration settles it (`.gemini/settings.json`, a `.claude/settings.json` that sets _Project instructions_); or the user answers the plan's question. A client being on the [table](#clients) with a "yes" is not that — the table says what a client **can** read, not which surface of it this team opens. **Not shown → the file stays or becomes a pointer**, and the plan says so in the file's line.
+**A file is deleted only where the loading is shown.** "Shown" is one of three things: the request names the clients and surfaces in use; a committed client configuration settles it (`.gemini/settings.json`, a `.claude/settings.json` that sets _Project instructions_); or the user answers the plan's question. A client being on the [table](#clients) with a "yes" is not that — the table says what a client **can** read, not which surface of it this team opens.
 
 **A folded file is removed with `rm`, and the deletion is left unstaged** — staging belongs to the commit, which is not this skill's. The command is deliberately not pre-approved: it is the one step here that removes something, so it asks.
 
@@ -182,16 +183,14 @@ An import chain is followed to its end (Claude Code resolves up to four hops), a
 
 ### The pointer that may stay
 
-The default is one file. A client's own file stays as **exactly one line** — `@AGENTS.md` — where that client imports and would otherwise load nothing or something else:
+A client's own file stays as **exactly one line**, the import of `AGENTS.md` written relative to that file — `@AGENTS.md` beside it, `@../AGENTS.md` in `.claude/CLAUDE.md` — where that client imports and would otherwise load nothing or something else:
 
 - **Claude Code** reads `AGENTS.md` by itself from v2.1.277, and until v2.1.281 not in every session (Bedrock, telemetry off). An older or restricted session needs the pointer. So does a repo that relies on an **`InstructionsLoaded` hook**: the hook fires for a `CLAUDE.md` and for what it imports, and does not fire for an `AGENTS.md` read directly — deleting `CLAUDE.md` there silently switches the hook off.
-- **Gemini CLI** reads `GEMINI.md` unless its settings list another name. A `GEMINI.md` of one import line keeps it loading the shared file without a setting.
-
-Anything more than that line makes it a second file again.
+- **Gemini CLI** reads `GEMINI.md` unless its settings list another name.
 
 ### A file can switch the root file off
 
-- While a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` exists **in the working directory or any directory above it**, Claude Code does not read `AGENTS.md` by default. That includes one above the repo, which no migrate job can remove. The way out is the client's _Project instructions_ setting, which loads both.
+- While a `CLAUDE.md`, a `.claude/CLAUDE.md` or a `CLAUDE.local.md` exists **in the working directory or any directory above it**, Claude Code does not read `AGENTS.md` by default. The client's _Project instructions_ setting loads both.
 - While an `AGENTS.override.md` exists in a directory, Codex reads it there **instead of** `AGENTS.md`.
 
 This skill touches neither; it reports each, with what it switches off and for whom.
@@ -232,7 +231,7 @@ A nested `AGENTS.md` is for a subtree whose rules **differ** from the root's —
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns **no section of its own** — it reads three keys, each a fact about the repo rather than about a skill. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent.
+`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns **no section of its own** — it reads three keys, each a fact about the repo rather than about a skill. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
 | Key        | Effect                                                                                                        |
 | :--------- | :------------------------------------------------------------------------------------------------------------ |
@@ -253,70 +252,35 @@ Each falls back to the [derivation table](#derivation-table) when absent — an 
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
 
-**Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. It is a blank to fill, not a variable that is already set.
+# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
 
-resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
-case $status in
-0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
-10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
-esac
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
-
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
-
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result. Any path that resolves the config by other means owes the same semantics.
-
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` the file, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
-
-**Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
-
-```sh
-value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) || value=
-[ -n "$value" ] || value=<documented default>
-```
-
-**Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
-
-**Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
 
 ### Attended or not
 
-**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
 
-```sh
-# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
-# `attended` your own read of the file found — `true` or `false`, the selected profile's
-# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
-manual=
-if command -v jq >/dev/null 2>&1; then
-  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
-else
-  case $manual in
-  true | false) attended=$manual ;;
-  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
-  esac
-fi
-```
-
-**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
-
-**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
-
-```json
-{ "profiles": { "unattended": { "attended": false } } }
-```
-
-Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -326,10 +290,10 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 **Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
 
-**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>

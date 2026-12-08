@@ -11,7 +11,7 @@ set -euo pipefail
 # Why Docker rather than actions/setup-python: skills-ref needs Python >= 3.11,
 # which this repo otherwise has no use for. Containerising it pins the interpreter
 # and the validator together in one place, and makes the check run identically on a
-# laptop and on the runner — the same pattern `vhs-demo` already uses for rendering.
+# laptop and on the runner — the same pattern `record-demo` already uses for rendering.
 #
 #   bash scripts/check-conformance.sh   # or: pnpm skills:conformance
 
@@ -44,7 +44,7 @@ REQUIREMENTS='scripts/conformance-requirements.txt'
 # frontmatter key outside the standard's six; every key below is one a named client
 # defines, so the verdict is kept ("not in the open standard") while the tier becomes
 # client-extension (non-portable) rather than spec violation. Without this the gate is
-# red on day one on work-implement-queue and work-review-queue, whose `disallowed-tools`
+# red on day one on implement-issue-queue and review-issue-queue, whose `disallowed-tools`
 # is deliberate and recorded in ADR-0007.
 #
 # Each entry is `field=clients`, because *which* clients define a field is part of the

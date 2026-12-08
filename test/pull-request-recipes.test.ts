@@ -1,0 +1,290 @@
+// The ranges `pull-request` reads a branch's content from, run as printed.
+//
+// They named the base by its short name, which is the local branch. That one is as old as its
+// last pull, so what had landed on the destination since went into the title and the summary.
+// Nothing compared the head with its published copy, which is the one the request is made from;
+// then that copy was read as last fetched wherever the user had named the base. A head deleted on
+// the remote kept its tracking ref here, and a new branch of that name was stopped by it.
+// And the GitLab lookup turned an empty list into a merge request without a number or an author.
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const root = mkdtempSync(join(tmpdir(), 'pull-request-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+describe('the content of a branch is read against the base the request gets', () => {
+  const seed = join(root, 'seed');
+  const clone = join(root, 'clone');
+  const at =
+    (cwd: string) =>
+    (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd, encoding: 'utf8' }
+      );
+  const commit = (cwd: string, file: string, subject: string) => {
+    writeFileSync(join(cwd, file), `${subject}\n`);
+    at(cwd)('add', '-A');
+    at(cwd)('commit', '-q', '-m', subject);
+  };
+  execFileSync('git', ['init', '-q', '-b', 'main', seed]);
+  commit(seed, 'readme.md', 'Start');
+  execFileSync('git', ['clone', '-q', seed, clone]);
+  // The destination moves on, and the feature starts from it. The local `main` stays behind.
+  commit(seed, 'defaults.ini', 'Update shared defaults');
+  at(clone)('fetch', '-q', 'origin');
+  at(clone)('switch', '-q', '--no-track', '-c', 'feature', 'origin/main');
+  commit(clone, 'guide.md', 'Document the setting');
+
+  const text = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/SKILL.md'),
+    'utf8'
+  );
+  const step = text.slice(
+    text.indexOf("### 2. Gather the branch's content"),
+    text.indexOf('### 3. ')
+  );
+
+  /** The log and the stat as printed, over the copies of the base named in `bases`. */
+  const content = (...bases: string[]) => {
+    const printed = (pattern: RegExp, commit = '') => {
+      const command = step.match(pattern)?.[1];
+      assert.ok(command, `${pattern} is gone`);
+      const args = command
+        .replace('<that commit>', commit)
+        .replace('<bases>', bases.join(' '))
+        .split(' ')
+        .slice(1);
+      return at(clone)(...args).trim();
+    };
+    const from = printed(/`(git merge-base HEAD <bases>)`/);
+    return {
+      log: printed(/`(git log [^`]*)`/),
+      stat: printed(/`(git diff --stat [^`]*)`/, from)
+    };
+  };
+  const featureOnly = ({ log, stat }: { log: string; stat: string }) => {
+    assert.match(log, /Document the setting/);
+    assert.doesNotMatch(log, /Update shared defaults/);
+    assert.match(stat, /guide\.md/);
+    assert.doesNotMatch(stat, /defaults\.ini/);
+  };
+
+  it('a local base that is behind adds nothing', () => {
+    featureOnly(content('main', 'origin/main'));
+  });
+
+  it('nor does a stale ref of the destination beside a local base that was pulled', () => {
+    const start = at(clone)('rev-parse', 'main').trim();
+    at(clone)('update-ref', 'refs/remotes/upstream/main', start);
+    at(clone)('branch', '-q', 'pulled', 'origin/main');
+    featureOnly(content('pulled', 'upstream/main'));
+  });
+
+  it('a directory named like the base is no obstacle', () => {
+    mkdirSync(join(clone, 'main'));
+    featureOnly(content('main', 'origin/main'));
+  });
+
+  it('a commit the local base holds alone is in the request, so it is in the summary', () => {
+    at(clone)('switch', '-q', '--no-track', '-c', 'ahead', 'origin/main');
+    commit(clone, 'export.ts', 'Add export');
+    at(clone)('switch', '-q', '-c', 'topic');
+    commit(clone, 'export.md', 'Describe export');
+    const { log, stat } = content('origin/main');
+    at(clone)('switch', '-q', 'feature');
+    assert.match(log, /Describe export[\s\S]*Add export/);
+    assert.match(stat, /export\.ts/);
+    // `ahead` beside it would hide that commit. So a fetched ref is read alone; without a fetch
+    // the local base can be the newer copy (above), and the plan names what it hides.
+    assert.match(
+      step,
+      /the PR goes to where step 1 fetched that ref; otherwise `<base>` and, where it exists, that ref/
+    );
+    assert.match(
+      step,
+      /Where both are read and `<base>` holds commits that ref lacks, one plan line names them/
+    );
+  });
+
+  it('only the destination counts beside the local base, and nothing is fetched again', () => {
+    // A fork's own ref can hold commits the request is meant to bring.
+    assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
+    assert.match(step, /on a stack `origin\/<base>` alone/);
+    // Step 1 asked for the fetch; a person who declined it is not asked again.
+    assert.doesNotMatch(step, /git fetch/);
+    assert.match(step, /No fetch beyond step 1's/);
+  });
+
+  it('a published head that is ahead shows what the plan would leave out', () => {
+    const command = step.match(/`(git log <remote>[^`]*)`/)?.[1];
+    assert.ok(command, 'nothing compares the head with its published copy');
+    /** The subjects the published `feature` holds and the checkout does not. */
+    const missing = () =>
+      at(clone)(
+        ...command
+          .replace('<remote>/<head>', 'origin/feature')
+          .split(' ')
+          .slice(1)
+      );
+    const publish = (sha: string) =>
+      at(clone)('update-ref', 'refs/remotes/origin/feature', sha);
+    const head = at(clone)('rev-parse', 'feature').trim();
+    // Pushed as it is, and then with one more commit here: an ordinary run either way.
+    publish(head);
+    assert.equal(missing(), '');
+    publish(at(clone)('rev-parse', 'feature~1').trim());
+    assert.equal(missing(), '');
+    // One more commit from another checkout.
+    at(clone)('switch', '-q', '-c', 'second');
+    commit(clone, 'retry.ts', 'Retry from the other checkout');
+    publish(at(clone)('rev-parse', 'second').trim());
+    at(clone)('switch', '-q', 'feature');
+    assert.match(missing(), /Retry from the other checkout/);
+    assert.doesNotMatch(missing(), /Document the setting/);
+  });
+});
+
+describe('the published head is refreshed, whoever named the base', () => {
+  const text = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/SKILL.md'),
+    'utf8'
+  );
+  const [command, guard] = [
+    text.match(/^- \*\*Refresh\*\* — `(git fetch [^`]*)`, (.*)$/m),
+    text.match(/`(git log <remote>[^`]*)`/)
+  ];
+  const world = mkdtempSync(join(root, 'published-'));
+  const git = (cwd: string, ...args: string[]) => {
+    const done = spawnSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+      { cwd: join(world, cwd), encoding: 'utf8' }
+    );
+    assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+    return done.stdout;
+  };
+  const refresh = () => {
+    assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
+    return git('here', ...command[1].split(' ').slice(1));
+  };
+
+  it('a branch that is not on the remote yet is an ordinary run', () => {
+    git('.', 'init', '-q', '--bare', '-b', 'main', 'remote.git');
+    git('.', 'clone', '-q', 'remote.git', 'here');
+    git('here', 'switch', '-q', '-c', 'main');
+    git('here', 'commit', '-q', '--allow-empty', '-m', 'Start');
+    git('here', 'push', '-q', 'origin', 'main');
+    git('here', 'switch', '-q', '-c', 'feature');
+    git('here', 'commit', '-q', '--allow-empty', '-m', 'feat: export');
+    refresh();
+  });
+
+  it('a commit another checkout pushed is seen', () => {
+    git('here', 'push', '-q', 'origin', 'feature');
+    git('.', 'clone', '-q', '-b', 'feature', 'remote.git', 'there');
+    git('there', 'commit', '-q', '--allow-empty', '-m', 'fix: retry exports');
+    git('there', 'push', '-q', 'origin', 'feature');
+    refresh();
+    const args = guard?.[1]?.replace('<remote>/<head>', 'origin/feature');
+    assert.match(
+      git('here', ...(args ?? '').split(' ').slice(1)),
+      /fix: retry exports/
+    );
+  });
+
+  it('a head deleted on the remote is not published, whatever ref is left here', () => {
+    const lookup = text.match(/`(git ls-remote [^`]*)`/)?.[1];
+    assert.ok(lookup, 'nothing asks the remote for the head');
+    const ask = () =>
+      git(
+        'here',
+        ...lookup
+          .replace('<remote>', 'origin')
+          .replace('<head>', 'feature')
+          .split(' ')
+          .slice(1)
+      );
+    const ahead = () =>
+      git('here', 'log', 'origin/feature', '--not', 'HEAD', '--');
+    // Published and ahead, as above: the lookup has an answer, and the stop stays.
+    assert.notEqual(ahead(), '');
+    assert.match(ask(), /\trefs\/heads\/feature\n$/);
+    // Another branch that only ends in the name is no answer.
+    git('there', 'push', '-q', 'origin', 'feature:team/feature');
+    git('there', 'push', '-q', 'origin', '--delete', 'feature');
+    git('here', 'config', 'fetch.prune', 'false'); // git's default, whatever this machine sets
+    refresh();
+    assert.notEqual(ahead(), '', 'the fetch dropped the stale ref by itself');
+    assert.equal(ask(), '');
+    assert.match(
+      text,
+      /where `git ls-remote [^`]*` exits 0 without a row, the head was deleted and the branch isn't pushed\. Otherwise \*\*stop\*\*/
+    );
+    // The way on is the ordinary push, and nothing here pruned a ref.
+    git('here', 'push', '-q', 'origin', 'feature');
+    assert.equal(ahead(), '');
+  });
+
+  it('it holds for a named base, and a failed fetch is a line in the plan', () => {
+    assert.match(command?.[2] ?? '', /also where the user named the base/);
+    assert.match(
+      command?.[2] ?? '',
+      /declined or failing, go on with the refs on hand and say so in the plan/
+    );
+  });
+});
+
+describe('the GitLab lookup of an existing merge request', () => {
+  const reference = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
+    'utf8'
+  );
+  const filter = reference.match(
+    /glab mr list --source-branch [^|]*\| jq '([^']*)'/
+  )?.[1];
+  assert.ok(filter, 'the lookup is gone');
+  const look = (rows: object[]) => {
+    const done = spawnSync('jq', ['-c', filter], {
+      input: JSON.stringify(rows),
+      encoding: 'utf8'
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  };
+  const row = (iid: number, source: number) => ({
+    iid,
+    author: { username: 'dev' },
+    draft: false,
+    title: 'feat: add export',
+    source_project_id: source,
+    target_project_id: 1
+  });
+
+  it('finds none where there is none, or only one from a fork', () => {
+    assert.equal(look([]), null);
+    assert.equal(look([row(7, 2)]), null);
+  });
+
+  it("prints this project's own", () => {
+    assert.deepEqual(look([row(7, 2), row(8, 1)]), {
+      number: 8,
+      author: 'dev',
+      draft: false,
+      title: 'feat: add export'
+    });
+  });
+});

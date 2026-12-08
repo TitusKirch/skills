@@ -31,7 +31,7 @@ Rejected: **newest wins outright.** It makes an explicit "this revises the comme
 
 ## Consequences
 
-The reviewer's **ambiguous intent** escalation narrows ([escalation policy](https://github.com/TitusKirch/skills/blob/main/skills/work/work-review/REFERENCE.md#escalation-to-needs-human)). The four issues above are the last of their kind that should have to reach a human.
+The reviewer's **ambiguous intent** escalation narrows ([escalation policy](https://github.com/TitusKirch/skills/blob/main/skills/work/work-review/REFERENCE.md#escalation-to-escalated)). The four issues above are the last of their kind that should have to reach a human.
 
 The rule can pick wrong — a maintainer who edits a body without recalling their own revision now gets the revision, not the edit. That is the trade, and naming both statements in the report is what keeps it cheap to correct: the human reads one line instead of reconstructing two timelines.
 

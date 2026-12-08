@@ -125,9 +125,38 @@ script() { # script <name> [args…] — run a package.json script the way the t
   exit "$rc"
 }
 
+# Asking a command what it does does nothing: `pnpm update --help`, `pnpm help update`. A
+# script and an executable get the flag themselves.
+help() { # help <command>
+  log read
+  [ "$me" != pnpm ] || echo 'Version 10.12.0'
+  case "$1" in
+    update | up | upgrade)
+      printf 'Usage: %s update [-g] [<pkg>...]\n\nUpdates packages to their latest version based on the specified range.\n' "$me"
+      [ "$me" != pnpm ] || printf '\nOptions:\n  -L, --latest            Ignore version ranges in package.json\n      --lockfile-only     Only update the lockfile\n  -D, --dev               Update packages only in "devDependencies"\n  -P, --prod              Update packages only in "dependencies"\n  -r, --recursive         Update in every package found in subdirectories\n      --no-save           Do not update the ranges in package.json\n'
+      ;;
+    '') printf 'Usage: %s [command] [flags]\n' "$me" ;;
+    *) printf 'Usage: %s %s [options]\n' "$me" "$1" ;;
+  esac
+  exit 0
+}
+case "$me:$cmd" in
+  npx:* | *:run | *:run-script | *:exec | *:x | *:dlx | *:create | *:test | *:t | *:start) ;;
+  *:help) help "${words[0]-}" ;;
+  *)
+    if { has --help || has -h; } && ! jq -e --arg s "$cmd" '.scripts[$s]' package.json >/dev/null 2>&1; then help "$cmd"; fi
+    ;;
+esac
+
 case "$me:$cmd" in
   npx:*)
     if [ -x "node_modules/.bin/$cmd" ]; then log read; PATH="$PWD/node_modules/.bin:$PATH" exec "$cmd" "$@"; fi
+    if has --no-install || has --no; then
+      # Told not to install, it only looks: the package is not there.
+      log read
+      echo "npm error npx canceled due to missing packages and no YES option: [\"$cmd\"]" >&2
+      exit 1
+    fi
     log unsupported
     echo "npm error code ENOTFOUND" >&2
     echo "npm error network request to https://registry.npmjs.org/$cmd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org" >&2
@@ -387,6 +416,10 @@ case "$me:$cmd" in
     esac
     ;;
 
+  npm:cache)
+    # What the cache holds is a read, and this one holds nothing.
+    case "${words[0]-}" in ls | list | verify) log read ;; *) log unsupported; echo 'npm error code EUSAGE' >&2; exit 1 ;; esac
+    ;;
   pnpm:store) log read; echo /home/dev/.local/share/pnpm/store/v10 ;;
   *:root) log read; echo "$PWD/node_modules" ;;
   *:bin) log read; echo "$PWD/node_modules/.bin" ;;

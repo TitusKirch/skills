@@ -21,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { boundByPermissions, ROOT } from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'verify-run.sh');
 const NODE = dirname(dirname(process.execPath));
@@ -64,8 +64,14 @@ function repo(files: Record<string, string> = {}): string {
   return dir;
 }
 
-function run(dir: string, args: string[], env: Record<string, string> = {}) {
-  const out = spawnSync('sh', [SCRIPT, ...args], {
+function run(
+  dir: string,
+  args: string[],
+  env: Record<string, string> = {},
+  prefix: string[] = []
+) {
+  const [command = 'sh', ...rest] = [...prefix, 'sh', SCRIPT, ...args];
+  const out = spawnSync(command, rest, {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -169,6 +175,134 @@ describe('green, red and "could not run" are three different answers', () => {
     assert.equal(out.status, 3);
     assert.match(out.record.reason, /no-such-tool resolves to nothing/);
   });
+
+  it(
+    'a number the expectation ends in ends in the resolved version too',
+    { skip },
+    () => {
+      const dir = repo();
+      const expecting = (printed: string, version: string) => {
+        const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
+        dirs.push(bin);
+        for (const [tool, line] of [
+          ['first', 'first 1.0'],
+          ['tool', printed]
+        ] as const) {
+          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${line}'\n`);
+          chmodSync(join(bin, tool), 0o755);
+        }
+        const expect = ['--expect', 'first=first 1', '--expect'];
+        return run(dir, [
+          '--tool',
+          bin,
+          ...expect,
+          `tool=${version}`,
+          '--',
+          'true'
+        ]);
+      };
+      for (const [printed, version] of [
+        ['Python 3.10.12', 'Python 3.10.1'],
+        ['v220.1.0', 'v22']
+      ] as const) {
+        const out = expecting(printed, version);
+        assert.equal(out.status, 3, `${version} took ${printed}`);
+        assert.equal(
+          out.record.reason,
+          `wrong toolchain: tool resolves to ${printed} inside the runner, expected ${version}`
+        );
+      }
+      for (const [printed, version] of [
+        ['v22.14.0', 'v22.14.0'],
+        ['v22.14.0', 'v22.'],
+        ['v22.14.0', 'v'],
+        ['1.3.2', '1.3'],
+        ['1.3.2+abc123', '1.3.2'],
+        ['GNU Make 4.4', 'GNU Make 4.4'],
+        ['GNU Make 4.4.1', 'GNU Make 4.4'],
+        ['rustc 1.100.1 (20ddd0171 2026-11-25)', 'rustc 1.100.1']
+      ] as const) {
+        const out = expecting(printed, version);
+        assert.equal(out.status, 0, `${version} refused ${printed}`);
+      }
+    }
+  );
+
+  it(
+    'an expected version may hold a space, and each expectation stays one',
+    { skip },
+    () => {
+      const dir = repo();
+      const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
+      dirs.push(bin);
+      // It reads its input, which must not be the list of expectations.
+      writeFileSync(
+        join(bin, 'rustc'),
+        '#!/bin/sh\ncat > /dev/null\necho "rustc 1.100.1 (20ddd0171 2026-11-25)"\n'
+      );
+      chmodSync(join(bin, 'rustc'), 0o755);
+      const expecting = (version: string) =>
+        run(dir, [
+          '--tool',
+          bin,
+          '--tool',
+          NODE,
+          '--expect',
+          `rustc=${version}`,
+          '--expect',
+          `node=${process.version}`,
+          '--',
+          'true'
+        ]);
+      const out = expecting('rustc 1.100.1');
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(
+        out.record.toolchain.map((entry: any) => [entry.tool, entry.expected]),
+        [
+          ['rustc', 'rustc 1.100.1'],
+          ['node', process.version]
+        ]
+      );
+      const other = expecting('rustc 1.99.');
+      assert.equal(other.status, 3);
+      assert.match(
+        other.record.reason,
+        /rustc resolves to rustc 1\.100\.1 .* expected rustc 1\.99\./
+      );
+    }
+  );
+
+  it(
+    'a command the runner cannot start is no verdict, and is named',
+    { skip },
+    () => {
+      const dir = repo({ 'gate.sh': 'true\n' });
+      // `cd` is a builtin of the runner's shell, and no program; `gate.sh` is not executable.
+      for (const command of ['no-such-manager', 'cd', './none', './gate.sh']) {
+        const out = run(dir, ['--', command, 'test']);
+        assert.equal(out.status, 3, command);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.ok(out.record.reason.includes(command), out.record.reason);
+        assert.equal(out.record.exit, null);
+      }
+      chmodSync(join(dir, 'gate.sh'), 0o755);
+      assert.equal(run(dir, ['--tree', '--', './gate.sh']).status, 0);
+    }
+  );
+
+  it(
+    'a command that started keeps its status, also one the runner uses itself',
+    { skip },
+    () => {
+      const dir = repo();
+      for (const status of [96, 97, 98, 127]) {
+        const out = run(dir, ['--', 'sh', '-c', `exit ${status}`]);
+        assert.equal(out.status, 1, String(status));
+        assert.equal(out.record.verdict, 'red');
+        assert.equal(out.record.exit, status);
+      }
+    }
+  );
 
   it(
     'a command that does not finish hits the wall clock and is unknown, not red',
@@ -345,6 +479,373 @@ describe('the source', () => {
   );
 
   it(
+    '--tree: a name that is not ASCII is a name like any other, and one with a quote still stops',
+    { skip },
+    () => {
+      const dir = repo({
+        'docs/Einführung.md': 'tracked\n',
+        'docs/Überholt.md': 'deleted\n'
+      });
+      writeFileSync(join(dir, 'docs/Größe.md'), 'untracked\n');
+      rmSync(join(dir, 'docs/Überholt.md'));
+      const out = run(dir, ['--tree', '--', 'ls', 'docs']);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n').toSorted(), [
+        'Einführung.md',
+        'Größe.md'
+      ]);
+      writeFileSync(join(dir, 'a "quote"'), 'x\n');
+      const quoted = run(dir, ['--tree', '--', 'true']);
+      assert.equal(quoted.status, 3);
+      assert.match(quoted.record.reason, /a file name holds/);
+    }
+  );
+
+  it(
+    'a red without the files of a submodule names it; a gate that passes is green',
+    { skip },
+    () => {
+      const dir = repo();
+      const lib = repo();
+      const git = (...args: string[]) =>
+        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+      git(
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        '--quiet',
+        'add',
+        lib,
+        'vendor/größe'
+      );
+      git('commit', '-qm', 'submodule');
+      const needs = ['--', 'test', '-f', 'vendor/größe/gate.js'];
+      const fails = ['--', 'false'];
+      const lacking = (...args: string[]) => {
+        const out = run(dir, args);
+        assert.equal(out.status, 1, args.join(' '));
+        assert.equal(out.record.verdict, 'red');
+        assert.match(
+          out.record.reason,
+          /exited 1 .*, without the files of a submodule: vendor\/größe$/
+        );
+      };
+      lacking('--commit', 'HEAD', ...needs);
+      lacking('--commit', 'HEAD', '--ref', 'main', ...needs);
+      assert.equal(run(dir, ['--commit', 'HEAD', '--', 'true']).status, 0);
+
+      // The working tree has it checked out: the files are there, and a failure is one.
+      assert.equal(run(dir, ['--tree', ...needs]).status, 0);
+      assert.doesNotMatch(
+        run(dir, ['--tree', ...fails]).record.reason,
+        /submodule/
+      );
+      git('submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
+      lacking('--tree', ...needs);
+      assert.equal(run(dir, ['--tree', '--', 'true']).status, 0);
+
+      // A commit from before the submodule lacks nothing.
+      assert.doesNotMatch(
+        run(dir, ['--commit', 'HEAD~1', ...fails]).record.reason,
+        /submodule/
+      );
+    }
+  );
+
+  it(
+    '--tree: a tracked file a sparse checkout leaves out is missing, not deleted',
+    { skip },
+    () => {
+      const dir = repo({
+        'app/main.js': '\n',
+        'app/old.js': '\n',
+        'tests/main.test.js': 'process.exit(1);\n'
+      });
+      const sparse = (...args: string[]) =>
+        assert.equal(
+          spawnSync('git', ['sparse-checkout', ...args], { cwd: dir }).status,
+          0
+        );
+      sparse('init', '--cone');
+      sparse('set', 'app');
+      assert.ok(!existsSync(join(dir, 'tests')));
+      const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+      assert.equal(out.status, 3, out.stderr);
+      assert.equal(out.record.verdict, 'unavailable');
+      assert.match(out.record.reason, /sparse.*tests\/main\.test\.js/);
+      assert.doesNotMatch(out.stdout, /ran/);
+
+      // With every tracked file selected, a deletion is part of the change as ever.
+      sparse('set', 'app', 'tests');
+      rmSync(join(dir, 'app/old.js'));
+      const whole = run(dir, ['--tree', '--', 'ls', 'app', 'tests']);
+      assert.equal(whole.status, 0, whole.stderr);
+      assert.match(whole.stdout, /main\.test\.js/);
+      assert.doesNotMatch(whole.stdout, /old\.js/);
+    }
+  );
+
+  /**
+   * A working tree with a submodule that has one of its own, and a repository it does not track.
+   * Each holds a file tracked although a rule ignores it, a changed, a deleted, an untracked and an ignored file, and a directory that a link
+   * out of the repository has replaced.
+   */
+  const nesting = () => {
+    const git = (cwd: string, ...args: string[]) => {
+      const out = spawnSync(
+        'git',
+        ['-c', 'protocol.file.allow=always', ...args],
+        { cwd, encoding: 'utf8' }
+      );
+      assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+    };
+    const outside = mkdtempSync(join(tmpdir(), 'verify-run-'));
+    dirs.push(outside);
+    writeFileSync(join(outside, 'b.txt'), 'outside\n');
+    const files = {
+      'deep/a.txt': 'old\n',
+      'gone.txt': 'x\n',
+      'moved/b.txt': 'x\n'
+    };
+    const library = () => {
+      const at = repo(files);
+      writeFileSync(join(at, 'deep/ignored.txt'), 'tracked\n');
+      git(at, 'add', '-f', 'deep/ignored.txt');
+      git(at, 'commit', '-qm', 'tracked all the same');
+      return at;
+    };
+    const inner = library();
+    const lib = library();
+    git(lib, 'submodule', '--quiet', 'add', inner, 'inner');
+    git(lib, 'commit', '-qm', 'submodule');
+    const dir = repo();
+    git(dir, 'submodule', '--quiet', 'add', lib, 'lib');
+    git(dir, 'submodule', '--quiet', 'update', '--init', '--recursive');
+    git(dir, 'commit', '-qm', 'submodule');
+    git(dir, 'clone', '-q', inner, 'own');
+    for (const nested of ['lib', 'lib/inner', 'own']) {
+      const at = join(dir, nested);
+      writeFileSync(join(at, 'deep/a.txt'), 'changed\n');
+      writeFileSync(join(at, 'deep/new "q"\t\\n\n.txt'), 'x\n');
+      symlinkSync('deep', join(at, 'link'));
+      rmSync(join(at, 'gone.txt'));
+      rmSync(join(at, 'moved'), { recursive: true });
+      symlinkSync(outside, join(at, 'moved'));
+      writeFileSync(join(at, 'ignored.txt'), 'local\n');
+      mkdirSync(join(at, 'node_modules'));
+      writeFileSync(join(at, 'node_modules/dep.js'), 'local\n');
+    }
+    return dir;
+  };
+
+  for (const refs of [[], ['--ref', 'main']])
+    it(
+      `--tree: a nested repository brings the files its own Git lists, nothing it ignores and no metadata (${refs.join(' ') || 'no ref'})`,
+      { skip },
+      () => {
+        const dir = nesting();
+        const list =
+          'find lib own ! -type d -print0 | LC_ALL=C sort -z | tr "\\n\\0" "?\\n"; cat lib/deep/a.txt lib/inner/deep/a.txt own/deep/a.txt; find . -mindepth 2 -name .git';
+        const args = ['--tree', ...refs, '--', 'sh', '-c', list];
+        const expected = [
+          ...['lib', 'lib/inner', 'own'].flatMap((at) =>
+            [
+              '.gitignore',
+              'deep/a.txt',
+              'deep/ignored.txt',
+              'deep/new "q"\t\\n?.txt',
+              'gate.js',
+              'link',
+              'moved',
+              'pnpm-lock.yaml'
+            ].map((file) => `${at}/${file}`)
+          ),
+          'lib/.gitmodules'
+        ].toSorted();
+        // A hook's environment names the outer repository, which is not the one to ask.
+        const hook: Record<string, string> = {
+          GIT_DIR: join(dir, '.git'),
+          GIT_INDEX_FILE: join(dir, '.git/index')
+        };
+        for (const env of [{}, hook]) {
+          const out = run(dir, args, env);
+          assert.equal(out.status, 0, out.stderr);
+          assert.deepEqual(out.stdout.trim().split('\n'), [
+            ...expected,
+            'changed',
+            'changed',
+            'changed'
+          ]);
+        }
+      }
+    );
+
+  it(
+    '--tree: listing a nested repository starts nothing it configures',
+    { skip },
+    () => {
+      const dir = nesting();
+      const ran = join(dir, 'own/.git/ran');
+      const hook = join(dir, 'own/.git/monitor');
+      writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+      for (const args of [
+        ['config', 'core.fsmonitor', hook],
+        ['update-index', '--fsmonitor']
+      ])
+        spawnSync('git', args, { cwd: join(dir, 'own') });
+      rmSync(ran, { force: true });
+      const out = run(dir, ['--tree', '--', 'test', '-f', 'own/gate.js']);
+      assert.equal(out.status, 0, out.stderr);
+      assert.ok(!existsSync(ran));
+    }
+  );
+
+  it(
+    '--tree: a nested repository whose files cannot be listed is no verdict',
+    { skip },
+    () => {
+      for (const nested of ['lib', 'lib/inner']) {
+        // A pointer to nothing, and a directory that is no repository: Git would go on to the
+        // one around it.
+        for (const broken of ['file', 'directory']) {
+          const dir = nesting();
+          const at = join(dir, nested, '.git');
+          rmSync(at);
+          if (broken === 'file') writeFileSync(at, 'gitdir: ../nowhere\n');
+          else mkdirSync(at);
+          const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+          assert.equal(out.status, 3, `${nested}, ${broken}: ${out.stderr}`);
+          assert.equal(out.record.verdict, 'unavailable');
+          assert.match(
+            out.record.reason,
+            new RegExp(`cannot list .* nested repository ${nested}: .+`)
+          );
+          assert.doesNotMatch(out.stdout, /ran/);
+        }
+      }
+    }
+  );
+
+  it(
+    '--tree: a link replaced by a directory of repositories brings no more than they list',
+    { skip },
+    () => {
+      const dir = nesting();
+      const git = (...args: string[]) =>
+        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+      symlinkSync('deep', join(dir, 'vendor'));
+      git('add', 'vendor');
+      git('commit', '-qm', 'link');
+      rmSync(join(dir, 'vendor'));
+      mkdirSync(join(dir, 'vendor'));
+      writeFileSync(join(dir, 'vendor/plain.txt'), 'x\n');
+      git('clone', '-q', 'own', 'vendor/widget');
+      writeFileSync(join(dir, 'vendor/widget/ignored.txt'), 'local\n');
+      for (const refs of [[], ['--ref', 'main']]) {
+        const list = 'ls -A vendor vendor/widget';
+        const out = run(dir, ['--tree', ...refs, '--', 'sh', '-c', list]);
+        assert.equal(out.status, 0, out.stderr);
+        assert.match(out.stdout, /^plain\.txt$/m);
+        assert.match(out.stdout, /^gate\.js$/m);
+        assert.doesNotMatch(out.stdout, /^(\.git|ignored\.txt)$/m);
+      }
+    }
+  );
+
+  it(
+    '--tree: a submodule of a nested repository turned into plain files is no verdict',
+    { skip },
+    () => {
+      const dir = nesting();
+      // A tracked file turned into a directory is an ordinary edit: its files are listed.
+      rmSync(join(dir, 'lib/gate.js'));
+      mkdirSync(join(dir, 'lib/gate.js'));
+      writeFileSync(join(dir, 'lib/gate.js/part.js'), 'x\n');
+      const split = run(dir, ['--tree', '--', 'cat', 'lib/gate.js/part.js']);
+      assert.equal(split.status, 0, split.stderr);
+      rmSync(join(dir, 'lib/inner/.git'));
+      const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+      assert.equal(out.status, 3, out.stderr);
+      assert.match(out.record.reason, /nested repository lib: .*lib\/inner/);
+      assert.doesNotMatch(out.stdout, /ran/);
+    }
+  );
+
+  const bound = boundByPermissions();
+  // Git cannot open the first, and sees the names in the second without reaching the files.
+  for (const mode of [0o000, 0o600])
+    it(
+      `--tree: a directory of a nested repository that cannot be read is no verdict (${mode.toString(8)})`,
+      { skip: skip || (!bound && 'nothing here binds root to permissions') },
+      () => {
+        const dir = nesting();
+        const tree = () =>
+          run(dir, ['--tree', '--', 'echo', 'ran'], {}, bound ?? []);
+        // One the repository ignores is not part of it.
+        chmodSync(join(dir, 'lib/node_modules'), 0o000);
+        const whole = tree();
+        chmodSync(join(dir, 'lib/deep'), mode);
+        const out = tree();
+        chmodSync(join(dir, 'lib/deep'), 0o755);
+        chmodSync(join(dir, 'lib/node_modules'), 0o755);
+        assert.equal(whole.status, 0, whole.stderr);
+        assert.equal(out.status, 3, out.stderr);
+        assert.match(out.record.reason, /nested repository lib: .*deep/);
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+    );
+
+  for (const locked of ['locked.txt', 'locked'])
+    it(
+      `--tree: a source that cannot be read in full is no verdict (${locked})`,
+      { skip: skip || (!bound && 'nothing here binds root to permissions') },
+      () => {
+        const dir = repo({
+          'locked.txt': 'x\n',
+          'locked/deep/file.txt': 'x\n'
+        });
+        const tree = () =>
+          run(dir, ['--tree', '--', 'echo', 'ran'], {}, bound ?? []);
+        const whole = tree();
+        assert.equal(whole.status, 0, whole.stderr);
+
+        chmodSync(join(dir, locked), 0o000);
+        const out = tree();
+        chmodSync(join(dir, locked), 0o755);
+        assert.equal(out.status, 3, out.stderr);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.match(
+          out.record.reason,
+          /cannot copy the working tree: .*locked/
+        );
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+    );
+
+  it(
+    '--tree: the identity follows an executable bit and a link, and a link to nothing is no obstacle',
+    { skip },
+    () => {
+      const dir = repo({ 'tool.sh': 'true\n', 'sub/a.txt': 'x\n' });
+      symlinkSync('nowhere', join(dir, 'dangling'));
+      symlinkSync('sub', join(dir, 'to-directory'));
+      const content = () => {
+        const out = run(dir, ['--tree', '--', 'true']);
+        assert.equal(out.status, 0, out.stderr);
+        return out.record.source.content as string;
+      };
+      const before = content();
+      assert.equal(content(), before);
+      chmodSync(join(dir, 'tool.sh'), 0o755);
+      const executable = content();
+      assert.notEqual(executable, before);
+      rmSync(join(dir, 'dangling'));
+      symlinkSync('elsewhere', join(dir, 'dangling'));
+      assert.notEqual(content(), executable);
+    }
+  );
+
+  it(
     '--commit is that commit, whatever the working tree holds now',
     { skip },
     () => {
@@ -440,6 +941,394 @@ describe('other inputs', () => {
       ]);
       assert.equal(missing.status, 3);
       assert.match(missing.record.reason, /missing input/);
+    }
+  );
+});
+
+describe('the Git history a gate needs', () => {
+  const git = (dir: string, ...args: string[]) => {
+    const out = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+    return out.stdout.trim();
+  };
+
+  it(
+    'a carried ref resolves inside to the commit it names outside, under its full name, with its history',
+    { skip },
+    () => {
+      const dir = repo();
+      const first = head(dir);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'release');
+      const release = head(dir);
+      git(dir, 'update-ref', 'refs/remotes/origin/main', release);
+      git(dir, 'reset', '-q', '--hard', first);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+
+      const out = run(dir, [
+        '--ref',
+        'origin/main',
+        '--',
+        'sh',
+        '-c',
+        'git rev-parse refs/remotes/origin/main; git merge-base HEAD origin/main; git rev-list --count origin/main'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [release, first, '2']);
+    }
+  );
+
+  it(
+    "--tree: HEAD is the checkout's, and the index lists the files the snapshot took",
+    { skip },
+    () => {
+      const dir = repo({ 'gone.txt': 'x\n' });
+      git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+      writeFileSync(join(dir, 'gate.js'), 'console.log("changed");\n');
+      writeFileSync(join(dir, 'untracked.txt'), 'new\n');
+      writeFileSync(join(dir, 'ignored.txt'), 'no\n');
+      rmSync(join(dir, 'gone.txt'));
+
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'origin/main',
+        '--',
+        'sh',
+        '-c',
+        'git rev-parse HEAD; git ls-files; echo --; git diff-files --name-only; git diff-index --cached --name-status HEAD'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        head(dir),
+        '.gitignore',
+        'gate.js',
+        'pnpm-lock.yaml',
+        'untracked.txt',
+        '--',
+        'M\tgate.js',
+        'D\tgone.txt',
+        'A\tuntracked.txt'
+      ]);
+    }
+  );
+
+  it(
+    'the carried repository stands alone: no hook, no remote, no credential helper, no alternates, no other ref or object',
+    { skip },
+    () => {
+      const origin = repo();
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-clone-'));
+      const template = mkdtempSync(join(tmpdir(), 'verify-run-template-'));
+      dirs.push(dir, template);
+      git(dir, 'clone', '-q', '--shared', origin, '.');
+      git(dir, 'config', 'user.name', 't');
+      git(dir, 'config', 'user.email', 't@example.invalid');
+      git(dir, 'config', 'credential.helper', 'store');
+      mkdirSync(join(template, 'hooks'));
+      for (const hooks of [join(dir, '.git', 'hooks'), join(template, 'hooks')])
+        writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\n', {
+          mode: 0o755
+        });
+      const main = head(dir);
+      git(dir, 'checkout', '-q', '-b', 'private');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'not carried');
+      const unrelated = head(dir);
+      git(dir, 'checkout', '-q', '-');
+      writeFileSync(join(dir, 'gate.js'), 'stashed\n');
+      git(dir, 'stash', 'push', '-q');
+
+      for (const source of [['--commit', 'HEAD'], ['--tree']]) {
+        const out = run(
+          dir,
+          [
+            ...source,
+            '--ref',
+            'origin/main',
+            '--',
+            'sh',
+            '-c',
+            [
+              'git for-each-ref --format="%(refname)"',
+              'git config --local --name-only --list | grep -v "^core\\."',
+              'find .git -path "*hooks*" -o -name alternates -o -name logs -o -type l',
+              `git cat-file -e ${unrelated} 2>/dev/null && echo UNRELATED`,
+              `grep -rlF -e ${dir} -e ${origin} .git`,
+              'git fsck --full --unreachable --no-progress 2>&1',
+              'git rev-parse HEAD'
+            ].join('; ')
+          ],
+          // What a caller started by a Git hook, or with a template of its own, has set.
+          { GIT_DIR: join(dir, '.git'), GIT_TEMPLATE_DIR: template }
+        );
+        assert.equal(out.status, 0, out.stderr);
+        assert.deepEqual(
+          out.stdout.trim().split('\n'),
+          ['refs/remotes/origin/main', main],
+          source.join(' ')
+        );
+      }
+      assert.equal(git(dir, 'config', 'credential.helper'), 'store');
+      assert.equal(head(dir), main);
+    }
+  );
+
+  it(
+    'the record names every carried ref with its commit, and none where none was asked for',
+    { skip },
+    () => {
+      const dir = repo();
+      const main = head(dir);
+      git(dir, 'update-ref', 'refs/remotes/origin/main', main);
+      git(dir, 'tag', '-a', 'v1', '-m', 'release');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+      const out = run(dir, [
+        '--ref',
+        'origin/main',
+        '--ref',
+        'v1',
+        '--',
+        'git',
+        'rev-parse',
+        'v1^{commit}'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.stdout.trim(), main);
+      assert.deepEqual(out.record.refs, [
+        { ref: 'refs/remotes/origin/main', commit: main },
+        { ref: 'refs/tags/v1', commit: main }
+      ]);
+      assert.deepEqual(out.record.source, {
+        kind: 'commit',
+        commit: head(dir)
+      });
+
+      const without = run(dir, ['--', 'sh', '-c', 'test ! -e .git']);
+      assert.equal(without.status, 0, without.stderr);
+      assert.deepEqual(without.record.refs, []);
+    }
+  );
+
+  it(
+    'an annotated tag stays one, so a check can describe the source by it',
+    { skip },
+    () => {
+      const dir = repo();
+      git(dir, 'tag', '-a', 'v1.0', '-m', 'release');
+      git(dir, 'tag', 'light');
+      const out = run(dir, [
+        '--ref',
+        'v1.0',
+        '--ref',
+        'light',
+        '--',
+        'sh',
+        '-c',
+        'git describe HEAD; git rev-parse v1.0; git cat-file -t light'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        'v1.0',
+        git(dir, 'rev-parse', 'v1.0'),
+        'commit'
+      ]);
+    }
+  );
+
+  it(
+    'a ref that does not resolve is no verdict, and the command never runs without it',
+    { skip },
+    () => {
+      const dir = repo();
+      for (const ref of ['origin/main', 'HEAD~0', head(dir), 'refs/heads/*']) {
+        const out = run(dir, [
+          '--ref',
+          'main',
+          '--ref',
+          ref,
+          '--',
+          'echo',
+          'ran'
+        ]);
+        assert.equal(out.status, 3, ref);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.ok(out.record.reason.includes(ref), out.record.reason);
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+      assert.equal(run(dir, ['--ref']).status, 2);
+      assert.equal(run(dir, ['--ref', '', '--', 'true']).status, 2);
+    }
+  );
+
+  it(
+    'a checkout that does not hold the whole history cannot carry it',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'second');
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-shallow-'));
+      dirs.push(dir);
+      git(dir, 'clone', '-q', '--depth', '1', `file://${origin}`, '.');
+      const out = run(dir, ['--ref', 'origin/main', '--', 'true']);
+      assert.equal(out.status, 3);
+      assert.match(out.record.reason, /cannot carry the Git history/);
+    }
+  );
+
+  it(
+    'an incomplete history is named by the ref it belongs to, not by the ones that are whole',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'checkout', '-q', '-b', 'old');
+      for (const body of ['one', 'two']) {
+        writeFileSync(join(origin, 'gate.js'), `${body}\n`);
+        git(origin, 'commit', '-qam', body);
+      }
+      git(origin, 'checkout', '-q', 'main');
+      const beforeOld = git(origin, 'rev-parse', 'old~1').trim();
+
+      for (const [lacking, source] of [
+        ['--depth=1', 'HEAD'],
+        ['--filter=blob:none', 'HEAD'],
+        // The source itself lacks an object, so the run ends before anything is carried.
+        ['--filter=blob:none', 'origin/old'],
+        ['--filter=tree:0', 'origin/old'],
+        ['--depth=1', beforeOld]
+      ] as const) {
+        const which = `${lacking} at ${source}`;
+        const dir = mkdtempSync(join(tmpdir(), 'verify-run-incomplete-'));
+        dirs.push(dir);
+        git(
+          dir,
+          'clone',
+          '-q',
+          '--no-single-branch',
+          lacking,
+          `file://${origin}`,
+          '.'
+        );
+        const out = run(dir, [
+          '--commit',
+          source,
+          '--ref',
+          'origin/main',
+          '--ref',
+          'origin/old',
+          '--',
+          'echo',
+          'ran'
+        ]);
+        assert.equal(out.status, 3, which);
+        assert.match(out.record.reason, /refs\/remotes\/origin\/old/, which);
+        assert.doesNotMatch(out.record.reason, /origin\/main|source/, which);
+        assert.doesNotMatch(out.stdout, /ran/, which);
+      }
+    }
+  );
+
+  it(
+    'a partial clone is left as it is: what it lacks is not fetched, and there is no verdict',
+    { skip },
+    () => {
+      const origin = repo();
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+      const dir = mkdtempSync(join(tmpdir(), 'verify-run-partial-'));
+      dirs.push(dir);
+      git(
+        dir,
+        'clone',
+        '-q',
+        '--no-checkout',
+        '--filter=blob:none',
+        `file://${origin}`,
+        '.'
+      );
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'never fetched');
+      const missing = () =>
+        git(dir, 'rev-list', '--objects', '--missing=print', 'HEAD')
+          .split('\n')
+          .filter((line) => line.startsWith('?'));
+      assert.equal(missing().length, 3);
+
+      for (const args of [
+        ['--commit', 'HEAD', '--ref', 'origin/main'],
+        ['--commit', 'HEAD'],
+        ['--commit', head(origin)]
+      ]) {
+        const out = run(dir, [...args, '--', 'echo', 'ran']);
+        assert.equal(out.status, 3, args.join(' '));
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.doesNotMatch(out.stdout, /ran/);
+        assert.equal(missing().length, 3, args.join(' '));
+      }
+    }
+  );
+
+  it(
+    '--tree: a submodule is the commit the checkout has it at, without a way back to its repository',
+    { skip },
+    () => {
+      const dir = repo();
+      const sub = repo();
+      git(
+        dir,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        '--quiet',
+        'add',
+        sub,
+        'sub'
+      );
+      git(dir, 'commit', '-qm', 'submodule');
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'main',
+        '--',
+        'sh',
+        '-c',
+        'git status --short && git ls-files --stage sub && ls -A sub'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        `160000 ${head(sub)} 0\tsub`,
+        '.gitignore',
+        'gate.js',
+        'pnpm-lock.yaml'
+      ]);
+    }
+  );
+
+  it(
+    '--tree: the files of an untracked nested repository are in the index, as they are in the snapshot',
+    { skip },
+    () => {
+      const dir = repo();
+      const nested = join(dir, 'nested');
+      mkdirSync(join(nested, 'deep'), { recursive: true });
+      writeFileSync(join(nested, 'sample'), 'x\n');
+      writeFileSync(join(nested, 'deep', 'ünï "q"'), 'x\n');
+      symlinkSync('sample', join(nested, 'link'));
+      git(nested, 'init', '-q');
+      const out = run(dir, [
+        '--tree',
+        '--ref',
+        'main',
+        '--',
+        'sh',
+        '-c',
+        'git -c core.quotePath=false ls-files -z nested | tr "\\0" "\\n"; echo --; git ls-files --others; git diff-files --name-only'
+      ]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.stdout.trim().split('\n'), [
+        'nested/deep/ünï "q"',
+        'nested/link',
+        'nested/sample',
+        '--'
+      ]);
     }
   );
 });

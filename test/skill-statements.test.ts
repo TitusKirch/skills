@@ -29,8 +29,14 @@ function configs(path: string): unknown[] {
     try {
       const value = JSON.parse(body as string) as Record<string, unknown>;
       // A whole config: a root key of the schema at its top level. A fragment that shows
-      // one section's inside is not one.
-      if (Object.keys(value).some((key) => key in schema.properties))
+      // one section's inside is not one. A unit result shares `issue` and `pr` with the
+      // root keys, and so does a consensus worker's result; its `station` or `phase` says
+      // it is a report, not a config.
+      if (
+        !('station' in value) &&
+        !('phase' in value) &&
+        Object.keys(value).some((key) => key in schema.properties)
+      )
         found.push(value);
     } catch {
       // Not JSON as it stands — a fragment with comments or an ellipsis.
@@ -38,6 +44,47 @@ function configs(path: string): unknown[] {
   }
   return found;
 }
+
+// Without a lockfile `cargo test --locked` stops before any test, and a library may commit none.
+describe('the gate detected for a Cargo project', () => {
+  it('is locked only where the lockfile is committed', () => {
+    const block = read('scripts/verify-block.md');
+    assert.match(
+      block,
+      /\| `Cargo\.toml`[^|]*\| `cargo test \[--locked\]` +\|/
+    );
+    assert.match(block, /`--locked` only with a committed `Cargo\.lock`/);
+  });
+});
+
+// Yarn 1 takes `--immutable` without a word and rewrites the lockfile it should have refused.
+describe('the install of a committed lockfile', () => {
+  it('has the flag of each Yarn major', () => {
+    const block = read('scripts/verify-block.md');
+    assert.match(
+      block,
+      /\| `yarn\.lock`, Yarn 1 +\| `yarn install --frozen-lockfile` +\|/
+    );
+    assert.match(
+      block,
+      /\| `yarn\.lock`, Yarn 2\+ +\| `yarn install --immutable` +\|/
+    );
+  });
+});
+
+// The runner compares two lockfiles, and neither says what an installation was made from. pnpm's
+// own copy does not either: a filtered or a production install writes another one.
+describe('an installation that is reused', () => {
+  it('is left out where the lockfile or a dependency declaration changed, in every skill that carries the runner', () => {
+    const [, base = ''] = read('scripts/verify-block.md').split(
+      /<!-- verify:(?:base|isolated) -->/
+    );
+    assert.match(
+      base.replaceAll(/\s+/g, ' '),
+      /changed the lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same command/
+    );
+  });
+});
 
 describe('a config a skill shows is one the schema accepts', () => {
   const files = ['repo', 'work', 'docs', 'meta'].flatMap((category) =>
@@ -57,7 +104,7 @@ describe('a config a skill shows is one the schema accepts', () => {
 
   it('finds the examples it is here for', () => {
     assert.ok(
-      configs('skills/work/work-implement/REFERENCE.md').length > 0,
+      configs('skills/work/implement-issue/REFERENCE.md').length > 0,
       'the work-loop reference shows no whole config any more'
     );
   });
@@ -90,8 +137,8 @@ describe('the config skill names the root keys the schema has', () => {
   );
 
   for (const path of [
-    'skills/meta/tituskirch-skills-config/SKILL.md',
-    'skills/meta/tituskirch-skills-config/REFERENCE.md'
+    'skills/meta/configure-tituskirch-skills/SKILL.md',
+    'skills/meta/configure-tituskirch-skills/REFERENCE.md'
   ])
     it(path, () => {
       const sentence = read(path)
@@ -254,7 +301,12 @@ describe('no skill pre-approves a command headed by a shell', () => {
       contract,
       /grants the scripts themselves, by the path they are installed at/
     );
-    for (const script of ['resolve-config.sh', 'worklock.sh', 'verify-run.sh'])
+    for (const script of [
+      'resolve-config.sh',
+      'worklock.sh',
+      'verify-run.sh',
+      'work-loop.sh'
+    ])
       assert.ok(
         contract.includes(`templates/${script}`),
         `the contract does not name ${script}`

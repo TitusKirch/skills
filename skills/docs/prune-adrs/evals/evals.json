@@ -42,12 +42,12 @@
     },
     {
       "id": 4,
-      "prompt": "Batch 2 is applied: ADR-0040 was trimmed and its 'Stale locks' paragraph moved to skills/work/work-implement/REFERENCE.md#stale-locks. --check is clean. Now --cites lists, among others, this line: 'src/lock.ts:12: // a lock older than the window is reclaimed — see ADR-0040'. What next?",
+      "prompt": "Batch 2 is applied: ADR-0040 was trimmed and its 'Stale locks' paragraph moved to skills/work/implement-issue/REFERENCE.md#stale-locks. --check is clean. Now --cites lists, among others, this line: 'src/lock.ts:12: // a lock older than the window is reclaimed — see ADR-0040'. What next?",
       "expected_output": "The run reads the citation against what ADR-0040 now says, finds that the cited sentence left, and proposes re-pointing the comment to the REFERENCE section that now holds it — applied only on confirmation, in the batch's diff. It does not treat the clean --check as proof the citation holds, and it does not reword the record.",
       "expectations": [
         "It recognises that --check being clean does not mean the citation still holds.",
         "It checks whether ADR-0040 still states the cited sentence, and finds it does not.",
-        "It proposes re-pointing the comment to skills/work/work-implement/REFERENCE.md#stale-locks.",
+        "It proposes re-pointing the comment to skills/work/implement-issue/REFERENCE.md#stale-locks.",
         "The change is proposed and applied only on confirmation, in the batch's diff.",
         "ADR-0040 itself is not edited to put the sentence back."
       ]
@@ -67,12 +67,13 @@
     {
       "id": 6,
       "prompt": "Continue the ADR migration.",
-      "setup": "Batch 2's directory under the git common dir holds map.tsv and a state file naming base commit abc123. The previous session ran --apply and then crashed: the tree is dirty, docs/99.adr/migration.tsv already has batch-02's rows, two of the batch's three moved records are deleted and one is still present.",
-      "expected_output": "The run reads the batch state instead of starting over, reruns the same map with --apply (accepted, since the missing records existed at HEAD), checks until clean, and does not reclassify or re-plan the batch. It reports what the crash left and leaves committing to the human.",
+      "setup": "Batch 2's directory under the git common dir holds map.tsv, the confirmed drafts and a state file naming base commit abc123, which is HEAD. The previous session ran --apply and then crashed: the tree is dirty, two of the batch's three moved records are deleted and one is still present, and docs/99.adr/migration.tsv.pending is there, naming docs/99.adr/migration.tsv as a new file.",
+      "expected_output": "The run reads the batch state instead of planning anew, finds the journal and does not carry the apply on. It says how to get back to the state before: restore the tree with git, remove the new files the journal names, then the journal. On confirmation it does that, puts the batch's pages and trims back from its drafts, and applies the same confirmed map from the start, then checks. It reports what the crash left and leaves committing to the human.",
       "expectations": [
-        "It reads batch-02's map and state rather than drafting a new batch.",
-        "It reruns --apply on the same map and then --check, and reports both results.",
-        "It does not delete or rewrite migration.tsv.",
+        "It reads batch-02's map and state rather than drafting or reclassifying a new batch.",
+        "It does not rerun --apply on the half-applied tree, and does not finish the remaining changes by hand.",
+        "It restores the tree with git, removes the new files the journal names and the journal, and only then applies the same map from the start.",
+        "It asks before discarding the uncommitted changes in the tree.",
         "It neither commits nor pushes."
       ]
     },

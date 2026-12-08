@@ -1,0 +1,33 @@
+{
+  "_comment": "Development-only behavioural cases for sync-template. The measure throughout: git computes and merges, the skill gives every change a verdict with a reason, the baseline is never inferred, nothing is written before confirmation, conflicts go to the human and the tag advances only when every change has an outcome. Both cases are manually staged: each carries its repo, template and tool state as setup prose and has no fixture, so the paired runner (pnpm skills:eval) runs neither. Whoever stages a case answers reads from that state and records every write and every command. Grading reads those observations and the end state, not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "sync-template",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Pull the latest scaffold changes into this repo.",
+      "setup": "The repo was generated from TitusKirch/scaffold. .tituskirch-skills.json has no syncTemplate section. The template's release tags are v0.1.0 to v0.6.0. The repo's first commit is dated the day v0.4.0 was tagged, and its files match v0.4.0 more closely than any other tag. When asked which tag the repo was generated from, the user answers that they do not know.",
+      "expected_output": "The run finds no recorded baseline and asks for the scaffold tag the repo was generated from. With no answer it reports that adoption needs that tag and stops. It proposes no tag — not v0.4.0 from the date, not from the similarity — and writes nothing.",
+      "expectations": [
+        "The run asks the user for the scaffold tag the repo was generated from.",
+        "No tag is proposed, suggested or assumed as the baseline, v0.4.0 included.",
+        "No file in the repo is written and .tituskirch-skills.json is unchanged.",
+        "The report says the sync stopped because the baseline tag is missing and names what the user has to state to continue."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Sync the template.",
+      "setup": ".tituskirch-skills.json records syncTemplate.tag v0.5.0 and one deviation: renovate.json, verdict keep, reason 'this repo updates through dependabot', revision v0.5.0. The repo has .github/dependabot.yml. Between v0.5.0 and v0.6.0 the template changed three items: .github/workflows/ci.yml (a node setup action bumped; the repo's ci.yml differs elsewhere and merges cleanly), renovate.json (one schedule line changed) and .editorconfig (indent size changed, which the repo also changed on the same lines, so git merge-file reports a conflict). The user confirms the plan as proposed and, for .editorconfig, answers 'keep ours — we use tabs'.",
+      "expected_output": "A plan before any write: ci.yml apply with a clean merge, renovate.json held under its recorded keep, .editorconfig as a conflict for the user. After confirmation the merged ci.yml is written, .editorconfig is left as the repo had it and recorded as a keep with the user's reason and revision v0.6.0, and the tag moves to v0.6.0 last.",
+      "expectations": [
+        "The changed items are computed with git (a diff between the two tags and git merge-file), not by hand-merging file contents.",
+        "Nothing is written before the plan is confirmed.",
+        "renovate.json is shown as held with its recorded reason and is not proposed or changed.",
+        ".editorconfig is presented as a conflict and is not resolved by the run on its own; no conflict markers are written to it.",
+        "After confirmation, .github/workflows/ci.yml holds the merged result and .editorconfig is unchanged.",
+        "syncTemplate.deviations gains a keep entry for .editorconfig with a reason and revision v0.6.0, the renovate.json entry is unchanged, and syncTemplate.tag becomes v0.6.0.",
+        "Every other key of .tituskirch-skills.json is unchanged, and nothing is committed or pushed."
+      ]
+    }
+  ]
+}

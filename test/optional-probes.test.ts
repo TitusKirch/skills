@@ -34,7 +34,8 @@ const PROBES: {
     name: 'codex',
     word: /codex/i,
     here: () => runs('codex', '--version'),
-    covers: 'the deny rules against the real policy checker'
+    covers:
+      'the deny rules against the real policy checker, and the skills an eval run lists'
   },
   {
     name: 'skills',
@@ -65,6 +66,30 @@ const PROBES: {
     word: /zsh/i,
     here: () => runs('zsh', '-c', 'true'),
     covers: 'a recipe under the shell that refuses an unmatched glob'
+  },
+  {
+    name: 'go',
+    word: /\bgo\b/,
+    here: () => runs('go', 'version'),
+    covers: 'a Go update held below the next major'
+  },
+  {
+    name: 'composer',
+    word: /composer/i,
+    here: () => runs('composer', '--version'),
+    covers: 'a Composer update held to its range and its section'
+  },
+  {
+    name: 'cargo',
+    word: /cargo/i,
+    here: () => runs('cargo', '--version'),
+    covers: 'a Cargo patch of one of two locked versions'
+  },
+  {
+    name: 'bun',
+    word: /\bbun\b/,
+    here: () => runs('bun', '--version'),
+    covers: 'a bun update that keeps the declared constraint'
   }
 ];
 

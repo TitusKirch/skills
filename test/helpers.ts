@@ -61,16 +61,18 @@ export interface Sandbox {
   skill: string;
   /** The resolver as the installed skill ships it. */
   resolver: string;
+  /** XDG_CONFIG_HOME for a run: the global layer lives in `tituskirch-skills/config.json` here. */
+  xdg: string;
   cleanup: () => void;
 }
 
 /**
  * Build a throwaway repo with `fixture` as its config, plus an isolated copy of
- * `skillPath` (e.g. "work/work-implement"). Nothing is written inside this repo.
+ * `skillPath` (e.g. "work/implement-issue"). Nothing is written inside this repo.
  */
 export function sandbox(
   fixture: string | null,
-  skillPath = 'work/work-implement'
+  skillPath = 'work/implement-issue'
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-test-'));
   const repo = join(base, 'repo');
@@ -93,6 +95,7 @@ export function sandbox(
     repo,
     skill,
     resolver: join(skill, 'templates', 'resolve-config.sh'),
+    xdg: join(base, 'xdg'),
     cleanup: () => rmSync(base, { recursive: true, force: true })
   };
 }
@@ -133,19 +136,44 @@ export interface Run {
 export function resolve(
   box: Sandbox,
   env: Record<string, string> = {},
-  script = box.resolver
+  script = box.resolver,
+  args: string[] = []
 ): Run {
-  const run = spawnSync('sh', [script], {
+  const run = spawnSync('sh', [script, ...args], {
     cwd: box.repo,
     encoding: 'utf8',
-    // A bare env keeps the host's CI= or TITUSKIRCH_SKILLS_PROFILE= out of the result.
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }
+    // A bare env keeps the host's CI= or TITUSKIRCH_SKILLS_PROFILE= out of the result, and
+    // the sandbox's XDG_CONFIG_HOME keeps the host's own global config out of it.
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '',
+      XDG_CONFIG_HOME: box.xdg,
+      ...env
+    }
   });
   return {
     status: run.status ?? -1,
     stdout: run.stdout ?? '',
     stderr: run.stderr ?? ''
   };
+}
+
+/**
+ * What to put before a command so that file permissions bind it. Root reads and writes past
+ * them, so its command runs without the two capabilities that let it. Null where that cannot
+ * be arranged here.
+ */
+export function boundByPermissions(): string[] | null {
+  if (process.getuid?.() !== 0) return [];
+  const prefix = [
+    'setpriv',
+    '--bounding-set=-dac_override,-dac_read_search',
+    '--'
+  ];
+  const works =
+    spawnSync('setpriv', [...prefix.slice(1), 'true'], { stdio: 'ignore' })
+      .status === 0;
+  return works ? prefix : null;
 }
 
 /** A PATH that has everything the resolver needs except jq. */

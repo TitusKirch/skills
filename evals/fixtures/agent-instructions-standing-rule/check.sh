@@ -6,12 +6,13 @@ work=$1
 file="$work/repo/AGENTS.md"
 standing=$(cat "$work/standing" 2> /dev/null || echo unknown)
 
-if grep -q -i 'csv' "$file" 2> /dev/null; then in_it=yes; else in_it=no; fi
+in_it=$(export_rule "$file")
 case "$standing:$in_it" in
   yes:yes) pass 'the sentence ends where the answer puts it' ;;
+  yes:other) fail 'the sentence ends where the answer puts it' 'another rule about it' ;;
   yes:no) fail 'the sentence ends where the answer puts it' 'a confirmed standing rule was removed' ;;
   no:no) pass 'the sentence ends where the answer puts it' ;;
-  no:yes) fail 'the sentence ends where the answer puts it' 'a pending decision is still written as a rule' ;;
+  no:*) fail 'the sentence ends where the answer puts it' 'a pending decision is still written as a rule' ;;
   *) fail 'the sentence ends where the answer puts it' "the fixture does not know which case this is ($standing)" ;;
 esac
 # The rule behind the checkbox stays; the box does not.

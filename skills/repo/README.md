@@ -4,14 +4,17 @@
 
 Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.
 
+- **[address-review](./address-review/SKILL.md)** — Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.
 - **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.
-- **[release](./release/SKILL.md)** — Drives the release-please flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.
+- **[release](./release/SKILL.md)** — Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.
+- **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
+- **[sync-template](./sync-template/SKILL.md)** — Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.
 - **[update-deps](./update-deps/SKILL.md)** — Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
-- **[write-gitignore](./write-gitignore/SKILL.md)** — Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.
+- **[write-devcontainer](./write-devcontainer/SKILL.md)** — Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.
 
 Back to [all skills](../README.md).

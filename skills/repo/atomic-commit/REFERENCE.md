@@ -8,13 +8,13 @@ Run these against the actual repo before planning — the goal is to commit the 
 
 ### Convention cache
 
-Conventions change rarely and are identical on every branch, so persist them per-repo instead of re-detecting every run. This file is **shared with other TitusKirch skills** (`pull-request` reads the same convention for its PR title); it holds only the genuinely shared convention block, so either skill can rewrite it in the same schema — last writer wins, no coordination needed.
+Conventions change rarely and are identical on every branch, so persist them per repo. This file is **shared with other TitusKirch skills** (`pull-request` reads the same convention for its PR title); it holds only the genuinely shared convention block, so either skill can rewrite it in the same schema — last writer wins, no coordination needed.
 
 - **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. The owner-namespaced directory (`tituskirch-skills/`, matching the plugin name) lives in the _common_ git dir — shared by every branch and linked worktree, outside the working tree, never tracked — so the cache survives branch switches and can't be committed by accident. Create the directory before writing (`mkdir -p`).
 - **Migration** — the old flat `$(git rev-parse --git-common-dir)/atomic-commit-cache` is obsolete. Don't read it; just re-detect once into the new path. Optionally `rm -f` the old file when writing the new one.
 - **Validity — two halves, two rules.** The cache holds two kinds of value. **What the commitlint config says** — its limits, its enums, the preset it extends — is valid while the config file's hash matches, **at any age**. **What was read off the history** — scopes on or off, the types and scope words in use, the message language — is valid for **three days** (259200 s) whatever the hash says: a new scope, a rename or a switch of language arrives through commits, and no config file changes when it does. A matching hash with an old sample means: keep the rules, sample the history again, rewrite the cache.
 - **Never the last word on a scope.** A change whose path names a scope the cached vocabulary does not hold → sample the history now, before calling the scope new.
-- **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`, so staleness stays visible and the user can force a refresh.
+- **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`.
 
 Read and validate:
 
@@ -82,7 +82,7 @@ language=en
 EOF
 ```
 
-`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)) — 100 each under `@commitlint/config-conventional` unless the repo overrides them; `pull-request` reuses the first for its titles without reading commitlint again.
+`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)); `pull-request` reuses the first for its titles without reading commitlint again.
 
 ### Scope usage
 
@@ -126,7 +126,7 @@ node_modules/.bin/commitlint --print-config json 2>/dev/null |
 
 A rule that is switched off (level `0`) or absent prints `null`: no limit, no enum. **Reading the config file instead is the fallback, and it is a guess about presets**: no commitlint installed, or one too old to print JSON → look in priority order — `commitlint.config.{js,cjs,mjs,ts,cts,mts}` → `.commitlintrc` / `.commitlintrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}` → a `"commitlint"` key in `package.json` — and where it extends `@commitlint/config-conventional`, apply that preset's defaults unless the file overrides them: the standard type list (below), a non-empty subject, **header ≤ 100 chars** (`header-max-length`), **body and footer lines ≤ 100 chars**, lowercase type and scope, no trailing period, and a subject that is not sentence-, start-, pascal- or upper-case. An 80-character header is legal under that preset; a limit of 72 is a convention of other tools, not a rule this hook enforces — shorten for readability, never because of it.
 
-Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. A body written as one long paragraph is the most common hook rejection — `body-max-line-length` counts every line, including the body you pass via a single `-m`.
+Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. `body-max-line-length` counts every line, including the body you pass via a single `-m`.
 
 ### Language
 
@@ -140,7 +140,7 @@ If subjects are consistently in another language, match it. Otherwise write Engl
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent. Resolution per setting: **config → detected/native → built-in default**.
+`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
 Keys this skill reads:
 
@@ -160,78 +160,43 @@ scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) |
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
 
-**commitlint stays on top.** `commit.scopes` / `commit.scopeVocab` are _soft_ preferences that only fill a detection gap (thin history, an intended-but-unused vocabulary). They never override a commitlint rule the `commit-msg` hook enforces: if `scope-enum` exists, drop any `commit.scopeVocab` entry not in it; if `scope-empty` forbids/requires scopes, it beats `commit.scopes`. Format rules the hook owns — `header-max-length`, `body-max-line-length`, `subject-case` — have **no** config key on purpose: duplicating them here would create a second source of truth that can diverge from the hook. Set those in commitlint. `commit.instructions` is likewise additive — it shapes wording, never the guardrails.
+**commitlint stays on top.** `commit.scopes` / `commit.scopeVocab` are _soft_ preferences that only fill a detection gap (thin history, an intended-but-unused vocabulary). They never override a commitlint rule the `commit-msg` hook enforces: if `scope-enum` exists, drop any `commit.scopeVocab` entry not in it; if `scope-empty` forbids/requires scopes, it beats `commit.scopes`. Format rules the hook owns — `header-max-length`, `body-max-line-length`, `subject-case` — have **no** config key on purpose: duplicating them here would create a second source of truth that can diverge from the hook. Set those in commitlint. `commit.instructions` shapes wording, never the guardrails.
 
-`language` is a shared root key (it also drives `pull-request` and `issue`); `commit.language` overrides it for commit messages, mirroring `pr.language` / `issue.language`. `commit.instructions` mirrors `pr.instructions` / `issue.instructions`. Full schema: the repo-root `tituskirch-skills.schema.json`.
+The root `language` also drives `pull-request` and `issue`. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
 <skills-config>
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
 
-**Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. It is a blank to fill, not a variable that is already set.
+# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
 
-resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
-case $status in
-0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
-10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object
-esac
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, or found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config". The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
-
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay.
-
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result. Any path that resolves the config by other means owes the same semantics.
-
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` the file, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
-
-**Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
-
-```sh
-value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) || value=
-[ -n "$value" ] || value=<documented default>
-```
-
-**Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
-
-**Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
 
 ### Attended or not
 
-**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
 
-```sh
-# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
-# `attended` your own read of the file found — `true` or `false`, the selected profile's
-# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
-manual=
-if command -v jq >/dev/null 2>&1; then
-  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
-else
-  case $manual in
-  true | false) attended=$manual ;;
-  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
-  esac
-fi
-```
-
-**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
-
-**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
-
-```json
-{ "profiles": { "unattended": { "attended": false } } }
-```
-
-Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -241,11 +206,11 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 **Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
 
-**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
 
@@ -255,10 +220,8 @@ Some repos ship only on a release, and **release-please cuts a release only for 
 
 So when a repo uses release-please (detect via `release-please-config.json`, `.release-please-manifest.json`, or a workflow that runs `googleapis/release-please-action`):
 
-- **When in doubt, `feat`/`fix` — never `refactor`.** The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release and the changelog, while an over-typed `feat`/`fix` only adds a changelog line. Bias hard toward `feat`/`fix` whenever a change _could_ plausibly matter to a consumer.
 - **Type by effect, not by how the diff looks.** A change that alters behavior or deployed/rendered state must be `feat`/`fix` so it actually ships — even if it reads like a restructure. This bites hardest in IaC/config (Terraform/OpenTofu, Helm, k8s YAML), where renaming or reordering can change the applied result (a rename can mean destroy + recreate), but it applies to ordinary code too.
-- **When the changed files _are_ the shipped product, improving them is `feat`/`fix`.** In a skills, library, template, or docs-as-product repo the content _is_ the release — clarifying a description, tightening guardrails, deduping a body, or adjusting an API are user-facing improvements that belong in the changelog. Typing them `refactor` ships the work invisibly, which is the mistake this rule exists to prevent.
-- **`refactor` is the narrow exception, not the default.** Reserve it for changes you are certain are effect-free and invisible to consumers (internal restructure of non-shipped code); even then, when unsure, prefer `feat`/`fix`.
+- **When the changed files _are_ the shipped product** — a docs-as-product repo too — clarifying a description, tightening guardrails, deduping a body or adjusting an API is a user-facing improvement: `feat`/`fix`.
 - **Dependency bumps, by release relevance.** A **runtime** dependency that should reach users → `fix` (release-please's own maintainers do exactly this: `fix: bump deps for security alerts`). A **dev-/CI-only** bump → `chore` (intentionally no release). Avoid `feat(deps)` — it over-inflates the minor; `build(deps)`/`chore(deps)` ship nothing, which is correct only for dev/CI deps.
 - **Prod may be gated on the release.** A `deploy-prod` that runs only on `release_created` never sees a non-releasable type, so a shipping change mis-typed `chore`/`refactor` never reaches production — one more reason to bias `feat`/`fix`.
 - Advisory, not blocking: surface the type choice in the plan and offer to re-type. There is **no config switch** — the rule keys purely off release-please being present.
@@ -308,55 +271,68 @@ When one file holds changes that belong to different commits, stage only the rel
    git diff --cached --stat            # confirm only the intended hunks are staged
    git commit -m "type(scope): …"
    ```
-   Add `--recount` to `git apply` if you trimmed context lines and the counts no longer match.
+   Add `--recount` if you trimmed context lines and the counts no longer match. **Apply from the repository root**: in a subdirectory `git apply` skips every path outside it without an error.
 4. Repeat for the next commit's hunks; the rest stays in the working tree.
 
-**Keep patch files out of the working tree** — beside the convention cache, in `$(git rev-parse --git-common-dir)/tituskirch-skills/`. A patch lying in the tree is an untracked file the next `git add` takes along.
+**Keep the patches and the message out of the working tree**, where the next `git add` takes them along. Each run makes one directory of its own for them, because every linked worktree shares the place:
 
-**`git commit` commits the whole index.** The three lines above are right only while nothing else is staged. Where somebody staged something before this run — in this file or in any other — it would ride along in the first commit: use the recipe below instead.
+```bash
+# run-dir:begin
+shared=$(cd "$(git rev-parse --git-common-dir)" && pwd)/tituskirch-skills
+mkdir -p "$shared" && mktemp -d "$shared/run.XXXXXX"
+# run-dir:end
+```
+
+The path it prints is `$dir` in every command below.
+
+**`git commit` commits the whole index.** Step 3's lines are right only while nothing else is staged. Where somebody staged something before this run, in this file or any other, use the recipe below instead.
 
 ### Committing beside somebody else's staging
 
-What was staged before the run is a selection somebody made. It is not in this session's commits unless the human says so for that hunk — and it is still staged when the run ends. `git commit <path>` cannot do that for a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is **set aside, and put back**: saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
+`git commit <path>` cannot leave the earlier staging out of a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
 
 ```bash
 # beside-staging:begin
 # commit_beside <dir for the patches> <message file> <command that stages this commit…>
-#   commit_beside "$dir" "$dir/msg" git apply --cached "$dir/retry.patch"   # hunks of a file
+#   commit_beside "$dir" "$dir/msg" git apply --cached "$dir/retry.patch"   # hunks: call it from the root
 #   commit_beside "$dir" "$dir/msg" git add src/retry.ts src/cli.ts         # whole files
 commit_beside() {
   dir=$1
   msg=$2
   shift 2
+  # From the root, for the reason above.
+  top=$(git rev-parse --show-toplevel) || return 1
+  # Submodules are staged changes too, whatever `ignore` or `diff.submodule` make a diff show.
+  staged() { git -C "$top" diff --cached --binary --ignore-submodules=none --submodule=short; }
   # 1. What is staged right now is not this session's. Save it, then take it out of the
   #    index — the index only.
-  git diff --cached --binary > "$dir/kept.patch"
+  staged > "$dir/kept.patch"
   if [ -s "$dir/kept.patch" ]; then
-    git apply --cached -R "$dir/kept.patch" || return 1 # nothing has changed yet
+    git -C "$top" apply --cached -R - < "$dir/kept.patch" || return 1 # nothing has changed yet
   fi
   # 2. Stage this commit's group, and note exactly what that was.
   if ! "$@"; then
-    git diff --cached --binary > "$dir/mine.patch"
-    [ ! -s "$dir/mine.patch" ] || git apply --cached -R "$dir/mine.patch"
-    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
-    echo 'not staged: the group does not apply without the pre-staged changes — index as found' >&2
+    staged > "$dir/mine.patch"
+    [ ! -s "$dir/mine.patch" ] || git -C "$top" apply --cached -R - < "$dir/mine.patch"
+    [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
+    echo 'not staged: the group does not apply on its own — index as found' >&2
     return 1
   fi
-  git diff --cached --binary > "$dir/mine.patch"
+  staged > "$dir/mine.patch"
   # 3. Commit. The hooks see an index that holds this group and nothing else.
   if git commit -q -F "$msg"; then
     # 4. Put back what was staged before, on top of the new commit.
-    if [ -s "$dir/kept.patch" ] && ! git apply --cached "$dir/kept.patch"; then
+    if [ -s "$dir/kept.patch" ] && ! git -C "$top" apply --cached - < "$dir/kept.patch"; then
       echo "committed — the pre-staged changes no longer apply on top; they are still in the working tree, and their patch is $dir/kept.patch" >&2
       return 3
     fi
   else
     # A hook said no. Un-stage the group and put the earlier staging back: index as found.
-    if ! git apply --cached -R "$dir/mine.patch"; then
+    if [ -s "$dir/mine.patch" ] && ! git -C "$top" apply --cached -R - < "$dir/mine.patch"; then
       echo "rejected — and a hook changed the index on the way; the earlier staging is in $dir/kept.patch" >&2
       return 4
     fi
-    [ ! -s "$dir/kept.patch" ] || git apply --cached "$dir/kept.patch"
+    [ ! -s "$dir/kept.patch" ] || git -C "$top" apply --cached - < "$dir/kept.patch"
     echo 'rejected: nothing was committed — index and working tree are as they were found' >&2
     return 1
   fi
@@ -364,12 +340,28 @@ commit_beside() {
 # beside-staging:end
 ```
 
-**Run it a line at a time** — it is written as one function so that it can be tested as one piece; every line is a command of its own.
+**Run it a line at a time**: each is a command of its own.
 
 - **The group's patch is taken before step 1**, from `git diff -- <file>`: the diff between the index as found and the working tree, trimmed to this commit's hunks.
-- **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. That is a question for the human — which goes first, or both in one commit — not something to force with `--3way`.
-- **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids than before, because the file's committed base moved under it — so compare the hunks, not the bytes of `git diff --cached`.
-- **After a rejected commit the index is byte-identical** to what was found: HEAD did not move, so nothing could shift.
+- **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. Ask the human which goes first, or both in one; never force it with `--3way`.
+- **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids, because the committed base moved — so compare the hunks, not the bytes.
+- **After a rejected commit the index is byte-identical** to what was found.
+
+**Pre-staged hunks the human approved** belong to the group, not to what is put back. Write them to `approved.patch` — `git diff --cached --binary --ignore-submodules=none --submodule=short -- <paths>`, trimmed to those hunks — and take them out of the index first, from the root:
+
+```bash
+# approved-staging:begin
+git apply --cached -R "$dir/approved.patch" && {
+  commit_beside "$dir" "$dir/msg" git apply --cached "$dir/approved.patch" || {
+    # Not committed (3 is): stage them again.
+    [ $? -eq 3 ] || git apply --cached "$dir/approved.patch"
+    false
+  }
+}
+# approved-staging:end
+```
+
+A group that holds more than them is a function, as in the [plan](#plan-output).
 
 ### Fallback — drive interactive add non-interactively
 
@@ -377,7 +369,7 @@ commit_beside() {
 printf 'y\nn\nq\n' | git add -p path/to/file
 ```
 
-Fragile: the answer sequence must match hunk order and prompts (`y/n/s/e/q`). Prefer the patch method; if you use this, always `git diff --cached` before committing.
+Fragile: the answer sequence must match hunk order and prompts (`y/n/s/e/q`). Always `git diff --cached` before committing.
 
 ### New (untracked) files
 
@@ -407,20 +399,18 @@ Already staged, not by this session — left staged as is:
    └─ src/config.ts       (hunk: timeout 30 → 60)
 ```
 
-In plan-only mode, follow the plan with the runnable commands, e.g.:
+In plan-only mode, follow the plan with the runnable commands, per commit. Print [`commit_beside`](#committing-beside-somebody-elses-staging) first, without its comments (an interactive zsh runs them), also where nothing was staged before: it un-stages a group that fails.
 
 ```bash
-git add src/auth/login.ts
-git apply --cached router-login.patch
-git commit -m "feat(auth): add password-based login endpoint"
-# …repeat per commit
+dir='<the path run-dir printed>'
+group() { git add src/auth/login.ts && git apply --cached "$dir/router-login.patch"; }
+echo "feat(auth): add password-based login endpoint" > "$dir/msg"
+commit_beside "$dir" "$dir/msg" group
 ```
 
 ## Worked example — a file that mixes concerns
 
-`src/utils.ts` got two unrelated edits in one session: a new `formatDate` helper (the feature) and a fix to an existing `parseId` off-by-one (a bug). Plan:
+`src/utils.ts` got two unrelated edits in one session, one hunk each:
 
-1. `fix(utils): correct off-by-one in parseId` — only the `parseId` hunk.
-2. `feat(utils): add formatDate helper` — only the `formatDate` hunk.
-
-Stage each hunk via the partial-patch method, commit, verify, repeat — leaving the working tree clean at the end.
+1. `fix(utils): correct off-by-one in parseId`
+2. `feat(utils): add formatDate helper`

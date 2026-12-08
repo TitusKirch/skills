@@ -105,17 +105,55 @@ describe('the next id is one no record ever carried', () => {
     assert.match(w.next(), /^next=0004 \(a renumbering is pending/);
   });
 
-  it('counts the tree while the migration journal is still there', () => {
+  it('hands out none while the journal of an interrupted migration is there', () => {
     const w = log();
-    for (const id of ['0001', '0007']) w.record(id);
-    w.commit('docs: two records');
-    rmSync(join(w.adr, '0007-decide-0007.md'));
-    w.record('0002');
-    writeFileSync(join(w.adr, 'migration.tsv.pending'), 'in flight\n');
-    assert.match(w.next(), /^next=0003 \(a renumbering is pending/);
+    for (const id of ['0001', '0002', '0003']) w.record(id);
+    w.commit('docs: three records');
+    rmSync(join(w.adr, '0003-decide-0003.md'));
+    w.commit('docs: retire the third');
+    const journal = join(w.adr, 'migration.tsv.pending');
+    writeFileSync(journal, 'in flight\n');
+    const out = spawnSync('sh', ['-c', recipe('adr-next-id')], {
+      cwd: w.dir,
+      encoding: 'utf8'
+    });
+    assert.equal(out.stdout, '');
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /restore the tree with git/);
+    assert.match(out.stderr, /docs\/99\.adr\/migration\.tsv\.pending/);
+
+    rmSync(journal);
+    assert.equal(w.next(), 'next=0004');
   });
 
-  it("in this repo it is past every record's id", () => {
+  it('hands out none where a shallow clone hides the ids that were retired', () => {
+    const w = log();
+    for (const id of ['0001', '0002']) w.record(id);
+    w.commit('docs: two records');
+    rmSync(join(w.adr, '0002-decide-0002.md'));
+    w.commit('docs: retire the second');
+    const clone = join(w.dir, 'clone');
+    w.git('clone', '-q', '--depth=1', `file://${w.dir}`, clone);
+    const ask = () =>
+      spawnSync('sh', ['-c', recipe('adr-next-id')], {
+        cwd: clone,
+        encoding: 'utf8'
+      });
+    const out = ask();
+    assert.doesNotMatch(out.stdout, /next=/);
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, /git fetch --unshallow/);
+
+    spawnSync('git', ['fetch', '-q', '--unshallow'], { cwd: clone });
+    assert.equal(ask().stdout.trim(), 'next=0003');
+  });
+
+  it("in this repo it is past every record's id", (t) => {
+    const shallow = spawnSync('git', ['rev-parse', '--is-shallow-repository'], {
+      cwd: ROOT,
+      encoding: 'utf8'
+    }).stdout.trim();
+    if (shallow === 'true') return t.skip('this checkout is shallow');
     const said = spawnSync('sh', ['-c', recipe('adr-next-id')], {
       cwd: ROOT,
       encoding: 'utf8'

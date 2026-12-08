@@ -93,7 +93,7 @@ PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs
 > [!TIP]
 > Run `pnpm check:fix` before pushing — CI will catch what husky missed.
 
-<!-- Keep this block only where the repo releases through release-please and has a CHANGELOG.md. -->
+<!-- The release tool is read from the repo: release-please (release-please-config.json) or release-me (release-me.yaml). The line below is release-please's; for release-me name [release-me](https://github.com/ostendorf-cloud/release-me) instead. The "see CHANGELOG.md" clause only where that file exists. No release tool but a CHANGELOG.md → the block is the line "See [CHANGELOG.md](CHANGELOG.md)." alone. Neither → drop the block. -->
 
 ## 🛣️ Versioning
 

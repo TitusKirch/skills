@@ -1,0 +1,389 @@
+// The recipes that read a merged request's source branch back, run as printed.
+//
+// Unattended, `merge-deps` merges without deleting the source branch and offers the human a
+// deletion command only where the branch still points at the head it assessed. Two ways that
+// went wrong: the GitLab read-back took `404` out of glab's error text, and a failed
+// connection to project 40442 carries `404` in the URL it prints, so no response at all read
+// as "the forge deleted it". And the offered command deleted by name alone, so a bot that
+// reused the branch between the report and the human would lose its new tip.
+//
+// And the recipe that reads who pushed a GitHub request's branch: a commit keeps the bot's
+// account when somebody else cherry-picks and pushes it, so the commits alone do not say.
+//
+// And the recipe that checks a request's head out: to reclaim its own path it pruned every
+// worktree of the repository whose directory was missing at that moment.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const reference = readFileSync(
+  join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
+  'utf8'
+);
+const recipeOf = (name: string) => {
+  const from = reference.indexOf(`# ${name}:begin`);
+  const to = reference.indexOf(`# ${name}:end`);
+  assert.ok(from !== -1 && to > from, `the ${name} recipe lost its markers`);
+  return reference.slice(from, to);
+};
+
+const scratch = mkdtempSync(join(tmpdir(), 'branch-cleanup-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+let count = 0;
+
+const run = (cwd: string, cmd: string, args: string[]) =>
+  spawnSync(cmd, args, { cwd, encoding: 'utf8' });
+const git = (cwd: string, ...args: string[]) => {
+  const r = run(cwd, 'git', args);
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+/** A bare "forge" repository whose `dependabot/x` branch holds two commits, and a clone. */
+const forge = () => {
+  const dir = join(scratch, String(count++));
+  mkdirSync(dir);
+  const bare = join(dir, 'src.git');
+  const work = join(dir, 'work');
+  git(dir, 'init', '-q', '--bare', bare);
+  git(dir, 'init', '-q', '-b', 'main', work);
+  git(work, 'config', 'user.name', 't');
+  git(work, 'config', 'user.email', 't@example.invalid');
+  git(work, 'config', 'commit.gpgsign', 'false');
+  git(work, 'commit', '-q', '--allow-empty', '-m', 'chore: a');
+  const assessed = git(work, 'rev-parse', 'HEAD');
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/dependabot/x');
+  git(work, 'commit', '-q', '--allow-empty', '-m', 'chore: b');
+  const reused = git(work, 'rev-parse', 'HEAD');
+  return { dir, bare, work, assessed, reused };
+};
+
+const tip = (bare: string) =>
+  run(bare, 'git', [
+    'rev-parse',
+    '-q',
+    '--verify',
+    'refs/heads/dependabot/x'
+  ]).stdout.trim();
+
+/** A stub CLI on PATH: `body` is the script after the shebang. */
+const stub = (dir: string, name: string, body: string) => {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const file = join(bin, name);
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return bin;
+};
+
+const runRecipe = (
+  dir: string,
+  bin: string,
+  recipe: string,
+  env: Record<string, string>
+) => {
+  const r = spawnSync(
+    'sh',
+    ['-c', `${recipe}\nprintf '%s\\n' "$cleanup" "$command"`],
+    {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}` }
+    }
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const [cleanup = '', command = ''] = r.stdout.split('\n');
+  return { cleanup, command };
+};
+
+/** The human runs the offered command from a clone. */
+const runCommand = (cwd: string, command: string) =>
+  spawnSync('sh', ['-c', command], { cwd, encoding: 'utf8' });
+
+// What real glab 1.111.0 writes with --include: the status line, CRLF headers, a blank CRLF
+// line, then the body with no trailing newline. On a failed connection: nothing on stdout,
+// and a diagnostic carrying the request URL on stderr.
+const glabStub = (bare: string, branchCase: string, head = '') => `
+case "$*" in
+*"repository/branches/"*)
+  case "${branchCase}" in
+  ok) printf 'HTTP/1.1 200 OK\\nContent-Type: application/json\\r\\n\\r\\n{"name":"dependabot/x","commit":{"id":"${head}"}}'; exit 0 ;;
+  gone) printf 'HTTP/1.1 404 Not Found\\nContent-Type: application/json\\r\\n\\r\\n{"message":"404 Branch Not Found"}'
+        echo 'glab: 404 Branch Not Found (HTTP 404)' >&2; exit 1 ;;
+  noproject) printf 'HTTP/1.1 404 Not Found\\nContent-Type: application/json\\r\\n\\r\\n{"message":"404 Project Not Found"}'
+        echo 'glab: 404 Project Not Found (HTTP 404)' >&2; exit 1 ;;
+  error) printf 'HTTP/1.1 500 Internal Server Error\\nContent-Type: application/json\\r\\n\\r\\n{"message":"500 Internal Server Error"}'
+        echo 'glab: 500 Internal Server Error (HTTP 500)' >&2; exit 1 ;;
+  refused) echo '  Get "https://127.0.0.1:18099/api/v4/projects/40442/repository/branches/dependabot%2Fx": dial tcp 127.0.0.1:18099: connect: connection refused.' >&2; exit 1 ;;
+  esac ;;
+*"projects/40442"*) printf '{"id":40442,"http_url_to_repo":"${bare}"}' ;;
+*) echo "stub glab: unexpected $*" >&2; exit 2 ;;
+esac`;
+
+const gitlab = (
+  branchCase: string,
+  head: (f: ReturnType<typeof forge>) => string = () => ''
+) => {
+  const f = forge();
+  const bin = stub(f.dir, 'glab', glabStub(f.bare, branchCase, head(f)));
+  const after = JSON.stringify({
+    state: 'merged',
+    source_project_id: 40442,
+    source_branch: 'dependabot/x'
+  });
+  const out = runRecipe(f.dir, bin, recipeOf('branch-cleanup-gitlab'), {
+    after,
+    assessed_head: f.assessed
+  });
+  return { ...f, ...out };
+};
+
+describe('GitLab: a missing branch is told apart from a failed lookup', () => {
+  it('a branch at the assessed head is standing', () => {
+    const r = gitlab('ok', (f) => f.assessed);
+    assert.equal(r.cleanup, 'standing');
+  });
+
+  it('a branch past the assessed head has moved, with no command', () => {
+    const r = gitlab('ok', () => '0123456789abcdef0123456789abcdef01234567');
+    assert.equal(
+      r.cleanup,
+      'moved to 0123456789abcdef0123456789abcdef01234567'
+    );
+    assert.equal(r.command, '');
+  });
+
+  it('a confirmed 404 for the branch is gone, with no command', () => {
+    const r = gitlab('gone');
+    assert.equal(r.cleanup, 'gone');
+    assert.equal(r.command, '');
+  });
+
+  it('a refused connection to project 40442 is unreadable, never gone', () => {
+    const r = gitlab('refused');
+    assert.equal(r.cleanup, 'unreadable');
+    assert.equal(r.command, '');
+  });
+
+  it('a 404 for the project, not the branch, is unreadable', () => {
+    const r = gitlab('noproject');
+    assert.equal(r.cleanup, 'unreadable');
+    assert.equal(r.command, '');
+  });
+
+  it('a server error is unreadable', () => {
+    const r = gitlab('error');
+    assert.equal(r.cleanup, 'unreadable');
+    assert.equal(r.command, '');
+  });
+});
+
+const ghStub = (bare: string, branchCase: string, head = '') => `
+case "$*" in
+*"pulls/7"*) printf '{"head":{"ref":"dependabot/x","repo":{"full_name":"o/r","clone_url":"${bare}"}}}' ;;
+*"repos/o/r/git/ref/heads/dependabot/x"*)
+  case "${branchCase}" in
+  ok) echo '${head}' ;;
+  gone) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  refused) echo 'error connecting to api.github.com' >&2; exit 1 ;;
+  esac ;;
+*) echo "stub gh: unexpected $*" >&2; exit 2 ;;
+esac`;
+
+describe('the offered deletion is bound to the assessed head and the source repository', () => {
+  for (const forgeName of ['github', 'gitlab'] as const) {
+    const read = (f: ReturnType<typeof forge>) => {
+      if (forgeName === 'gitlab') {
+        const bin = stub(f.dir, 'glab', glabStub(f.bare, 'ok', f.assessed));
+        return runRecipe(f.dir, bin, recipeOf('branch-cleanup-gitlab'), {
+          after: JSON.stringify({
+            state: 'merged',
+            source_project_id: 40442,
+            source_branch: 'dependabot/x'
+          }),
+          assessed_head: f.assessed
+        });
+      }
+      const bin = stub(f.dir, 'gh', ghStub(f.bare, 'ok', f.assessed));
+      return runRecipe(f.dir, bin, recipeOf('branch-cleanup-github'), {
+        n: '7',
+        assessed_head: f.assessed
+      });
+    };
+
+    it(`${forgeName}: standing → the command deletes the branch`, () => {
+      const f = forge();
+      const r = read(f);
+      assert.equal(r.cleanup, 'standing');
+      assert.notEqual(r.command, '');
+      const done = runCommand(f.work, r.command);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(tip(f.bare), '', 'the branch is deleted');
+    });
+
+    it(`${forgeName}: the branch reused after the report → the command deletes nothing`, () => {
+      const f = forge();
+      const r = read(f);
+      assert.equal(r.cleanup, 'standing');
+      // the bot pushes a new tip onto the same branch name before the human acts
+      git(f.work, 'push', '-q', f.bare, `${f.reused}:refs/heads/dependabot/x`);
+      const done = runCommand(f.work, r.command);
+      assert.notEqual(done.status, 0, 'the command must refuse a moved branch');
+      assert.equal(tip(f.bare), f.reused, 'the new tip is still there');
+    });
+  }
+
+  it('github: a 404 is gone and a failed connection unreadable, neither with a command', () => {
+    for (const [branchCase, want] of [
+      ['gone', 'gone'],
+      ['refused', 'unreadable']
+    ] as const) {
+      const f = forge();
+      const bin = stub(f.dir, 'gh', ghStub(f.bare, branchCase));
+      const r = runRecipe(f.dir, bin, recipeOf('branch-cleanup-github'), {
+        n: '7',
+        assessed_head: f.assessed
+      });
+      assert.equal(r.cleanup, want);
+      assert.equal(r.command, '');
+    }
+  });
+});
+
+describe("the source tree reclaims its own path and nobody else's", () => {
+  it('survives its own lost directory and keeps a worktree that is unplugged', () => {
+    const { dir, bare, work, assessed } = forge();
+    git(work, 'remote', 'add', 'origin', bare);
+    git(work, 'push', '-q', 'origin', `${assessed}:refs/pull/7/head`);
+    const checkout = () =>
+      spawnSync('sh', ['-c', recipeOf('source-tree')], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { ...process.env, n: '7' }
+      });
+    const tree = join(work, '.git', 'tituskirch-skills', 'merge-deps', '7');
+    const first = checkout();
+    assert.equal(first.status, 0, first.stderr);
+
+    // Somebody's checkout with a staged file, on a drive that is not mounted right now.
+    const other = join(dir, 'other');
+    git(work, 'worktree', 'add', '-q', '--detach', other);
+    writeFileSync(join(other, 'staged.txt'), 'kept\n');
+    git(other, 'add', 'staged.txt');
+    renameSync(other, `${other}-unplugged`);
+    // And this recipe's own tree, gone without being removed.
+    renameSync(tree, join(dir, 'lost'));
+
+    const second = checkout();
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), assessed);
+    renameSync(`${other}-unplugged`, other);
+    assert.equal(git(other, 'status', '--porcelain'), 'A  staged.txt');
+  });
+});
+
+describe("GitHub: every push to the branch since its creation is the bot's", () => {
+  const BOT = { id: 49699333, login: 'dependabot[bot]' };
+  const DEV = { id: 1001, login: 'dev' };
+  const NONE = '0'.repeat(40);
+  const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40)) as [
+    string,
+    string,
+    string
+  ];
+  const entry = (
+    activity_type: string,
+    before: string,
+    after: string,
+    actor: typeof BOT | null = BOT
+  ) => ({ activity_type, actor, before, after });
+  const created = entry('branch_creation', NONE, A);
+
+  /** Runs the recipe against `pages` of activity, newest first; `rc` is what gh exits with. */
+  const pushes = (pages: unknown[][], rc = 0, head = B) => {
+    const dir = mkdtempSync(join(scratch, 'pushes-'));
+    writeFileSync(
+      join(dir, 'activity'),
+      pages.map((p) => JSON.stringify(p)).join('')
+    );
+    const bin = stub(
+      dir,
+      'gh',
+      `case "$*" in
+'api users/dependabot[bot] --jq .id') echo ${BOT.id} ;;
+'api --method GET repos/{owner}/{repo}/activity --paginate -f ref=refs/heads/dependabot/x -f per_page=100') cat '${dir}/activity'; exit ${rc} ;;
+*) echo "stub gh: unexpected $*" >&2; exit 2 ;;
+esac`
+    );
+    const r = spawnSync('sh', ['-c', recipeOf('github-pushes')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        branch: 'dependabot/x',
+        assessed_head: head
+      }
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim().replace(/^pushes=/, '');
+  };
+
+  it('passes an ordinary request, as opened and as rebased by the bot', () => {
+    assert.equal(pushes([[created]], 0, A), 'bot');
+    assert.equal(pushes([[entry('force_push', A, B), created]]), 'bot');
+    assert.equal(pushes([[entry('force_push', A, B)], [created]]), 'bot');
+  });
+
+  it('passes a name the bot reuses, whoever pushed or deleted the older branch', () => {
+    assert.equal(
+      pushes([
+        [
+          entry('branch_creation', NONE, B),
+          entry('branch_deletion', C, NONE, DEV),
+          entry('push', A, C, DEV),
+          created
+        ]
+      ]),
+      'bot'
+    );
+  });
+
+  it('names a push by anybody else, also under a later push of the bot', () => {
+    assert.equal(
+      pushes([[entry('force_push', A, B, DEV), created]]),
+      'force_push by dev'
+    );
+    assert.equal(
+      pushes([[entry('force_push', C, B), entry('push', A, C, DEV), created]]),
+      'push by dev'
+    );
+    assert.equal(
+      pushes([[entry('branch_creation', NONE, B, DEV)]]),
+      'branch_creation by dev'
+    );
+    assert.notEqual(pushes([[entry('push', A, B, null), created]]), 'bot');
+  });
+
+  it('never passes a failed, empty or incomplete read, or one without the head', () => {
+    assert.equal(
+      pushes([[entry('force_push', A, B), created]], 1),
+      'unreadable'
+    );
+    for (const pages of [[], [[]], [[entry('force_push', A, B)]], [[created]]])
+      assert.match(pushes(pages), /^incomplete/);
+  });
+});
