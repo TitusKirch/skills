@@ -75,13 +75,13 @@ describe('the install of a committed lockfile', () => {
 // The runner compares two lockfiles, and neither says what an installation was made from. pnpm's
 // own copy does not either: a filtered or a production install writes another one.
 describe('an installation that is reused', () => {
-  it('is left out where the lockfile changed, in every skill that carries the runner', () => {
+  it('is left out where the lockfile or a dependency declaration changed, in every skill that carries the runner', () => {
     const [, base = ''] = read('scripts/verify-block.md').split(
       /<!-- verify:(?:base|isolated) -->/
     );
     assert.match(
       base.replaceAll(/\s+/g, ' '),
-      /changed the lockfile since the last install, pass no `--deps`: install in the same command/
+      /changed the lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same command/
     );
   });
 });
