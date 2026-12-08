@@ -111,7 +111,7 @@ Handoffs live in **`.agents/handoffs/`** — repo root, flat, no subfolders.
 
 - **Tracked and committed.** Not gitignored, not `~/`-local, not a scratch dir. The point of a handoff is to be picked up **on another machine or remotely**, and anything outside the repo is invisible to them. This is the decisive constraint; everything else about the folder is negotiable.
 - **Never scaffolded empty.** The folder appears with the first handoff and legitimately disappears with the last one — an empty `.agents/handoffs/` means the same thing as no folder at all.
-- This follows **no cross-tool standard**, because none exists for handoff state. `AGENTS.md` is the one settled cross-tool convention and it is a _file of instructions_ rather than a folder of working state; the `.agents/` draft scopes itself explicitly to **configuration**, not to session or handoff state. So the name borrows a plausible-looking neighbour's rather than complying with anything, and it is stated as a preference — never as standards-alignment.
+- This follows **no cross-tool standard**, because none exists for handoff state. `AGENTS.md` is the one settled cross-tool convention and it is a _file of instructions_ rather than a folder of working state; the `.agents/` draft scopes itself explicitly to **configuration**, not to session or handoff state. So the name is a preference, never standards-alignment.
 
 ## File schema
 
@@ -192,7 +192,7 @@ Fixed H2s, in this order. All five are present; an empty one says so rather than
 
 Template: [`templates/handoff.md`](templates/handoff.md).
 
-**Self-containment is the contract**, and it is what the sections are shaped to force. `Context` exists so the resumer does not re-read the codebase from scratch; `Next steps` exists so it does not re-derive the plan; the dead ends exist so it does not re-spend the hours that produced them. Prose that only resolves inside the writer's session — "the file we looked at", "as discussed", "the failing test from earlier" — voids all three.
+**Self-containment is the contract**, and it is what the sections are shaped to force. `Context` exists so the resumer does not re-read the codebase from scratch; `Next steps` exists so it does not re-derive the plan; the dead ends exist so it does not re-spend the hours that produced them. Prose that only resolves inside the writer's session voids all three.
 
 ## Lifecycle
 
@@ -209,12 +209,12 @@ flowchart LR
   resumed -.->|"parked again — update<br/>in place, same id"| doc
 ```
 
-| Transition | Rule                                                                                          |
-| :--------- | :-------------------------------------------------------------------------------------------- |
-| **write**  | Work is pushed (or its absence stated), id allocated from history, document committed         |
-| **resume** | Document read in full, branch restored, work continued. **Reading deletes nothing.**          |
-| **update** | Unfinished after a resume → same file, same id, refresh `Progress` / `Next steps` / `updated` |
-| **delete** | The commit that finishes the work also removes the file                                       |
+| Transition | Rule                                                                                    |
+| :--------- | :-------------------------------------------------------------------------------------- |
+| **write**  | Work is pushed (or its absence stated), id allocated from history, document committed   |
+| **resume** | Document read in full, branch restored, work continued. **Reading deletes nothing.**    |
+| **update** | Unfinished after a resume → work pushed, same file and id refreshed, document committed |
+| **delete** | The commit that finishes the work also removes the file                                 |
 
 **Why deletion waits for the work, not the read.** A crash of the resuming session is what the handoff was written to survive. Deleting on completion costs one stale-looking file during the work, harmless because `status` and `updated` say what it is.
 

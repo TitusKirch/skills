@@ -26,11 +26,11 @@ The document is the whole product. It is written for a reader who has **none of 
 
 ### 1. Route
 
-| Situation                                                             | Action                       |
-| :-------------------------------------------------------------------- | :--------------------------- |
-| Work is in flight and must be parked or passed on                     | **Write** — steps 2–5        |
-| A handoff exists and the user wants to continue it (`0003`, "resume") | **Resume** — steps 6–8       |
-| Work was resumed but is unfinished and is being parked again          | **Update in place** — step 9 |
+| Situation                                                             | Action                                 |
+| :-------------------------------------------------------------------- | :------------------------------------- |
+| Work is in flight and must be parked or passed on                     | **Write** — steps 2–5                  |
+| A handoff exists and the user wants to continue it (`0003`, "resume") | **Resume** — steps 6–8                 |
+| Work was resumed but is unfinished and is being parked again          | **Update in place** — steps 2, 9 and 5 |
 
 ### 2. Make the work reachable — before writing anything
 
@@ -62,7 +62,7 @@ Write it **self-contained**, every reference resolvable from the document alone:
 
 ### 5. Commit the handoff
 
-Commit the new file via `atomic-commit` and push. Until it is pushed, the handoff has not happened. Report the id, the path and the branch.
+Commit the file via `atomic-commit` and push. Until it is pushed, the handoff has not happened. Report the id, the path and the branch.
 
 **`atomic-commit` is optional** — at every commit this skill makes: the work at step 2, the handoff here, and the deletion at [step 8](#8-delete-the-handoff-when-the-work-is-done). Not installed, commit directly in the repo's own Conventional Commits conventions and push as usual.
 
@@ -122,7 +122,7 @@ A handoff deleted on read exists nowhere the moment the resuming session crashes
 
 ### 9. Unfinished? Update in place
 
-Resumed work that is being parked again **updates the existing document** — same id, same file. Refresh `Progress`, `Next steps`, `updated`, and `branch` if it changed; fold what you learned into `Context`. Never open a second handoff for the same thread of work: one thread, one id, until it is done.
+Resumed work that is being parked again **updates the existing document** — same id, same file — between [step 2](#2-make-the-work-reachable--before-writing-anything) for the work and [step 5](#5-commit-the-handoff) for the document. Refresh `Progress`, `Next steps`, `updated`, and `branch` if it changed; fold what you learned into `Context`. Never open a second handoff for the same thread of work: one thread, one id, until it is done.
 
 ## Guardrails
 
