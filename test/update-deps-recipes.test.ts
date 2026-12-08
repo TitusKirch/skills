@@ -5,7 +5,8 @@
 // `patch` run used the minor command, and a Composer major moved a package out of
 // `require-dev`, into what production installs. `npm install <pkg>@<version>` rewrote a
 // tilde to a caret. A range that spans majors took the next one in a minor run, and a Go
-// module raised the Go version the project asks for.
+// module raised the Go version the project asks for. A major without names moved an exact
+// pin, and Go left out what only tests import.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -128,7 +129,10 @@ describe(
     const env = {
       GOPROXY: `file://${proxy}`,
       GOSUMDB: 'off',
-      GONOPROXY: 'none',
+      // Empty, not `none`: any value makes `-u=patch` fail before it asks the proxy.
+      GONOPROXY: '',
+      GOPRIVATE: '',
+      GOENV: 'off',
       GOTOOLCHAIN: 'local',
       GOFLAGS: '-modcacherw',
       GOMODCACHE: join(base, 'modcache'),
@@ -169,7 +173,7 @@ describe(
         'example.org/zero v0.9.0 v0.9.1 v1.0.0\n'
       );
 
-      const bounded = printed(go, /^go get -u \.\/\.\.\. <module>@<version>$/);
+      const bounded = printed(go, /^go get -u .*<module>@<version>$/);
       sh(
         app,
         bounded.replace(
@@ -234,7 +238,7 @@ describe(
         ['example.org/bare', undefined]
       ]);
 
-      const bounded = printed(go, /^go get -u \.\/\.\.\. <module>@<version>$/);
+      const bounded = printed(go, /^go get -u .*<module>@<version>$/);
       sh(
         app,
         `${bounded.replace('<module>@<version>', 'example.org/api@v1.2.0')} && go mod tidy`,
@@ -245,6 +249,41 @@ describe(
       assert.match(after, /example\.org\/api v1\.2\.0$/m);
       assert.match(after, /example\.org\/plain v1\.1\.0$/m);
     });
+
+    const bulk = {
+      patch: /^go get -u=patch .*\.\/\.\.\.$/,
+      minor: /^go get -u (-t )?\.\/\.\.\.$/
+    };
+    for (const [range, version] of [
+      ['patch', 'v1.0.1'],
+      ['minor', 'v1.1.0']
+    ] as const)
+      it(`a ${range} run also updates what only the tests import`, () => {
+        const modules = ['example.org/prod', 'example.org/check'];
+        for (const module of modules)
+          serve(module, ['v1.0.0', 'v1.0.1', 'v1.1.0'], true);
+        const app = mkdtempSync(join(base, 'tested-'));
+        const manifest = join(app, 'go.mod');
+        writeFileSync(
+          manifest,
+          `module app\n\ngo 1.18\n\nrequire (\n${modules.map((module) => `\t${module} v1.0.0\n`).join('')})\n`
+        );
+        writeFileSync(
+          join(app, 'main.go'),
+          'package main\n\nimport prod "example.org/prod"\n\nfunc main() { prod.F() }\n'
+        );
+        writeFileSync(
+          join(app, 'main_test.go'),
+          'package main\n\nimport (\n\t"testing"\n\n\tcheck "example.org/check"\n)\n\nfunc TestF(t *testing.T) { check.F() }\n'
+        );
+        sh(app, 'go mod tidy', env);
+        // The table every run reads first prints the same command.
+        assert.equal(printed(reference, bulk[range]), printed(go, bulk[range]));
+        sh(app, `${printed(go, bulk[range])} && go mod tidy`, env);
+        const after = readFileSync(manifest, 'utf8');
+        for (const module of modules)
+          assert.ok(after.includes(`${module} ${version}\n`), after);
+      });
   }
 );
 
@@ -522,21 +561,88 @@ describe('a minor run on a native Node project', () => {
 
         // The same command crosses a major the range admits. The lock alone shows it, with
         // nothing installed and no hook run.
-        manifest({ ...saved, sample: '^1.2.0 || ^2.0.0' });
+        const spanning = { ...saved, sample: '^1.2.0 || ^2.0.0' };
+        manifest(spanning);
         await run(install);
         assert.equal(installed('sample'), '1.3.0');
         const lockOnly = printed(
           reference,
           new RegExp(`^${manager} update --(package-lock|lockfile)-only$`)
         );
-        await run(lockOnly);
+        await run(manager === 'pnpm' ? `${lockOnly} --no-save` : lockOnly);
         assert.equal(installed('sample'), '1.3.0');
+        // bun rewrites it: the old constraint goes back, and the version stays.
+        if (manager === 'bun') {
+          manifest(spanning);
+          await run(printed(reference, /^bun install$/));
+        }
         await run(
-          manager === 'npm' ? 'npm ci' : `${manager} install --frozen-lockfile`
+          manager === 'npm'
+            ? printed(reference, /^npm ci$/)
+            : `${manager} install --frozen-lockfile`
         );
+        assert.deepEqual(read('package.json').dependencies, spanning);
         assert.equal(installed('sample'), '2.0.0');
       }
     );
+});
+
+describe('a major run on a native Node project', () => {
+  for (const [manager, shape] of [
+    ['pnpm', /^pnpm update --latest/],
+    ['bun', /^bun update --latest/]
+  ] as const)
+    it(
+      `${manager} moves the approved package and no other`,
+      {
+        skip:
+          manager === 'bun' && !runs('bun', '--version')
+            ? 'bun is not installed'
+            : false
+      },
+      async (t) => {
+        const names = ['sample', 'pinned', 'held'];
+        const registry = await npmRegistry(t, names, ['1.2.0', '2.0.0']);
+        const { manifest, read, installed, run } = nodeProject(registry);
+        const before = { sample: '^1.2.0', pinned: '1.2.0', held: '^1.2.0' };
+        manifest(before);
+        await run(`${manager} install`);
+
+        await run(printed(reference, shape).replace('<pkg>', 'sample'));
+        assert.deepEqual(read('package.json').dependencies, {
+          ...before,
+          sample: '^2.0.0'
+        });
+        assert.deepEqual(names.map(installed), ['2.0.0', '1.2.0', '1.2.0']);
+      }
+    );
+
+  it('npm takes the approved declaration as it was edited', async (t) => {
+    assert.match(
+      reference,
+      /edit the approved declaration alone.*`npm install`/
+    );
+    const names = ['sample', 'held'];
+    const registry = await npmRegistry(t, names, ['1.2.0', '2.0.0']);
+    const { manifest, read, installed, run } = nodeProject(registry);
+    manifest({ sample: '1.x', held: '^1.2.0' });
+    await run('npm install');
+    const edited = { sample: '2.x', held: '^1.2.0' };
+    manifest(edited);
+    await run('npm install');
+    assert.deepEqual(read('package.json').dependencies, edited);
+    assert.deepEqual(names.map(installed), ['2.0.0', '1.2.0']);
+  });
+});
+
+describe('a major run on Cargo', () => {
+  it('names the crates approved to move, in both files', () => {
+    for (const text of [reference, ecosystem('cargo')])
+      assert.equal(
+        printed(text, /^cargo upgrade --incompatible/),
+        'cargo upgrade --incompatible -p <crate>'
+      );
+  });
 });
 
 describe(
