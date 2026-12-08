@@ -727,6 +727,56 @@ describe('the gate recipe reads verifyRefs', () => {
   });
 });
 
+describe('the host recipe in the forge block', () => {
+  const block = readFileSync(join(ROOT, 'scripts', 'forge-block.md'), 'utf8');
+  const recipe = [...block.matchAll(/```sh\n([\s\S]*?)```/g)]
+    .map((m) => m[1] ?? '')
+    .find((body) => body.includes('.forgeHost'));
+
+  const host = (origin: string | null, resolved = '{}') => {
+    assert.ok(recipe, 'the block shows no host recipe');
+    const { repo } = open(null);
+    if (origin !== null)
+      execFileSync('git', ['config', 'remote.origin.url', origin], {
+        cwd: repo
+      });
+    return execFileSync(
+      '/bin/sh',
+      ['-c', `resolved=$1\n${recipe}\nprintf %s "$host"`, 'sh', resolved],
+      { cwd: repo, encoding: 'utf8' }
+    );
+  };
+
+  test('keeps the port of a web origin, and never takes an SSH port or a path for one', () => {
+    for (const [origin, expected] of [
+      [
+        'https://git.example.test:8443/team/product.git',
+        'git.example.test:8443'
+      ],
+      [
+        'http://me:pw@git.example.test:8080/team/product',
+        'git.example.test:8080'
+      ],
+      ['https://git.example.test/team/product.git', 'git.example.test'],
+      ['https://me@git.example.test/team/product.git', 'git.example.test'],
+      ['ssh://git@git.example.test:2222/team/product.git', 'git.example.test'],
+      ['git@git.example.test:team/product.git', 'git.example.test'],
+      ['git@git.example.test:product.git', 'git.example.test'],
+      ['git.example.test:2222/product.git', 'git.example.test'],
+      ['/srv/git/product.git', ''],
+      [null, '']
+    ] as const)
+      assert.equal(host(origin), expected, String(origin));
+  });
+
+  test('takes the configured host before the origin', () => {
+    assert.equal(
+      host('https://git.example.test:8443/a/b', '{"forgeHost":"own.test:444"}'),
+      'own.test:444'
+    );
+  });
+});
+
 describe('--attended answers whether a human is there', () => {
   const attended = (
     config: unknown,

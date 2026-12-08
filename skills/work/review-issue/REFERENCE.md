@@ -106,7 +106,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, and the reason it has a ladder is that a session working two repos may reach two different instances.
+Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
 
 ### Which forge
 
@@ -134,16 +134,17 @@ forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge
 Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
 
 1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is a repo-level fact and it is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is the last one: it answers "what does this machine usually talk to", not "what does this repo talk to".
+2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
+3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
 
 ```sh
 host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
 if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path from whatever shape the remote is written in:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host/group/repo
+  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
+  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
   url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|[:/].*$||')
+  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
+  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
 fi
 # Still empty → let the CLI use whatever it is already configured for, and say so.
 ```
