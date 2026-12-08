@@ -2,17 +2,17 @@
 
 The **local files** branch of `issue` — reached when `issue.tracker` resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`, `<dir>` being `issue.local.dir` (default `.agents/issues`), a sibling of `.agents/handoffs/` and committed for the same reason: an issue nobody can review or share is not worth filing. No service, no auth, no network. The layout, the frontmatter fields and how the work loop transitions them: `implement-issue`'s `trackers/local.md`; this section is the create/update/search half.
+The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`, `<dir>` being `issue.local.dir` (default `.agents/issues`), a sibling of `.agents/handoffs/` and committed for the same reason: an issue nobody can review or share is not worth filing. No service, no auth, no network. The layout, the frontmatter fields and how the work loop transitions them: `implement-issue`'s `trackers/local.md`; this is the create/update/search half.
 
-- **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. Resolve it to the absolute `$store` below before touching it — never use the repo-relative value as a path.
-- **Catalogs** — none. There is no label, milestone or project catalog to cache or resolve against, so `issue.labels.exclude` has nothing to exclude and a plan never lists unresolved catalog items. Labels are free text in the file's `labels` field and carry no lifecycle meaning.
-- **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature — so the body is composed from the chosen template exactly as it would be for a forge, and only where it lands differs.
-- **Update** — rewrite the file. Frontmatter fields are one line each; the body is prose. Never touch `state` or `assignee` here: those are the work loop's, and writing them from this skill hands an issue to a queue behind the queue's back.
-- **Close** — there is no close. `state: 'accepted'` (or `'blocked'`) is the terminal marker and the file stays where it is; deleting or moving it is the repo's own housekeeping, never this skill's.
-- **Search/list** — `grep -rl` over `$store`, or a title match on the filenames. A plain-text store is the one place where searching the **body** is trivial and needs no query language. Field filters parse only the opening YAML frontmatter, never body matches. Bare, single-quoted and double-quoted scalar values are equivalent. Missing/unclosed frontmatter, duplicate field keys or malformed values are errors to report. A full-text body search remains separate from a field filter.
-- **Sub-issues** — the child's `parent:` field, holding the parent's number. One field instead of GitHub's separate REST calls, and read by the work loop as the same edge.
+- **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. Resolve it to the absolute `$store` below before touching it.
+- **Catalogs** — none to cache or resolve against, so `issue.labels.exclude` has nothing to exclude and a plan never lists unresolved catalog items. Labels are free text in the file's `labels` field and carry no lifecycle meaning.
+- **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature: the body is composed from the chosen template exactly as for a forge.
+- **Update** — resolve `$store` as the create does, its branch check included, then rewrite the file. Frontmatter fields are one line each; the body is prose. Never touch `state` or `assignee` here: those are the work loop's, and writing them from this skill hands an issue to a queue behind the queue's back.
+- **Close** — there is no close. `state: 'accepted'` (or `'blocked'`) is the terminal marker and the file stays where it is; deleting or moving it is never this skill's.
+- **Search/list** — `grep -rl` over `$store`, or a title match on the filenames. A plain-text store needs no query language to search the **body**. Field filters parse only the opening YAML frontmatter, never body matches. Bare, single-quoted and double-quoted scalar values are equivalent. Missing/unclosed frontmatter, duplicate field keys or malformed values are errors to report.
+- **Sub-issues** — the child's `parent:` field, holding the parent's number; the work loop reads it as the same edge.
 
-**`local.dir` is repo-relative, so anchor it before using it.** Each of these commands runs in its own process with no guaranteed cwd, and the work loop reads the **same** store from inside its worktrees — so both halves must resolve to one absolute directory or they file into different trees. The anchor is the **main working tree**, for the reason **Which tree is the tracker** in `implement-issue`'s `trackers/local.md` gives: the issue files are committed, so a linked worktree holds a stale copy of every one of them.
+**`local.dir` is repo-relative, so anchor it before using it.** Each of these commands runs in its own process with no guaranteed cwd, and the work loop reads the **same** store from inside its worktrees. The anchor is the **main working tree**, on the branch that holds the tracker: the issue files are committed, so a linked worktree or another branch holds a stale copy of every one of them (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 
 **Allocating the number is then the only race.** Numbers are sequential, so two creates can pick the same one:
 
@@ -28,12 +28,21 @@ case "$dir" in
 *) [ -n "$main" ] || { echo "no main working tree to file issues in (a bare repository has none)" >&2; exit 1; }
   store=$main/$dir ;;
 esac
+# In the tree, only on pr.base, else origin's default branch: another branch's copy may lack the
+# newest numbers. Where neither resolves, the branch checked out counts.
+case "$dir" in
+/* | ../*) ;;   # outside the tree: the same on every branch
+*) base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
+  [ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+  head=$(git -C "$main" branch --show-current)
+  [ -z "$base" ] || [ "$head" = "$base" ] ||
+    { echo "nothing written: $main is on ${head:-no branch}, the issues are kept on $base" >&2; exit 1; } ;;
+esac
 mkdir -p "$store"
 
 # Claim the next number, write the issue into the claim, then publish it under its name.
-# The claim is named by the NUMBER alone: a create under the final name would let two issues
-# with different slugs both take 0007, because their file names differ and neither create
-# fails.
+# The claim is named by the NUMBER alone: under the final names, two issues with different
+# slugs could both take 0007.
 tries=0
 while :; do
   tries=$((tries + 1))
@@ -44,12 +53,10 @@ while :; do
   n=$(( ${last:-0} + 1 ))
   id=$(printf '%04d' "$n")
   claim=$store/$id.claim
-  # noclobber makes the create fail rather than overwrite, so a lost race takes the next
-  # number instead of eating an issue.
+  # noclobber: a lost race fails here instead of eating an issue.
   if ! ( set -C; : > "$claim" ) 2>/dev/null; then
-    # Two reasons a create fails, and only one of them is a race. Somebody holds this
-    # number — its claim or its issue is there — so take the next one. Nothing is there:
-    # the store cannot be written, and trying again would spin for ever.
+    # Its claim or its issue is there: somebody holds this number, so take the next one.
+    # Nothing is there: the store cannot be written, and trying again would spin for ever.
     if [ -e "$claim" ] || [ "$(ls "$store" | grep -c "^$id-")" -gt 0 ]; then continue; fi
     echo "cannot create $claim: the issue store is not writable" >&2
     exit 1
@@ -60,10 +67,8 @@ while :; do
   rm -f "$claim"
 done
 f=$store/$id-$slug.md
-# The whole issue goes into the claim first — frontmatter and body — and only then does the
-# claim take the issue's name. A run cut off before the rename leaves a claim, which no
-# reader takes for an issue; one cut off after it leaves the finished issue. An empty file
-# under an issue's name never exists.
+# The whole issue goes into the claim first — frontmatter and body: a run cut off before the
+# rename leaves a claim, which no reader takes for an issue, never an empty issue.
 cat "$draft" > "$claim" || { echo "could not write $claim" >&2; rm -f "$claim"; exit 1; }
 mv "$claim" "$f"   # one rename: the claim becomes the issue file and nothing is left over
 # local-create:end

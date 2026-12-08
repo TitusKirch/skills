@@ -4,13 +4,16 @@
 // In a bare clone with linked worktrees the first worktree record is the bare repository, and
 // the local create filed its issue inside it, where no checkout sees it. The GitLab drivers
 // passed a description as `"$(cat file)"`, which drops the last newlines and is empty for a
-// file that cannot be read; glab leaves an empty one out and reports success.
+// file that cannot be read; glab leaves an empty one out and reports success. And a create on an
+// older feature branch numbered the issue by that branch's copy of the store.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync
@@ -100,6 +103,86 @@ describe('a local issue is filed where a checkout sees it', () => {
     );
     assert.equal(done.status, 0, done.stderr);
     assert.ok(existsSync(join(store, '0001-example.md')));
+  });
+
+  describe('where the main working tree is on another branch than the issues', () => {
+    /** `dev` holds 0001 and 0002; `feature`, checked out, was cut when the store ended at 0001. */
+    const behind = () => {
+      const w = world();
+      const store = join(w.main, '.agents/issues');
+      const add = (name: string) => {
+        mkdirSync(store, { recursive: true });
+        writeFileSync(join(store, name), '---\ntitle: x\n---\n');
+        git(w.main, 'add', '-A');
+        git(w.main, 'commit', '-q', '-m', `chore: file ${name}`);
+      };
+      add('0001-first.md');
+      git(w.main, 'branch', 'feature');
+      add('0002-export.md');
+      git(w.main, 'switch', '-q', 'feature');
+      return { ...w, store };
+    };
+    const config = (dir?: string) =>
+      JSON.stringify({
+        pr: { base: 'dev' },
+        ...(dir && { issue: { local: { dir } } })
+      });
+
+    it('it stops before a number is taken, from a linked worktree too', () => {
+      const { root, store } = behind();
+      for (const cwd of ['main', 'linked']) {
+        const done = file(root, cwd, config());
+        assert.equal(done.status, 1, done.stdout);
+        assert.match(done.stderr, /is on feature, the issues are kept on dev/);
+      }
+      assert.deepEqual(readdirSync(store), ['0001-first.md']);
+    });
+
+    it("without pr.base, origin's default branch is the one", () => {
+      const { root, main, store } = behind();
+      git(
+        main,
+        'symbolic-ref',
+        'refs/remotes/origin/HEAD',
+        'refs/remotes/origin/dev'
+      );
+      for (const resolved of ['{}', '{"pr":false}']) {
+        assert.equal(file(root, 'main', resolved).status, 1);
+        assert.deepEqual(readdirSync(store), ['0001-first.md']);
+      }
+    });
+
+    it('on the right branch the issue gets the next number', () => {
+      const { root, main, store } = behind();
+      git(main, 'switch', '-q', 'dev');
+      for (const cwd of ['main', 'linked']) {
+        const done = file(root, cwd, config());
+        assert.equal(done.status, 0, done.stderr);
+      }
+      assert.deepEqual(readdirSync(store), [
+        '0001-first.md',
+        '0002-export.md',
+        '0003-example.md',
+        '0004-example.md'
+      ]);
+    });
+
+    it('a repository without a commit files its first issue', () => {
+      const { root } = world();
+      git(root, 'init', '-q', '-b', 'dev', join(root, 'fresh'));
+      const done = file(root, 'fresh', config());
+      assert.equal(done.status, 0, done.stderr);
+    });
+
+    it('a store outside the repository is the same on every branch', () => {
+      const { root } = behind();
+      for (const dir of [join(root, 'absolute'), '../beside']) {
+        const done = file(root, 'main', config(dir));
+        assert.equal(done.status, 0, done.stderr);
+      }
+      for (const store of ['absolute', 'beside'])
+        assert.ok(existsSync(join(root, store, '0001-example.md')), store);
+    });
   });
 
   it('outside a repository an absolute store gets no issue either', () => {
