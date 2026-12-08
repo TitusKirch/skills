@@ -73,6 +73,32 @@ describe('profile selection', () => {
     assert.match(run.stderr, /names no profile 'typo'/);
   });
 
+  for (const args of [
+    [],
+    ['--explain'],
+    ['--attended'],
+    ['--get', 'work.branch', '--default', 'worktree']
+  ])
+    test(`no config file defines the named profile either (${args[0] ?? 'plain'})`, () => {
+      const box = open(null);
+      const run = resolve(
+        box,
+        { TITUSKIRCH_SKILLS_PROFILE: 'unattended' },
+        box.resolver,
+        args
+      );
+      assert.equal(run.status, 11, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /names no profile 'unattended'/);
+      // Nothing was named: the empty variable and a detected ci stay without a config.
+      const unnamed: Record<string, string>[] = [
+        { TITUSKIRCH_SKILLS_PROFILE: '' },
+        { CI: 'true' }
+      ];
+      for (const env of unnamed)
+        assert.equal(resolve(box, env, box.resolver, args).status, 0);
+    });
+
   test('a detected ci the config does not define degrades to the base, and says so', () => {
     const box = open('minimal.json');
     const run = resolve(box, { CI: 'true' });
@@ -171,6 +197,50 @@ describe('exit codes — the difference between "nothing to do" and "broken"', (
         '{"attended":false}'
       );
       assert.equal(resolve(box, { PATH: pathWithoutJq(box) }).status, 10);
+    });
+
+  // jq.exe ends its lines in CRLF unless it is told -b, which jq 1.6 on Linux does not know.
+  for (const binary of [true, false])
+    test(`a jq that writes CRLF ${binary ? 'resolves a private config like any other' : 'and has no -b is called without it'}`, () => {
+      const box = open(null);
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        '{"work":{"branch":"branch:dev"}}'
+      );
+      if (binary)
+        writeFileSync(
+          join(box.repo, '.tituskirch-skills.local.json'),
+          '{"work":{"concurrency":2}}'
+        );
+      const real = execFileSync('sh', ['-c', 'command -v jq'], {
+        encoding: 'utf8'
+      }).trim();
+      const bin = join(box.repo, '..', 'bin-crlf');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'jq'),
+        `#!/bin/sh
+case "$1" in
+-b) ${binary ? `shift; exec ${real} "$@"` : 'exit 2'} ;;
+-brn) ${binary ? `shift; exec ${real} -rn "$@"` : 'exit 2'} ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`,
+        { mode: 0o755 }
+      );
+      const get = (key: string) =>
+        resolve(
+          box,
+          { PATH: `${bin}:${process.env.PATH ?? ''}` },
+          box.resolver,
+          ['--get', key]
+        );
+      if (binary) assert.equal(get('work.concurrency').stdout, '2\n');
+      const branch = get('work.branch');
+      assert.equal(branch.status, 0, branch.stderr);
+      assert.equal(branch.stdout.trim(), 'branch:dev');
     });
 
   test('no config at all needs no jq', () => {

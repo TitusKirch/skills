@@ -47,10 +47,10 @@
 # profile that set it — never a value.
 #
 # Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
-#   0  resolved, or there is no config file
+#   0  resolved, or there is no config file and no profile named explicitly
 #   2  a usage error
 #  10  a config file exists and jq, which reads it, is not installed
-#  11  TITUSKIRCH_SKILLS_PROFILE names a profile the config does not define
+#  11  TITUSKIRCH_SKILLS_PROFILE names a profile no config file defines
 #  12  a config file exists and is not exactly one JSON object — empty, only
 #      whitespace, two documents, an array or a string, or not JSON at all
 #  13  a private layer is refused: it sets a key it may not, or the repo-local
@@ -159,7 +159,13 @@ fi
 [ -n "$config" ] && [ -f "$config" ] || config=
 [ -n "$localfile" ] && [ -f "$localfile" ] || localfile=
 
+no_profile() {
+  echo "resolve-config: TITUSKIRCH_SKILLS_PROFILE names no profile '$TITUSKIRCH_SKILLS_PROFILE'" >&2
+  stop 11 "the profile this run was started with does not exist, so its settings are unknown."
+}
+
 if [ -z "$global$config$localfile" ]; then
+  [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || no_profile
   [ -z "$default" ] || printf '%s\n' "$default"
   exit 0
 fi
@@ -172,6 +178,10 @@ resolve-config: jq is not installed. Install it, then run this again:
 EOF
   stop 10 "this repo or user has a skills config, and reading it takes jq."
 fi
+
+# A native Windows jq ends its lines in CRLF, and the CR stays in every value read below. `-b`
+# turns that off; a jq without that option is called as it is.
+[ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 
 # A file that is there has to be one object. An empty one printed nothing, which every
 # caller reads as "this repo has no config" and answers with its defaults; two documents
@@ -285,10 +295,7 @@ fi
 if [ -n "$profile" ] &&
   ! layers 'any($g, $r, $l; (. // {}).profiles // {} | has($p))' -e --arg p "$profile" >/dev/null; then
   case $source in
-  env)
-    echo "resolve-config: TITUSKIRCH_SKILLS_PROFILE names no profile '$profile'" >&2
-    stop 11 "the profile this run was started with does not exist, so its settings are unknown."
-    ;;
+  env) no_profile ;;
   ci) echo "resolve-config: no profile named '$profile'; using the base config" >&2 ;;
   *) echo "resolve-config: the $source names no profile '$profile'; using the base config" >&2 ;;
   esac
