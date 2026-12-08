@@ -726,7 +726,10 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
 describe('the GitHub inbox page carries the cursor, the lifecycle filter and the anchor', () => {
   // A stand-in for gh: records its arguments and prints what --jq would have left.
   const GH = `gh() { printf '%s\\n' "$@" > gh-args; cat page.json; }`;
-  const page = (cursor: string) => {
+  const page = (
+    cursor: string,
+    lifecycle = ['ai: approved', 'ai: implementing']
+  ) => {
     const r = repo();
     writeFileSync(
       join(r.dir, 'page.json'),
@@ -765,7 +768,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [recipe('trackers/github.md', 'inbox-page'), GH],
       'inbox_page "$1"',
       [cursor],
-      { lifecycle: '["ai: approved","ai: implementing"]' }
+      { lifecycle: JSON.stringify(lifecycle) }
     );
     assert.equal(out.status, 0, out.stderr);
     const args = readFileSync(join(r.dir, 'gh-args'), 'utf8').split('\n');
@@ -785,6 +788,16 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [9]
     );
     assert.equal(issues[0].anchor, 'body:0@none;title:2@2026-12-02T00:00:00Z');
+  });
+
+  it('compares the labels without case, as GitHub does, and nothing but whole names', () => {
+    const left = (lifecycle: string[]) =>
+      page('', lifecycle).result.issues.map(
+        (i: { number: number }) => i.number
+      );
+    assert.deepEqual(left(['AI: Refining', 'AI: Approved']), [9]);
+    assert.deepEqual(left(['ai: refining', 'Needs Triage']), [8]);
+    assert.deepEqual(left(['approved', 'ai: .*', 'triage']), [9, 8]);
   });
 });
 

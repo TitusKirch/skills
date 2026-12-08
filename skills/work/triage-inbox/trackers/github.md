@@ -30,9 +30,11 @@ The **GitHub** branch of `triage-inbox` — reached when `work.tracker` (falling
     printf '%s' "$ip_raw" | jq -se 'length == 1 and (.[0] | type == "object"
       and (.nodes | type == "array") and (.pageInfo | type == "object"))' > /dev/null 2>&1 ||
       return 1
-    printf '%s' "$ip_raw" | jq -c --argjson lc "$lifecycle" '{
+    printf '%s' "$ip_raw" | jq -c --argjson lc "$lifecycle" '
+      def is($l): test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"); # GitHub ignores case
+      {
         next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end),
-        issues: [.nodes[] | [.labels.nodes[].name] as $l | select($l - $lc == $l) | {
+        issues: [.nodes[] | [.labels.nodes[].name] as $l | select(any($l[]; any(is($lc[]); .)) | not) | {
           number, title, body, createdAt, author: .author.login, labels: $l,
           anchor: "body:\(.userContentEdits.totalCount)@\(.lastEditedAt // "none");title:\(.timelineItems.totalCount)@\(.timelineItems.nodes[0].createdAt // "none")"
         }]}'
