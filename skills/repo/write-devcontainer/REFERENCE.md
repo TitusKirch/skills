@@ -212,8 +212,9 @@ files. Limits and their defaults are in the script's header.
 Its last line of output is the record: JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
 its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim. One exception: a red whose reason names a submodule, and which its missing files
-caused, is treated as **unavailable**.
+record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
+and which its missing files caused; and one of an offline install that stopped on a locked package
+which, as you checked, its store lacks.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
@@ -223,8 +224,7 @@ the toolchain it resolved, and the command's own exit status.
 a **named halt**: say "gate unavailable" with the exact missing capability and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
 not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
-lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
-dependency input is unknown, not proof that the change is defective.
+lockfile or test failure is still red; a sandbox or setup failure is no proof against the change.
 
 </skills-verify>
 
@@ -406,8 +406,7 @@ The container sees the workspace, not this skill, so the runner goes in on stdin
 # $verify the gate from the config (or detected); $refs the root verifyRefs, one per line, empty
 # where none is declared; $want the options a confirmed amendment
 # added (`seccomp=unconfined apparmor=unconfined`), empty on the first probe.
-# A label and a Compose project no container carries yet, so `up` finds nothing to reuse and
-# builds and creates from the configuration as it stands now.
+# A label and a Compose project no container carries yet, so `up` finds nothing to reuse.
 fresh="$(date +%s)$$"
 label="write-devcontainer.probe=$fresh"
 project="wdcprobe$fresh"
@@ -565,6 +564,10 @@ for o in $want; do
 done
 set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
+# Each workspace member has its own node_modules; the lockfile names them.
+for member in $(sed -n "/^importers:/,/^[^ ]/s/^  '*\([^ ']*[^ .']\)'*:\$/\1/p" pnpm-lock.yaml); do
+  [ ! -d "$member/node_modules" ] || set -- "$@" --deps "$member/node_modules"
+done
 devcontainer exec --workspace-folder . --config "$config" --container-id "$id" \
   sh -s -- --tree \
     --tool /usr/local --expect "node=v<node>" \
@@ -592,7 +595,7 @@ Anything else **stops the probe there** — nothing is started, the gate is unav
 
 **Ownership before execution and before cleanup.** The gate runs only in a container that carries this probe's label, and `cleanup` removes only containers and networks that carry its label or its project, so a container `up` returned for any other reason is neither run in nor removed. Volumes are left: one with a fixed `name` may be the developer's, and the report names the probe's project so its volumes can be removed by hand. **Creation fails** — `up` exits non-zero, its result is not `success`, or the container is not the probe's — **and the run stops there**: nothing is probed, the gate is unavailable, and the report quotes the CLI's error as a finding about the configuration.
 
-**The gate is one string, run by a shell inside the runner.** The runner takes an argument vector, so `-- $verify` would split `pnpm check && pnpm test` into words and run `pnpm` with `&&` as an argument — a result that says nothing about the gate. `sh -c "$verify"` runs the command exactly as configured; a `verify` of `true && false` comes back red.
+**The gate is one string, run by a shell inside the runner.** The runner takes an argument vector, so `-- $verify` would split `pnpm check && pnpm test` into words and run `pnpm` with `&&` as an argument. `sh -c "$verify"` runs the command exactly as configured.
 
 `--expect` names the repo's pin, not whatever the image happens to hold — a base image that drifted fails here rather than passing on another runtime. `$status` is the verdict ([Running the repo's checks](#running-the-repos-checks)), and the last line of output is the record the report quotes.
 
@@ -621,7 +624,7 @@ echo "namespace: default=$(ns) seccomp=$(ns --security-opt=seccomp=unconfined)" 
   "both=$(ns --security-opt=seccomp=unconfined --security-opt=apparmor=unconfined)"
 ```
 
-**bubblewrap is the container's entrypoint, not an argument to the image's own.** Words after the image go to its `ENTRYPOINT`, so an image with a service entrypoint would start that service — returning its status, or never returning — and the table would read another program's outcome as the namespace check. `--entrypoint bwrap` runs the check and nothing else; where it cannot start (no `bwrap` in the image, an engine error), the status is `125`–`127` and the result is `error`.
+**bubblewrap is the container's entrypoint, not an argument to the image's own.** Words after the image go to its `ENTRYPOINT`, so an image with a service entrypoint would start that service, and the table would read its outcome as the namespace check. Where `bwrap` cannot start (no `bwrap` in the image, an engine error), the status is `125`–`127` and the result is `error`.
 
 Each option is judged against the same baseline, so the one a denial needs is told apart from one that only rides along: an AppArmor-only denial passes with AppArmor alone and fails with seccomp alone.
 
