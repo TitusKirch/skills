@@ -65,11 +65,16 @@ function commit(dir: string, path: string, body = `${Math.random()}\n`) {
   return git(dir, 'rev-parse', 'HEAD');
 }
 
-function run(dir: string, args: string[], shell = 'sh') {
+function run(
+  dir: string,
+  args: string[],
+  shell = 'sh',
+  env: Record<string, string> = {}
+) {
   const done = spawnSync(shell, [SCRIPT, ...args], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: '', CI: '' }
+    env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: '', CI: '', ...env }
   });
   return {
     status: done.status,
@@ -248,6 +253,40 @@ describe('a new clone has no history', () => {
     const done = run(dir, ['check']);
     assert.equal(done.status, DUE);
     assert.deepEqual(done.lines, ['due: update-deps']);
+  });
+});
+
+describe('a native Windows jq', () => {
+  // It ends its lines in CRLF unless it is told -b, and a CR made every interval unreadable.
+  it('reads the schedule as any other jq does', () => {
+    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const bin = mkdtempSync(join(tmpdir(), 'maintain-schedule-jq-'));
+    dirs.push(bin);
+    const real = spawnSync('sh', ['-c', 'command -v jq'], {
+      encoding: 'utf8'
+    }).stdout.trim();
+    writeFileSync(
+      join(bin, 'jq'),
+      `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`,
+      { mode: 0o755 }
+    );
+    const env = { PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const due = run(dir, ['check'], 'sh', env);
+    assert.equal(due.status, DUE, due.out);
+    assert.equal(due.out, run(dir, ['check']).out);
+    assert.equal(
+      run(dir, ['record', 'update-deps', 'changed'], 'sh', env).status,
+      0
+    );
+    assert.equal(run(dir, ['check'], 'sh', env).status, NOTHING);
   });
 });
 

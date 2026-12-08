@@ -126,6 +126,8 @@ done
 # --- the config ---------------------------------------------------------------------------
 
 command -v jq >/dev/null 2>&1 || unknown "jq is not installed, so the schedule cannot be read"
+# A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
+[ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 resolved=$(sh "$here/resolve-config.sh")
 case $? in
 0) [ -n "$resolved" ] || resolved='{}' ;;
