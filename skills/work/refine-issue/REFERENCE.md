@@ -526,9 +526,9 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
   It reads the config **as committed and pushed**, under the profile this run resolved, and fetches nothing. The key has to be `true`, with the same destination, at the commit of the tree that governs the write — on `local` the **main** working tree, unpushed store commits on top of it aside, on Linear the tree the run is in — and at the last fetched `origin` tips, on `local` that of `pr.base`. An edit in the working tree, an unpushed commit, another remote or another store or workspace grants nothing. A Linear config has to **name** its workspace. On `false` the report carries the pending write and the reason printed.
 
-**With an approval, append both blocks** with the tracker's append, bound to the revision step 3 read ([how](#bound-to-the-revision-it-was-built-from)). It changes no line a human wrote, rewrites no earlier pass's block and never accompanies a label change. It previews nothing and waits for nobody, on `local` too; a client may still ask for the command by its own permissions. On GitHub and GitLab the approval changes nothing: there is no append to make.
+**With an approval, append both blocks** with the tracker's append, bound to the revision step 3 read ([how](#bound-to-the-revision-it-was-built-from)). It changes no line a human wrote, rewrites no earlier pass's block and never accompanies a label change. It previews nothing and waits for nobody, on `local` too; a client may still ask for the command by its own permissions.
 
-**Without an approval the run writes nothing and finishes.** Its report carries the **complete proposal**, both blocks exactly as they would be written, and the **pending write**: the exact command that would append them, printed, never run. It never stops at a preview to wait for a yes. A plan-only request ends the same way, approval or not.
+**Without an approval the run writes nothing and finishes.** Its report carries the **complete proposal**, both blocks exactly as they would be written, and the **pending write**: the exact command that would append them, printed, never run. A plan-only request ends the same way, approval or not.
 
 **No state of the implement or review loop is written, the approved label least of all.** No setting changes that: an empty question list is still the human's to approve.
 
@@ -565,7 +565,7 @@ Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to O
 
 - **It names the question as its entry does**: `id` is the `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`.
 - **`dependsOn`** lists the ids of the questions whose answer this one waits on. With one of them unanswered the record is `pending`, otherwise `answerable`.
-- **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read, and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
+- **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read (on `local`, see its **way back**), and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
 - **`target.proposal` only on a question that exists only in the pending append**: `git hash-object --stdin` over the exact blocks printed, which the report also prints as `Proposal` under the pending write. A question the body already holds carries none, even beside one that does. A written pass has none, and a pass with nothing to append prints no `Proposal`.
 
 **The verdicts:**
@@ -700,7 +700,7 @@ Open questions (consensus refine-issue pass, 2026-12-05):
 
 ### Writing the consensus
 
-**Attended, the agreed block is written without a preview**: starting an attended consensus run is the authority to write it. It is appended after everything already in the body, changes no line a human wrote, uses the tracker's attended write and is **bound to the revision step 3 read** ([how](#bound-to-the-revision-it-was-built-from)); a body that moved since is not written to, and the run reports the pending write. Then the human answers **only the points still disputed or open on both sides**, through the engine step 6 names, each question carrying both positions. Those answers are a human's `Decided` block, previewed and written as step 7 says. An engine that is absent or switched off lists the points and stops.
+**Attended, the agreed block is written without a preview**: starting an attended consensus run is the authority to write it. It uses the tracker's attended write, **bound to the revision step 3 read** ([how](#bound-to-the-revision-it-was-built-from)); a body that moved since is not written to, and the run reports the pending write. Then the human answers **only the points still disputed or open on both sides**, through the engine step 6 names, each question carrying both positions. Those answers are a human's `Decided` block, previewed and written as step 7 says. An engine that is absent or switched off lists the points and stops.
 
 **Autonomous**, [the write and its approval](#the-write-and-its-approval) holds unchanged, for both blocks.
 

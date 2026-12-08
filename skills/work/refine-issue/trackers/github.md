@@ -17,7 +17,7 @@ The **GitHub** branch of `refine-issue` — reached when `work.tracker` (falling
 
   A claim's age is the `labeled` event's `created_at` in `gh api repos/{owner}/{repo}/issues/<n>/timeline --paginate`.
 
-- **Write** — `gh issue edit <n> --body-file <tmp>`, once, after confirmation, **attended only**: it replaces the whole body. The autonomous mode prints it as the pending write, standing approval or not. Attended, it is bound to the revision read (**Bound to the revision it was built from** in `REFERENCE.md`), by the compare below, and `userContentEdits` is read afterwards.
+- **Write** — `gh issue edit <n> --body-file <tmp>`, once, after confirmation, **attended only**: it replaces the whole body. The autonomous mode only prints it. Attended, it is bound to the revision read (**Bound to the revision it was built from** in `REFERENCE.md`), by the compare below, and `userContentEdits` is read afterwards.
 - **The approved label stays the human's** — `gh issue edit <n> --add-label "<approved>" --remove-label "<needsTriage>" --remove-label "<awaitingApproval>"` is printed, never run, each `--remove-label` only where that label is configured and the issue carries it (**Report output** in `REFERENCE.md`).
 
 The attended write, behind its compare:
