@@ -301,7 +301,7 @@ sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn 
 - **On `10` with `left=` not 0**, call again with the printed `began=` value as one more argument. A held-back push stays unpublished in its tree, under its `implementing` lease.
 - **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
-- **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
+- **Only the push itself runs under `push:<name>`.** A rejected push **releases first**; if the tip moved, it rebases, checks and takes a turn.
 - **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
 - **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict.
 
@@ -798,13 +798,13 @@ The reviewer escalates on **judgment**, guided by the repo's own signals:
 - **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
 - **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
 - **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
-- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is the normal answer.
+- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is normal and escalates nothing.
 - **Size / risk** — too large or consequential to sign off confidently.
 - **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
 - **A [round limit](#round-limits) reached** with a blocking finding left.
 - **Explicit marker** — a per-issue label of the repo's own that forces escalation; a repo convention, not a config key.
 
-When none applies and no finding [blocks](#what-blocks) → `accepted`. On genuine doubt, **`escalated`**.
+When none applies and no finding [blocks](#what-blocks) → `accepted`.
 
 ## A `Decided` block after the push
 
@@ -1003,7 +1003,7 @@ sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow
 
 **On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
-Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span. `left: null` → no deadline could be derived: `escalated`, saying so.
+Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the latest of the newest un-draft, the head's own commit and its newest pull-request run: on a re-work round, size the timeout against the span since the push. `left: null` → no deadline could be derived: `escalated`, saying so.
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                                                                     |
 | :-------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1191,7 +1191,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- <path>`), committed or not                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live

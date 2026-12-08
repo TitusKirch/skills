@@ -441,6 +441,54 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(left(ago(90000), ago(90000)), 0);
     assert.equal(left('', null), null); // no base is no deadline, and no zero
   });
+
+  it('a commit pushed long after it was made has its time from the newest run on', () => {
+    const ago = (seconds: number) =>
+      new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
+    const left = (flip: string, head: string | null, created: string[]) => {
+      const row = (at: string) => ({
+        workflow: 'CI',
+        event: 'pull_request',
+        bucket: 'pending',
+        link: `https://ghe.example.com/o/r/actions/runs/${Date.parse(at)}/job/1`
+      });
+      const done = workLoop(
+        {},
+        ['ci', '96', 'ghe.example.com/o/r', 'CI'],
+        '',
+        forge('gh', [
+          [
+            '/timeline',
+            [flip ? [{ event: 'ready_for_review', created_at: flip }] : []]
+          ],
+          ['pr view 96', [{ headRefOid: 'abc' }]],
+          [
+            'repos/o/r/commits/abc',
+            head === null ? null : [{ commit: { committer: { date: head } } }]
+          ],
+          ['pr checks', [created.map(row)]],
+          ...created.map((at): [string, unknown[]] => [
+            `repos/o/r/actions/runs/${Date.parse(at)} `,
+            [{ created_at: at, status: 'in_progress', conclusion: null }]
+          ])
+        ])
+      );
+      assert.equal(done.status, 0, done.stderr);
+      const answer = JSON.parse(done.stdout);
+      assert.equal(answer.ci, 'pending');
+      return answer.left as number | null;
+    };
+    const near = (got: number | null, want: number) =>
+      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
+    near(left(ago(90000), ago(1800), [ago(15)]), 585);
+    near(left(ago(90000), ago(1800), [ago(15), ago(300)]), 585);
+    near(left('', ago(1800), [ago(15)]), 585); // never was a draft
+    near(left(ago(90000), ago(200), [ago(400)]), 400); // an earlier run moves nothing
+    // Committed before the un-draft, pushed after it.
+    near(left(ago(3600), ago(5400), [ago(90)]), 510);
+    // A first round counts from the un-draft: the draft's runs are older.
+    near(left(ago(400), ago(1800), [ago(1700)]), 200);
+  });
 });
 
 describe('review-issue marks ready only the head it reviewed', () => {
@@ -735,7 +783,28 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     near(left([note(stamp(500, -5), flipNote)], commit), 200);
     near(left([note(stamp(100), flipNote, false)], commit), 200); // a person's comment
     assert.equal(left([note(stamp(900), flipNote)], null), 0);
-    assert.equal(left([], null), null);
+    const other = poll(on('running', 'bbb'), { notes: [[]], commit: null });
+    assert.equal(other.left, null);
+  });
+
+  it('a commit pushed long after it was made has its time from its pipeline on', () => {
+    const left = (sha: string, flip: number) =>
+      poll(
+        on(
+          'running',
+          sha,
+          'refs/merge-requests/5/head',
+          'merge_request_event',
+          stamp(15, 2)
+        ),
+        {
+          notes: [[note(stamp(flip), flipNote)]],
+          commit: { committed_date: stamp(1800) }
+        }
+      ).left ?? assert.fail('no deadline');
+    assert.ok(Math.abs(left('aaa', 90000) - 585) <= 15);
+    assert.equal(left('bbb', 90000), 0); // an earlier head's
+    assert.ok(Math.abs(left('aaa', 5) - 595) <= 15); // a first round
   });
 });
 
@@ -1115,6 +1184,40 @@ describe('the pull requests that mention an issue are read in full or not at all
       assert.notEqual(done.status, 0);
       assert.equal(done.stdout, '');
     }
+  });
+});
+
+describe('a native Windows jq', () => {
+  // It ends its lines in CRLF unless it is told -b, and a label with a CR matched no event.
+  it('finds the approval any other jq finds', () => {
+    const real = spawnSync('sh', ['-c', 'command -v jq'], {
+      encoding: 'utf8'
+    }).stdout.trim();
+    const { gh = '' } = forge('gh', [
+      ['/timeline', [[labelled('2026-11-20T09:01:00Z', 'maintainer')]]],
+      ['graphql', [issue('the bug', [])]]
+    ]);
+    // gh filters with a jq of its own, whose lines end in LF everywhere.
+    const tools = { gh: gh.replace('then jq -r', `then ${real} -r`) };
+    const approved = (more: Record<string, string>) =>
+      workLoop(undefined, ['approved', 'github', '7', 'approved'], '', {
+        ...tools,
+        ...more
+      });
+    const windows = approved({
+      jq: `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`
+    });
+    assert.equal(windows.status, 0, windows.stderr);
+    assert.equal(JSON.parse(windows.stdout).approved, 'current');
+    assert.equal(windows.stdout, approved({}).stdout);
   });
 });
 

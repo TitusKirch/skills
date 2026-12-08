@@ -77,6 +77,9 @@ usage() {
   exit 2
 }
 
+# A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
+[ "$(jq -rn '"x"' 2>/dev/null)" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
+
 # The resolved config, `{}` where the repo has none.
 config() {
   resolved=$(sh "$(dirname "$0")/resolve-config.sh") || exit $?
@@ -643,10 +646,12 @@ ci)
   expected=$(printf '%s\n' "$@")
   config
   timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
-  # The deadline counts from the later of the un-draft and the head's own commit, so a round
-  # that flips nothing has a base too. It bounds the wait and never decides which rows count.
+  # The deadline counts from the latest of the un-draft, the head's own commit and its newest
+  # pull-request run, where one was read: a round that flips nothing starts with its push, which
+  # can come long after the commit. It bounds the wait and never decides which rows count.
+  pushed=
   answer() {
-    since=$(printf '%s\n%s\n' "$ready" "$head" | grep '^[0-9]' | sort | tail -n 1)
+    since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
     jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
       left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
   }
@@ -680,6 +685,7 @@ ci)
         else "unreadable" end') || ci=
     # Marking ready normally starts no new pipeline, so the draft's counts, and the caller is told its age.
     created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
+    [ "$(printf '%s' "$mr" | jq -r '.head_pipeline.sha')" != "$sha" ] || pushed=$created
     row=$(answer) || exit 1
     printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
     exit
@@ -716,6 +722,7 @@ ci)
       run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
         run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
     done
+    pushed=$(printf '%s' "$runs" | jq -r '[.[].created_at | strings] | max // empty') || exit 1
     ci=$(
 # review-ci:begin
 printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
