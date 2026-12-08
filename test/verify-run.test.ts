@@ -726,6 +726,51 @@ describe('the source', () => {
     }
   );
 
+  it(
+    '--tree: a link replaced by a directory of repositories brings no more than they list',
+    { skip },
+    () => {
+      const dir = nesting();
+      const git = (...args: string[]) =>
+        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+      symlinkSync('deep', join(dir, 'vendor'));
+      git('add', 'vendor');
+      git('commit', '-qm', 'link');
+      rmSync(join(dir, 'vendor'));
+      mkdirSync(join(dir, 'vendor'));
+      writeFileSync(join(dir, 'vendor/plain.txt'), 'x\n');
+      git('clone', '-q', 'own', 'vendor/widget');
+      writeFileSync(join(dir, 'vendor/widget/ignored.txt'), 'local\n');
+      for (const refs of [[], ['--ref', 'main']]) {
+        const list = 'ls -A vendor vendor/widget';
+        const out = run(dir, ['--tree', ...refs, '--', 'sh', '-c', list]);
+        assert.equal(out.status, 0, out.stderr);
+        assert.match(out.stdout, /^plain\.txt$/m);
+        assert.match(out.stdout, /^gate\.js$/m);
+        assert.doesNotMatch(out.stdout, /^(\.git|ignored\.txt)$/m);
+      }
+    }
+  );
+
+  it(
+    '--tree: a submodule of a nested repository turned into plain files is no verdict',
+    { skip },
+    () => {
+      const dir = nesting();
+      // A tracked file turned into a directory is an ordinary edit: its files are listed.
+      rmSync(join(dir, 'lib/gate.js'));
+      mkdirSync(join(dir, 'lib/gate.js'));
+      writeFileSync(join(dir, 'lib/gate.js/part.js'), 'x\n');
+      const split = run(dir, ['--tree', '--', 'cat', 'lib/gate.js/part.js']);
+      assert.equal(split.status, 0, split.stderr);
+      rmSync(join(dir, 'lib/inner/.git'));
+      const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+      assert.equal(out.status, 3, out.stderr);
+      assert.match(out.record.reason, /nested repository lib: .*lib\/inner/);
+      assert.doesNotMatch(out.stdout, /ran/);
+    }
+  );
+
   const bound = boundByPermissions();
   // Git cannot open the first, and sees the names in the second without reaching the files.
   for (const mode of [0o000, 0o600])

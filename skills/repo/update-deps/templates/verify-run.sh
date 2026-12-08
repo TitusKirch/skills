@@ -224,6 +224,10 @@ nested_files() ( # nested_files <directory>
 cat > "$hold/select.sh" << 'SELECT'
 hold=$1 repo=$2 checked= linked=
 shift 2
+submodule() (
+  unset $(git rev-parse --local-env-vars)
+  cd "$repo" && git --literal-pathspecs -c core.fsmonitor= --git-dir=.git --work-tree=. ls-files --stage -- "$1" | grep -q '^160000 '
+)
 for file do
   file=$repo/${file%/}
   dir=${file%/*}
@@ -236,7 +240,12 @@ for file do
     printf '%s\0' "$file"
   elif [ -d "$file" ]; then
     mkdir -p "$hold/src/$file" || exit 1
-    if [ -e "$file/.git" ] || [ -L "$file/.git" ]; then printf '%s\n' "${file#./}" >> "$hold/repos"; fi
+    if [ -e "$file/.git" ] || [ -L "$file/.git" ]; then
+      printf '%s\n' "${file#./}" >> "$hold/repos"
+    elif [ -n "$(ls -A "$file")" ] && submodule "${file#"$repo"/}"; then # Git lists nothing below it
+      echo "$file is no repository and not empty" >&2
+      exit 1
+    fi
   else
     dir=$file
     until [ -d "$dir" ]; do dir=${dir%/*}; done
@@ -277,6 +286,9 @@ else
   : > "$hold/repos"
   while IFS= read -r file; do
     if [ -e "$file" ] || [ -L "$file" ]; then
+      # A directory in the place of a tracked file: what it holds is listed by itself.
+      [ ! -d "$file" ] || [ -L "$file" ] || [ -e "$file/.git" ] || [ -L "$file/.git" ] ||
+        git --literal-pathspecs ls-files --stage -- "$file" | grep -q '^160000 ' || continue
       printf '%s\n' "$file" >> "$hold/present"
       if [ ! -L "$file" ] && { [ -e "$file/.git" ] || [ -L "$file/.git" ]; }; then
         printf '%s\n' "${file%/}" >> "$hold/repos"
