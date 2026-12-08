@@ -38,9 +38,8 @@
 #   work-loop.sh tier <base rev> <head sha>
 #       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
 #   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
-#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request is no longer open,
-#       merged included, `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the
-#       merge request's iid.
+#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
+#       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
 #   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
 #       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
 #       left the seconds until the deadline, null where none could be derived. On GitLab any
@@ -617,8 +616,9 @@ ready)
   else
     now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
   fi
-  # Whoever merged or closed it has settled it. A failed read is no state, and no head below.
-  case ${now%% *} in OPEN | opened | '') ;; null) echo unreadable; exit 1 ;; *) echo closed; exit 1 ;; esac
+  # A merge has no draft left to mark, and whether it settles the issue is the caller's to judge.
+  # A failed read is no state, and no head below.
+  case ${now%% *} in OPEN | opened | MERGED | merged | '') ;; CLOSED | closed) echo closed; exit 1 ;; *) echo unreadable; exit 1 ;; esac
   now=${now#* }
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
   if [ "$forge" = gitlab ]; then

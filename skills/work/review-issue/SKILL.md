@@ -64,7 +64,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 **The pushed diff**, scoped to _this_ issue:
 
-- **A bound pull/merge request** → that request's own diff ([recipes](REFERENCE.md#fetching-the-diff)). One [no longer open](REFERENCE.md#a-request-no-longer-open) gets no review.
+- **A bound pull/merge request** → that request's own diff ([recipes](REFERENCE.md#fetching-the-diff)). One [no longer open](REFERENCE.md#a-request-no-longer-open) may need no review.
 - **None** (`branch:<name>`) → the issue's own commit range on the branch ([review-after-land](REFERENCE.md#review-after-land-branchname)).
 - **A confirmation round** — nothing was pushed, and an authorized hand-off note confirms that the head the previous verdict named already meets a post-push `Decided` block → that same head against the current brief, under `branch:<name>` the issue's whole range up to it ([how](REFERENCE.md#a-confirmation-round)).
 
@@ -102,7 +102,7 @@ You are the skeptic. Judge, in this order:
 
 **The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
 
-- **Merged or closed**, read after any CI wait and immediately before the first write, hints included → no verdict on the work: [that act decides](REFERENCE.md#a-request-no-longer-open).
+- **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
 - **Moved, or unreadable** → **no** verdict and no un-draft for it: review the new head afresh, or inside a drain leave the issue in `awaitingReview` and report the move.
 - **Under `branch:<name>`** compare the **issue head** and the **gated tip**. A tip that only another issue's push moved, whatever files it touched, leaves the judgement standing: release the gate lock, take it again and re-run the gate. Every verdict needs the tip read just before it to be the one the gate **ran on**; only `accepted` needs that run green ([two SHAs](REFERENCE.md#two-shas-on-a-shared-branch)).
 

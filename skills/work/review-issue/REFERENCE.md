@@ -843,11 +843,12 @@ glab mr list --source-branch <branch> --all --output json
 
 ## A request no longer open
 
-**Whoever merged or closed the bound request has settled it**, whatever gate and CI say. Under the issue lock, read its state, its head and who merged it (**Binding the pushed artifact** in `implement-issue`'s REFERENCE):
+**A merge or close can settle it**, whatever gate and CI say. Under the issue lock, read its state, its head and who merged it (**Binding the pushed artifact** in `implement-issue`'s REFERENCE):
 
 - **Merged by someone with [authority](#author-authority)** → `accepted`: that merge is the acceptance. The comment comes first: it opens `AI review — accepted (head <sha>): …` with the request's full head at the merge, which `release` reads, and names who merged.
 - **Closed, unmerged** → a comment saying so, which a closed request still takes, then `blocked`.
-- **Anything else** — merged by somebody without authority, a failed read — → no verdict: the issue stays in `awaitingReview`, or goes back to it (the lease and its assignee dropped), and the report says why.
+- **Merged by anyone else**, an app included → accepts nothing: review that head like an open one.
+- **A failed read** → no verdict: the issue stays in `awaitingReview`, or goes back to it (the lease and its assignee dropped), and the report says why.
 
 The comment is posted or reused like any verdict's ([feedback recipes](#feedback-recipes)), and routes no hint.
 
@@ -981,7 +982,7 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 | Answer          | Means                                                                      | The review                                                                                                                       |
 | :-------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | `ready`         | the pull request is ready, flipped now or in an earlier round              | waits for CI                                                                                                                     |
-| `closed`        | the request was merged or closed; nothing was flipped                      | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
+| `closed`        | the request was closed unmerged; nothing was flipped                       | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
 | `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
 | `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 

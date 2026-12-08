@@ -469,18 +469,24 @@ describe('review-issue marks ready only the head it reviewed', () => {
     assert.deepEqual(flip(null), ['moved', 1, false]);
   });
 
-  it('a request somebody merged or closed is not marked, whatever its head', () => {
-    for (const state of ['CLOSED', 'MERGED'])
-      for (const [headRefOid, isDraft] of [
-        ['aaa', true],
-        ['aaa', false],
-        ['bbb', true]
-      ])
-        assert.deepEqual(flip({ headRefOid, isDraft }, 'exit 0', state), [
-          'closed',
-          1,
-          false
-        ]);
+  it('a request somebody closed is not marked, whatever its head', () => {
+    for (const [headRefOid, isDraft] of [
+      ['aaa', true],
+      ['aaa', false],
+      ['bbb', true]
+    ])
+      assert.deepEqual(flip({ headRefOid, isDraft }, 'exit 0', 'CLOSED'), [
+        'closed',
+        1,
+        false
+      ]);
+  });
+
+  it('a merge app does not end the review of the head it merged', () => {
+    assert.deepEqual(
+      flip({ headRefOid: 'aaa', isDraft: false }, 'exit 0', 'MERGED'),
+      ['ready', 0, false]
+    );
   });
 
   it('an answer without a state is unreadable, neither open nor closed', () => {
@@ -557,13 +563,17 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
       flip([{ state: 'opened', sha: 'aaa', draft: true }], 'exit 1'),
       ['unreadable', 1, true]
     );
-    for (const state of ['closed', 'merged'])
-      for (const draft of [true, false])
-        assert.deepEqual(flip([{ state, sha: 'aaa', draft }]), [
-          'closed',
-          1,
-          false
-        ]);
+    for (const draft of [true, false])
+      assert.deepEqual(flip([{ state: 'closed', sha: 'aaa', draft }]), [
+        'closed',
+        1,
+        false
+      ]);
+    assert.deepEqual(flip([{ state: 'merged', sha: 'aaa', draft: false }]), [
+      'ready',
+      0,
+      false
+    ]);
   });
 
   /** An instant `ago` seconds back as GitLab prints it, in the instance's own offset. */
