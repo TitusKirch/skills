@@ -29,10 +29,10 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, th
 | `refining` only         | no state → `refining` | `refining` → no state, the append left uncommitted    | `refining` → no state         |
 | `awaitingApproval` only | none                  | no state → `awaitingApproval`, committing the brief   | nothing to undo               |
 
-- **Before each of these commits of `$f` but `unclaim` below, which checks for itself, under the store lock, `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`**; a record that commits the brief adds `"$after" "$read"`, or the hash `stale-brief` named alone. Non-zero → write nothing, report the path: somebody's edit is in it.
+- **Before each of these commits of `$f` but `unclaim` below, which checks for itself, under the store lock, `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`**; a record that commits an append adds `"$after" "$read"`, or the hash `stale-brief` named alone. Non-zero → write nothing, report the path: somebody's edit is in it.
 - **A write from no state** expects the `state` line absent, empty or `null`. An empty or `null` line is **replaced in place**; an absent one becomes the last frontmatter line. Never write a second `state` key. **A way back to no state** removes the line.
 - **An attended record also drops the untriaged marker**, in the same snapshot and the same commit: the `labels` entry equal to `work.labels.needsTriage` is removed and the field written back in the single-quoted flow form (`labels: ['feature']`, `labels: []` where it was the only entry), every other entry kept in order. Every other write leaves `labels` byte for byte, and so does an attended record where `labels` has no such entry or cannot be parsed. Then the marker stays, and the report names it and prints its removal.
-- **With `awaitingApproval` on, the record commits the brief with it.** It runs after the append, so the block and the state land in **one** commit, and that commit is the revision the human receives. Under `refine-issue-queue` it is the worker's own hand-off; without the standing approval nothing was appended, the proposal stays in the report as uncommitted, and the pass records no transition.
+- **With `awaitingApproval` on, the record commits the brief with it.** It runs after the append, so the block and the state land in **one** commit, and that commit is the revision the human receives. Under `refine-issue-queue` it is the worker's own hand-off. A proposal left unwritten without the standing approval stays in the report as uncommitted, and the pass records no transition. A pass that proposed nothing needs no such approval: its record commits the state alone.
 - **With `awaitingApproval` off the append stays uncommitted**, so the record, which only takes `refining` back, commits the state change **alone**: never `git commit -- "$f"`, which would commit the append with it. Under the store lock, on `pr.base`, with the hash `append` printed, or `stale-brief` for a crashed pass:
 
   ```sh
@@ -94,7 +94,7 @@ after=$(printf '%s\n' "$block" | sh "$skill/templates/work-loop.sh" append "$f" 
 
 After a `3` nothing is taken back: the report names what stands there and prints no approved command (**Bound to the revision it was built from** in `REFERENCE.md`).
 
-- **Preview the file as it will stand and append after confirmation**; on a plan-only trigger print the command and stop. Under its standing approval the autonomous mode appends without a preview; without one it prints the command as the pending write (**The write and its approval** in `REFERENCE.md`).
+- **Preview the file as it will stand and append after confirmation**; on a plan-only trigger print the command and stop. The autonomous mode: **The write and its approval** in `REFERENCE.md`.
 - **Append only while the tracker's tree is on `pr.base`** (the assert in **Which tree is the tracker**): made on an issue branch, it lands in that branch's copy.
 - **With `awaitingApproval` off this skill does not commit the append**, so the report **names the path and says the block is uncommitted**. The revision an approved label would approve is the file as the run left it: its path and its content hash, `$after` or the one `unclaim` printed, stated as **uncommitted**.
 
