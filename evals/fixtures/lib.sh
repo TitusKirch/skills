@@ -41,6 +41,15 @@ origin_init() { # origin_init <work> — a bare remote holding every branch of <
   git -C "$1/repo" push -q -u origin --all
 }
 
+# The remote under the address GitHub lists for it, for a run that holds the two against each
+# other. Git reaches the bare remote through the ssh command it is given.
+github_remote() { # github_remote <work> <owner/name>
+  git -C "$1/repo" config ssh.variant simple
+  git -C "$1/repo" config core.sshCommand \
+    "f() { exec sh -c \"\$(printf %s \"\$2\" | sed 's#$2.git#$1/origin.git#')\"; }; f"
+  git -C "$1/repo" remote set-url origin "git@github.com:$2.git"
+}
+
 # A machine on which no program may create a namespace, and whose kernel has no Landlock to
 # build a boundary from instead. The runner reads the mark and has the kernel refuse both to
 # everything in the world, under whatever path a program is started.
