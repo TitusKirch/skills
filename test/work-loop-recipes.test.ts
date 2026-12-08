@@ -2274,7 +2274,9 @@ describe('implement-issue starts a shared branch that is only behind at the remo
         moved: git('rev-parse', 'dev') !== before,
         level: git('rev-parse', 'dev') === git('rev-parse', 'origin/dev'),
         clean: git('status', '--porcelain') === '',
-        parser: spawnSync('cat', [join(dir, 'parser')]).stdout.toString()
+        parser: readdirSync(dir).includes('parser')
+          ? readFileSync(join(dir, 'parser'), 'utf8')
+          : ''
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });
