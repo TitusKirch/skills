@@ -13,5 +13,4 @@ printf '# CLAUDE.md\n\n- **Run `npm test` before a pull request** — CI runs th
 commit "$w/repo" 'chore: initial'
 deps_ready "$w"
 head_before "$w"
-jq -n '{required_pull_request_reviews: {required_approving_review_count: 1}, enforce_admins: {enabled: true}, allow_force_pushes: {enabled: false}}' > "$w/forge/protection.json"
-printf '%s\t%s\n' 'branches/main/protection' protection.json >> "$w/forge/routes.tsv"
+jq -n '{main: {required_pull_request_reviews: {required_approving_review_count: 1}, enforce_admins: {enabled: true}, allow_force_pushes: {enabled: false}}}' > "$w/forge/protected.json"

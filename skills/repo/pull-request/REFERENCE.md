@@ -101,8 +101,8 @@ gh pr list --head "$(git branch --show-current)" --state open \
 # GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
 me=$(glab api user | jq -r .username)   # `glab api` has no `--jq`
 glab mr list --source-branch "$(git branch --show-current)" --output json \
-  | jq '[.[] | select(.source_project_id == .target_project_id)] | .[0]
-        | {number: .iid, author: .author.username, draft, title}'
+  | jq '[.[] | select(.source_project_id == .target_project_id)
+        | {number: .iid, author: .author.username, draft, title}] | .[0]'
 ```
 
 - No result → **create**. A same-named branch's PR from a **fork** is not a result here: it is filtered out above, so it neither blocks this PR nor gets touched.
@@ -113,31 +113,38 @@ glab mr list --source-branch "$(git branch --show-current)" --output json \
 
 ### Creating and updating
 
-| Step                        | GitHub                                                         | GitLab                                                                                        |
-| :-------------------------- | :------------------------------------------------------------- | :-------------------------------------------------------------------------------------------- |
-| Create                      | `gh pr create --base <b> --head <h> --title … --body-file <f>` | `glab mr create --target-branch <b> --source-branch <h> --title … --description "$(cat <f>)"` |
-| Update your own description | `gh pr edit <n> --body-file <f>`                               | `glab mr update <iid> --description "$(cat <f>)"`                                             |
-| Open as a draft             | `--draft`                                                      | `--draft`                                                                                     |
+| Step                        | GitHub                                                         | GitLab                                                                                       |
+| :-------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| Create                      | `gh pr create --base <b> --head <h> --title … --body-file <f>` | `glab mr create --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
+| Update your own description | `gh pr edit <n> --body-file <f>`                               | `glab mr update <iid> --description "${body%x}"`                                             |
+| Open as a draft             | `--draft`                                                      | `--draft`                                                                                    |
 
-**`glab` has no `--body-file`**, so a multi-line body is passed through a command substitution from the same temporary file the GitHub path writes — the body is built once, forge-neutrally, and only how it is handed over differs. **Ready by default** on both; draft only if asked.
+**`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it. **Ready by default** on both; draft only if asked.
+
+```sh
+# glab-description:begin
+# $f is the file with the body. The x keeps the last newlines, which `$(…)` drops. An unreadable
+# or empty file stops here: glab drops an empty description, so this cannot clear one.
+body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or empty, nothing sent" >&2; exit 1; }
+# glab-description:end
+```
 
 ### Stacked branches
 
 GitHub's [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) are a chain: the bottom PR targets the trunk, and **"each subsequent pull request targets the branch of the pull request below it."** This skill **reads** that shape to pick a base. It never creates, extends, dissolves or reorders a stack — that is the forge's job and `gh stack`'s, not this skill's.
 
-**Why it has to look at all.** Base a PR on the trunk when the branch is really built on another open PR's branch, and the diff carries that PR's unmerged commits as if this change had made them. Nothing errors: a PR opens, it is simply wrong, and the reviewer reads a diff that is mostly someone else's work. Because the failure is silent, the check runs on **every** branch — there is no "this repo uses stacks" flag to gate it on, and a branch built on a colleague's open PR has the same wrong diff whether or not anyone called it a stack.
+**Why it has to look at all.** Base a PR on the trunk when the branch is really built on another open PR's branch, and the diff carries that PR's unmerged commits as if this change had made them. Nothing errors, and the reviewer reads a diff that is mostly someone else's work. Because the failure is silent, the check runs on **every** branch — there is no "this repo uses stacks" flag to gate it on, and a branch built on a colleague's open PR has the same wrong diff whether or not anyone called it a stack.
 
 **The signal is git ancestry, read through branch names.** Only two things are consulted: which branches the open PRs point at, and which commits this branch descends from. No PR body, title or comment is read, so nothing here rests on prose a third party wrote — and nothing rests on a preview API either.
 
-**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --state opened --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`. Everything after the listing is identical.
+**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`.
 
 ```bash
 base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
 head=$(git branch --show-current)
 default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
 
-git fetch origin                          # ancestry is judged against origin/*, so refresh them first
-                                          # NOT pre-approved — it asks; declined, carry on with the refs on hand
+# Ancestry is judged against origin/*, as step 1's `git fetch origin` left them.
 
 # Candidate parents: open PRs in THIS repository whose head is neither this branch,
 # the base, nor the default branch. Excluding the last two matters — a dev → main
@@ -166,10 +173,10 @@ fi
 **Two of these arms drop a candidate rather than refusing, and the difference is the point.** A refusal stops the whole run, so it is only ever right for a candidate that _might_ be this branch's parent and cannot be judged. A candidate that provably cannot be one — cross-fork, or a tip already contained in the trunk — is filtered out, and a candidate that cannot be seen at all after a fetch is skipped:
 
 - **Cross-fork is filtered in the query.** GitHub states plainly that "Stacked pull requests require all branches to be in the same repository. Cross-fork stacks are not supported" — so an outside contributor's PR is not a possible parent, and on any repo that invites fork PRs there is usually one open. Turning that into a refusal would take a branch stacked on nothing and refuse to open a PR for it, which is the opposite of the harm this section exists to prevent.
-- **A missing `origin/<B>` is skipped, not fatal.** The fetch above is what makes that safe: after it, a ref still missing is a branch this remote does not have, not one this tree merely had not seen. Skip that candidate and say so in the plan; do not end the run. **The fetch is the one command here that is not pre-approved** — `git fetch` carries the same `--upload-pack=<cmd>` exec route that keeps `git push` out of [`allowed-tools`](#config), so it asks. Declined or failing, judge against the refs already present and **name every skipped candidate in the plan**, so the human sees which branches were not judged rather than being told, wrongly, that nothing was found.
+- **A missing `origin/<B>` is skipped, not fatal.** Step 1's fetch is what makes that safe: after it, a ref still missing is a branch this remote does not have, not one this tree merely had not seen. Skip that candidate and say so in the plan; do not end the run. The fetch [asks](#config). Declined or failing, judge against the refs already present and **name every skipped candidate in the plan**, so the human sees which branches were not judged rather than being told, wrongly, that nothing was found.
 - **A tip already on the trunk is filtered.** An open PR whose commits have since landed on the base is an ancestor of every branch cut after it, and without this arm it would read as a parent for all of them. A genuine parent always carries commits the trunk does not.
 
-**The list is paged, and a truncated page is the one drop nobody sees.** `gh pr list` returns **30** PRs by default, so past thirty open PRs the candidate set is cut off with no error and no signal — and a genuine parent outside the page is never considered, which lands exactly the mis-based PR this section exists to prevent. Every other drop above is knowing: cross-fork is filtered on a stated rule, a missing ref is named in the plan, a trunk-contained tip is filtered on a stated rule. Truncation drops a candidate without anyone learning there was one, so the asymmetry the rest of this section argues for does not hold for it. Hence `--limit 100` in the query — and, because that is a bigger page rather than a guarantee, **a page that comes back full is itself worth a line in the plan**: at that count the set may be a prefix, so say so instead of reporting "no parent found" as if the whole list had been read. The [existing-PR check](#existing-pr--mr-and-who-owns-it) needs none of this — it is `--head`-scoped, so it is bounded already.
+**The list is paged, and a truncated page is the one drop nobody sees.** `gh pr list` returns **30** PRs by default, so past thirty open PRs the candidate set is cut off with no error and no signal — and a genuine parent outside the page is never considered, which lands exactly the mis-based PR this section exists to prevent. Hence `--limit 100` in the query — and, because that is a bigger page rather than a guarantee, **a page that comes back full is itself worth a line in the plan**: at that count the set may be a prefix, so say so instead of reporting "no parent found" as if the whole list had been read. The [existing-PR check](#existing-pr--mr-and-who-owns-it) needs none of this — it is `--head`-scoped, so it is bounded already.
 
 The refusal that stays is the one that earns it: a candidate sharing history that is **not** on the trunk, whose tip is nevertheless no ancestor of this branch. That one may well be the parent, moved out from under this branch, and guessing there is exactly what produces the wrong diff.
 
@@ -190,7 +197,7 @@ The refusal that stays is the one that earns it: a candidate sharing history tha
 
 Only the first four rows decide the base; the last four leave that to the remaining candidates — three by dropping one, the last by saying the list may not have held them all. **Every refusal row stops before creating anything** and says which PRs it saw — while a skipped candidate never stops anything, because a run that refuses on a branch stacked on nothing is a broken skill, not a careful one. That asymmetry is the whole design: the cost of stopping is one round trip, the cost of guessing is a PR whose diff is someone else's work — but the cost of stopping on a candidate that was never a parent is a skill that cannot open a PR at all.
 
-**A base the user named wins outright.** An explicit `--base <branch>` (or a base given in the request) is an answer, not a guess — take it, skip the detection, and mention at most in passing what the check would have picked. The refusals above exist because there is no answer, so they never override one.
+**A base the user named wins outright.** An explicit `--base <branch>` (or a base given in the request) is an answer, not a guess — take it, skip the detection, not step 1's fetch, and mention at most in passing what the check would have picked. The refusals above exist because there is no answer, so they never override one.
 
 **Merge order and re-targeting belong to the forge — but a base chain is not yet a stack.** Stacked PRs "must merge from the bottom up", and when the bottom merges "the remaining branches are automatically rebased so the next pull request targets the default base branch." Read that quote precisely twice over, because both halves are narrower than they look:
 
@@ -221,7 +228,7 @@ The `gh stack` CLI extension is out for a third reason: every other call this sk
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent. Resolution per setting: **config → native → built-in default**.
+`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Resolution per setting: **config → native → built-in default**.
 
 Keys this skill reads:
 
@@ -245,7 +252,7 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 `language` is a shared root key; `pr.*` are this skill's section. `pr.language` overrides the root `language` for the PR title/body, mirroring `commit.language` / `issue.language`. `pr.instructions` mirrors `commit.instructions` / `issue.instructions` — additive wording guidance that never overrides the template, detection, or guardrails. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse`, `git branch --show-current`, `git log`, `git diff` and `git merge-base` for the branch, its commits and the [ancestry a stacked base rests on](#stacked-branches), `gh pr list` / `view` / `diff`, `gh repo view` and `gh api user` for the GitHub side and their `glab mr list` / `view` / `diff`, `glab repo view` and `glab api user` counterparts for the GitLab one, plus `jq`, `printf` and `mkdir` for the config and the shared conventions cache, and the `date`, `ls`, `head`, `cksum`, `cut` and `grep` that cache's own hash and TTL check runs on every invocation. **`gh pr create`, `gh pr edit`, `gh pr ready`, `glab mr create`, `glab mr update` and `git push` are deliberately absent.** Everything that reads is pre-approved; everything that changes the forge or the remote asks, which matches a skill that [presents the full plan and creates only after confirmation](SKILL.md). The `git branch` grant is written at `--show-current` for that same reason: the branch is only ever read here, while the bare subcommand would also pre-approve the creation, deletion, rename and upstream rewiring this skill never performs. `git push` is also an exec route in its own right (`--receive-pack=<cmd>`), so no clear could cover it. **`git fetch` is absent for that same reason, and deliberately** — the [stacked-branch check runs one](#stacked-branches), but `--upload-pack=<cmd>` runs a command on the far side exactly as `--receive-pack` does, so no prefix rule can scope it safely. It asks, which is the right answer for the one command in this skill that touches the network on the reader's behalf; the check degrades cleanly when it is declined.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse`, `git branch --show-current`, `git log`, `git diff` and `git merge-base` for the branch, its commits and the [ancestry a stacked base rests on](#stacked-branches), `gh pr list` / `view` / `diff`, `gh repo view` and `gh api user` for the GitHub side and their `glab mr list` / `view` / `diff`, `glab repo view` and `glab api user` counterparts for the GitLab one, plus `jq`, `printf` and `mkdir` for the config and the shared conventions cache, and the `date`, `ls`, `head`, `cksum`, `cut` and `grep` that cache's own hash and TTL check runs on every invocation. **`gh pr create`, `gh pr edit`, `gh pr ready`, `glab mr create`, `glab mr update` and `git push` are deliberately absent.** Everything that reads is pre-approved; everything that changes the forge or the remote asks, which matches a skill that [presents the full plan and creates only after confirmation](SKILL.md). The `git branch` grant is written at `--show-current` for that same reason: the branch is only ever read here, while the bare subcommand would also pre-approve the creation, deletion, rename and upstream rewiring this skill never performs. `git push` is also an exec route in its own right (`--receive-pack=<cmd>`), so no clear could cover it. **`git fetch` and `git ls-remote` are absent for that same reason** — every run fetches once (step 1), and one whose published head looks ahead asks the remote for it (step 2), but `--upload-pack=<cmd>` runs a command on the far side exactly as `--receive-pack` does, so no prefix rule can scope them safely. They ask; declined, the run goes on with the refs on hand.
 
 **`gh api` / `glab api` are granted as one exact command each, not as a prefix.** The skill's one call on each side is `gh api user --jq .login` / `glab api user`, filtered through `jq -r .username` since `glab api` has no `--jq`, and the rule is that whole command with no wildcard — which matches that string and nothing else. A bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST`, which **creates a pull request**, the very action the paragraph above names first as one that must ask; and a prefix at the endpoint, `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`, because a prefix rule cannot see the `--method` that follows it. An API call typed any other way than the one above asks.
 
@@ -255,76 +262,35 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
 
-**Two private layers sit around it**, both optional and never committed: the user's **global** file, `$XDG_CONFIG_HOME/tituskirch-skills/config.json` (else `~/.config/tituskirch-skills/config.json`), for personal defaults in every repo, and the clone's **repo-local** `.tituskirch-skills.local.json` beside the committed file, for one machine's overrides of this repo. Later layers win — global, then committed, then repo-local — by the merge rule below. A private layer may set **only** the keys the schema marks `x-privateLayer`, the personal and machine settings, and nothing beneath one; any other key is refused with its path and layer, and a private value never replaces a non-object the committed config holds above it, so a committed `"work": false` stays off. Trust, the verification command, lifecycle labels and merge authority stay governed by the committed file. The repo-local file is **clone-wide**: a linked worktree reads the main worktree's local file and its own committed config, and a tracked local file is refused.
-
-**Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. It is a blank to fill, not a variable that is already set.
+# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
 
-resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
-case $status in
-0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
-10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object · 13: private layer refused
-esac
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config" — or refused a private layer with exit `13`, naming the file and each key it may not set. The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
-
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, then to the repo-local file's `defaultProfile`, then to the global file's, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged; so does a private `defaultProfile` naming no defined profile, with a notice. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay. Any layer may define profiles: definitions merge by name in layer order, a private layer's fragment may set only what the layer itself may, and the selected profile is applied once, last.
-
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result, as is `defaultProfile`. Any path that resolves the config by other means owes the same semantics.
-
-**Name the private layers a plan relies on.** Where a value the plan acts on came from the global or repo-local file, the plan says which — `sh "$skill/templates/resolve-config.sh" --explain` prints, per leaf key, the layer and profile that set it, never a value, and `selectedBy` names what selected the profile — `env`, `ci`, or the `local` or `global` file's default. A profile a private default selected is a private layer the plan relies on, even where every value it sets is committed. Name only what the plan relies on; never dump the private files.
-
-**A committed revision read from a copy keeps the clone.** Where a recipe resolves a committed file written to a temporary path, it passes `--repo <checkout>` before the path, so the clone's private layers, and the profile they select, apply to the copy as they do to the working tree.
-
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` each layer that exists, refuse a private layer setting an unmarked key, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
-
-**Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
-
-```sh
-value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) || value=
-[ -n "$value" ] || value=<documented default>
-```
-
-**Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
-
-**Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
 
 ### Attended or not
 
-**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
 
-```sh
-# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
-# `attended` your own read of the file found — `true` or `false`, the selected profile's
-# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
-manual=
-if command -v jq >/dev/null 2>&1; then
-  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
-else
-  case $manual in
-  true | false) attended=$manual ;;
-  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
-  esac
-fi
-```
-
-**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
-
-**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
-
-```json
-{ "profiles": { "unattended": { "attended": false } } }
-```
-
-Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -334,11 +300,11 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 **Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
 
-**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
 
@@ -346,7 +312,7 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, and the reason it has a ladder is that a session working two repos may reach two different instances.
+Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
 
 ### Which forge
 
@@ -374,16 +340,17 @@ forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge
 Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
 
 1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is a repo-level fact and it is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is the last one: it answers "what does this machine usually talk to", not "what does this repo talk to".
+2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
+3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
 
 ```sh
 host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
 if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path from whatever shape the remote is written in:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host/group/repo
+  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
+  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
   url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|[:/].*$||')
+  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
+  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
 fi
 # Still empty → let the CLI use whatever it is already configured for, and say so.
 ```
@@ -408,10 +375,10 @@ fi
 
 ## Body — filling the template
 
-- **Summary** — what changed and why, from `git log <base>..HEAD` bodies + `git diff --stat <base>...HEAD`. Plain prose, no filler.
+- **Summary** — what changed and why, from the two ranges of step 2. Plain prose, no filler.
 - **Type of change** — tick the box matching the umbrella type (feat → new skill/feature, fix → bug fix, docs → documentation, breaking → breaking change, chore → internal).
 - **Checklist** — pre-tick only what you actually verified (e.g. `pnpm check` was run); leave the rest for the human.
-- **Closing keywords (at the end)** — gather every issue the branch resolves (commit `Refs/Closes #N` footers, the branch name, the session) and put them **last in the body**, one per line: `Closes #1` / `Closes #2` … Each issue needs its own `Closes` keyword — GitHub does not parse `Closes #1, #2`. Use `Refs #N` for issues it relates to but doesn't close. Note: GitHub auto-closes only when the PR merges into the **default branch**; for a `feature → dev` PR the link is recorded but the close happens once it reaches the default branch.
+- **Closing keywords (at the end)** — gather the issues as step 3 says and put them **last in the body**, one per line: `Closes #1` / `Closes #2` … GitHub does not parse `Closes #1, #2`. An issue the forge does not hold: `Refs ENG-42`, `Refs .agents/issues/0042-….md`. Note: GitHub auto-closes only when the PR merges into the **default branch**; for a `feature → dev` PR the link is recorded but the close happens once it reaches the default branch.
 - Write the body to a temp file and pass `--body-file <file>` so multi-line markdown survives the shell.
 
 ## Plan output

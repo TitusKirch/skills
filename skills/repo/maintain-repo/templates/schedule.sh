@@ -13,7 +13,7 @@
 #
 # `check`, `status` and `steps` are reads: they write no file, no ref and no lock, so a loop
 # or a scheduler can run them as often as it likes. `record` is the log's one writer, and the
-# pass calls it only after a step was actually attempted.
+# pass calls it once a step has ended, or was skipped because it cannot run here.
 #
 # The log belongs to ONE clone: it lives in the git common dir, so every worktree of the clone
 # shares it, and nothing of it is committed. A new clone has no history, so every scheduled
@@ -28,6 +28,9 @@
 # <outcome> is changed · unchanged · failed · declined · held. changed and unchanged advance the
 # step's baseline; held does not, but it is the point a held step's clock restarts from, so the
 # same held work does not wake a worker again; failed and declined change nothing.
+#
+# Only a schedule committed at HEAD makes a step due. An uncommitted edit can drop a step or
+# lengthen its interval; a step, a shorter interval or a base it adds waits for the commit.
 #
 # The check reads the local clock, the log and git history — never the forge, never a registry.
 # A scheduled step is due on first use, when its interval has elapsed since its reference run,
@@ -52,17 +55,25 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="merge-deps update-deps tituskirch-skills-config write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="merge-deps update-deps configure-tituskirch-skills write-agent-instructions write-contributing compact-readme write-docs"
 paths_of() {
   case $1 in
   merge-deps | update-deps) echo "" ;;
-  tituskirch-skills-config) echo ".tituskirch-skills.json" ;;
+  configure-tituskirch-skills) echo ".tituskirch-skills.json" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md .tituskirch-skills.json package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
   compact-readme) echo "README.md" ;;
   write-docs) echo "docs" ;;
   *) return 1 ;;
   esac
+}
+
+# Steps renamed after runs were logged, as old:new. A logged run under the old name still
+# counts for the new one; the config and `record` take the new name only.
+RENAMED_STEPS="tituskirch-skills-config:configure-tituskirch-skills"
+old_name_of() {
+  for pair in $RENAMED_STEPS; do [ "${pair#*:}" = "$1" ] && echo "${pair%%:*}"; done
+  return 0
 }
 
 known_step() {
@@ -115,6 +126,8 @@ done
 # --- the config ---------------------------------------------------------------------------
 
 command -v jq >/dev/null 2>&1 || unknown "jq is not installed, so the schedule cannot be read"
+# A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
+[ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 resolved=$(sh "$here/resolve-config.sh")
 case $? in
 0) [ -n "$resolved" ] || resolved='{}' ;;
@@ -127,66 +140,69 @@ if [ "$verb" != record ] && [ "$switched" = true ]; then
   exit 10
 fi
 
-# "<step> <days>" per scheduled step, in the config's order. A section, a schedule or an entry
-# of another shape than the schema's prints one "!<what>" line instead: a schedule that cannot
-# be read is unknown, never read as an empty one. Only an absent section or schedule, an
-# empty one, or `schedule: false` — the recorded decline of the feature — is no schedule.
+# Sets $schedule from the config $1 — $2 names it in a message — to "<step> <days>" per scheduled
+# step, in the config's order. A section, a schedule or an entry of another shape than the
+# schema's prints one "!<what>" line instead: a schedule that cannot be read is unknown, never
+# read as an empty one. Only an absent section or schedule, an empty one, or `schedule: false`
+# — the recorded decline of the feature — is no schedule.
 # Every key is held against the schema here, on the JSON itself and before anything becomes
 # a shell field: a key the schema does not know — a misspelt section key, a second key beside
 # days, a step name with a stray space — is reported as written, never dropped, ignored or
 # trimmed into a name the catalogue knows.
-schedule=$(printf '%s' "$resolved" | jq -r --arg steps "$STEPS" '
-  ($steps | split(" ")) as $known
-  | if has("maintainRepo") | not then empty
-  else .maintainRepo as $m
-  | if $m == false then empty
-    elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
-    elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
-    then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
-    elif ($m | has("schedule") | not) or $m.schedule == false then empty
-    elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
-    else $m.schedule | to_entries[]
-      | .key as $k
-      | if ($known | index([$k])) == null
-        then "!the schedule names a step the catalogue does not know: \($k | tojson)"
-        elif (.value | type) != "object" then "!maintainRepo.schedule.\($k) is not an object"
-        elif (.value | keys_unsorted | map(select(. != "days")) | length) > 0
-        then "!maintainRepo.schedule.\($k) holds a key the schema does not know: \(.value | keys_unsorted | map(select(. != "days"))[0] | tojson)"
-        elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
-        then "!\($k) has no interval of whole days (maintainRepo.schedule.\($k).days)"
-        else "\($k) \(.value.days)" end
-    end
-  end') || unknown "the schedule could not be read"
-case $nl$schedule in *"$nl!"*)
-  unknown "the schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
-  ;;
-esac
+read_schedule() {
+  schedule=$(printf '%s' "$1" | jq -r --arg steps "$STEPS" '
+    ($steps | split(" ")) as $known
+    | if has("maintainRepo") | not then empty
+    else .maintainRepo as $m
+    | if $m == false then empty
+      elif ($m | type) != "object" then "!maintainRepo is neither false nor an object"
+      elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
+      then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
+      elif ($m | has("schedule") | not) or $m.schedule == false then empty
+      elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
+      else $m.schedule | to_entries[]
+        | .key as $k
+        | if ($known | index([$k])) == null
+          then "!the schedule names a step the catalogue does not know: \($k | tojson)"
+          elif (.value | type) != "object" then "!maintainRepo.schedule.\($k) is not an object"
+          elif (.value | keys_unsorted | map(select(. != "days")) | length) > 0
+          then "!maintainRepo.schedule.\($k) holds a key the schema does not know: \(.value | keys_unsorted | map(select(. != "days"))[0] | tojson)"
+          elif (.value.days | type) != "number" or .value.days != (.value.days | floor) or .value.days < 1
+          then "!\($k) has no interval of whole days (maintainRepo.schedule.\($k).days)"
+          else "\($k) \(.value.days)" end
+      end
+    end') || unknown "the ${2}schedule could not be read"
+  case $nl$schedule in *"$nl!"*)
+    unknown "the ${2}schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
+    ;;
+  esac
+  # Every scheduled step is one the catalogue knows, every interval a whole number of days.
+  printf '%s\n' "$schedule" | while read -r s d; do
+    [ -n "$s" ] || continue
+    known_step "$s" || {
+      echo "unknown: the schedule names a step the catalogue does not know: $s"
+      exit 11
+    }
+    case $d in '' | 0 | *[!0-9]*)
+      echo "unknown: $s has no interval of whole days (maintainRepo.schedule.$s.days)"
+      exit 11
+      ;;
+    esac
+  done || exit 11
+}
 
+read_schedule "$resolved" ""
 if [ "$verb" != record ] && [ -z "$schedule" ]; then
   echo "nothing to act on: no schedule configured (maintainRepo.schedule) — the ordinary pass is unchanged"
   exit 10
 fi
-
-# Every scheduled step is one the catalogue knows, every interval a whole number of days.
-
-printf '%s\n' "$schedule" | while read -r s d; do
-  [ -n "$s" ] || continue
-  known_step "$s" || {
-    echo "unknown: the schedule names a step the catalogue does not know: $s"
-    exit 11
-  }
-  case $d in '' | 0 | *[!0-9]*)
-    echo "unknown: $s has no interval of whole days (maintainRepo.schedule.$s.days)"
-    exit 11
-    ;;
-  esac
-done || exit 11
 
 # --- the repository and the base -------------------------------------------------------------
 
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || unknown "not inside a git repository"
 log="$common/tituskirch-skills/maintain-repo/runs.log"
 
+named=$base
 [ -n "$base" ] || base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 [ -n "$base" ] || unknown "no maintenance base: pr.base is not set and no --base was given"
 case $base in *"$tab"* | *[[:space:]]*) unknown "the base name holds whitespace: $base" ;; esac
@@ -205,7 +221,9 @@ for c in $tips; do hexlen=${#c} && break; done
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
   [ -f "$log" ] && [ -r "$log" ] || unknown "the run log cannot be read: $log"
-  bad=$(awk -F '\t' -v steps=" $STEPS " -v hexlen="$hexlen" '
+  logged=$STEPS
+  for pair in $RENAMED_STEPS; do logged="$logged ${pair%%:*}"; done
+  bad=$(awk -F '\t' -v steps=" $logged " -v hexlen="$hexlen" '
     function ids(f, n, a, i) {
       n = split(f, a, ",")
       if (n < 1) return 0
@@ -253,6 +271,28 @@ fi
 
 now=$(date +%s)
 
+# The config as committed at HEAD, `{}` where there is none. A default profile HEAD does not
+# define falls back to its base config, so another selection than this run's commits nothing.
+committed='{}'
+if git cat-file -e HEAD:.tituskirch-skills.json 2>/dev/null; then
+  top=$(git rev-parse --show-toplevel) && tmp=$(mktemp) || unknown "the committed config could not be read"
+  git show HEAD:.tituskirch-skills.json >"$tmp" &&
+    committed=$(sh "$here/resolve-config.sh" --repo "$top" "$tmp") &&
+    theirs=$(sh "$here/resolve-config.sh" --explain --repo "$top" "$tmp") &&
+    ours=$(sh "$here/resolve-config.sh" --explain) &&
+    same=$(printf '%s %s' "$theirs" "$ours" | jq -s '.[0].profile == .[1].profile')
+  got=$?
+  rm -f "$tmp"
+  [ "$got" -eq 0 ] || unknown "the committed config could not be resolved"
+  [ "$same" = true ] || committed='{}'
+fi
+# The steps HEAD schedules on this base, held against the schema like this run's.
+draft=$schedule
+read_schedule "$committed" "committed "
+committed_steps=$schedule schedule=$draft
+[ -n "$named" ] || [ "$(printf '%s' "$committed" | jq -r '.pr.base? // empty')" = "$base" ] || committed_steps=
+days_of() { printf '%s\n' "$1" | awk -v s="$2" '$1 == s { print $2; exit }'; }
+
 when() {
   date -u -d "@$1" '+%Y-%m-%d %H:%MZ' 2>/dev/null ||
     date -u -r "$1" '+%Y-%m-%d %H:%MZ' 2>/dev/null ||
@@ -267,8 +307,8 @@ read_log() {
     printf -- '-\t-\t-\t-\t-\t-\t-\t-\n'
     return
   }
-  awk -F '\t' -v base="$base" -v step="$1" '
-    $3 == base && $4 == step {
+  awk -F '\t' -v base="$base" -v step="$1" -v old="$(old_name_of "$1")" '
+    $3 == base && ($4 == step || (old != "" && $4 == old)) {
       last_t = $2; last_o = $5
       if ($5 == "changed" || $5 == "unchanged") {
         bt = $2; bo = $5; bc = $6; rt = $2; rc = $6; held = ($7 == "" ? "-" : $7)
@@ -287,12 +327,15 @@ read_log() {
 due=
 lines=
 for s in $(printf '%s\n' "$schedule" | awk '{ print $1 }'); do
-  days=$(printf '%s\n' "$schedule" | awk -v s="$s" '$1 == s { print $2; exit }')
+  days=$(days_of "$schedule" "$s") approved=$(days_of "$committed_steps" "$s")
   IFS="$tab" read -r bt bo bc rt rc lt lo held <<EOT
 $(read_log "$s")
 EOT
   state="not due" reason=
-  if [ "$rt" = - ]; then
+  [ "${approved:-0}" -le "$days" ] || days=$approved
+  if [ -z "$approved" ]; then
+    reason="not committed for $base — a draft is never due"
+  elif [ "$rt" = - ]; then
     state=due reason="first use — no completed run on $base in this clone"
   elif [ $((now - rt)) -ge $((days * 86400)) ]; then
     state=due reason="interval of $days d elapsed"

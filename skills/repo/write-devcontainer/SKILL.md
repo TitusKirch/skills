@@ -30,7 +30,7 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how, missing `jq` included). This skill owns no section; it reads the root `language`, `forge`, `verify` and `attended` ([keys](REFERENCE.md#config)).
+Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `forge`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
 
 **Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
 
@@ -60,13 +60,14 @@ Several configurations are several decisions somebody made; never pick one. Unat
 ### 4. Settle the selections
 
 - **Worker CLIs.** Which of **Claude Code**, **Codex** and **OpenCode** the container carries is the repo's choice. In reconcile mode an existing devcontainer that already installs some of them is that choice — carry it forward. Otherwise it is **unknown, so ask** (one multi-select question). Repo signals — an `AGENTS.md`, a `.claude/`, an `opencode.json` — may make one option the recommended one, never the answer. Unattended, nothing is asked: report the selection as the open decision and stop before writing.
+- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port and requires that same local port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named — where the implement queue's effective concurrency is above `1` — since one origin serves one active preview.
 - **Secrets.** Clients **log in inside the container**, and the login lives on a named volume, never on a bind of the host home ([logins and secrets](REFERENCE.md#logins-and-secrets)). Forwarding a token instead is opt-in per variable, by name — `GH_TOKEN`, `ANTHROPIC_API_KEY` — and the plan lists each one forwarded. **Nothing is copied from the host home**, and no environment is forwarded wholesale.
 
 ### 5. Resolve every pin, then present the plan
 
 **Resolve now, from the registry, and write exactly what was resolved** ([resolving the pins](REFERENCE.md#resolving-the-pins)):
 
-- the **base image** — `node:<node pin>-<distro>-slim` by **digest**, as `vhs-demo` pins its renderer;
+- the **base image** — `node:<node pin>-<distro>-slim` by **digest**, as `record-demo` pins its renderer;
 - every **OS package** the Dockerfile installs, at the exact version that base offers;
 - **pnpm** at the `packageManager` version, and each selected **worker CLI** at an exact npm version — **the version the repo already declares for it** in `package.json` or in a pin source the repo designates ([a declared worker pin](REFERENCE.md#a-declared-worker-pin)), and the registry's current release only where it declares none. Two declarations that disagree are a stop before any file changes, naming both;
 - the **forge CLI** — `gh` through the **official** `github-cli` Feature, the Feature reference and its `version` option both exact; `glab`, which has no official Feature, as a release download checked against its published checksum.
@@ -75,6 +76,8 @@ Never `latest`, never a floating major tag. A pin that cannot be resolved here i
 
 Then present the plan — **scaffold**: the files and their full content ([the scaffold](REFERENCE.md#the-scaffold)); **reconcile**: one line per difference against the desired state, each with its effect ([reconcile](REFERENCE.md#reconcile)). Name what the container deliberately does **not** have (host home, SSH agent, daemon socket) and that egress is unrestricted unless the operator restricts it. **Nothing is written during the presentation.**
 
+**Where the checkout holds a `node_modules` installed on the host, and the configuration installs into it**, with no mount of its own over it, the plan says so: the container's install, in step 7 and whenever one is created, replaces it or fails. Declined → write no configuration that installs there and start no container: **gate unavailable**. Never set `CI=true` for it.
+
 ### 6. Apply — after confirmation
 
 - **Scaffold**: write `.devcontainer/devcontainer.json` and `.devcontainer/Dockerfile` as presented.
@@ -82,7 +85,7 @@ Then present the plan — **scaffold**: the files and their full content ([the s
 
 ### 7. Build it and probe the gate inside it
 
-**The gate is probed in the built container, once.** Create a **fresh** container of the selected configuration with the devcontainer CLI, under a label and a Compose project of the probe's own — never one it already has, which would skip the build and keep the old runtime options, and never a developer's running Compose service, which keeps its container and its state. Before it starts anything, read every writable mount of what `up` would start — the Compose services it names with their dependencies, `pre_start` steps and `volumes_from`, and the configuration's merged `mounts` — and stop there, gate unavailable, on any the probe cannot show is its own, the workspace or a client login volume: a fixed-name, external or `driver_opts`-backed volume, a host bind, a mount it cannot read. Stop if creation fails or the container is not the probe's; run in and remove only what carries the probe's label or project. Then run the repo's own gate in **that** container through [`templates/verify-run.sh`](templates/verify-run.sh) — the runner [Running the repo's checks](REFERENCE.md#running-the-repos-checks) describes — handing the script in on stdin, since the container sees the repo and not this skill, and the gate as one string to a shell inside the runner ([the probe](REFERENCE.md#the-probe)):
+**The gate is probed in the built container, once.** Create a **fresh** container of the selected configuration with the devcontainer CLI, under a label and a Compose project of the probe's own — never one it already has, which would skip the build and keep the old runtime options, and never a developer's running Compose service, which keeps its container and its state. Before it starts anything, read the configuration under the probe's project and every mount of what `up` would start — the Compose services it names with their dependencies, `pre_start` steps and `volumes_from`, and the configuration's merged `mounts` — and start only on an **allowlist**: every mount a `tmpfs`, a read-only bind, or a volume on the plain `local` driver with no driver or storage options; the workspace the one writable bind; a writable named volume also the probe's own or a client login volume as the scaffold names it. Any other mount stops it there, gate unavailable, naming the mount. Stop if creation fails or the container is not the probe's; run in and remove only what carries the probe's label or project. Then run the repo's own gate in **that** container through [`templates/verify-run.sh`](templates/verify-run.sh) — the runner [Running the repo's checks](REFERENCE.md#running-the-repos-checks) describes — handing the script in on stdin, since the container sees the repo and not this skill, and the gate as one string to a shell inside the runner ([the probe](REFERENCE.md#the-probe)):
 
 - **green** → the container can run the gate. Done.
 - **red** → the container runs the gate and the gate fails. Report the record; it is a finding about the repo or the container, not something to loosen away.
@@ -95,9 +98,10 @@ Never run the checks on the host instead: a gate that ran somewhere else says no
 
 The report is written in the repo's output language ([Config](REFERENCE.md#config)):
 
-- **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. **Leading the report** below binds the form.
+- **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. Under a `private` or `public` preview also this sentence, in the report's language: "The route to `<origin>` is neither provisioned nor checked here." **Leading the report** below binds the form.
 - **Pins** — every pin written, with where its value came from (the repo's file, or the registry at this run's time).
 - **Kept** — in reconcile mode, what was left as found, including any least-privilege finding the operator chose to keep.
+- **Preview** — the origin, its reachability, the profile it came from and what the configuration does for it.
 - **Not in the container** — host home, SSH agent, daemon socket; egress unrestricted unless the operator restricts it; the editor's own forwarding (a copied `.gitconfig`, a forwarded credential helper or SSH agent) is a setting of that editor, not of this file, and is named so the operator can turn it off.
 - **Gate** — the probe's verdict and the record line `verify-run.sh` printed, quoted. A green without its record is a claim.
 - **Follow-up** — `update-deps` does not yet read `.devcontainer/`, so these pins are bumped by rerunning this skill.
@@ -145,11 +149,11 @@ skill fixes the same opening for the summaries it writes on request.
 
 - **A workspace, not a sandbox.** Never describe the container as a boundary for untrusted code; untrusted code goes through the runner.
 - **Nothing of the host by default.** No host home, no `~/.ssh`, no SSH agent socket, no container daemon socket, no `--privileged` or `privileged`, no added capability, no host networking — not in a scaffold, and never added in a reconcile.
+- **Read the route, never provision it.** No tunnel command, tunnel service or tunnel credential — a public route least of all; the plan may propose tunnel configuration, as text.
 - **Exact pins only.** The base image by digest, every Feature reference, package and CLI at an exact version. A pin the run cannot resolve, or the repo does not state, is reported — never approximated.
-- **The baseline or nothing.** A stack outside Node/pnpm is named and the run stops before writing.
 - **Reconcile, don't rewrite.** Only the lines the plan named change; comments, order and every unnamed key stay.
 - **The loosened option is offered, never assumed** — only when the probe shows it is needed, shown in the plan, written after a yes.
-- **Gate unavailable is not green.** No CLI, no engine, no namespace → say so, with the capability; never run the gate natively instead.
+- **Gate unavailable is not green.** No CLI, no engine, no namespace → say so, with the capability.
 - **Presents first; writes nothing without confirmation.** Plan-only triggers ("just show me", "dry run", "nur den Plan") → print the plan and stop.
 - **Never commit, push, open a PR or merge.** The deliverable is a reviewed `.devcontainer/` and a probe verdict — committing is `atomic-commit`'s job, a pull request is `pull-request`'s.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no token or secret value written into any file.

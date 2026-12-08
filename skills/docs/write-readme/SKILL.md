@@ -9,7 +9,6 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
-  - Bash(jq:*)
   - Bash(git ls-files:*)
   - Bash(git diff:*)
   - Bash(git cat-file:*)
@@ -37,7 +36,7 @@ allowed-tools:
 | 6   | Features           |    ✨     | Always — bullet list, each bullet `**{emoji} Title** — body.`         |
 | 7   | Domain sections    |  varies   | As many as needed; pick emoji from the catalogue in REFERENCE.md.     |
 | 8   | Contributing       |    🤝     | If the repo accepts external PRs.                                     |
-| 9   | Versioning         |    🛣️     | Always — link to CHANGELOG.md and release-please.                     |
+| 9   | Versioning         |    🛣️     | Name the detected release tool, else link CHANGELOG.md, else omit.    |
 | 10  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 
 > [!NOTE]
@@ -52,7 +51,7 @@ allowed-tools:
 - **Tables**: left-aligned (`| :--- |`).
 - **Callouts**: use `> [!TIP]`, `> [!IMPORTANT]`, `> [!NOTE]` — never plain blockquotes.
 - **Never mirror a file the repo already ships.** A README's job is the shortest path from landing to running — not a second copy of `package.json`'s scripts, a schema's option table, an `.env.example`, or a workflow. Show the handful of values a newcomer needs, then link the file for the rest. A copied table is wrong at the next commit and nothing will tell you; the repo, not the README, is the source of truth.
-- **Closing sections: the shape from the template, the facts from the repo.** [`templates/README.template.md`](templates/README.template.md) fixes how the Versioning and License blocks look. What they **say** is read, never assumed: the licence from `LICENSE` (else the manifest's `license` field), the holder from that licence's copyright line, the versioning line only where the repo really releases that way — a release-please config or workflow, and a `CHANGELOG.md`. The template's `© Titus Kirch / IT-Dienstleistungen Titus Kirch` line is right **for a repo whose licence names that holder**; for any other, the footer names the holder the licence names. No licence file → no License section, and the report says one is missing. Never invent a licence, a copyright holder or a release process.
+- **Closing sections: the shape from the template, the facts from the repo.** [`templates/README.template.md`](templates/README.template.md) fixes how the Versioning and License blocks look. What they **say** is read, never assumed: the licence from `LICENSE` (else the manifest's `license` field), the holder from that licence's copyright line, the versioning line from how the repo really releases: a detected release tool — release-please (`release-please-config.json` or its workflow) or release-me (`release-me.yaml` or its workflow) — is named; no tool but a `CHANGELOG.md` → the block links the changelog alone; neither → no Versioning block. The template's `© Titus Kirch / IT-Dienstleistungen Titus Kirch` line is right **for a repo whose licence names that holder**; for any other, the footer names the holder the licence names. No licence file → no License section, and the report says one is missing. Never invent a licence, a copyright holder or a release process.
 - **Another owner's repo is not this skill's.** The house style is one owner's. Asked for a README where the licence, the remote or the manifest names somebody else → say so before writing, and write it only on a yes — then without the house footer's holder, and without a Versioning block the repo does not back.
 
 ## Workflow

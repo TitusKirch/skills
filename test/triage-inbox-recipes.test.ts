@@ -26,7 +26,15 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -157,6 +165,20 @@ describe('a local entry is written only where the file says unambiguously where 
     assert.equal(
       after.slice(original.length),
       `\n\n${ENTRY('aaaaaaaaaaaa')}\n`
+    );
+  });
+
+  it('leaves a file somebody keeps beside the issue alone, and the issue’s mode', () => {
+    const w = issue('---\nid: 1\n---\n\nBody.\n');
+    writeFileSync(`${w.f}.tmp`, 'My draft\n');
+    chmodSync(w.f, 0o640);
+    for (const rev of ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+      assert.equal(w.write(ENTRY(rev)).status, 0);
+    assert.equal(readFileSync(`${w.f}.tmp`, 'utf8'), 'My draft\n');
+    assert.equal(statSync(w.f).mode & 0o777, 0o640);
+    assert.deepEqual(
+      readdirSync(w.dir).filter((name) => name !== '.git'),
+      ['0001-issue.md', '0001-issue.md.tmp']
     );
   });
 
@@ -454,6 +476,19 @@ describe('posting is approved by the committed config only', () => {
       approval(on, { ...on, forgeHost: 'git.example.com' }),
       'false'
     );
+    // A team key is unique only inside its workspace, which either section may name.
+    const linear = (section: 'issue' | 'work', workspace: string) => ({
+      ...on,
+      issue: { tracker: 'linear', linear: { team: 'ENG' } },
+      [section]: { tracker: 'linear', linear: { team: 'ENG', workspace } }
+    });
+    for (const section of ['issue', 'work'] as const) {
+      const alpha = linear(section, 'alpha');
+      assert.equal(approval(alpha, alpha), 'true');
+      assert.equal(approval(alpha, linear(section, 'beta')), 'false');
+    }
+    const unused = { ...on, work: { linear: { workspace: 'beta' } } };
+    assert.equal(approval(on, unused), 'true');
   });
 
   it('resolves the committed file under the same profile', () => {
@@ -640,6 +675,31 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     assert.deepEqual(w.walk(1), { status: 4, taken: [1] });
   });
 
+  it('takes no issue twice when a new one moved the pages since the last run', () => {
+    // The last run stopped in the page behind #5, with #3 to #6 covered. Since then #7 was filed,
+    // so the newest pages are 7 6, 5 4, 3 2 and 1, and none of them begins behind #5.
+    const out = repo().run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+      String.raw`inbox_page() {
+  jq -nc --arg c "$1" '[range(if $c == "" then 7 else ($c | tonumber) - 1 end; 0; -1)][:2]
+    | {next: (if .[-1] > 1 then "\(.[-1])" else null end), issues: map({number: ., title: "a  \\ b"})}'
+}
+take() { case $1 in '{"number":'[3-6],*) return 1 ;; esac; }
+mkdir -p "$(dirname "$(ledger_file)")" && echo 5 > "$(ledger_file).cursor-github"
+walk_inbox github 10`
+    );
+    assert.equal(out.status, 0, out.stderr);
+    const taken = out.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      taken.map((issue) => issue.number),
+      [2, 1, 7]
+    );
+    assert.equal(taken[0].title, 'a  \\ b'); // the issue as the page had it
+  });
+
   it('fails, keeping its cursor, when a page read fails', () => {
     const w = walker();
     w.walk(3);
@@ -649,6 +709,22 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     );
     assert.equal(out.status, 1);
     assert.equal(out.stdout, '');
+    const cursor = w.run(
+      [REVISION(), LEDGER()],
+      'cat "$(ledger_file).cursor-github"'
+    );
+    assert.equal(cursor.stdout.trim(), '4');
+  });
+
+  it('fails, keeping its cursor, when an issue cannot be read to decide on it', () => {
+    const w = walker();
+    w.walk(3); // the cursor is the page of #4 and #3
+    const out = w.run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk'), PAGES],
+      `take() { case $1 in *4*) ;; *) return 2 ;; esac; }; walk_inbox github 5`
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '{"number":4}\n');
     const cursor = w.run(
       [REVISION(), LEDGER()],
       'cat "$(ledger_file).cursor-github"'
@@ -691,7 +767,10 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
 describe('the GitHub inbox page carries the cursor, the lifecycle filter and the anchor', () => {
   // A stand-in for gh: records its arguments and prints what --jq would have left.
   const GH = `gh() { printf '%s\\n' "$@" > gh-args; cat page.json; }`;
-  const page = (cursor: string) => {
+  const page = (
+    cursor: string,
+    lifecycle = ['ai: approved', 'ai: implementing']
+  ) => {
     const r = repo();
     writeFileSync(
       join(r.dir, 'page.json'),
@@ -719,7 +798,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
             createdAt: '2026-11-30T00:00:00Z',
             lastEditedAt: null,
             author: { login: 'someone' },
-            labels: { nodes: [{ name: 'ai: ready' }] },
+            labels: { nodes: [{ name: 'ai: approved' }] },
             userContentEdits: { totalCount: 0 },
             timelineItems: { totalCount: 0, nodes: [] }
           }
@@ -730,7 +809,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [recipe('trackers/github.md', 'inbox-page'), GH],
       'inbox_page "$1"',
       [cursor],
-      { lifecycle: '["ai: ready","ai: working"]' }
+      { lifecycle: JSON.stringify(lifecycle) }
     );
     assert.equal(out.status, 0, out.stderr);
     const args = readFileSync(join(r.dir, 'gh-args'), 'utf8').split('\n');
@@ -750,6 +829,32 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [9]
     );
     assert.equal(issues[0].anchor, 'body:0@none;title:2@2026-12-02T00:00:00Z');
+  });
+
+  it('compares the labels without case, as GitHub does, and nothing but whole names', () => {
+    const left = (lifecycle: string[]) =>
+      page('', lifecycle).result.issues.map(
+        (i: { number: number }) => i.number
+      );
+    assert.deepEqual(left(['AI: Refining', 'AI: Approved']), [9]);
+    assert.deepEqual(left(['ai: refining', 'Needs Triage']), [8]);
+    assert.deepEqual(left(['approved', 'ai: .*', 'triage']), [9, 8]);
+  });
+});
+
+describe('the inbox leaves out every lifecycle state', () => {
+  it('names the states the refinement intake leaves out, refinement’s own two included', () => {
+    const script = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8');
+    const intake = /\| \{(approved: "ai: approved"[^}]+)\}/.exec(script)?.[1];
+    const named =
+      /none of the resolved `work\.labels\.\*` strings \(([^)]+)\)/.exec(
+        read('REFERENCE.md')
+      )?.[1];
+    assert.ok(intake && named, 'one of the two lists moved');
+    assert.deepEqual(
+      [...named.matchAll(/`(\w+)`/g)].map((m) => m[1]).toSorted(),
+      [...intake.matchAll(/(\w+): "/g)].map((m) => m[1]).toSorted()
+    );
   });
 });
 
@@ -814,7 +919,10 @@ describe('the GitLab anchor and notes are read over every page', () => {
     writeFileSync(join(r.dir, 'p2.json'), JSON.stringify(PAGE2));
     return r.run([recipe('trackers/gitlab.md', 'gitlab-notes'), glab], script);
   };
-  const PAGED = `glab() { printf '%s\n' "$@" > glab-args; cat p1.json; printf '\n'; cat p2.json; }`;
+  /** glab with these two pages: the one a call names, or both in a row as `--paginate` has them. */
+  const paged = (second: string, first = 'cat p1.json') =>
+    `glab() { case $2 in *'&page=1') ${first} ;; *'&page=2') ${second} ;; *'&page='*) echo '[]' ;; *) ${first}; ${second} ;; esac; }`;
+  const PAGED = paged('cat p2.json');
 
   it('reads every page of notes, not the first twenty', () => {
     const out = run(PAGED, 'issue_notes 5 | jq length');
@@ -832,14 +940,16 @@ describe('the GitLab anchor and notes are read over every page', () => {
   });
 
   it('names no edit for an issue nobody edited', () => {
-    const out = run(`glab() { cat p1.json; }`, 'notes_anchor 5');
+    const out = run(paged("echo '[]'"), 'notes_anchor 5');
     assert.equal(out.stdout.trim(), 'title:0@none;body:0@none');
   });
 
   it('is unknown, and the notes read fails, where a page cannot be read', () => {
     for (const glab of [
-      `glab() { cat p1.json; echo 'HTTP 500' >&2; return 1; }`,
-      `glab() { cat p1.json; printf '{"message":"500"}'; }`,
+      paged(`echo 'HTTP 500' >&2; return 1`),
+      paged(`printf '{"message":"500"}'`),
+      paged(':'), // a blank page, which `--paginate` passes over
+      paged("echo '[]'", ':'),
       `glab() { return 1; }`
     ]) {
       assert.equal(run(glab, 'notes_anchor 5').stdout.trim(), 'unknown', glab);
@@ -900,7 +1010,7 @@ describe('the GitLab anchor and editors read the notes in the forms the API retu
     return r.run(
       [
         recipe('trackers/gitlab.md', 'gitlab-notes'),
-        `glab() { cat notes.json; }`
+        `glab() { case $2 in *'&page=1') cat notes.json ;; *) echo '[]' ;; esac; }`
       ],
       script
     );

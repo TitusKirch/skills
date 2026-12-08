@@ -103,7 +103,7 @@ Include media when it explains something the page needs. **Prefer text-based dia
 
 **Destination follows context.** Documentation media and its sources belong under `docs/_assets/`; README-specific media belongs under `.github/assets/`. Reuse an existing artifact when both need the same media: two references do not require two copies. Keep names descriptive, with source and output sharing a base name where paired (`quickstart.tape` / `quickstart.gif`). Shared capture infrastructure, such as `vhs.Dockerfile`, may stay in `.github/assets/` for both contexts. Consumer-specific capture sources and outputs live in the consumer repo, never in the published skill.
 
-**Writing owns inclusion and layout; capture owns production and verification.** For a requested terminal capture, `write-docs` makes an **optional call** to `vhs-demo`, passing the target page, README/docs context, repo-relative output path, subject/ref and any required language variant. It returns the committed source, verified artifact and correct image reference; the writer places that reference. If `vhs-demo` is unavailable, report the outstanding capture and continue the writing that is possible — never fabricate an artifact or report the capture complete. A future browser/Playwright sibling follows the same target contract; it is not implemented or silently substituted by this skill. Missing browser capture capability is reported in the same way.
+**Writing owns inclusion and layout; capture owns production and verification.** For a requested terminal capture, `write-docs` makes an **optional call** to `record-demo`, passing the target page, README/docs context, repo-relative output path, subject/ref and any required language variant. It returns the committed source, verified artifact and correct image reference; the writer places that reference. If `record-demo` is unavailable, report the outstanding capture and continue the writing that is possible — never fabricate an artifact or report the capture complete. A future browser/Playwright sibling follows the same target contract; it is not implemented or silently substituted by this skill. Missing browser capture capability is reported in the same way.
 
 Use relative image paths from the authored page even in [render mode](#render-mode) — its absolute **page-link** rule does not turn an asset into a page:
 
@@ -157,7 +157,7 @@ description: Wire a new provider into the registry and expose it in the UI.
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
 - **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below). The contract stays minimal on purpose; any future field is rolled out across the tree by the reconciler, not added ad hoc.
-- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is still an unknown key, and the reconciler still strips it.
+- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
 ## Page types
 
@@ -235,7 +235,7 @@ The mode is `docs.render` in `.tituskirch-skills.json` (see [Config](#config)) �
 
 **Detection was ruled out by the target's own design.** duxt is multi-repo: a repo whose `docs/` is pulled into someone else's site carries no dependency to detect. Sniffing for one would read that tree as portable and write the **portable** contract into precisely the tree that needs the other — the failure mode with no signal at all, since portable pages render on a site, just wrongly.
 
-The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys and the [mechanical auto-fix](#reconcile-rules) strips them on its next pass, from exactly the pages that need them.
+The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys, each [up for a decision](#reconcile-rules) on exactly the pages that need them.
 
 ## Architecture decision records
 
@@ -254,14 +254,14 @@ Desired-state and idempotent. Blast radius: **structure + frontmatter only, pros
 
 | Category      | Examples                                                                                                                                                                                                                                  | Action                                                                          |
 | :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| Mechanical    | numbering gaps/dupes · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                            | auto-fix                                                                        |
-| Decide        | a frontmatter key this format does not know (`slug`, `sidebar_position`, `permalink`, …) · an `N.kebab.md` rename in a tree a generator builds URLs from                                                                                  | list what it does, propose to keep, remove or rename only on a yes to that item |
+| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                           | auto-fix                                                                        |
+| Decide        | a frontmatter key this format does not know (`slug`, `sidebar_position`, `permalink`, …) · an `N.kebab.md` rename in a tree a generator builds URLs from · a renumbering that moves such a URL                                            | list what it does, propose to keep, remove or rename only on a yes to that item |
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                    | propose + ask                                                                   |
 | Report only   | a count of what the repo holds, in prose · how-to without a checklist · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                                                 |
 
 **An unknown key is somebody else's instruction, not noise.** `slug` and `permalink` are a page's address, `sidebar_position` its place in a navigation, `aliases` its redirects — written for a generator this format does not know about, and load-bearing for it. Stripping one is a change to a published site that no diff of the Markdown shows. So a key the format does not know is never mechanical: the plan names it, says what it does where that can be read off the repo (a `docusaurus.config.*`, a `mkdocs.yml`, a `_config.yml`), and keeps it unless the human says yes to **that** removal. The same holds for a rename where file names are URLs.
 
-**Resolve the [render mode](#render-mode) before categorizing anything.** Two of the fixes are written against the portable contract and become destructive under the mode: _unknown frontmatter keys_ would strip the theme's fields off exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
+**Resolve the [render mode](#render-mode) before categorizing anything.** Two findings are written against the portable contract and wrong under the mode: _unknown frontmatter keys_ would offer up the theme's fields on exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
 
 **`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
 
@@ -281,7 +281,7 @@ Read the whole tree fresh every run — it is live state and is **never cached**
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. The `docs.*` section is this skill's. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how, including what happens when `jq` is absent. Resolution per setting: **config → native/detected → built-in default**.
+`.tituskirch-skills.json` at the consuming repo's root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. The `docs.*` section is this skill's. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Resolution per setting: **config → native/detected → built-in default**.
 
 ```json
 {
@@ -324,76 +324,35 @@ This skill keeps **no cache** — unlike the commit/PR/issue skills, its only in
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
 
-**Two private layers sit around it**, both optional and never committed: the user's **global** file, `$XDG_CONFIG_HOME/tituskirch-skills/config.json` (else `~/.config/tituskirch-skills/config.json`), for personal defaults in every repo, and the clone's **repo-local** `.tituskirch-skills.local.json` beside the committed file, for one machine's overrides of this repo. Later layers win — global, then committed, then repo-local — by the merge rule below. A private layer may set **only** the keys the schema marks `x-privateLayer`, the personal and machine settings, and nothing beneath one; any other key is refused with its path and layer, and a private value never replaces a non-object the committed config holds above it, so a committed `"work": false` stays off. Trust, the verification command, lifecycle labels and merge authority stay governed by the committed file. The repo-local file is **clone-wide**: a linked worktree reads the main worktree's local file and its own committed config, and a tracked local file is refused.
-
-**Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. It is a blank to fill, not a variable that is already set.
+# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
 
-resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
-case $status in
-0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
-10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object · 13: private layer refused
-esac
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config" — or refused a private layer with exit `13`, naming the file and each key it may not set. The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
-
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, then to the repo-local file's `defaultProfile`, then to the global file's, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged; so does a private `defaultProfile` naming no defined profile, with a notice. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay. Any layer may define profiles: definitions merge by name in layer order, a private layer's fragment may set only what the layer itself may, and the selected profile is applied once, last.
-
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result, as is `defaultProfile`. Any path that resolves the config by other means owes the same semantics.
-
-**Name the private layers a plan relies on.** Where a value the plan acts on came from the global or repo-local file, the plan says which — `sh "$skill/templates/resolve-config.sh" --explain` prints, per leaf key, the layer and profile that set it, never a value, and `selectedBy` names what selected the profile — `env`, `ci`, or the `local` or `global` file's default. A profile a private default selected is a private layer the plan relies on, even where every value it sets is committed. Name only what the plan relies on; never dump the private files.
-
-**A committed revision read from a copy keeps the clone.** Where a recipe resolves a committed file written to a temporary path, it passes `--repo <checkout>` before the path, so the clone's private layers, and the profile they select, apply to the copy as they do to the working tree.
-
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` each layer that exists, refuse a private layer setting an unmarked key, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
-
-**Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
-
-```sh
-value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) || value=
-[ -n "$value" ] || value=<documented default>
-```
-
-**Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
-
-**Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
 
 ### Attended or not
 
-**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
 
-```sh
-# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
-# `attended` your own read of the file found — `true` or `false`, the selected profile's
-# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
-manual=
-if command -v jq >/dev/null 2>&1; then
-  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
-else
-  case $manual in
-  true | false) attended=$manual ;;
-  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
-  esac
-fi
-```
-
-**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
-
-**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
-
-```json
-{ "profiles": { "unattended": { "attended": false } } }
-```
-
-Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -403,11 +362,11 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 **Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
 
-**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
 
@@ -425,7 +384,7 @@ Because the switch is config, every client reads the same answer — unlike a cl
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
-- ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the reconciler strips the field on its next pass.
+- ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
 - ❌ Keeping the portable form under the mode — a body H1 the theme renders a second time, a hand-written bullet list where the page-cards component belongs, a `> [!NOTE]` that renders with its marker showing.
 - ❌ [Detecting](#declared-never-detected) the mode from a dependency, a lockfile or a config file instead of reading `docs.render` — the target is multi-repo, so the tree that most needs the mode is the one carrying no trace of it.
 - ❌ Copying the target's frontmatter field list or component set into this file instead of [pointing at it](#the-target-and-why-its-contract-is-linked-rather-than-copied) — a copy is correct until the next release, and nothing catches it afterwards.

@@ -5,8 +5,8 @@
 #
 # It used to be a second definition (`find skills -name SKILL.md | sort`), and the two
 # already disagreed: find matched a SKILL.md at any depth where the generator matches
-# only depth two, and sorting whole paths puts work-implement-queue before
-# work-implement where sorting directory names does the reverse. Neither divergence
+# only depth two, and sorting whole paths puts implement-issue-queue before
+# implement-issue where sorting directory names does the reverse. Neither divergence
 # had a symptom yet, which is the argument for closing it now rather than later.
 
 # Where a linked skill lands. Two destinations, always, because one client reads each:

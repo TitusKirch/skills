@@ -56,6 +56,10 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0054](/adr/0054-check-a-direct-push-to-dev-after-it-lands)                            | Check a direct push to dev after it lands                              | accepted   | 2026-11-26 |
 | [ADR-0055](/adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it) | Leave a worker's effort to the caller, also where a spawn can carry it | accepted   | 2026-11-26 |
 | [ADR-0056](/adr/0056-record-a-declined-feature-as-an-explicit-false)                       | Record a declined feature as an explicit false                         | accepted   | 2026-12-03 |
+| [ADR-0057](/adr/0057-coordinate-the-work-loops-from-one-clone)                             | Coordinate the work loops from one clone                               | accepted   | 2026-12-04 |
+| [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config)     | Let the operator choose a worker's model and effort in the config      | accepted   | 2026-12-04 |
+| [ADR-0059](/adr/0059-hold-pushes-while-a-review-gate-runs)                                 | Hold pushes while a review gate runs                                   | accepted   | 2026-12-06 |
+| [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition)                        | Let the work loop's references lose repetition                         | accepted   | 2026-12-07 |
 
 ## Numbers without a record
 

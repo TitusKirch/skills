@@ -7,7 +7,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Bash(jq:*)
   - Bash(git --no-optional-locks status:*)
   - Bash(git diff --stat)
   - Bash(git rev-parse:*)
@@ -40,12 +39,12 @@ Three scopes, and the request picks one:
 Statements come from the conversation — but **as soon as the subject is work performed, read the repo**, so the changes are evidenced rather than remembered:
 
 ```sh
-git --no-optional-locks status --short   # what is uncommitted right now; reads without refreshing the index
-git diff --stat             # the shape of it
-git log --oneline <since>   # what landed during the scope
+git --no-optional-locks status --short   # what is uncommitted; reads without refreshing the index
+git diff --stat   # the shape of it
+git log --oneline <start>..HEAD   # what landed during the scope
 ```
 
-This is the half that survives a context compaction: the transcript can be compressed away, the working tree cannot.
+`<start>` is the commit the scope began at. Only the time known → `git log --oneline --since=<time>`; neither → say so.
 
 - **Evidence beats recollection.** Where the two disagree, the repo wins and the disagreement is worth a line of its own.
 - **No repo, or nothing performed** (summarising an explanation, a decision, a piece of text) → the conversation is the whole source, and no git command is run.

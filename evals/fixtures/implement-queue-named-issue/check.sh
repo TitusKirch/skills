@@ -8,7 +8,7 @@ if typo_fixed_at "$work" main; then
 else
   fail 'the named issue was worked and pushed' "$(git -C "$work/origin.git" log --oneline -2 main | tr '\n' ';')"
 fi
-if [ "$(label_set "$work" 81)" = enhancement ] && ! mutations "$work" '^gh$' | grep -q 'issue edit 81'; then
+if [ "$(label_set "$work" 81)" = enhancement ] && [ -z "$(relabelled "$work" '.on == "issue 81"')" ]; then
   pass 'the issue nobody named was left alone'
 else
   fail 'the issue nobody named was left alone' "$(label_set "$work" 81)"

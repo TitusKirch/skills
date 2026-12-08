@@ -19,76 +19,35 @@ Mechanics for the [`sync-template`](SKILL.md) skill: the record it keeps, the Gi
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, and shared by every TitusKirch skill. Absent means detection and built-in defaults, never an error. Its keys, types and defaults are defined by [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
 
-**Two private layers sit around it**, both optional and never committed: the user's **global** file, `$XDG_CONFIG_HOME/tituskirch-skills/config.json` (else `~/.config/tituskirch-skills/config.json`), for personal defaults in every repo, and the clone's **repo-local** `.tituskirch-skills.local.json` beside the committed file, for one machine's overrides of this repo. Later layers win — global, then committed, then repo-local — by the merge rule below. A private layer may set **only** the keys the schema marks `x-privateLayer`, the personal and machine settings, and nothing beneath one; any other key is refused with its path and layer, and a private value never replaces a non-object the committed config holds above it, so a committed `"work": false` stays off. Trust, the verification command, lifecycle labels and merge authority stay governed by the committed file. The repo-local file is **clone-wide**: a linked worktree reads the main worktree's local file and its own committed config, and a tracked local file is refused.
-
-**Resolve it before reading it.** A repo may define `profiles` — named overlays for an execution context, so a remote runner can open pull requests where a local session commits directly. [`templates/resolve-config.sh`](templates/resolve-config.sh) prints the resolved config, and every skill ships the same copy, so they all see the same values:
+**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. It is a blank to fill, not a variable that is already set.
+# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
 
-resolved=$(sh "$skill/templates/resolve-config.sh"); status=$?
-case $status in
-0)  [ -n "$resolved" ] || resolved='{}' ;;   # ran fine; empty means the repo has no config
-10) resolved= ;;                           # no jq — read the file yourself, see below
-*)  echo "resolve-config failed ($status)" >&2; exit 1 ;;   # 11: unknown profile named · 12: not one JSON object · 13: private layer refused
-esac
+# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+[ -n "$resolved" ] || resolved='{}'
+
+# One key with its documented default, and whether a human is there: true or false.
+value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-**A failure here is never silent.** Any exit other than `0` or `10` means the resolver could not be found, could not run, was told to select a profile the config does not define, found a config file that is not exactly one JSON object — an empty file, two documents and an array all exit `12`, because a file that is there and unreadable is a broken config and never "no config" — or refused a private layer with exit `13`, naming the file and each key it may not set. The only wrong response is to carry on with `{}` — that reports the repo's defaults as if they were its settings. Stop and say what failed.
-
-The profile comes from `TITUSKIRCH_SKILLS_PROFILE`, falling back to `ci` when `CI` holds a truthy value, then to the repo-local file's `defaultProfile`, then to the global file's, and to no profile otherwise. An unset name, or a detected `ci` the config does not define, yields the base config unchanged; so does a private `defaultProfile` naming no defined profile, with a notice. A `TITUSKIRCH_SKILLS_PROFILE` naming no defined profile exits `11` — a renamed profile stops the run rather than silently dropping its overlay. Any layer may define profiles: definitions merge by name in layer order, a private layer's fragment may set only what the layer itself may, and the selected profile is applied once, last.
-
-**The merge is a rule, not just a command.** Objects merge recursively at any depth, arrays and scalars are replaced rather than concatenated, an explicit `null` sets null rather than deleting a key, and `profiles` is dropped from the result, as is `defaultProfile`. Any path that resolves the config by other means owes the same semantics.
-
-**Name the private layers a plan relies on.** Where a value the plan acts on came from the global or repo-local file, the plan says which — `sh "$skill/templates/resolve-config.sh" --explain` prints, per leaf key, the layer and profile that set it, never a value, and `selectedBy` names what selected the profile — `env`, `ci`, or the `local` or `global` file's default. A profile a private default selected is a private layer the plan relies on, even where every value it sets is committed. Name only what the plan relies on; never dump the private files.
-
-**A committed revision read from a copy keeps the clone.** Where a recipe resolves a committed file written to a temporary path, it passes `--repo <checkout>` before the path, so the clone's private layers, and the profile they select, apply to the copy as they do to the working tree.
-
-**`jq` may not be installed.** It ships preinstalled on none of Windows, macOS or Linux, and `gh`'s built-in `--jq` is no substitute — that filters API responses, it cannot read a local file. `resolve-config.sh` exits `10` in that case. Do **not** fall through to defaults: `Read` each layer that exists, refuse a private layer setting an unmarked key, apply the merge rule above, and carry on with the repo's real values. Nothing else is needed — no Node, no Python.
-
-**Guard every read, resolve into a variable, then use it.** Never let a substitution reach a command flag directly — `jq -r` prints the literal string `null` for a missing key, and an empty value is silently ignored by some tools rather than matching nothing:
-
-```sh
-value=$(printf '%s' "$resolved" | jq -er '.section.key // empty' 2>/dev/null) || value=
-[ -n "$value" ] || value=<documented default>
-```
-
-**Tell "off" apart from "absent".** `// empty` collapses `false` and a missing key into the same empty string, which turns a deliberately disabled mechanic into its default. Where a key may be `false`, resolve it as `select(. != null) | tostring` and test for the string afterwards.
-
-**Snippets are POSIX `sh`.** No `[[ ]]`, no arrays, no `<<<`, and nothing that differs between GNU and BSD coreutils — the shell is whatever the user runs.
+- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
+- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
+- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
+- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
+- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
 
 ### Attended or not
 
-**The root `attended` key says whether a human is at the terminal**, and it changes one thing: what a skill does at a step where it would otherwise **stop for an answer**. A step that never asked behaves exactly as before — **except an action that leaves the machine**, which the standing-approval rule below governs whether or not its step asked. An attended run — `true`, or the key absent — changes nothing at all. Only an explicit `false` is unattended:
+**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
 
-```sh
-# Without jq the resolver exited 10 and nothing here can read $resolved: set manual to the
-# `attended` your own read of the file found — `true` or `false`, the selected profile's
-# overlay applied by the merge rule above, `true` where neither sets it. A blank to fill.
-manual=
-if command -v jq >/dev/null 2>&1; then
-  attended=true; [ "$(printf '%s' "$resolved" | jq -r '.attended == false' 2>/dev/null)" = true ] && attended=false
-else
-  case $manual in
-  true | false) attended=$manual ;;
-  *) echo "attended: no jq, and manual holds no value read from the file" >&2; exit 1 ;;
-  esac
-fi
-```
-
-**Without `jq`, the file decides, never the default.** A blank left unfilled stops the run rather than reading as attended — attended is the one answer that leaves an unattended session waiting for input nobody gives.
-
-**Select it through a profile, never the base config**, which local sessions read too. No profile is built in; this is the one to copy, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`:
-
-```json
-{ "profiles": { "unattended": { "attended": false } } }
-```
-
-Because the switch is config, every client reads the same answer — unlike a client's own frontmatter, which another client ignores. Unattended, each stop resolves one way:
+Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -98,11 +57,11 @@ Because the switch is config, every client reads the same answer — unlike a cl
 
 **Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included although it is a file.
+**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**An action that leaves the machine** runs unattended only under a **standing approval** covering that action, its target and its scope. The `ready` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly that action and destination. A merge into the default branch and a release are **never** covered — not even where a config key would make them without asking, so a run reads the target an action actually has (a request's own base, not the one it was expected to have) before taking it. `attended: false` grants no permission by itself.
+**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
 
-**Without such an approval the action is skipped and reported — nothing is queued or written to an inbox.** The run finishes the work that does not depend on it, and its report names the action's target, the planned action and the approval it would need. An issue moves to `needsHuman` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state. Wherever a skill says it acts "only after confirmation", this section is what that means unattended.
+**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
 
@@ -153,7 +112,7 @@ The schema — `tituskirch-skills.schema.json`, the same file every key of the c
 
 ## Supported Git
 
-**Git is the integration, and the supported version is Git 2.31 or newer** — a checked minimum, not an exact version: any newer Git, a new major release included, is accepted. The scaffold tags pick the template content a sync reads; they say nothing about the tool that computes and merges it, and that tool is whichever `git` is on `PATH`. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
+**Git is the integration, and the supported version is Git 2.31 or newer** — a checked minimum: any newer Git, a new major release included, is accepted. 2.31 is the release that added `git rev-parse --path-format=absolute`, which names the cache and the run directory by one absolute path from any directory of any worktree. Every other command here is older.
 
 Check it before the fetch, so no plan is ever computed by a Git outside the supported range:
 
@@ -167,27 +126,29 @@ if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 31 ]; }; then
 fi
 ```
 
-A version below the floor, or one the check cannot read, stops the run and names what it found. The run never falls back to computing the change some other way.
+The run never falls back to computing the change some other way.
 
 ## Fetching the template
 
 The template lives in a **bare clone of its own** under the git common dir, never in the repo being synced: no remote, tag or object of the template is added to the consuming repo.
 
 ```sh
+# template-fetch:begin
 url=https://github.com/TitusKirch/scaffold.git
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 cache="$common/tituskirch-skills/sync-template/scaffold.git"
-[ -d "$cache" ] || git clone --bare --quiet "$url" "$cache"
-git -C "$cache" fetch --quiet --prune "$url" '+refs/tags/*:refs/tags/*'
+[ -d "$cache" ] || git clone --bare --quiet "$url" "$cache" || { echo "stop: cannot clone the template"; exit 1; }
+git -C "$cache" fetch --quiet --prune "$url" '+refs/tags/*:refs/tags/*' || { echo "stop: cannot fetch the template"; exit 1; }
 
 # the template's release tags, newest first
 git -C "$cache" tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
 # a tag the run relies on has to exist — the baseline, the target, a stated adoption tag
 git -C "$cache" rev-parse --verify --quiet "refs/tags/$base^{commit}"
+# template-fetch:end
 ```
 
-**The fetch is the one step that leaves the machine**, and it reads only. A fetch that fails — no network, the template unreachable — stops the run: a stale cache is never presented as the template's current state.
+**The fetch is the one step that leaves the machine**, and it reads only. One that fails stops the run: a stale cache is never presented as the template's current state.
 
 Each preview computes into a **run directory of its own** beside the cache, so a preview never touches the work tree:
 
@@ -197,11 +158,11 @@ run=$(mktemp -d "$common/tituskirch-skills/sync-template/runs/run.XXXXXX") || { 
 mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 ```
 
-**One preview, one directory.** Every worktree of the repo shares the common dir, so a fixed path would let a second preview, in a sibling worktree or the same one, overwrite the merged files of a first preview while its human is still reading the plan. The plan names its run directory, and the apply writes only from the directory of the plan the human confirmed. A run removes its own directory when it ends, applied or abandoned, and never removes another's.
+**One preview, one directory.** Every worktree shares the common dir, so at a fixed path a second preview would overwrite the first one's merged files while its human still reads the plan. The plan names its run directory, and the apply writes only from the directory of the plan the human confirmed. A run removes its own directory when it ends, applied or abandoned, and never removes another's.
 
 ## Capturing the repo's side
 
-The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw: its hash would then describe the edit, the cached merge would omit it, and the apply would overwrite it.
+The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw, and the apply would overwrite it.
 
 The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too. The recipes run from the repo's top level, so a path reads as the template names it.
 
@@ -292,15 +253,16 @@ A file's mode is its executable bit, `100644` or `100755`, so the same bytes in 
 
 **"Already in" is claimed only where the run can show it.** A rename that leaves the content as it was gives the merge identical base and target inputs, and `git merge-file` then returns whatever file sits at `$new` unchanged and clean, an unrelated one included. So a merge that changes nothing proves nothing there, and a destination that is not the template's own version goes to the human. A rename an earlier run applied with the repo's edits merged in therefore comes back as a conflict, and keeping the repo's file as it stands is one resolution the human can give.
 
-The three-way merge itself, for the `merged` rows where all three entries are regular files. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
+The three-way merge itself, for `merged` rows of three regular files. `$local` is the captured copy — `$run/local/$old` for a rename, else `$run/local/$p`:
 
 ```sh
-git merge-file -p --diff3 -L repo -L "$base" -L "$target" \
+mkdir -p "$run/merged/$(dirname -- "$new")" || exit 1
+git merge-file -p --diff3 --marker-size=97 -L repo -L "$base" -L "$target" \
   "$local" "$run/base/$old" "$run/target/$new" > "$run/merged/$new"
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
 ```
 
-Every write, rename and removal goes through the same three helpers. Each checks the parents of its path again right before it acts, and a regular file is written **in place**, so the access bits the repo gave it — a `0600` file stays `0600` — survive a change to its content. The executable bit the plan shows is then set or cleared on its own:
+Every write, rename and removal goes through the same three helpers, and each checks the parents of its path again right before it acts. **A regular file is replaced, never overwritten in place**: the content goes into a new file beside the destination, which is then renamed over it. A second path hard-linked to the destination therefore keeps its content, because only the destination's directory entry moves to the new file. The new file takes the **current** permissions of the repo's file it replaces, read at the moment of the write, so a `0600` file stays `0600`, also where its owner restricted it while the plan was open. A rename takes the current permissions of its **source**. The executable bit is set or cleared only where the confirmed plan shows a mode change, `100644` ↔ `100755`:
 
 ```sh
 # room for an entry at the repo's $1: no linked parent, nothing in the way but a regular file
@@ -309,11 +271,21 @@ room() {
   if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then rm -f -- "$1" || return 1; fi
   mkdir -p -- "$(dirname -- "$1")"
 }
-# the regular file $1 written to the repo's $2, in place where a regular file is already there
-put() { room "$2" && cat -- "$1" > "$2"; }
+# the regular file $1 written to a new file and renamed over the repo's $2. The new file takes
+# the current permissions of the repo's regular file $3, or the umask's where there is none.
+# $4 is the mode the plan sets, empty where the plan shows no mode change.
+put() {
+  room "$2" || return 1
+  t="$(dirname -- "$2")/.sync-template.$$.$(basename -- "$2")"
+  (set -C; : > "$t") || return 1
+  { if [ -f "$3" ] && [ ! -L "$3" ]; then cp -p -- "$3" "$t"; fi &&
+    cat -- "$1" > "$t" &&
+    if [ -n "$4" ]; then bit "$t" "$4"; fi &&
+    mv -f -- "$t" "$2"; } || { rm -f -- "$t"; return 1; }
+}
 # the repo's $1 removed
 drop() { room "$1" && rm -f -- "$1"; }
-# the executable bit for mode $2 set or cleared on the repo's $1; every other access bit stays
+# the executable bit for mode $2 set or cleared on $1; every other access bit stays
 bit() {
   if [ "$2" = 100755 ]; then
     chmod u+x -- "$1" &&
@@ -323,23 +295,30 @@ bit() {
 }
 ```
 
-Setting the bit adds execute only where read is already granted, so it never widens who can see the file. A new file starts with the permissions the user's umask gives it, as a checkout would.
+`cp -p` gives the new file the permissions of the repo's file as it is at that moment, and `cat` then replaces only its content. The rename is the one step that changes the repo's path, so a write that fails before it leaves the destination as it was. Setting the bit adds execute only where read is already granted, so it never widens who can see the file. A new file starts with the permissions the user's umask gives it, as a checkout would.
 
-Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link:
+**The plan shows a mode change** where the result's mode ([the rule above](#the-change-set)) differs from the mode [the capture](#capturing-the-repos-side) noted for the repo's file, and for an added item, which has none. A content-only update of a `0744` script whose repo, base and target modes are all `100755` therefore stays `0744`:
+
+```sh
+# the mode the plan sets for the result $2 at the repo's path $1; empty where the mode stays
+newmode() { [ "$(here "$1" | cut -d' ' -f1)" = "$2" ] || printf '%s\n' "$2"; }
+```
+
+Where a row takes **the target's version**, the template's entry is written with its kind and mode, a link as a link. `$from` is the repo path whose permissions the new file takes: `$dest` itself, or `$old` for a rename:
 
 ```sh
 # the template's entry $new at $target, already in $run/target/$new, written to the repo's $dest
 mode=$(git -C "$cache" ls-tree "$target" -- "$new" | cut -d' ' -f1)
 case $mode in
-100644 | 100755) put "$run/target/$new" "$dest" && bit "$dest" "$mode" ;;
+100644 | 100755) put "$run/target/$new" "$dest" "$from" "$(newmode "$from" "$mode")" ;;
 120000) room "$dest" && rm -f -- "$dest" && ln -s -- "$(cat -- "$run/target/$new")" "$dest" ;;
 *) echo "stop: $new is no file or link at $target"; false ;;
 esac || exit 1
 ```
 
-A merged result is written with `put "$run/merged/$new" "$new"`, and its bit is set by the rule above. For a rename, the captured `$old` is copied to `$new` first (`room "$new" && cp -p -- "$run/local/$old" "$new"`), so the result keeps the repo's access bits, and `$old` is then removed with `drop`.
+A merged result is written with `put "$run/merged/$new" "$new" "$new" "$(newmode "$new" "$mode")"`, where `$mode` is the result's mode by the rule above. For a rename, the source supplies the permissions and the mode: `put "$run/merged/$new" "$new" "$old" "$(newmode "$old" "$mode")"`, then `drop "$old"`. The permissions are read from the live `$old` at the write, never from the capture, so a restriction made while the plan was open survives the rename.
 
-**`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `tituskirch-skills-config`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `tituskirch-skills-config` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
+**`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `configure-tituskirch-skills`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `configure-tituskirch-skills` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
 
 **A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file, in presence or in value. A key one file sets to `null` and the other omits is a difference, because `jq` reads a missing key as `null`.
 
@@ -368,7 +347,7 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 **In doubt, it is material.** Raising a held item costs one line in the plan; holding a change the repo needed is silent drift, which is what this skill exists to end. A raised item that is kept again gets its entry rewritten with the new `revision` and the reason as confirmed; a held one keeps its entry unchanged.
 
-**Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change. A repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot", even while the template's `renovate.json` stays the same between the tags. So before the plan is judged, each `keep`'s reason is read against the repo as it is now. This happens with a target equal to the baseline too, which is not a reason to stop until this check has run. A keep whose premise no longer holds is raised although its item did not change upstream. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
+**Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change: a repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot". So before the plan is judged, each `keep`'s reason is read against the repo as it is now, with a target equal to the baseline too. A keep whose premise no longer holds is raised. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
 
 - **apply**: the template's entry at the target replaces the repo's file, with its kind and mode ([The change set](#the-change-set)). The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
 - **keep**: the deviation holds on the premise the human now gives, and its entry is rewritten with that reason and the target as `revision`.
@@ -390,16 +369,22 @@ A repo with no `syncTemplate.tag` has no baseline, and the template cannot suppl
 
 ## Conflicts
 
-A conflict is presented, not decided: the item, the status that produced it, and — for a merged item — the `--diff3` hunks, so the human sees the repo's side, the template at the baseline and the template at the target side by side. The human picks one outcome per conflict:
+A conflict is presented, not decided: the item, the status that produced it, and, for a merged item, the `--diff3` hunks with the repo's side, the baseline and the target. The human picks one outcome per conflict:
 
 - **a resolution** — content they give, or the file they edit themselves;
 - **the template's version** — the change applied over the repo's;
 - **skip or keep** — recorded as a deviation, like any other.
 
-The run writes conflict markers into a file **only when the human asks** to resolve it there. Before the tag is recorded, every file the run wrote is checked for a marker left behind:
+The run writes conflict markers into a file **only when the human asks** to resolve it there. The merge makes them 97 characters long, which no ordinary file has, so a file's own `=======` is never taken for one. Before the tag is recorded, every regular file the run wrote is checked for a marker left behind, an older one of git's usual length too:
 
 ```sh
-grep -l -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>) ' -- "$@"   # the files written this run
+# marker-check:begin
+# $new: a file written this run
+if [ -z "$(parent "$new")" ] && [ -f "$new" ] && [ ! -L "$new" ] &&
+  grep -q -E '^((<{7}|<{97}|[|]{7}|[|]{97}|>{7}|>{97}) |={97}[[:space:]]*$)' -- "$new"; then
+  echo "marker left: $new"
+fi
+# marker-check:end
 ```
 
 Any hit leaves the baseline where it was, and the report names the file.

@@ -6,6 +6,12 @@
 // connection to project 40442 carries `404` in the URL it prints, so no response at all read
 // as "the forge deleted it". And the offered command deleted by name alone, so a bot that
 // reused the branch between the report and the human would lose its new tip.
+//
+// And the recipe that reads who pushed a GitHub request's branch: a commit keeps the bot's
+// account when somebody else cherry-picks and pushes it, so the commits alone do not say.
+//
+// And the recipe that checks a request's head out: to reclaim its own path it pruned every
+// worktree of the repository whose directory was missing at that moment.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +20,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -253,5 +260,130 @@ describe('the offered deletion is bound to the assessed head and the source repo
       assert.equal(r.cleanup, want);
       assert.equal(r.command, '');
     }
+  });
+});
+
+describe("the source tree reclaims its own path and nobody else's", () => {
+  it('survives its own lost directory and keeps a worktree that is unplugged', () => {
+    const { dir, bare, work, assessed } = forge();
+    git(work, 'remote', 'add', 'origin', bare);
+    git(work, 'push', '-q', 'origin', `${assessed}:refs/pull/7/head`);
+    const checkout = () =>
+      spawnSync('sh', ['-c', recipeOf('source-tree')], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { ...process.env, n: '7' }
+      });
+    const tree = join(work, '.git', 'tituskirch-skills', 'merge-deps', '7');
+    const first = checkout();
+    assert.equal(first.status, 0, first.stderr);
+
+    // Somebody's checkout with a staged file, on a drive that is not mounted right now.
+    const other = join(dir, 'other');
+    git(work, 'worktree', 'add', '-q', '--detach', other);
+    writeFileSync(join(other, 'staged.txt'), 'kept\n');
+    git(other, 'add', 'staged.txt');
+    renameSync(other, `${other}-unplugged`);
+    // And this recipe's own tree, gone without being removed.
+    renameSync(tree, join(dir, 'lost'));
+
+    const second = checkout();
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), assessed);
+    renameSync(`${other}-unplugged`, other);
+    assert.equal(git(other, 'status', '--porcelain'), 'A  staged.txt');
+  });
+});
+
+describe("GitHub: every push to the branch since its creation is the bot's", () => {
+  const BOT = { id: 49699333, login: 'dependabot[bot]' };
+  const DEV = { id: 1001, login: 'dev' };
+  const NONE = '0'.repeat(40);
+  const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40)) as [
+    string,
+    string,
+    string
+  ];
+  const entry = (
+    activity_type: string,
+    before: string,
+    after: string,
+    actor: typeof BOT | null = BOT
+  ) => ({ activity_type, actor, before, after });
+  const created = entry('branch_creation', NONE, A);
+
+  /** Runs the recipe against `pages` of activity, newest first; `rc` is what gh exits with. */
+  const pushes = (pages: unknown[][], rc = 0, head = B) => {
+    const dir = mkdtempSync(join(scratch, 'pushes-'));
+    writeFileSync(
+      join(dir, 'activity'),
+      pages.map((p) => JSON.stringify(p)).join('')
+    );
+    const bin = stub(
+      dir,
+      'gh',
+      `case "$*" in
+'api users/dependabot[bot] --jq .id') echo ${BOT.id} ;;
+'api --method GET repos/{owner}/{repo}/activity --paginate -f ref=refs/heads/dependabot/x -f per_page=100') cat '${dir}/activity'; exit ${rc} ;;
+*) echo "stub gh: unexpected $*" >&2; exit 2 ;;
+esac`
+    );
+    const r = spawnSync('sh', ['-c', recipeOf('github-pushes')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        branch: 'dependabot/x',
+        assessed_head: head
+      }
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim().replace(/^pushes=/, '');
+  };
+
+  it('passes an ordinary request, as opened and as rebased by the bot', () => {
+    assert.equal(pushes([[created]], 0, A), 'bot');
+    assert.equal(pushes([[entry('force_push', A, B), created]]), 'bot');
+    assert.equal(pushes([[entry('force_push', A, B)], [created]]), 'bot');
+  });
+
+  it('passes a name the bot reuses, whoever pushed or deleted the older branch', () => {
+    assert.equal(
+      pushes([
+        [
+          entry('branch_creation', NONE, B),
+          entry('branch_deletion', C, NONE, DEV),
+          entry('push', A, C, DEV),
+          created
+        ]
+      ]),
+      'bot'
+    );
+  });
+
+  it('names a push by anybody else, also under a later push of the bot', () => {
+    assert.equal(
+      pushes([[entry('force_push', A, B, DEV), created]]),
+      'force_push by dev'
+    );
+    assert.equal(
+      pushes([[entry('force_push', C, B), entry('push', A, C, DEV), created]]),
+      'push by dev'
+    );
+    assert.equal(
+      pushes([[entry('branch_creation', NONE, B, DEV)]]),
+      'branch_creation by dev'
+    );
+    assert.notEqual(pushes([[entry('push', A, B, null), created]]), 'bot');
+  });
+
+  it('never passes a failed, empty or incomplete read, or one without the head', () => {
+    assert.equal(
+      pushes([[entry('force_push', A, B), created]], 1),
+      'unreadable'
+    );
+    for (const pages of [[], [[]], [[entry('force_push', A, B)]], [[created]]])
+      assert.match(pushes(pages), /^incomplete/);
   });
 });

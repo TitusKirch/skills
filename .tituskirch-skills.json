@@ -4,6 +4,7 @@
   "grillWith": "grilling",
   "language": "en",
   "verify": "pnpm verify",
+  "verifyRefs": ["origin/dev", "origin/main"],
   "trustedBots": [
     {
       "id": 287319172,
@@ -29,23 +30,24 @@
       "prune-comments",
       "pull-request",
       "refine-issue",
+      "refine-issue-queue",
       "report-loop",
       "release",
       "review-external-pr",
+      "supervise-repo",
       "sync-template",
-      "tituskirch-skills-config",
+      "configure-tituskirch-skills",
       "tldr",
       "triage-inbox",
       "update-deps",
       "validate-skills",
-      "vhs-demo",
-      "work-implement",
-      "work-implement-queue",
-      "work-review",
-      "work-review-queue",
+      "record-demo",
+      "implement-issue",
+      "implement-issue-queue",
+      "review-issue",
+      "review-issue-queue",
       "write-contributing",
       "write-devcontainer",
-      "write-gitignore",
       "write-docs",
       "write-adr",
       "prune-adrs",
@@ -98,13 +100,13 @@
     "branch": "branch:dev",
     "parallel": true,
     "labels": {
-      "ready": "ai: ready",
-      "working": "ai: working",
-      "reviewRequested": "ai: review requested",
+      "approved": "ai: ready",
+      "implementing": "ai: working",
+      "awaitingReview": "ai: review requested",
       "reviewing": "ai: reviewing",
       "changesRequested": "ai: changes requested",
-      "needsHuman": "ai: needs human",
-      "done": "ai: done",
+      "escalated": "ai: needs human",
+      "accepted": "ai: done",
       "blocked": "ai: blocked",
       "repo": false,
       "needsTriage": "needs triage"
@@ -141,6 +143,17 @@
         "branch": "worktree",
         "parallel": true,
         "queueBranch": true
+      }
+    },
+    "herdr": {
+      "launcher": "hc",
+      "agents": {
+        "implement-issue": {
+          "run": "claude:opus@high"
+        },
+        "review-issue": {
+          "run": "codex:gpt-6.2-astra@high"
+        }
       }
     }
   }

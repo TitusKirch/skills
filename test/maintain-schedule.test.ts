@@ -65,11 +65,16 @@ function commit(dir: string, path: string, body = `${Math.random()}\n`) {
   return git(dir, 'rev-parse', 'HEAD');
 }
 
-function run(dir: string, args: string[], shell = 'sh') {
+function run(
+  dir: string,
+  args: string[],
+  shell = 'sh',
+  env: Record<string, string> = {}
+) {
   const done = spawnSync(shell, [SCRIPT, ...args], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: '', CI: '' }
+    env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: '', CI: '', ...env }
   });
   return {
     status: done.status,
@@ -123,6 +128,98 @@ const stateOf = (out: string, step: string) =>
     .find((line) => line.startsWith(`${step}\t`))
     ?.split('\t')[1];
 
+describe('only a committed schedule wakes a worker', () => {
+  const config = (dir: string, value: Config) =>
+    writeFileSync(join(dir, '.tituskirch-skills.json'), JSON.stringify(value));
+  /** The committed config, the one in the working tree, and what both verbs make of them. */
+  function drafted(committed: Config | null, draft: Config, ago?: number) {
+    const dir = repo(committed);
+    if (ago !== undefined) logged(dir, 'compact-readme', 'changed', ago);
+    config(dir, draft);
+    const check = run(dir, ['check']);
+    const status = run(dir, ['status']);
+    assert.equal(status.status, check.status, status.out);
+    assert.equal(status.verdict, check.verdict);
+    return { check, status };
+  }
+
+  it('a draft without a committed config is shown as one and never due', () => {
+    const { check, status } = drafted(null, scheduled({ 'compact-readme': 7 }));
+    assert.equal(check.status, NOTHING, check.out);
+    assert.equal(stateOf(status.out, 'compact-readme'), 'not due');
+    assert.match(status.out, /not committed/);
+  });
+
+  it('a step the draft adds is not due, one it drops is not either', () => {
+    const { check } = drafted(
+      scheduled({ 'compact-readme': 7, 'write-docs': 7 }),
+      scheduled({ 'compact-readme': 7, 'update-deps': 7 })
+    );
+    assert.equal(check.verdict, 'due: compact-readme');
+  });
+
+  it('a draft makes an interval longer, never shorter', () => {
+    const at = (committed: number, draft: number) =>
+      drafted(
+        scheduled({ 'compact-readme': committed }),
+        scheduled({ 'compact-readme': draft }),
+        5 * DAY
+      ).check.status;
+    assert.equal(at(7, 2), NOTHING);
+    assert.equal(at(2, 7), NOTHING);
+    assert.equal(at(2, 3), DUE);
+  });
+
+  it('a draft moves the schedule to no other base', () => {
+    const moved = { ...scheduled({ 'compact-readme': 7 }), pr: { base: 'x' } };
+    const dir = repo(scheduled({ 'compact-readme': 7 }));
+    git(dir, 'branch', 'x');
+    config(dir, moved);
+    assert.equal(run(dir, ['check']).status, NOTHING);
+    // A base the caller names is the caller's.
+    assert.equal(run(dir, ['check', '--base', 'x']).status, DUE);
+  });
+
+  it('a profile only the draft defines schedules nothing', () => {
+    const on = scheduled({ 'compact-readme': 7 });
+    const off = { pr: { base: 'dev' } };
+    const night = { ...off, profiles: { night: on } };
+    const as = (committed: Config, draft: Config) => {
+      const dir = repo(committed);
+      config(dir, draft);
+      writeFileSync(
+        join(dir, '.tituskirch-skills.local.json'),
+        JSON.stringify({ defaultProfile: 'night' })
+      );
+      return run(dir, ['check']).status;
+    };
+    assert.equal(as(night, night), DUE);
+    assert.equal(as(on, { ...on, ...night }), NOTHING);
+  });
+
+  it('a draft that corrects an unreadable committed schedule stays unknown until the commit', () => {
+    const good = scheduled({ 'update-deps': 7 });
+    for (const maintainRepo of [
+      { schedule: { 'update-deps': { days: 7, typo: 1 } } },
+      { schedule: { 'update-deps': { days: 7 }, 'update-dep': { days: 7 } } },
+      { schedule: { 'update-deps': { days: 7 } }, schedules: {} }
+    ]) {
+      const { check } = drafted({ ...good, maintainRepo }, good);
+      assert.equal(check.status, UNKNOWN, check.out);
+      assert.match(check.out, /committed schedule cannot be read/);
+    }
+  });
+
+  it('a committed config that cannot be read is unknown', () => {
+    const dir = repo(null);
+    writeFileSync(join(dir, '.tituskirch-skills.json'), '[]');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'broken');
+    config(dir, scheduled({ 'compact-readme': 7 }));
+    assert.equal(run(dir, ['check']).status, UNKNOWN);
+  });
+});
+
 describe('with nothing scheduled the check asks for no run', () => {
   it('no config at all → nothing to act on, and it says why', () => {
     const dir = repo(null);
@@ -156,6 +253,40 @@ describe('a new clone has no history', () => {
     const done = run(dir, ['check']);
     assert.equal(done.status, DUE);
     assert.deepEqual(done.lines, ['due: update-deps']);
+  });
+});
+
+describe('a native Windows jq', () => {
+  // It ends its lines in CRLF unless it is told -b, and a CR made every interval unreadable.
+  it('reads the schedule as any other jq does', () => {
+    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const bin = mkdtempSync(join(tmpdir(), 'maintain-schedule-jq-'));
+    dirs.push(bin);
+    const real = spawnSync('sh', ['-c', 'command -v jq'], {
+      encoding: 'utf8'
+    }).stdout.trim();
+    writeFileSync(
+      join(bin, 'jq'),
+      `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`,
+      { mode: 0o755 }
+    );
+    const env = { PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const due = run(dir, ['check'], 'sh', env);
+    assert.equal(due.status, DUE, due.out);
+    assert.equal(due.out, run(dir, ['check']).out);
+    assert.equal(
+      run(dir, ['record', 'update-deps', 'changed'], 'sh', env).status,
+      0
+    );
+    assert.equal(run(dir, ['check'], 'sh', env).status, NOTHING);
   });
 });
 
@@ -432,6 +563,28 @@ describe('the log belongs to one clone and stays out of the tree', () => {
     });
 });
 
+describe('a step renamed after its runs were logged', () => {
+  it('a record under the old name keeps its baseline under the new one', () => {
+    const dir = repo(scheduled({ 'configure-tituskirch-skills': 30 }));
+    logged(dir, 'tituskirch-skills-config', 'unchanged', DAY);
+    const done = run(dir, ['status']);
+    assert.equal(done.status, NOTHING, done.out + done.err);
+    assert.equal(stateOf(done.out, 'configure-tituskirch-skills'), 'not due');
+    const rec = run(dir, ['record', 'configure-tituskirch-skills', 'changed']);
+    assert.equal(rec.status, 0, rec.out + rec.err);
+  });
+
+  it('the old name is still no step to record or schedule', () => {
+    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const rec = run(dir, ['record', 'tituskirch-skills-config', 'changed']);
+    assert.equal(rec.status, BAD_CALL, rec.out + rec.err);
+    const old = repo(scheduled({ 'tituskirch-skills-config': 7 }));
+    const done = run(old, ['check']);
+    assert.equal(done.status, UNKNOWN, done.out + done.err);
+    assert.match(done.err, /unknown skill.*\bconfigure-tituskirch-skills\b/);
+  });
+});
+
 describe('calls it cannot serve', () => {
   it('a bad verb, step or outcome exits 2', () => {
     const dir = repo(scheduled({ 'update-deps': 7 }));
@@ -579,4 +732,56 @@ describe('the script runs under the shells a skill meets', () => {
       assert.equal(call(['record', 'write-docs', 'unchanged']), 0);
       assert.equal(call(['status']), NOTHING);
     });
+});
+
+describe('the preflight’s switch to the base', () => {
+  const command = /`(git switch [^`]*"\$base")`/.exec(
+    readFileSync(REFERENCE, 'utf8')
+  )?.[1];
+  /** `feat` ignores the `settings.json` that `dev` tracks; the session stands on `feat`. */
+  function onFeature() {
+    const dir = mkdtempSync(join(tmpdir(), 'maintain-switch-'));
+    dirs.push(dir);
+    git(dir, 'init', '-q', '-b', 'dev');
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@example.invalid');
+    git(dir, 'config', 'commit.gpgsign', 'false');
+    const file = join(dir, 'settings.json');
+    writeFileSync(file, 'defaults\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'init');
+    git(dir, 'switch', '-qc', 'feat');
+    git(dir, 'rm', '-q', 'settings.json');
+    writeFileSync(join(dir, '.gitignore'), 'settings.json\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'settings are local');
+    const run = () =>
+      spawnSync('sh', ['-c', `base=dev\n${command}`], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+    const branch = () =>
+      spawnSync('git', ['branch', '--show-current'], {
+        cwd: dir,
+        encoding: 'utf8'
+      }).stdout.trim();
+    return { file, run, branch };
+  }
+
+  it('is printed, and switches a clean tree', () => {
+    assert.ok(command);
+    const { run, branch } = onFeature();
+    assert.equal(run().status, 0);
+    assert.equal(branch(), 'dev');
+  });
+
+  it('refuses, naming the file, where the base would overwrite an ignored one', () => {
+    const { file, run, branch } = onFeature();
+    writeFileSync(file, 'mine\n');
+    const done = run();
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /settings\.json/);
+    assert.equal(readFileSync(file, 'utf8'), 'mine\n');
+    assert.equal(branch(), 'feat');
+  });
 });

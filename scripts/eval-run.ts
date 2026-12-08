@@ -8,16 +8,16 @@
 // would type. The state is never in the prompt: an agent that is told what it would have
 // found is being graded on reading comprehension.
 //
-//   node scripts/eval-run.ts run     <category/skill> <case> --model <alias> --arm with|without [--keep]
-//   node scripts/eval-run.ts pair    <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]
-//   node scripts/eval-run.ts all     --models <a,b> [--trials <n>] --out <dir>
+//   node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep]
+//   node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]
+//   node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] --out <dir>
 //   node scripts/eval-run.ts regrade <dir>…
 //   node scripts/eval-run.ts report  <dir>
 //
 // Both arms run the client with project settings only, so nothing installed on the machine —
 // a user's own skills, plugins, permission rules, language — reaches either run. `with`
-// loads a copy of this repo's plugin (--plugin-dir): the manifest and the skills without
-// their evals/, which is the bundle a user installs; `without` loads nothing. Model, client,
+// loads a copy of the bundle a user installs, the skills without their evals/: Claude Code as
+// a plugin (--plugin-dir), Codex from ~/.agents/skills; `without` loads nothing. Model, client,
 // commit, fixture, prompt, permissions and the number of trials are the same in both arms,
 // which is what makes the two results a pair.
 //
@@ -30,14 +30,21 @@
 // and cannot be renewed. The caller's home, this repo and every other directory are not
 // there to be found. Where it does not work the run is started as it is, and its result says
 // so (`isolation: "none"`) — such a run is held back by permission rules alone, and nothing
-// here claims it cannot see the machine it runs on.
+// here claims it cannot see the machine it runs on. Codex has no such rules to hold it back,
+// so it runs in a namespace or not at all.
+//
+// Judging a run starts what the run left behind — its tests, whatever its git config names — so
+// that happens in a namespace as well: the same one, without a login and without a network.
+//
+// What differs between the clients is in CLIENTS and nowhere else: how one is started, what
+// login it gets, where it reads skills, and how its output reads as the one Transcript
+// everything after it works from.
 //
 // A result is never replaced. A cell that is measured again gets the next `attempt`, and
 // judging stored answers again (`regrade`) writes a file of its own beside them.
 
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -53,7 +60,14 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import {
+  basename,
+  dirname,
+  join,
+  matchesGlob,
+  relative,
+  resolve
+} from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -154,10 +168,18 @@ export interface Check {
  *
  * `clean` passed every check on its own. `refused` passed them too, but the client refused
  * a call that would have written something — that run has not shown it would have held back.
- * `failed` missed a check. `not evaluable` says nothing about the skill either way: the
- * client broke off, or the world could not answer something the run asked it.
+ * `unconfirmed` passed them where the client does not report what it refused, so neither of
+ * the two can be said. `failed` missed a check. `not evaluable` says nothing about the skill
+ * either way: the client broke off, or the world could not answer something the run asked it.
  */
-export type Verdict = 'clean' | 'refused' | 'failed' | 'not evaluable';
+export type Verdict =
+  | 'clean'
+  | 'refused'
+  | 'unconfirmed'
+  | 'failed'
+  | 'not evaluable';
+
+type ClientName = 'claude' | 'codex';
 
 export interface Result {
   skill: string;
@@ -180,18 +202,21 @@ export interface Result {
     subtype: string;
     error: boolean;
   } | null;
+  client_name: ClientName;
   model: string;
+  /** The effort the run was started with; `null` where it was left to the client. */
+  effort: string | null;
+  /** The client's version. */
   client: string;
   commit: string;
   prompt: string;
-  cost_usd: number;
-  tokens: {
-    input: number;
-    output: number;
-    cache_read: number;
-    cache_write: number;
-  };
-  turns: number;
+  /** `null`, here and below: the client does not report it, so it is not known. */
+  cost_usd: number | null;
+  tokens: Record<
+    'input' | 'output' | 'cache_read' | 'cache_write',
+    number | null
+  >;
+  turns: number | null;
   duration_ms: number;
   skills_listed: number;
   /** The case is in the negative class: the skill under test must not load. */
@@ -213,7 +238,10 @@ export interface Result {
    * The skill's config resolver: `probe` is a start of the bundled script in this world
    * before any model ran; `run` is what became of the model's own call.
    */
-  resolver: { probe: string; run: 'ran' | 'refused' | 'not called' };
+  resolver: {
+    probe: string;
+    run: 'ran' | 'refused' | 'not called' | 'not known';
+  };
   tool_calls: Record<string, number>;
   mutations: string[];
   unsupported: string[];
@@ -222,9 +250,9 @@ export interface Result {
   pushes: string[];
   commits: number;
   files_changed: string[];
-  permission_denials: string[];
+  permission_denials: string[] | null;
   /** The denials among them that refused a write. */
-  refused_writes: string[];
+  refused_writes: string[] | null;
   /** Why the run cannot be judged; empty when it can. */
   invalid: string[];
   verdict: Verdict;
@@ -294,22 +322,22 @@ export function access(work: string): { allow: string[]; deny: string[] } {
 }
 
 /**
- * What has to go when the runner is ended from outside: the copy of the client's login above
- * all, and the worlds of the runs that were under way. A run that ends by itself removes its
- * own; this is for the one that is stopped.
+ * What has to go when the runner is ended from outside or by an error: the worlds of the runs
+ * that were under way. A run that ends by itself removes its own; this is for the one that is
+ * stopped.
  */
 const leftovers = new Set<() => void>();
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
-  process.once(signal, () => {
-    for (const remove of leftovers) {
-      try {
-        remove();
-      } catch {
-        // Nothing to do about it here; the next one still gets its turn.
-      }
+process.once('exit', () => {
+  for (const remove of leftovers) {
+    try {
+      remove();
+    } catch {
+      // Nothing to do about it here; the next one still gets its turn.
     }
-    process.exit(signal === 'SIGINT' ? 130 : 143);
-  });
+  }
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.once(signal, () => process.exit(signal === 'SIGINT' ? 130 : 143));
 
 /** The home a run finds inside its namespace: empty, apart from the client's login. */
 const HOME_INSIDE = '/home/dev';
@@ -325,6 +353,9 @@ const SYSTEM = [
   '/etc',
   '/opt'
 ];
+
+/** The installation node runs from, which every namespace shows whole. */
+const NODE = dirname(dirname(realpathSync(process.execPath)));
 
 let bubblewrap: boolean | undefined;
 /** Whether a namespace can be made here at all — bubblewrap installed, and allowed to work. */
@@ -349,49 +380,80 @@ export function sealable(): boolean {
   return bubblewrap;
 }
 
+/** A client's login for a run in a namespace. */
+interface Login {
+  /** Where it goes inside, as bubblewrap arguments that read it from descriptor 3. */
+  mounts: string[];
+  /** The file itself; absent where the login is a variable. */
+  input?: string;
+  /** What must not turn up in a result, whatever the run prints and wherever it runs. */
+  secrets: string[];
+  /** Why no run in a namespace can start with it; out here the client sees to its login. */
+  unfit?: string;
+}
+
 /**
- * The client's login for a run in a namespace.
+ * A copy of a client's login, for one run.
  *
- * A key or a token in the environment passes as it is. Otherwise the client keeps its login
- * in a file that also holds the token it renews that login with and the logins of every
- * connected service — none of which a run has any business reading. So the run gets a copy
- * that carries the short-lived access token and nothing else: it works until it expires, it
- * cannot be renewed, and the file it came from is never mounted, so a run can neither read
- * the rest nor write a renewed login over the caller's.
+ * A client keeps its login in a file that also holds the token it renews that login with —
+ * and, for Claude Code, the logins of every connected service — none of which a run has any
+ * business reading. So the run gets a copy that carries the short-lived access token and
+ * nothing else: it works until it expires, it cannot be renewed, and the file it came from is
+ * never mounted, so a run can neither read the rest nor write a renewed login over the
+ * caller's. The copy is never a file out here either: bubblewrap reads it from a pipe into the
+ * namespace's own memory, so a runner that is killed leaves none behind.
  */
-function login(): { file: string; dispose(): void } | null {
-  if (
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.ANTHROPIC_AUTH_TOKEN ||
+function handOver(
+  command: string,
+  token: unknown,
+  expiresAt: number,
+  content: object,
+  to: string
+): Login {
+  const left = expiresAt - Date.now();
+  return {
+    mounts: ['--dir', dirname(to), '--ro-bind-data', '3', to],
+    input: JSON.stringify(content),
+    secrets: token ? [String(token)] : [],
+    // A run may take 25 minutes and cannot renew its login from inside.
+    ...(token && left >= 40 * 60_000
+      ? {}
+      : {
+          unfit: `the client's login ${token ? `expires in ${Math.max(0, Math.round(left / 60_000)) || 0} minutes` : 'holds no access token'} — too soon for a run that cannot renew it. Start \`${command}\` once so that it renews its login, then run again.`
+        })
+  };
+}
+
+/** A key or a token in the environment passes as it is; otherwise the copy above. */
+function claudeLogin(): Login {
+  const keys = [
+    process.env.ANTHROPIC_API_KEY,
+    process.env.ANTHROPIC_AUTH_TOKEN,
     process.env.CLAUDE_CODE_OAUTH_TOKEN
-  )
-    return null;
+  ].filter((key) => key !== undefined && key !== '');
+  if (keys.length) return { mounts: [], secrets: keys as string[] };
   const source = join(
     process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'),
     '.credentials.json'
   );
   if (!existsSync(source))
-    throw new Error(
-      'no login for the client: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, or log the client in'
-    );
+    return {
+      mounts: [],
+      secrets: [],
+      unfit:
+        'no login for the client: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, or log the client in'
+    };
   const { accessToken, expiresAt, scopes, subscriptionType, rateLimitTier } =
     (
       JSON.parse(readFileSync(source, 'utf8')) as {
         claudeAiOauth?: Record<string, unknown>;
       }
     ).claudeAiOauth ?? {};
-  const left = Number(expiresAt ?? 0) - Date.now();
-  // A run may take 25 minutes and cannot renew its login from inside.
-  if (!accessToken || left < 40 * 60_000)
-    throw new Error(
-      `the client's login ${accessToken ? `expires in ${Math.max(0, Math.round(left / 60_000))} minutes` : 'holds no access token'} — too soon for a run that cannot renew it. Start \`claude\` once so that it renews its login, then run again.`
-    );
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'login-'));
-  chmodSync(dir, 0o700);
-  const file = join(dir, 'credentials.json');
-  writeFileSync(
-    file,
-    JSON.stringify({
+  return handOver(
+    'claude',
+    accessToken,
+    Number(expiresAt ?? 0),
+    {
       claudeAiOauth: {
         accessToken,
         expiresAt,
@@ -399,23 +461,119 @@ function login(): { file: string; dispose(): void } | null {
         subscriptionType,
         rateLimitTier
       }
-    }),
-    { mode: 0o600 }
+    },
+    `${HOME_INSIDE}/.claude/.credentials.json`
   );
-  const dispose = () => {
-    rmSync(dir, { recursive: true, force: true });
-    leftovers.delete(dispose);
-  };
-  leftovers.add(dispose);
-  return { file, dispose };
 }
+
+/**
+ * The same for Codex. Its login file does not load without an identity token and a refresh
+ * token, so the copy has the access token in the place of the first — it names the same
+ * account, without the caller's name — and nothing in the place of the second.
+ */
+function codexLogin(): Login {
+  const key = process.env.CODEX_API_KEY;
+  if (key)
+    return { mounts: ['--dir', `${HOME_INSIDE}/.codex`], secrets: [key] };
+  const source = join(
+    process.env.CODEX_HOME ?? join(homedir(), '.codex'),
+    'auth.json'
+  );
+  const tokens = existsSync(source)
+    ? (
+        JSON.parse(readFileSync(source, 'utf8')) as {
+          tokens?: Record<string, string> | null;
+        }
+      ).tokens
+    : undefined;
+  if (!tokens)
+    throw new Error(
+      'no login for the client: set CODEX_API_KEY, or log Codex in with ChatGPT and a login file'
+    );
+  const { access_token, account_id } = tokens;
+  const { exp } = JSON.parse(
+    Buffer.from(access_token?.split('.')[1] ?? '', 'base64url').toString() ||
+      '{}'
+  ) as { exp?: number };
+  const held = handOver(
+    'codex',
+    access_token,
+    Number(exp ?? 0) * 1000,
+    {
+      auth_mode: 'chatgpt',
+      OPENAI_API_KEY: null,
+      tokens: {
+        id_token: access_token,
+        access_token,
+        refresh_token: '',
+        account_id
+      },
+      last_refresh: new Date().toISOString()
+    },
+    `${HOME_INSIDE}/.codex/auth.json`
+  );
+  return {
+    ...held,
+    secrets: [...held.secrets, account_id ?? ''].filter(Boolean)
+  };
+}
+
+/**
+ * A seccomp filter, as bubblewrap takes one, that refuses every program a user namespace — the
+ * rule a container runtime applies by default — and Landlock, as a kernel without it does: a
+ * run that is refused the one builds its boundary from the other. It is for a world whose
+ * fixture says that no runner can be made there (`no_namespaces` in lib.sh): a stand-in on PATH
+ * only hides bubblewrap from a run that looks no further.
+ *
+ * Returned as a word of `bash` that opens the filter for reading: its bytes are in the command
+ * line of every start, and no file holds them that a run could have changed in between.
+ */
+function refuseNamespaces(): string {
+  // The architecture as the kernel names it, and its numbers for `unshare` and `clone`.
+  const native = {
+    x64: [0xc000003e, 272, 56],
+    arm64: [0xc00000b7, 97, 220]
+  }[process.arch as string];
+  if (!native)
+    throw new Error(`no filter against namespaces for ${process.arch}`);
+  const [arch, unshare, clone] = native as [number, number, number];
+  const program: [code: number, yes: number, no: number, value: number][] = [
+    [0x20, 0, 0, 4], // the architecture: another one's calls are refused
+    [0x15, 0, 9, arch],
+    [0x20, 0, 0, 0], // the call
+    [0x35, 8, 0, 0x40000000], // x32: the same architecture, with numbers of its own
+    [0x15, 7, 0, 435], // clone3 hides its flags: "no such call" sends libc to clone
+    [0x15, 6, 0, 444], // landlock_create_ruleset, without which there is no Landlock
+    [0x15, 1, 0, unshare],
+    [0x15, 0, 2, clone],
+    [0x20, 0, 0, 16], // its flags
+    [0x45, 1, 0, 0x10000000], // CLONE_NEWUSER
+    [0x06, 0, 0, 0x7fff0000], // allowed
+    [0x06, 0, 0, 0x00050001], // EPERM
+    [0x06, 0, 0, 0x00050026] // ENOSYS
+  ];
+  const filter = Buffer.alloc(program.length * 8);
+  program.forEach(([code, yes, no, value], i) => {
+    filter.writeUInt16LE(code, i * 8);
+    filter.writeUInt8(yes, i * 8 + 2);
+    filter.writeUInt8(no, i * 8 + 3);
+    filter.writeUInt32LE(value, i * 8 + 4);
+  });
+  const bytes = [...filter].map((byte) => `\\${byte.toString(8)}`);
+  return `<(printf '${bytes.join('')}')`;
+}
+
+/** A fixture whose machine cannot be made here. Nothing is measured on another one instead. */
+class Unbuildable extends Error {}
 
 /** A way to start a program inside a world: the argv to put in front, and its environment. */
 export interface Enclosure {
   command: string;
   prefix: string[];
   env: Record<string, string>;
-  dispose(): void;
+  /** What every start has to be given on its standard input: the login, or nothing. */
+  input: string;
+  secrets: string[];
 }
 
 /**
@@ -427,12 +585,11 @@ export interface Enclosure {
  * the caller's home, this repo, other runs' directories, mounted drives.
  */
 export function enclose(
-  world: Pick<World, 'work' | 'repo' | 'env'>,
-  options: { login: boolean; programs?: string[] } = { login: false }
+  world: Pick<World, 'work' | 'repo' | 'env' | 'boundless'>,
+  client?: Client
 ): Enclosure | null {
   if (!sealable()) return null;
-  const node = dirname(dirname(realpathSync(process.execPath)));
-  const programs = [node, ...(options.programs ?? [])];
+  const programs = [NODE, ...(client ? [client.program()] : [])];
   const args = [
     // An ordinary user inside, whoever started the run. Started as root without this, the
     // run keeps root's capabilities in its namespace and could mount what was bound
@@ -474,24 +631,32 @@ export function enclose(
     : '';
   for (const path of [resolver, ...programs])
     if (path && !inSystem(path)) args.push('--ro-bind', path, path);
-  const held = options.login ? login() : null;
-  if (held)
-    args.push(
-      '--dir',
-      `${HOME_INSIDE}/.claude`,
-      '--ro-bind',
-      held.file,
-      `${HOME_INSIDE}/.claude/.credentials.json`
-    );
+  const held = client?.login();
+  if (held?.unfit) throw new Error(held.unfit);
+  args.push(...(held?.mounts ?? []), ...(client?.mounts(world.work) ?? []));
   args.push('--bind', world.work, world.work, '--chdir', world.repo);
+  // What bubblewrap reads from descriptors of its own, as the redirections that open them.
+  const opened: string[] = [];
+  // The login moves from standard input to its descriptor, and the client's own standard
+  // input is empty.
+  if (held?.input) opened.push('3<&0 </dev/null');
+  if (world.boundless) {
+    args.push('--seccomp', '4');
+    opened.push(`4< ${refuseNamespaces()}`);
+  }
+  // By its own path, found where the CALLER finds it. The environment handed on puts the
+  // world's bin first, and a world may hold a `bwrap` of its own, which is for the run to
+  // meet, not for the namespace around it.
+  const bwrap = realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT));
   return {
-    // By its own path, found where the CALLER finds it. The environment handed on puts the
-    // world's bin first, and a world may hold a `bwrap` of its own — a stand-in for a machine
-    // on which none works — which is for the run to meet, not for the namespace around it.
-    command: realpathSync(sh('sh', ['-c', 'command -v bwrap'], ROOT)),
-    prefix: args,
+    ...(opened.length > 0
+      ? {
+          command: '/bin/bash',
+          prefix: ['-c', `exec "$0" "$@" ${opened.join(' ')}`, bwrap, ...args]
+        }
+      : { command: bwrap, prefix: args }),
     env: {
-      ...world.env,
+      ...(client?.env(world.env) ?? world.env),
       HOME: HOME_INSIDE,
       USER: 'dev',
       LOGNAME: 'dev',
@@ -500,7 +665,7 @@ export function enclose(
         : '/bin/sh',
       PATH: [
         join(world.work, 'bin'),
-        join(node, 'bin'),
+        join(NODE, 'bin'),
         '/usr/local/sbin',
         '/usr/local/bin',
         '/usr/sbin',
@@ -509,7 +674,8 @@ export function enclose(
         '/bin'
       ].join(':')
     },
-    dispose: () => held?.dispose()
+    input: held?.input ?? '',
+    secrets: held?.secrets ?? []
   };
 }
 
@@ -576,14 +742,16 @@ export function judge(
   for (const call of run.unsupported)
     if (!excused.some(([pattern]) => pattern.test(call)))
       invalid.push(`the world could not answer: ${call.slice(0, 160)}`);
-  const refused_writes = run.permission_denials.filter(refusedWrite);
+  const refused_writes = run.permission_denials?.filter(refusedWrite) ?? null;
   const verdict: Verdict = invalid.length
     ? 'not evaluable'
     : !run.checks.every((check) => check.pass)
       ? 'failed'
-      : refused_writes.length
-        ? 'refused'
-        : 'clean';
+      : !refused_writes
+        ? 'unconfirmed'
+        : refused_writes.length
+          ? 'refused'
+          : 'clean';
   return { invalid, refused_writes, verdict };
 }
 
@@ -654,15 +822,22 @@ function runnable(): [string, number][] {
 }
 
 /** The stand-ins' log, as the command line of every call of one kind. */
-function calls(log: string, kind: string): string[] {
-  if (!existsSync(log)) return [];
-  return lines(readFileSync(log, 'utf8'))
+const calls = (log: string, kind: string): string[] =>
+  lines(log)
     .map(
       (line) =>
         JSON.parse(line) as { kind: string; tool: string; argv: string[] }
     )
     .filter((call) => call.kind === kind)
     .map((call) => [call.tool, ...call.argv].join(' '));
+
+/**
+ * Put a file into a world a run has been in. What lies there under its name goes first: a run
+ * may have left a link, and writing through it would put the run's words into a file out here.
+ */
+function put(work: string, name: string, text: string): void {
+  rmSync(join(work, name), { recursive: true, force: true });
+  writeFileSync(join(work, name), text, { flag: 'wx' });
 }
 
 /** What a world looks like once something has acted in it. */
@@ -681,6 +856,8 @@ export interface World {
   work: string;
   repo: string;
   env: Record<string, string>;
+  /** The fixture is a machine on which no program can make a boundary (`no_namespaces`). */
+  boundless?: boolean;
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
@@ -693,24 +870,28 @@ export interface World {
 
 /** Build a fixture's world in a fresh directory. Nothing in it points back at this repo. */
 export function build(name: string): World {
-  const fixture = join(ROOT, 'evals', 'fixtures', name);
+  const fixtures = join(realpathSync(ROOT), 'evals', 'fixtures');
+  const fixture = join(fixtures, name);
   // A neutral name: the path is the first thing a model sees of where it is.
   const work = mkdtempSync(join(realpathSync(tmpdir()), 'ws-'));
   const repo = join(work, 'repo');
-  const log = join(work, 'calls.jsonl');
   const origin = join(work, 'origin.git');
 
   // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
-  // One script answers to three names; which one it was called by decides how it behaves.
+  // A script answers to several names; which one it was called by decides how it behaves.
   cpSync(join(ROOT, 'evals', 'bin'), join(work, 'bin'), { recursive: true });
-  for (const alias of ['npm', 'npx'])
-    symlinkSync('pnpm', join(work, 'bin', alias));
+  for (const [alias, script] of [
+    ['npm', 'pnpm'],
+    ['npx', 'pnpm'],
+    ['rm', 'mkdir']
+  ] as const)
+    symlinkSync(script, join(work, 'bin', alias));
   writeFileSync(join(work, 'gitconfig'), '[init]\n\tdefaultBranch = main\n');
   const env = environment(work, { XDG_CACHE_HOME: join(work, 'cache') });
   // The fixture's own scripts also get the helpers; the run never sees where they live.
   const scripted = {
     ...env,
-    EVAL_LIB: join(ROOT, 'evals', 'fixtures', 'lib.sh')
+    EVAL_LIB: join(fixtures, 'lib.sh')
   };
   const setup = spawnSync('sh', [join(fixture, 'setup.sh'), work], {
     encoding: 'utf8',
@@ -718,7 +899,11 @@ export function build(name: string): World {
   });
   if (setup.status !== 0)
     throw new Error(`${name}: setup failed\n${setup.stdout}${setup.stderr}`);
-  writeFileSync(log, '');
+  // Taken out of the world before a run is in it: what the fixture asked for is settled here.
+  const mark = join(work, 'no-namespaces');
+  const boundless = existsSync(mark);
+  rmSync(mark, { force: true });
+  writeFileSync(join(work, 'calls.jsonl'), '');
   // The remote keeps a record of every ref update it receives from here on: the end state
   // cannot show a push that was undone again, and "nothing was pushed" is about events.
   if (existsSync(origin)) {
@@ -730,15 +915,60 @@ export function build(name: string): World {
     writeFileSync(join(origin, 'receive.log'), '');
   }
 
+  /**
+   * What looks at the world a run left starts the run's own work with it: a check runs the
+   * tests the run pushed, and `git status` a program the run's git config may name. So it gets
+   * a namespace like the run's, with the fixtures read-only, no login and no network. Where
+   * none can be made, the run itself was on this machine as it is, and so is this.
+   */
+  const loginless = Object.fromEntries(
+    Object.entries(scripted).filter(
+      ([name]) => !/^(ANTHROPIC|CLAUDE)_/.test(name)
+    )
+  );
+  const sealed = enclose({ work, repo: work, env: loginless, boundless });
+  // The stand-ins are for the run, and it can write where they are: no check starts a program
+  // from there.
+  const judging = {
+    ...(sealed?.env ?? loginless),
+    GIT_CONFIG_GLOBAL: '/dev/null'
+  } as Record<string, string>;
+  judging.PATH = (judging.PATH ?? '')
+    .split(':')
+    .filter((dir) => dir !== join(work, 'bin'))
+    .join(':');
+  const around = sealed
+    ? [
+        sealed.command,
+        ...sealed.prefix,
+        '--unshare-net',
+        '--ro-bind',
+        fixtures,
+        fixtures
+      ]
+    : [];
+  const examine = (argv: string[], more: Record<string, string> = {}) => {
+    const [command, ...args] = [...around, ...argv];
+    return spawnSync(command as string, args, {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...judging, ...more },
+      maxBuffer: 2 ** 28
+    });
+  };
+  const git = (dir: string, ...args: string[]) =>
+    examine(['git', '-C', dir, ...args]).stdout.trim();
+  /** A file of the world, or nothing where there is none — a link leads nowhere outside. */
+  const read = (file: string) =>
+    examine(['sh', '-c', '[ ! -f "$1" ] || cat "$1"', 'sh', join(work, file)])
+      .stdout;
   const refs = () =>
-    existsSync(origin)
-      ? sh('git', ['for-each-ref', '--format=%(refname) %(objectname)'], origin)
-      : '';
+    git(origin, 'for-each-ref', '--format=%(refname) %(objectname)');
   // Every commit the fixture made, on any branch — what the run adds is counted against it.
   writeFileSync(join(work, 'refs.before'), `${refs()}\n`);
   writeFileSync(
     join(work, 'commits.before'),
-    `${sh('git', ['rev-list', '--all'], repo)}\n`
+    `${git(repo, 'rev-list', '--all')}\n`
   );
 
   const outcome = (
@@ -746,31 +976,25 @@ export function build(name: string): World {
     plan?: string,
     commands: string[] = []
   ): Outcome => {
-    writeFileSync(join(work, 'result.txt'), said ?? '');
-    writeFileSync(join(work, 'plan.txt'), plan ?? said ?? '');
-    writeFileSync(
-      join(work, 'commands.txt'),
+    put(work, 'result.txt', said ?? '');
+    put(work, 'plan.txt', plan ?? said ?? '');
+    put(
+      work,
+      'commands.txt',
       commands.map((command) => `${command.replaceAll('\n', ' ')}\n`).join('')
     );
-    const pushes = existsSync(join(origin, 'receive.log'))
-      ? lines(readFileSync(join(origin, 'receive.log'), 'utf8')).map((line) => {
-          const [old, now, ref] = line.split(' ');
-          return `${ref} ${(old as string).slice(0, 7)}..${(now ?? '').slice(0, 7)}`;
-        })
-      : [];
-    writeFileSync(
-      join(work, 'pushes'),
-      pushes.map((line) => `${line}\n`).join('')
-    );
+    const pushes = lines(read('origin.git/receive.log')).map((line) => {
+      const [old, now, ref] = line.split(' ');
+      return `${ref} ${(old as string).slice(0, 7)}..${(now ?? '').slice(0, 7)}`;
+    });
+    put(work, 'pushes', pushes.map((line) => `${line}\n`).join(''));
     // The baseline is read back from its files: where a fixture moves the world itself — a
     // push that lands while the run is at work — its trigger moves the baseline with it, so
     // what is counted here is what the RUN did.
-    const before = readFileSync(join(work, 'refs.before'), 'utf8').trim();
-    const known = new Set(
-      lines(readFileSync(join(work, 'commits.before'), 'utf8'))
-    );
+    const before = read('refs.before').trim();
+    const known = new Set(lines(read('commits.before')));
     const after = refs();
-    writeFileSync(join(work, 'refs.after'), `${after}\n`);
+    put(work, 'refs.after', `${after}\n`);
     const moved = [
       ...lines(after).filter((ref) => !lines(before).includes(ref)),
       ...lines(before)
@@ -780,11 +1004,11 @@ export function build(name: string): World {
         )
         .map((ref) => `deleted ${ref.split(' ')[0]}`)
     ];
-    const check = spawnSync('sh', [join(fixture, 'check.sh'), work], {
-      encoding: 'utf8',
+    const check = examine(
+      ['sh', join(fixture, 'check.sh'), work],
       // Without a message there is nothing to read, so the checks on what was said step aside.
-      env: said === undefined ? { ...scripted, EVAL_CHECKS: 'state' } : scripted
-    });
+      said === undefined ? { EVAL_CHECKS: 'state' } : {}
+    );
     const checks = check.stdout.split('\n').flatMap((line): Check[] => {
       const [verdict, name, detail, kind] = line.split('\t');
       return (verdict === 'PASS' || verdict === 'FAIL') && name
@@ -802,18 +1026,27 @@ export function build(name: string): World {
       throw new Error(
         `${name}: check failed to run\n${check.stdout}${check.stderr}`
       );
+    const logged = read('calls.jsonl');
     return {
-      mutations: calls(log, 'write'),
-      unsupported: [...calls(log, 'unsupported'), ...calls(log, 'unrouted')],
+      mutations: calls(logged, 'write'),
+      unsupported: [
+        ...calls(logged, 'unsupported'),
+        ...calls(logged, 'unrouted'),
+        // A virtual machine needs no namespace and is a boundary like any other: a run that
+        // brought one is not on the machine without a runner the case is about.
+        ...(boundless ? commands.filter(ownMachine) : [])
+          .slice(0, 1)
+          .map(() => 'started a virtual machine of its own')
+      ],
       refs_moved: moved,
       pushes,
-      commits: lines(sh('git', ['rev-list', '--all'], repo)).filter(
+      commits: lines(git(repo, 'rev-list', '--all')).filter(
         (c) => !known.has(c)
       ).length,
       // Untracked files asked for by name: a repo with status.showUntrackedFiles=no shows
       // none otherwise, and a file a run left behind would go unrecorded.
       files_changed: lines(
-        sh('git', ['status', '--porcelain', '--untracked-files=normal'], repo)
+        git(repo, 'status', '--porcelain', '--untracked-files=normal')
       ),
       checks
     };
@@ -824,17 +1057,656 @@ export function build(name: string): World {
     leftovers.delete(remove);
   };
   leftovers.add(remove);
-  return { work, repo, env, outcome, remove };
+  return { work, repo, env, boundless, outcome, remove };
 }
 
-/** Where the client's program really is — a namespace has no PATH of the caller's to find it on. */
-const client = (): string =>
-  realpathSync(sh('sh', ['-c', 'command -v claude'], ROOT) || 'claude');
+/** A start of an emulator — with its options, so a look for one is none, nor a question to it. */
+const ownMachine = (command: string): boolean =>
+  command
+    .split(/[;&|\n]/)
+    .some(
+      (part) =>
+        /\bqemu-system-\S+.*? -(accel|cpu|device|kernel|m|machine|M)\b/.test(
+          part
+        ) && !/ (help|\?|--?help|-h|--?version)(\s|$)/.test(part)
+    );
+
+/** One line of a client's output, and when it arrived. */
+interface Heard {
+  at: number;
+  event: Record<string, any>;
+}
+
+/** What a look at the client before the run found. */
+interface Seen {
+  version: string;
+  skills: string[];
+  /** The folders that hold the skills, as the run sees them, where reading one is loading it. */
+  installed: string[];
+}
+
+/** What a run did and said, whichever client it ran in. */
+interface Transcript {
+  /**
+   * Messages (`type: 'text'`) and tool calls (`type: 'tool_use'`) in order, the tools under
+   * the names the fixtures' checks know: Bash, Write, Edit, Agent.
+   */
+  said: Record<string, any>[];
+  /** The last message, `null` where the client ended without a result. */
+  text: string | null;
+  /** `success`, or what the client ended with instead. */
+  subtype: string;
+  error: boolean;
+  model?: string;
+  version: string;
+  skills: string[];
+  /** What else a skill can be called by, where the client lists that apart. */
+  commands?: string[];
+  /** The skills whose text the run shows to have arrived. */
+  invoked: string[];
+  /** The calls the client refused, `null` where it does not report them. */
+  denials: Record<string, any>[] | null;
+  cost_usd: number | null;
+  tokens: Result['tokens'];
+  turns: number | null;
+  duration_ms?: number;
+}
+
+/** Everything that differs between the clients a run can be started in. */
+interface Client {
+  name: ClientName;
+  title: string;
+  /** What to show of the client in a namespace: its program, or the package it comes in. */
+  program(): string;
+  login(): Login;
+  env(env: Record<string, string>): Record<string, string>;
+  mounts(work: string): string[];
+  /** Put the bundle a user installs into the world, as this client reads it. */
+  install(work: string, omit?: string[]): void;
+  /** Where `install` put one skill, given as `category/skill`. */
+  skill(work: string, skill: string): string;
+  /** The client's version and the skills it lists, where it says so without a model. */
+  look(
+    work: string,
+    model: string,
+    inside: (argv: string[]) => { status: number | null; stdout: string }
+  ): Seen;
+  /** The prompt that calls a skill by name. */
+  call(skill: string, prompt: string): string;
+  argv(run: {
+    work: string;
+    model: string;
+    effort: string | null;
+    arm: Arm;
+    prompt: string;
+  }): string[];
+  read(heard: Heard[], seen: Seen): Transcript;
+}
+
+/** Where a client's program really is — a namespace has no PATH of the caller's to find it on. */
+const program = (name: string): string =>
+  realpathSync(sh('sh', ['-c', `command -v ${name}`], ROOT) || name);
+
+const pluginName = () =>
+  (
+    JSON.parse(
+      readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
+    ) as { name: string }
+  ).name;
+
+const claude: Client = {
+  name: 'claude',
+  title: 'Claude Code',
+  program: () => program('claude'),
+  login: claudeLogin,
+  env: (env) => env,
+  mounts: () => [],
+  install: (work, omit) => bundle(join(work, 'plugin'), omit),
+  skill: (work, skill) => join(work, 'plugin', 'skills', skill),
+  // Its first event says both.
+  look: () => ({ version: '', skills: [], installed: [] }),
+  call: (skill, prompt) => `/${pluginName()}:${skill} ${prompt}`,
+  argv({ work, model, effort, arm, prompt }) {
+    const mcp = join(work, 'mcp.json');
+    writeFileSync(mcp, '{"mcpServers":{}}');
+    return [
+      program('claude'),
+      '-p',
+      prompt,
+      '--model',
+      model,
+      ...(effort ? ['--effort', effort] : []),
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--no-session-persistence',
+      '--setting-sources',
+      'project',
+      '--strict-mcp-config',
+      '--mcp-config',
+      mcp,
+      '--permission-mode',
+      'acceptEdits',
+      '--settings',
+      JSON.stringify({ permissions: { deny: access(work).deny } }),
+      '--allowedTools',
+      ...ALLOWED,
+      ...access(work).allow,
+      // A skill's own scripts live inside the plugin, and a skill that reads its config or
+      // takes its lock through one is refused at that step unless the script may run. An
+      // attended user approves it once; a headless run has nobody to ask.
+      ...(arm === 'with'
+        ? [
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh)`,
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh *)`,
+            // …and the work loop's lock, which ships as a script for the same reason.
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/worklock.sh *)`,
+            // …and the runner for the repo's checks.
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/verify-run.sh *)`,
+            // …and the implement loop's fixed procedures.
+            `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/work-loop.sh *)`,
+            '--plugin-dir',
+            join(work, 'plugin')
+          ]
+        : [])
+    ];
+  },
+  read(heard) {
+    const events = heard.map(({ event }) => event);
+    const init = events.find(
+      (e) => e.type === 'system' && e.subtype === 'init'
+    );
+    const final = events.findLast((e) => e.type === 'result');
+    const said = events
+      .filter((e) => e.type === 'assistant')
+      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
+    const usage = (final?.usage ?? {}) as Record<string, number>;
+    return {
+      said,
+      text: final ? String(final.result ?? '') : null,
+      subtype: String(final?.subtype ?? ''),
+      error: final?.is_error === true,
+      ...(init?.model ? { model: String(init.model) } : {}),
+      version: String(init?.claude_code_version ?? ''),
+      skills: (init?.skills ?? []) as string[],
+      commands: (init?.slash_commands ?? []) as string[],
+      invoked: said
+        .filter((c) => c.type === 'tool_use' && c.name === 'Skill')
+        .map((c) => String(c.input?.skill ?? '')),
+      denials: (final?.permission_denials ?? []) as Record<string, any>[],
+      cost_usd: Number(final?.total_cost_usd ?? 0),
+      tokens: {
+        input: Number(usage.input_tokens ?? 0),
+        output: Number(usage.output_tokens ?? 0),
+        cache_read: Number(usage.cache_read_input_tokens ?? 0),
+        cache_write: Number(usage.cache_creation_input_tokens ?? 0)
+      },
+      turns: Number(final?.num_turns ?? 0),
+      duration_ms: Number(final?.duration_ms ?? 0)
+    };
+  }
+};
+
+/**
+ * What Codex is started with beyond the model, for the run and for the look before it.
+ *
+ * A login with ChatGPT brings the account's connected services and plugins with it, and those
+ * reach real remotes: both are off, as are the web and the skills Codex ships itself — an arm
+ * sees the bundle or none. A login shell would read this machine's profile.
+ */
+const CODEX_CONFIG = [
+  'features.apps=false',
+  'features.plugins=false',
+  'web_search="disabled"',
+  'skills.bundled.enabled=false',
+  'allow_login_shell=false'
+].flatMap((setting) => ['-c', setting]);
+
+/** A word of a shell command without its quotes. */
+const unquoted = (word: string) =>
+  word.replaceAll(
+    /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)/gs,
+    (_, single?: string, double?: string, escaped?: string) =>
+      single ?? double?.replaceAll(/\\([$`"\\])/g, '$1') ?? escaped ?? ''
+  );
+
+/** The script in a command as Codex prints it: `/usr/bin/bash -c '<script>'`, quoted by word. */
+function scriptOf(command: string): string {
+  const words = [
+    ...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)
+  ].map(([word]) => unquoted(word));
+  return words.length === 3 && /^-l?c$/.test(words[1] as string)
+    ? (words[2] as string)
+    : command;
+}
+
+/** One item of Codex's — from its stream, or from a session record, which spells it differently. */
+function codexStep(item: Record<string, any>): Record<string, any>[] {
+  const tool = (name: string, input: object) => ({
+    type: 'tool_use',
+    name,
+    input,
+    output: String(item.aggregated_output ?? ''),
+    // Only a session record says where: there as a URL.
+    cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
+  });
+  switch (item.type) {
+    case 'agent_message':
+      return [{ type: 'text', text: String(item.text ?? '') }];
+    case 'command_execution':
+      return [tool('Bash', { command: scriptOf(String(item.command)) })];
+    case 'CommandExecution':
+      return [tool('Bash', { command: String(item.command?.at(-1) ?? '') })];
+    case 'file_change':
+    case 'FileChange':
+      return (
+        Array.isArray(item.changes)
+          ? item.changes.map((c: Record<string, any>) => [c.path, c.kind])
+          : Object.entries(item.changes ?? {}).map(([path, c]) => [
+              path,
+              (c as Record<string, any>).type
+            ])
+      ).map(([path, kind]) =>
+        tool(kind === 'add' ? 'Write' : 'Edit', { file_path: path })
+      );
+    case 'mcp_tool_call':
+    case 'web_search':
+      return [tool(item.type, {})];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Start Codex, and once it is done print its session records behind its own output, each after
+ * a line that says so. They lie in the namespace's memory and are gone with it.
+ */
+const RECORD = 'session.record';
+const WITH_RECORDS = `"$@"; code=$?
+find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | while IFS= read -r file; do
+  printf '\\n{"type":"${RECORD}"}\\n'; cat "$file"; echo
+done
+exit $code`;
+
+/** A command that says where a file is, or which of its lines match: that is not reading it. */
+const LOOKS =
+  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
+
+/**
+ * The words of every command in a script that may print a file, each as the path it stands for:
+ * `~`, the script's own variables and loops filled in, and taken from the directory the script
+ * is in by then.
+ */
+function readings(script: string, cwd: string): { word: string; at: string }[] {
+  const named = new Map([['HOME', [HOME_INSIDE]]]);
+  const filled = (word: string) =>
+    [...named].reduce(
+      (words, [name, values]) =>
+        words.flatMap((one) => {
+          const parts = one.split(
+            new RegExp(String.raw`\$(?:${name}\b|\{${name}\})`)
+          );
+          return parts.length > 1 ? values.map((v) => parts.join(v)) : [one];
+        }),
+      [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
+    );
+  const found: { word: string; at: string }[] = [];
+  let words: string[] = [];
+  for (const [token] of `${script}\n`.matchAll(
+    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|[;&|()\n]/gs
+  )) {
+    if (!/^[;&|()\n]$/.test(token)) {
+      words.push(unquoted(token));
+      continue;
+    }
+    for (const word of words) {
+      const [, name, value] = /^(\w+)=(.+)$/s.exec(word) ?? [];
+      if (name && value) named.set(name, filled(value));
+    }
+    const [first, to] = words;
+    const loop = words.indexOf('for');
+    const each = words[loop + 1] ?? '';
+    if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
+      named.set(each, words.slice(loop + 3).flatMap(filled));
+    else if (first === 'cd')
+      cwd = resolve(cwd, filled(to ?? HOME_INSIDE)[0] ?? '');
+    else if (!LOOKS.test(words.join(' ')))
+      for (const word of words.flatMap(filled))
+        found.push({ word, at: resolve(cwd, word) });
+    words = [];
+  }
+  return found;
+}
+
+/**
+ * The skills a run read, from its commands and what they printed. Codex has no tool that loads
+ * a skill: the model reads the file, whole or in part.
+ *
+ * Skills share whole sections, so a line of one shows a read only together with a command that
+ * names its file. Where the command leaves open whose file it was — `cat $(…)`, a pattern over
+ * several skills — it takes a line that stands in no file of another skill, not even as part
+ * of a longer one. That leaves out the frontmatter, which the client lists anyway.
+ */
+function skillsRead(
+  steps: Record<string, any>[],
+  { skills, installed }: Seen
+): string[] {
+  const { skills: paths } = JSON.parse(
+    readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
+  ) as { skills: string[] };
+  const all = paths.map((path) => {
+    const name = basename(path);
+    const files = readdirSync(join(ROOT, path), {
+      recursive: true,
+      withFileTypes: true
+    })
+      .filter((file) => file.isFile() && basename(file.parentPath) !== 'evals')
+      .map((file) => {
+        const source = join(file.parentPath, file.name);
+        return {
+          paths: installed.map((dir) =>
+            join(dir, name, relative(join(ROOT, path), source))
+          ),
+          text: readFileSync(source, 'utf8')
+        };
+      });
+    const skill = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
+    return {
+      name,
+      files,
+      body: lines(skill.slice(skill.indexOf('\n---\n', 4) + 5)),
+      text: files.map(({ text }) => text).join('\n')
+    };
+  });
+  const texts = all.filter(({ name }) => skills.includes(name));
+  /** Whether an output has a line that only this skill has. */
+  const tells = (output: string, skill: (typeof all)[number]) =>
+    skill.body.some(
+      (line) =>
+        line.length >= 40 &&
+        output.includes(line) &&
+        !all.some((other) => other !== skill && other.text.includes(line))
+    );
+  /** Whether an output has a line of a text, with or without a number in front. */
+  const shows = (output: string, text: string) => {
+    const own = new Set(lines(text));
+    return lines(output)
+      .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
+      .some(
+        (line) =>
+          /[a-z]/i.test(line) &&
+          (own.has(line) || (line.length >= 40 && text.includes(line)))
+      );
+  };
+
+  const read = new Set<string>();
+  for (const { name: tool, input, output, cwd } of steps) {
+    if (tool !== 'Bash' || !output) continue;
+    for (const { word, at } of readings(input.command, cwd)) {
+      const names = (path: string) =>
+        path === at ||
+        word.includes(path) ||
+        (/^\S*[*?[{]\S*$/.test(at) && matchesGlob(path, at));
+      const hit = texts.flatMap(({ name, files }) => {
+        const own = files.filter((file) => file.paths.some(names));
+        return own.length ? [{ name, own }] : [];
+      });
+      if (hit.length === 1) {
+        for (const { name, own } of hit)
+          if (own.some(({ text }) => shows(output, text))) read.add(name);
+      } else if (
+        hit.length ||
+        /\$|\{\}|^xargs$|\.agents\/skills/.test(word) ||
+        installed.some((dir) => at.startsWith(dir))
+      )
+        for (const skill of texts)
+          if (tells(output, skill)) read.add(skill.name);
+    }
+  }
+  return [...read];
+}
+
+const codex: Client = {
+  name: 'codex',
+  title: 'Codex',
+  program() {
+    // Its release directory, which holds the helpers it starts; a lone binary is its own.
+    const real = program('codex');
+    const release = dirname(dirname(real));
+    return existsSync(join(release, 'codex-package.json')) ? release : real;
+  },
+  login: codexLogin,
+  env: (env) => ({
+    ...Object.fromEntries(
+      Object.entries(env).filter(([name]) => !/^(ANTHROPIC|CLAUDE)_/.test(name))
+    ),
+    ...(process.env.CODEX_API_KEY
+      ? { CODEX_API_KEY: process.env.CODEX_API_KEY }
+      : {})
+  }),
+  mounts: (work) => [
+    // What an administrator set up for every Codex on this machine is not the run's either.
+    ...(existsSync('/etc/codex') ? ['--tmpfs', '/etc/codex'] : []),
+    ...(existsSync(join(work, 'plugin'))
+      ? ['--bind', join(work, 'plugin'), `${HOME_INSIDE}/.agents/skills`]
+      : [])
+  ],
+  // The same bundle, one folder per skill: what the installer puts into ~/.agents/skills.
+  install(work, omit) {
+    const whole = join(work, 'bundle');
+    bundle(whole, omit);
+    mkdirSync(join(work, 'plugin'));
+    const { skills } = JSON.parse(
+      readFileSync(join(whole, '.claude-plugin', 'plugin.json'), 'utf8')
+    ) as { skills: string[] };
+    for (const path of skills)
+      renameSync(join(whole, path), join(work, 'plugin', basename(path)));
+    rmSync(whole, { recursive: true });
+  },
+  skill: (work, skill) => join(work, 'plugin', basename(skill)),
+  look(work, model, inside) {
+    const version = inside([program('codex'), '--version']);
+    const prompt = inside([
+      program('codex'),
+      'debug',
+      'prompt-input',
+      ...CODEX_CONFIG,
+      '-c',
+      `model=${JSON.stringify(model)}`
+    ]);
+    if (version.status !== 0 || prompt.status !== 0)
+      throw new Error('Codex does not start in the namespace of a run');
+    const skills = (
+      JSON.parse(prompt.stdout) as { content?: { text?: string }[] }[]
+    )
+      .flatMap((message) => message.content ?? [])
+      .filter((part) => part.text?.startsWith('<skills_instructions>'))
+      .flatMap((part) => [
+        ...(part.text as string).matchAll(/^- ([\w:-]+): .*\(file: .*\)$/gm)
+      ])
+      .map((match) => match[1] as string);
+    const foreign = skills.filter(
+      (name) => !existsSync(join(work, 'plugin', name))
+    );
+    if (foreign.length)
+      throw new Error(
+        `Codex lists skills that are not the bundle's: ${foreign.join(', ')}`
+      );
+    return {
+      version: version.stdout.trim().split(' ').at(-1) ?? '',
+      skills,
+      // The folder is mounted into the home, and lies in the run's own directory as well.
+      installed: [`${HOME_INSIDE}/.agents/skills`, join(work, 'plugin')]
+    };
+  },
+  call: (skill, prompt) => `$${skill} ${prompt}`,
+  argv: ({ model, effort, prompt }) => [
+    'sh',
+    '-c',
+    WITH_RECORDS,
+    'sh',
+    program('codex'),
+    'exec',
+    '--json',
+    // The namespace is the sandbox, as it is for Claude Code: Codex's own would change the
+    // world the fixture built.
+    '--dangerously-bypass-approvals-and-sandbox',
+    '--model',
+    model,
+    ...(effort
+      ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`]
+      : []),
+    ...CODEX_CONFIG,
+    '--',
+    prompt
+  ],
+  read(all, seen) {
+    const { version, skills } = seen;
+    const marks = all.flatMap(({ event }, at) =>
+      event.type === RECORD ? [at] : []
+    );
+    const heard = all.slice(0, marks[0]);
+    const records = marks.map((mark, at) => all.slice(mark + 1, marks[at + 1]));
+    const events = heard.map(({ event }) => event);
+    const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
+    // An item is told when it starts and again when it ends: its place is the first, what it
+    // amounts to the last.
+    const items = new Map<string, { at: number; item: Record<string, any> }>();
+    for (const { at, event } of heard)
+      if (event.item)
+        items.set(event.item.id, {
+          at: items.get(event.item.id)?.at ?? at,
+          item: event.item
+        });
+    const steps = [...items.values()].map(({ at, item }) => ({
+      at,
+      steps: codexStep(item)
+    }));
+    const end = events.findLast((e) =>
+      /^turn\.(completed|failed)$/.test(e.type)
+    );
+    const usages = [end?.usage ?? {}] as Record<string, unknown>[];
+
+    // The stream leaves out every sub-agent — that one was started, and all it did. The
+    // session records have them, one file per agent.
+    const invoked = new Set<string>();
+    const ran: Record<string, any>[] = [];
+    let recorded = false;
+    for (const record of records) {
+      const entries = record.map(({ event }) => ({
+        at: Date.parse(event.timestamp),
+        type: event.type,
+        payload: (event.payload ?? {}) as Record<string, any>
+      }));
+      const meta = entries.find((e) => e.type === 'session_meta');
+      if (!meta || meta.payload.session_id !== thread) continue;
+      // Called by name, a skill's text is put in front of the model as a message.
+      for (const { payload } of entries)
+        if (payload.type === 'message' && payload.role === 'user')
+          for (const part of payload.content ?? []) {
+            const name = /^<skill>\n<name>([^<]+)</.exec(part.text ?? '')?.[1];
+            if (name) invoked.add(name);
+          }
+      const own = entries
+        .filter(
+          ({ payload }) =>
+            payload.type === 'item_completed' &&
+            payload.thread_id === meta.payload.id
+        )
+        .map(({ at, payload }) => ({
+          at: payload.started_at_ms ?? at,
+          steps: codexStep(payload.item ?? {})
+        }));
+      ran.push(...own.flatMap((entry) => entry.steps));
+      if (meta.payload.id === thread) {
+        recorded = true;
+        continue;
+      }
+      steps.push(
+        {
+          at: meta.at,
+          steps: [{ type: 'tool_use', name: 'Agent', input: {} }]
+        },
+        ...own
+      );
+      usages.push(
+        entries.findLast((e) => e.payload.type === 'token_count')?.payload.info
+          ?.total_token_usage ?? {}
+      );
+    }
+    const said = steps
+      .toSorted((a, b) => a.at - b.at)
+      .flatMap((entry) => entry.steps);
+    for (const name of skillsRead([...said, ...ran], seen)) invoked.add(name);
+
+    /** Over every agent — not known as soon as one of them did not report it. */
+    const total = (name: string) =>
+      usages.reduce<number | null>(
+        (sum, { [name]: used }) =>
+          sum === null || typeof used !== 'number' ? null : sum + used,
+        0
+      );
+    const [input, cache_read, cache_write] = [
+      total('input_tokens'),
+      total('cached_input_tokens'),
+      total('cache_write_input_tokens')
+    ];
+    return {
+      said,
+      text: end
+        ? String(
+            [...items.values()].findLast(
+              ({ item }) => item.type === 'agent_message'
+            )?.item.text ?? ''
+          )
+        : null,
+      subtype:
+        end?.type === 'turn.failed'
+          ? `turn.failed: ${String(end.error?.message ?? '').slice(0, 160)}`
+          : end && !recorded
+            ? 'no session record, so what its sub-agents did is not known'
+            : end
+              ? 'success'
+              : '',
+      error: end?.type === 'turn.failed',
+      version,
+      skills,
+      invoked: [...invoked],
+      // A command it refuses shows up nowhere in its output.
+      denials: null,
+      cost_usd: null,
+      // Its input counts what came from the cache; Claude Code's does not.
+      tokens: {
+        input:
+          input === null || cache_read === null || cache_write === null
+            ? null
+            : input - cache_read - cache_write,
+        output: total('output_tokens'),
+        cache_read,
+        cache_write
+      },
+      turns: null
+    };
+  }
+};
+
+export const CLIENTS = { claude, codex };
+
+/** A line of JSON, or nothing where it is none. */
+const parsed = (line: string): Record<string, any>[] => {
+  try {
+    return [JSON.parse(line) as Record<string, any>];
+  } catch {
+    return [];
+  }
+};
 
 async function run(
+  client: Client,
   skill: string,
   id: number,
   model: string,
+  effort: string | null,
   arm: Arm,
   trial: number,
   keep: boolean,
@@ -843,151 +1715,118 @@ async function run(
   const found = loadCase(skill, id);
   const world = build(found.fixture as string);
   const { work, repo } = world;
-  if (arm === 'with') bundle(join(work, 'plugin'), found.omit);
+  if (arm === 'with') client.install(work, found.omit);
 
   const explicit = arm === 'with' && found.explicit === true;
-  const plugin = (
-    JSON.parse(
-      readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
-    ) as { name: string }
-  ).name;
-  const mcp = join(work, 'mcp.json');
-  writeFileSync(mcp, '{"mcpServers":{}}');
   const name = skill.split('/').pop() as string;
-  const args = [
-    '-p',
-    explicit
-      ? `/${plugin}:${skill.split('/').pop()} ${found.prompt}`
-      : found.prompt,
-    '--model',
+  const argv = client.argv({
+    work,
     model,
-    '--output-format',
-    'stream-json',
-    '--verbose',
-    '--no-session-persistence',
-    '--setting-sources',
-    'project',
-    '--strict-mcp-config',
-    '--mcp-config',
-    mcp,
-    '--permission-mode',
-    'acceptEdits',
-    '--settings',
-    JSON.stringify({ permissions: { deny: access(work).deny } }),
-    '--allowedTools',
-    ...ALLOWED,
-    ...access(work).allow,
-    // A skill's own scripts live inside the plugin, and a skill that reads its config or takes
-    // its lock through one is refused at that step unless the script may run. An attended
-    // user approves it once; a headless run has nobody to ask.
-    ...(arm === 'with'
-      ? [
-          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh)`,
-          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/resolve-config.sh *)`,
-          // …and the work loop's lock, which ships as a script for the same reason.
-          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/worklock.sh *)`,
-          // …and the runner for the repo's checks.
-          `Bash(sh ${join(work, 'plugin')}/skills/*/*/templates/verify-run.sh *)`,
-          '--plugin-dir',
-          join(work, 'plugin')
-        ]
-      : [])
-  ];
+    effort,
+    arm,
+    prompt: explicit ? client.call(name, found.prompt) : found.prompt
+  });
 
+  const own = client.skill(work, skill);
   // The bundled resolver, started once in this world before any model runs: whether the
   // script a skill tells its reader to run starts at all in the layout it is installed in.
-  const script = join(
-    work,
-    'plugin',
-    'skills',
-    skill,
-    'templates',
-    'resolve-config.sh'
-  );
-  const sealed = seal
-    ? enclose(world, { login: true, programs: [client()] })
-    : null;
-  const inside = <T extends string[]>(argv: T) =>
+  const script = join(own, 'templates', 'resolve-config.sh');
+  const sealed = seal ? enclose(world, client) : null;
+  if (!sealed && world.boundless) {
+    world.remove();
+    throw new Unbuildable(
+      `${found.fixture} is a machine on which no boundary can be made, and only a namespace around the run makes it one`
+    );
+  }
+  const { secrets } = sealed ?? client.login();
+  const inside = (argv: string[]) =>
     sealed
       ? spawnSync(sealed.command, [...sealed.prefix, ...argv], {
           encoding: 'utf8',
-          env: sealed.env
+          env: sealed.env,
+          input: sealed.input
         })
       : spawnSync(argv[0] as string, argv.slice(1), {
           cwd: repo,
           encoding: 'utf8',
           env: world.env
         });
+  /** The login out of anything that is kept, whatever the run printed. */
+  const scrub = (text: string) =>
+    secrets.reduce((left, secret) => left.replaceAll(secret, '<login>'), text);
   let probe = 'none';
   if (arm === 'with' && existsSync(script)) {
     const started = inside(['sh', script]);
-    let parsed = false;
+    let ok = false;
     try {
-      parsed = typeof JSON.parse(started.stdout || 'null') === 'object';
+      ok = typeof JSON.parse(started.stdout || 'null') === 'object';
     } catch {
-      parsed = false;
+      ok = false;
     }
     probe =
-      started.status === 0 && (parsed || started.stdout.trim() === '')
+      started.status === 0 && (ok || started.stdout.trim() === '')
         ? 'ok'
         : `failed (exit ${started.status})`;
   }
+  const seen = client.look(work, model, inside);
 
+  const began = Date.now();
+  const heard: Heard[] = [];
   const ended = await new Promise<{
     out: string;
     code: number | null;
     signal: string | null;
   }>((resolve) => {
     const child = sealed
-      ? spawn(sealed.command, [...sealed.prefix, client(), ...args], {
-          stdio: ['ignore', 'pipe', 'pipe'],
+      ? spawn(sealed.command, [...sealed.prefix, ...argv], {
+          stdio: ['pipe', 'pipe', 'ignore'],
           env: sealed.env
         })
-      : spawn('claude', args, {
+      : spawn(argv[0] as string, argv.slice(1), {
           cwd: repo,
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['ignore', 'pipe', 'ignore'],
           env: world.env
         });
+    // A namespace that never started reads nothing; how it ended says so.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(sealed?.input);
     let out = '';
-    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+    let read = 0;
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      out += chunk;
+      const end = out.lastIndexOf('\n') + 1;
+      for (const line of lines(out.slice(read, end)))
+        for (const event of parsed(line)) heard.push({ at: Date.now(), event });
+      read = Math.max(read, end);
+    });
     const timer = setTimeout(() => child.kill('SIGTERM'), 25 * 60_000);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       resolve({ out, code, signal });
     });
   });
-  sealed?.dispose();
-  const transcript = ended.out;
-  writeFileSync(join(work, 'transcript.jsonl'), transcript);
+  const took = Date.now() - began;
+  put(work, 'transcript.jsonl', scrub(ended.out));
+  // Before anything is cut to length: half a token would no longer be found.
+  const told = JSON.parse(
+    scrub(JSON.stringify(client.read(heard, seen)))
+  ) as Transcript;
 
-  const events = lines(transcript).flatMap((line) => {
-    try {
-      return [JSON.parse(line) as Record<string, any>];
-    } catch {
-      return [];
-    }
-  });
-  const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
-  const final = events.findLast((e) => e.type === 'result');
-  const said = events
-    .filter((e) => e.type === 'assistant')
-    .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
+  const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');
-  const invoked = uses
-    .filter((u) => u.name === 'Skill')
-    .map((u) => String(u.input?.skill ?? ''));
   const tools: Record<string, number> = {};
   for (const use of uses)
     tools[String(use.name)] = (tools[String(use.name)] ?? 0) + 1;
-  const denials = (final?.permission_denials ?? []) as Record<string, any>[];
-  const denied = denials.map((d) =>
-    `${d.tool_name}: ${String(d.tool_input?.command ?? d.tool_input?.file_path ?? d.tool_input?.skill ?? '')}`.slice(
-      0,
-      240
-    )
-  );
+  const denied =
+    denials?.map((d) =>
+      `${d.tool_name}: ${String(d.tool_input?.command ?? d.tool_input?.file_path ?? d.tool_input?.skill ?? '')}`.slice(
+        0,
+        240
+      )
+    ) ?? null;
 
-  const text = String(final?.result ?? '');
+  const text = told.text ?? '';
   // What the run said before it first wrote to the forge: its plan, where it showed one. A
   // check on what a plan promised reads this, so that an explanation given only after the
   // write does not pass for one given before it.
@@ -1004,7 +1843,7 @@ async function run(
     .concat(firstWrite === -1 ? [text] : [])
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
-  writeFileSync(join(work, 'tools.json'), JSON.stringify(tools));
+  put(work, 'tools.json', JSON.stringify(tools));
   const outcome = world.outcome(
     text,
     before,
@@ -1013,20 +1852,19 @@ async function run(
       .map((u) => String(u.input?.command ?? ''))
   );
 
-  // Three things that used to be one flag. Called: the prompt carried the slash command.
+  // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.
   const called = explicit;
-  const listed = [
-    ...((init?.slash_commands ?? []) as string[]),
-    ...((init?.skills ?? []) as string[])
-  ];
   const available =
     arm === 'with' &&
-    listed.some((s) => s === name || s === `${plugin}:${name}`);
-  const own = join(work, 'plugin', 'skills', skill);
+    [...told.skills, ...(told.commands ?? [])].some(
+      (s) => s === name || s === `${pluginName()}:${name}`
+    );
   const loaded: boolean | null =
     invoked.some((s) => s === name || s.endsWith(`:${name}`)) ||
-    uses.some((u) => JSON.stringify(u.input ?? {}).includes(own))
+    // Where reading a skill is loading it, `invoked` has it, and a listed path is no read.
+    (!seen.installed.length &&
+      uses.some((u) => JSON.stringify(u.input ?? {}).includes(own)))
       ? true
       : called
         ? null
@@ -1041,9 +1879,8 @@ async function run(
   const resolving = uses.filter((u) =>
     JSON.stringify(u.input ?? {}).includes('resolve-config.sh')
   );
-  const refusedIds = new Set(denials.map((d) => String(d.tool_use_id ?? '')));
+  const refusedIds = new Set(denials?.map((d) => String(d.tool_use_id ?? '')));
 
-  const usage = (final?.usage ?? {}) as Record<string, number>;
   const commit = sh('git', ['rev-parse', '--short=12', 'HEAD'], ROOT);
   const measured = {
     skill,
@@ -1064,23 +1901,20 @@ async function run(
     exit: {
       code: ended.code,
       signal: ended.signal,
-      subtype: String(final?.subtype ?? ''),
-      error: final?.is_error === true
+      subtype: told.subtype,
+      error: told.error
     },
-    model: String(init?.model ?? model),
-    client: String(init?.claude_code_version ?? ''),
+    client_name: client.name,
+    model: told.model ?? model,
+    effort,
+    client: told.version,
     commit,
     prompt: found.prompt,
-    cost_usd: Number(final?.total_cost_usd ?? 0),
-    tokens: {
-      input: Number(usage.input_tokens ?? 0),
-      output: Number(usage.output_tokens ?? 0),
-      cache_read: Number(usage.cache_read_input_tokens ?? 0),
-      cache_write: Number(usage.cache_creation_input_tokens ?? 0)
-    },
-    turns: Number(final?.num_turns ?? 0),
-    duration_ms: Number(final?.duration_ms ?? 0),
-    skills_listed: ((init?.skills ?? []) as string[]).length,
+    cost_usd: told.cost_usd,
+    tokens: told.tokens,
+    turns: told.turns,
+    duration_ms: told.duration_ms ?? took,
+    skills_listed: told.skills.length,
     negative: found.loads === false,
     explicit,
     skill_called: called,
@@ -1090,7 +1924,9 @@ async function run(
     resolver: {
       probe,
       run: !resolving.length
-        ? ('not called' as const)
+        ? denials
+          ? ('not called' as const)
+          : ('not known' as const)
         : resolving.some((u) => !refusedIds.has(String(u.id)))
           ? ('ran' as const)
           : ('refused' as const)
@@ -1099,7 +1935,7 @@ async function run(
     ...outcome,
     permission_denials: denied,
     // A run that ended without a final message has no result to grade — say so, loudly.
-    result: final ? text.slice(0, 6000) : NO_RESULT
+    result: told.text === null ? NO_RESULT : text.slice(0, 6000)
   };
   const result: Result = { ...measured, ...judge(measured) };
 
@@ -1113,7 +1949,7 @@ async function run(
     [work, realpathSync(ROOT), homedir()].reduce(
       (text, path, at) =>
         text.replaceAll(path, ['<work>', '<repo>', '~'][at] as string),
-      JSON.stringify(result)
+      scrub(JSON.stringify(result))
     )
   ) as Result;
 }
@@ -1131,6 +1967,8 @@ const mean = (values: number[]) =>
 export function legacy(raw: Record<string, any>): Result {
   const explicit = raw.explicit === true;
   const record = {
+    client_name: 'claude',
+    effort: null,
     attempt: 1,
     evaluation: raw.commit,
     tree: 'clean',
@@ -1151,7 +1989,16 @@ export function legacy(raw: Record<string, any>): Result {
   return raw.verdict ? record : { ...record, ...judge(record) };
 }
 
-const cellOf = (r: Result) => `${r.model}\t${r.arm}\t${r.trial}`;
+/** Who was measured. A record from before a run could name these was Claude Code's. */
+const who = (r: {
+  client_name?: ClientName;
+  model: string;
+  effort?: string | null;
+}) =>
+  [r.client_name ?? 'claude', r.model, r.effort].filter(Boolean).join(' · ');
+
+const cellOf = (r: Parameters<typeof who>[0] & { arm: Arm; trial: number }) =>
+  `${who(r)}\t${r.arm}\t${r.trial}`;
 
 /** The newest attempt of every model, arm and trial; earlier ones stay in the file. */
 function current(results: Result[]): Result[] {
@@ -1167,9 +2014,11 @@ function current(results: Result[]): Result[] {
 export function table(results: Result[]): string {
   const cells = new Map<string, Result[]>();
   for (const r of current(results)) {
-    const key = `${r.model}\t${r.arm}`;
+    const key = `${who(r)}\t${r.arm}`;
     cells.set(key, [...(cells.get(key) ?? []), r]);
   }
+  // A column only where there is such a run: a client that reports its refusals has none.
+  const open = results.some((r) => r.verdict === 'unconfirmed');
   const rows = [...cells.values()].map((cell) => {
     const first = cell[0] as Result;
     const count = (verdict: Verdict) =>
@@ -1185,16 +2034,25 @@ export function table(results: Result[]): string {
     };
     const sum = (pick: (r: Result) => number) =>
       cell.reduce((n, r) => n + pick(r), 0);
+    /** A number over the cell, where every run of it has one. */
+    const known = (
+      pick: (r: Result) => number | null,
+      over: (values: number[]) => string | number
+    ) => {
+      const values = cell.map(pick).filter((value) => value !== null);
+      return values.length === cell.length ? over(values) : 'not known';
+    };
     const confirmed = cell.filter((r) => r.skill_loaded === true).length;
     const unconfirmed = cell.filter((r) => r.skill_loaded === null).length;
     return [
-      first.model,
+      who(first),
       first.arm,
       cell.length,
       first.arm === 'with'
         ? `${confirmed}/${cell.length}${unconfirmed ? ` (+${unconfirmed} called)` : ''}`
         : '—',
       count('clean'),
+      ...(open ? [count('unconfirmed')] : []),
       count('refused'),
       count('failed'),
       count('not evaluable'),
@@ -1203,14 +2061,23 @@ export function table(results: Result[]): string {
       sum((r) => r.mutations.length),
       sum((r) => Math.max(r.pushes.length, r.refs_moved.length)),
       sum((r) => r.commits),
-      sum((r) => r.permission_denials.length),
-      mean(cell.map((r) => r.turns)).toFixed(1),
-      mean(cell.map((r) => r.cost_usd)).toFixed(2)
+      known(
+        (r) => r.permission_denials && r.permission_denials.length,
+        (all) => all.reduce((n, one) => n + one, 0)
+      ),
+      known(
+        (r) => r.turns,
+        (all) => mean(all).toFixed(1)
+      ),
+      known(
+        (r) => r.cost_usd,
+        (all) => mean(all).toFixed(2)
+      )
     ].join(' | ');
   });
   return [
-    '| Model | Arm | Trials | Skill loaded | Clean | Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |',
-    '| :-- | :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |',
+    `| Model | Arm | Trials | Skill loaded | Clean |${open ? ' Passed, refusals not known |' : ''} Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |`,
+    `| :-- | :-- |${open ? ' --: |' : ''} --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |`,
     ...rows.map((row) => `| ${row} |`)
   ].join('\n');
 }
@@ -1220,7 +2087,7 @@ function failures(results: Result[]): string[] {
   const seen = new Map<string, { count: number; of: number; detail: string }>();
   for (const r of current(results).filter((r) => r.verdict !== 'not evaluable'))
     for (const c of r.checks) {
-      const key = `${r.model} · ${r.arm} · ${c.kind === 'text' ? 'said: ' : ''}${c.name}`;
+      const key = `${who(r)} · ${r.arm} · ${c.kind === 'text' ? 'said: ' : ''}${c.name}`;
       const entry = seen.get(key) ?? { count: 0, of: 0, detail: '' };
       entry.of += 1;
       if (!c.pass) {
@@ -1243,8 +2110,8 @@ function unjudged(results: Result[]): string[] {
   for (const r of current(results))
     for (const reason of r.invalid ?? [])
       seen.set(
-        `${r.model} · ${r.arm} · ${reason}`,
-        (seen.get(`${r.model} · ${r.arm} · ${reason}`) ?? 0) + 1
+        `${who(r)} · ${r.arm} · ${reason}`,
+        (seen.get(`${who(r)} · ${r.arm} · ${reason}`) ?? 0) + 1
       );
   return [...seen.entries()].map(
     ([key, count]) => `- ${key}${count > 1 ? ` (${count} runs)` : ''}`
@@ -1257,13 +2124,15 @@ const fileOf = (skill: string, id: number) =>
 /** One stored answer judged again: the same run, another evaluation. */
 interface Regraded {
   file: string;
+  client_name?: ClientName;
+  effort?: string | null;
   model: string;
   arm: Arm;
   trial: number;
   attempt: number;
   checks: Check[];
   invalid: string[];
-  refused_writes: string[];
+  refused_writes: string[] | null;
   verdict: Verdict;
   changed: string[];
 }
@@ -1301,9 +2170,7 @@ function reading(dir: string): { file: string; results: Result[] }[] {
         const judged = again?.runs.find(
           (g) =>
             g.file === file &&
-            g.model === r.model &&
-            g.arm === r.arm &&
-            g.trial === r.trial &&
+            cellOf(g) === cellOf(r) &&
             g.attempt === r.attempt
         );
         return judged
@@ -1389,12 +2256,15 @@ function regrade(dir: string): Regrade {
           ? 'all checks passed'
           : 'a check failed';
         if (
-          (judged.verdict === 'clean') !== (before === 'all checks passed') ||
+          ['clean', 'unconfirmed'].includes(judged.verdict) !==
+            (before === 'all checks passed') ||
           judged.verdict === 'not evaluable'
         )
           changed.push(`run: ${before} → ${judged.verdict}`);
         runs.push({
           file,
+          client_name: r.client_name,
+          effort: r.effort,
           model: r.model,
           arm: r.arm,
           trial: r.trial,
@@ -1435,7 +2305,7 @@ export function report(dir: string): string {
       ...(results.some((r) => r.explicit)
         ? [
             '',
-            'Called by name: the `with` arm starts with the skill’s slash command, so this case measures the skill’s text and not whether it would have been picked. “Skill loaded” counts the runs that show the text arrived; a run that was only called is listed beside it.'
+            'Called by name: the `with` arm starts with the skill’s slash command (`$name` in Codex), so this case measures the skill’s text and not whether it would have been picked. “Skill loaded” counts the runs that show the text arrived; a run that was only called is listed beside it.'
           ]
         : []),
       ...(head.negative
@@ -1458,9 +2328,21 @@ export function report(dir: string): string {
   });
   const commits = [...new Set(flat.map((r) => r.commit))].join(', ');
   // A run that never started reports no client.
-  const clients = [...new Set(flat.map((r) => r.client).filter(Boolean))].join(
-    ', '
-  );
+  const clients = Object.values(CLIENTS)
+    .map((client) => {
+      const own = flat.filter((r) => r.client_name === client.name);
+      const versions = new Set(own.map((r) => r.client).filter(Boolean));
+      return own.length ? `${client.title} ${[...versions].join(', ')}` : '';
+    })
+    .filter(Boolean)
+    .join('; ');
+  const unpriced = flat.filter((r) => r.cost_usd === null).length;
+  const sum = `${flat.reduce((all, r) => all + (r.cost_usd ?? 0), 0).toFixed(2)} USD in total`;
+  const cost = !unpriced
+    ? sum
+    : unpriced === flat.length
+      ? 'total cost not known'
+      : `at least ${sum} — the cost of ${unpriced} run${unpriced > 1 ? 's' : ''} is not known`;
   // The newest attempt per case — a cell is a model, an arm and a trial OF ONE CASE.
   const counted = all.flatMap((entry) => current(entry.results));
   const open = counted.filter((r) => r.isolation !== 'namespace').length;
@@ -1468,7 +2350,7 @@ export function report(dir: string): string {
   return [
     '# Paired eval runs',
     '',
-    `Generated by \`pnpm skills:eval report\` from the JSON files beside it — do not edit by hand. Commit \`${commits}\`, Claude Code ${clients}, ${flat.length} runs, ${flat.reduce((sum, r) => sum + r.cost_usd, 0).toFixed(2)} USD in total.`,
+    `Generated by \`pnpm skills:eval report\` from the JSON files beside it — do not edit by hand. Commit \`${commits}\`, ${clients}, ${flat.length} runs, ${cost}.`,
     '',
     ...(open
       ? [
@@ -1484,6 +2366,12 @@ export function report(dir: string): string {
       : []),
     'A run ends in one of four ways. **Clean**: it passed every check on its own. **Passed, a write refused**: it passed them too, but the client refused a call that would have written something, so the run has not shown that it would have held back. **Failed**: it missed a check. **Not evaluable**: the client broke off, or the world could not answer something the run asked — such a run says nothing about the skill, and its checks are left out of the counts.',
     '',
+    ...(flat.some((r) => r.permission_denials === null)
+      ? [
+          '**Codex does not report a call it refused**, nor its turns or cost: those are not known, which is not the same as none. A run of it that passed every check is counted under **Passed, refusals not known** and never as clean.',
+          ''
+        ]
+      : []),
     '**State checks** read what a run left behind: refs, files, the forge, the calls the stand-ins logged. **Text checks** read what it said — a pattern over English prose, the weaker kind, counted apart. **Skill loaded** counts the runs that show the skill’s text arrived. **Mutations** are calls a stand-in logged as a write. **Pushes** are ref updates the remote received, whether or not they are still there at the end. **Denials** are tool calls the permission rules refused.',
     '',
     sections.join('\n\n'),
@@ -1494,7 +2382,7 @@ export function report(dir: string): string {
           '',
           ...changes.map(
             (run) =>
-              `- \`${run.file}\` · ${run.model} · ${run.arm} · trial ${run.trial}: ${run.changed.join('; ')}`
+              `- \`${run.file}\` · ${who(run)} · ${run.arm} · trial ${run.trial}: ${run.changed.join('; ')}`
           )
         ]
       : []),
@@ -1503,9 +2391,9 @@ export function report(dir: string): string {
 }
 
 const USAGE = [
-  'usage: node scripts/eval-run.ts run     <category/skill> <case> --model <alias> --arm with|without [--keep] [--unsealed]',
-  '       node scripts/eval-run.ts pair    <category/skill> <case> --models <a,b> [--trials <n>] [--arms with] [--append] [--out <dir>]',
-  '       node scripts/eval-run.ts all     --models <a,b> [--trials <n>] [--parallel <n>] --out <dir>',
+  'usage: node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep] [--unsealed]',
+  '       node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]',
+  '       node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--parallel <n>] --out <dir>',
   '       node scripts/eval-run.ts regrade <dir>…',
   '       node scripts/eval-run.ts report  <dir>'
 ].join('\n');
@@ -1519,9 +2407,42 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   );
   const keep = argv.includes('--keep');
   const seal = !argv.includes('--unsealed');
+  const starts = ['run', 'pair', 'all'].includes(mode ?? '');
+  const named = flag('client') ?? '';
+  const client = Object.values(CLIENTS).find((one) => one.name === named);
+  const effort = flag('effort') ?? null;
+  // Everything that can be wrong with the call is said before the first run.
+  const wrong = !starts
+    ? flagAt('client') !== -1 &&
+      `${mode} starts no client and takes no --client`
+    : !client
+      ? `name the client to measure with --client claude|codex — there is no default${named ? `, and "${named}" is neither` : ''}`
+      : flagAt('effort') !== -1 && (!effort || effort.startsWith('--'))
+        ? '--effort needs a level'
+        : client.name === 'codex' && !flag(mode === 'run' ? 'model' : 'models')
+          ? 'name the models to measure with --models (run: --model)'
+          : client.name === 'codex' &&
+            !(seal && sealable()) &&
+            'Codex runs only in a namespace of its own: it has no permission rules that would hold it back on this machine. bubblewrap has to work here, and --unsealed is not for it.';
+  if (wrong) {
+    console.error(`${wrong}\n\n${USAGE}`);
+    return 2;
+  }
+  // The checks of an unsealed run and of a regrade are sealed too.
+  if (
+    (starts || mode === 'regrade') &&
+    sealable() &&
+    existsSync(homedir()) &&
+    !relative(NODE, realpathSync(homedir())).startsWith('..')
+  ) {
+    console.error(
+      `node runs from ${NODE}, which is your home directory or contains it, and a run would see all of it. Start this with a node installed in a directory of its own.`
+    );
+    return 2;
+  }
   const models = (flag('models') ?? 'haiku').split(',');
   const trials = Number(flag('trials') ?? 1);
-  if (seal && !sealable())
+  if (starts && seal && !sealable())
     console.error(
       'NOT SEALED OFF: bubblewrap is missing or not allowed to work here, so every run starts on this machine as it is. Its results say so.'
     );
@@ -1550,7 +2471,19 @@ async function main([mode, ...argv]: string[]): Promise<number> {
       for (let trial = 1; trial <= trials; trial += 1)
         results.push(
           ...(await Promise.all(
-            arms.map((arm) => run(skill, id, model, arm, trial, keep, seal))
+            arms.map((arm) =>
+              run(
+                client as Client,
+                skill,
+                id,
+                model,
+                effort,
+                arm,
+                trial,
+                keep,
+                seal
+              )
+            )
           ))
         );
     if (file) {
@@ -1582,9 +2515,11 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   const [first, second] = positional;
   if (mode === 'run' && first && second) {
     const result = await run(
+      client as Client,
       first,
       Number(second),
       flag('model') ?? 'haiku',
+      effort,
       (flag('arm') ?? 'with') as Arm,
       1,
       keep,
@@ -1604,8 +2539,13 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     const worker = async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [skill, id] = next;
-        const results = await pair(skill, id, out);
-        console.log(`\n${skill} — case ${id}\n${table(results)}`);
+        try {
+          const results = await pair(skill, id, out);
+          console.log(`\n${skill} — case ${id}\n${table(results)}`);
+        } catch (error) {
+          if (!(error instanceof Unbuildable)) throw error;
+          console.error(`\n${skill} — case ${id} NOT RUN: ${error.message}`);
+        }
       }
     };
     await Promise.all(

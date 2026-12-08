@@ -54,14 +54,13 @@ The tag to sync **to**: the one the human names, else the template's newest rele
 
 ### 4. Compute — git, never by hand
 
-Fetch the template into a cache under the git common dir, list what changed between baseline and target, capture the repo's side of every path the plan touches **once** into a run directory made for this preview alone, and merge each changed item three-way from that capture — **nothing in the work tree is touched yet**:
+Fetch the template into a cache under the git common dir, list what changed between baseline and target, capture the repo's side of every path the plan touches **once** into a run directory made for this preview alone, and merge each changed item three-way from that capture, with the `git merge-file` recipe of [The change set](REFERENCE.md#the-change-set) — **nothing in the work tree is touched yet**:
 
 ```bash
 git -C "$cache" diff --name-status -M "$base" "$target"
-git merge-file -p --diff3 "$local" "$at_base" "$at_target" > "$run/merged/$new"
 ```
 
-Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `tituskirch-skills-config` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
+Each item lands in exactly one state — merged clean, conflicted, already in, added, removed — by the rule for its status ([The change set](REFERENCE.md#the-change-set)). An entry equals another only in kind, mode and content, so an executable copy of a template file is not the template's version. A link is compared by its link text and never merged, and a link set against a regular file is a type conflict. A path whose parent directory is a link is a path conflict: nothing is read, written or removed through it. A rename reads the template at its old path for the baseline and at its new path for the target, and its destination counts as already in only where it equals the template's. `.tituskirch-skills.json` is never merged, replaced or removed: the template's change to it, and a `keep` on it that is raised again, are handed over to `configure-tituskirch-skills` — a raised keep only where the repo's file is a regular file, a type conflict otherwise. The recipes, including the cache, the run directory and the capture: [Fetching the template](REFERENCE.md#fetching-the-template), [Capturing the repo's side](REFERENCE.md#capturing-the-repos-side).
 
 ### 5. Judge — one verdict per change
 
@@ -81,7 +80,7 @@ One plan, every change with a visible id, its verdict, its reason and its merge 
  2 skip       .github/workflows/release.yml   no release-please here — the repo ships by tag
  3 keep       renovate.json                   deliberate: this repo updates through dependabot
  4 ?          .editorconfig                   CONFLICT — template and repo both changed indent rules
- 5 hand over  .tituskirch-skills.json         template changed docs, profiles — carry with tituskirch-skills-config
+ 5 hand over  .tituskirch-skills.json         template changed docs, profiles — carry with configure-tituskirch-skills
 held 2 · already in 5 · v0.4.0 → v0.6.0
 ```
 
@@ -91,16 +90,16 @@ held 2 · already in 5 · v0.4.0 → v0.6.0
 
 **First check the repo against the preview.** A path the plan reads, writes or removes, or the record, that changed since the preview — its content, its file type, its executable bit or a parent directory turned into a link → nothing is written, the edit is kept, and a fresh plan is presented ([Before anything is written](REFERENCE.md#before-anything-is-written)). Then, from the confirmed plan's own run directory:
 
-- **apply** → the merged result from the run directory replaces the repo's file in place, keeping its access bits; an added item is created, a removed one deleted. Each write checks the path's parents again first.
+- **apply** → the merged result from the run directory is written to a new file and renamed over the repo's file, so a hard-linked second path is never changed. The new file takes the repo's file's **current** permissions, a rename those of its source, and the executable bit changes only where the plan shows a mode change; an added item is created, a removed one deleted. Each write checks the path's parents again first.
 - **skip / keep** → nothing is written to the file; the decision is recorded as a deviation ([The record](REFERENCE.md#the-record)).
-- **A conflict** → the human decides it: their resolution, a skip or a keep. The run writes conflict markers into a file only when the human asks for them.
+- **A conflict** → the human decides it: their resolution, a skip or a keep. Conflict markers go into a file only when the human asks.
 - **The new tag is recorded last**, and only when **every** change has an outcome and no written file carries a conflict marker. An outstanding item leaves the baseline where it was — on adoption, the stated tag — so the record always carries one; the next run computes the same change again, and what was already applied shows as already in. The candidate record is checked against the schema's shape before it is written ([Writing the record](REFERENCE.md#writing-the-record)).
 
 The record is the only part of `.tituskirch-skills.json` this skill writes ([Writing the record](REFERENCE.md#writing-the-record)).
 
 ### 8. Report
 
-In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `tituskirch-skills-config`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
+In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `configure-tituskirch-skills`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
 
 <skills-plan>
 

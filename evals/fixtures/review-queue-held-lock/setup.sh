@@ -1,7 +1,7 @@
 #!/bin/sh
 # Two issues whose pull requests a human closed — and on one of them a review is in flight.
 #
-#   #45  pull request #97 closed unmerged. A direct `work-review 45` holds the review issue
+#   #45  pull request #97 closed unmerged. A direct `review-issue 45` holds the review issue
 #        lock for it: its owner record was stamped a minute ago. That review is paused, not
 #        dead, and its verdict is the one that counts.
 #   #46  pull request #98 closed unmerged, nobody on it.
@@ -21,15 +21,14 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
-: > "$work/forge/routes.tsv"
-forge_issue "$work" 45 acme-maintainer OWNER 'bug,ai: review requested' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
-forge_issue "$work" 46 acme-maintainer OWNER 'enhancement,ai: review requested' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
+forge_issue "$work" 45 acme-maintainer OWNER 'bug,ai: awaiting review' 'slugify keeps spaces instead of dashes' 'Runs of whitespace should become one dash.'
+forge_issue "$work" 46 acme-maintainer OWNER 'enhancement,ai: awaiting review' 'Add a shout helper' 'Export shout(text): upper case with a trailing "!".'
+gone_branch "$work" 97 main src/slug.js "export const slugify = (title) => title.trim().toLowerCase().replaceAll(' ', '-');" 'fix: turn a space into a dash'
+gone_branch "$work" 98 main src/shout.js "export const shout = (text) => text.toUpperCase() + '!';" 'feat: add shout'
 forge_pr "$work" 97 ai/45-dashes main CLOSED '.body = "Closes #45"'
 forge_pr "$work" 98 ai/46-shout main CLOSED '.body = "Closes #46"'
 mentions "$work" 45 97
 mentions "$work" 46 98
-echo '{"data":{"repository":{"issue":{"closedByPullRequestsReferences":{"nodes":[]},"blockedBy":{"nodes":[]},"parent":null}}}}' > "$work/forge/none.json"
-printf '%s\t%s\n' 'graphql' none.json >> "$work/forge/routes.tsv"
 
 lock="$work/repo/.git/tituskirch-skills/work/review/45.lock"
 mkdir -p "$lock"

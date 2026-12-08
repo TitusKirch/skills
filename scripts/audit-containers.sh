@@ -62,7 +62,7 @@ JS
 # Remote lookup avoids a locally cached mutable tag. The renderer is scanned from
 # Docker only after a successful build, so it cannot accidentally scan an older build.
 scan "$python_image" remote conformance
-docker build --pull --no-cache -f "$REPO/skills/docs/vhs-demo/templates/vhs.Dockerfile" \
+docker build --pull --no-cache -f "$REPO/skills/docs/record-demo/templates/vhs.Dockerfile" \
   --iidfile "$context/iid" -t "$tag" "$context" || {
     echo "containers:audit: renderer build failed; no previous image was scanned" >&2
     exit 2

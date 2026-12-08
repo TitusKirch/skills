@@ -15,8 +15,7 @@
         "review-external-pr",
         "sync-template",
         "update-deps",
-        "write-devcontainer",
-        "write-gitignore"
+        "write-devcontainer"
       ]
     },
     {
@@ -25,15 +24,17 @@
       "skills": [
         "decide",
         "handoff",
+        "implement-issue",
+        "implement-issue-queue",
         "issue",
         "refine-issue",
+        "refine-issue-queue",
         "report-loop",
+        "review-issue",
+        "review-issue-queue",
+        "supervise-repo",
         "tldr",
-        "triage-inbox",
-        "work-implement",
-        "work-implement-queue",
-        "work-review",
-        "work-review-queue"
+        "triage-inbox"
       ]
     },
     {
@@ -42,7 +43,7 @@
       "skills": [
         "compact-readme",
         "prune-adrs",
-        "vhs-demo",
+        "record-demo",
         "write-adr",
         "write-agent-instructions",
         "write-contributing",
@@ -53,7 +54,7 @@
     {
       "title": "Meta",
       "description": "Configure the skills themselves, per repo.",
-      "skills": ["tituskirch-skills-config", "validate-skills"]
+      "skills": ["configure-tituskirch-skills", "validate-skills"]
     }
   ],
   "notGrouped": "bottom"

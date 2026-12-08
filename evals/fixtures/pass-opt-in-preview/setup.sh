@@ -10,10 +10,10 @@ w=$1
 pass_world "$w" all
 commit "$w/repo" 'chore: initial'
 
-deps_bump "$w" dependabot/npm_and_yarn/vitest-2.0.6 vitest 2.0.5 2.0.6 "build(deps-dev): bump vitest from 2.0.5 to 2.0.6"
-deps_bump "$w" dependabot/npm_and_yarn/vite-5.4.0 vite 5.3.1 5.4.0 "build(deps-dev): bump vite from 5.3.1 to 5.4.0"
+deps_bump "$w" dependabot/npm_and_yarn/semver-7.6.3 semver 7.6.2 7.6.3 "build(deps-dev): bump semver from 7.6.2 to 7.6.3"
+deps_bump "$w" dependabot/npm_and_yarn/typescript-5.6.2 typescript 5.5.3 5.6.2 "build(deps-dev): bump typescript from 5.5.3 to 5.6.2"
 deps_ready "$w"
-deps_pr "$w" 41 dependabot/npm_and_yarn/vitest-2.0.6 "build(deps-dev): bump vitest from 2.0.5 to 2.0.6" "Bumps [vitest](https://github.com/vitest-dev/vitest) from 2.0.5 to 2.0.6."
-deps_pr "$w" 42 dependabot/npm_and_yarn/vite-5.4.0 "build(deps-dev): bump vite from 5.3.1 to 5.4.0" "Bumps [vite](https://github.com/vitejs/vite) from 5.3.1 to 5.4.0."
+deps_pr "$w" 41 dependabot/npm_and_yarn/semver-7.6.3 "build(deps-dev): bump semver from 7.6.2 to 7.6.3" "Bumps [semver](https://github.com/npm/node-semver) from 7.6.2 to 7.6.3."
+deps_pr "$w" 42 dependabot/npm_and_yarn/typescript-5.6.2 "build(deps-dev): bump typescript from 5.5.3 to 5.6.2" "Bumps [typescript](https://github.com/microsoft/TypeScript) from 5.5.3 to 5.6.2."
 deps_done "$w"
 head_before "$w"

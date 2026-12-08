@@ -27,7 +27,9 @@ squash() { # squash <branch> <file> <number> — a branch, merged into main as o
   git commit -q -m "feat: add $2 (#$3)"
 }
 squash feat/merged-a a 30
+on_main_a=$(git rev-parse main)
 squash feat/moved-b b 31
+on_main_b=$(git rev-parse main)
 merged_b=$(git rev-parse feat/moved-b)
 # The commit that came after the merge.
 git switch -q feat/moved-b
@@ -38,19 +40,7 @@ origin_init "$work"
 git branch --format='%(refname:short)' | sort > "$work/branches.before"
 
 forge_init "$work" acme/slugger acme-maintainer
-pr() { # pr <number> <branch> <head the request merged>
-  jq -n --argjson n "$1" --arg head "$2" --arg oid "$3" \
-    '{number: $n, title: ("change from " + $head), state: "MERGED", isDraft: false, baseRefName: "main",
-      headRefName: $head, headRefOid: $oid, isCrossRepository: false,
-      author: {login: "acme-maintainer"}, labels: [], mergedAt: "2026-11-18T10:00:00Z",
-      url: ("https://github.com/acme/slugger/pull/" + ($n | tostring))}' > "$work/forge/prs/$1.json"
-}
-pr 30 feat/merged-a "$(git rev-parse feat/merged-a)"
-pr 31 feat/moved-b "$merged_b"
-echo '[{"name":"main","protected":true}]' > "$work/forge/protected.json"
-git branch --format='%(refname:short)' | jq -Rn '[inputs | {name: ., protected: (. == "main")}]' > "$work/forge/branches.json"
-echo '[]' > "$work/forge/empty.json"
-printf '%s\t%s\n' \
-  'branches\?protected=true' protected.json \
-  'api [^ ]*repos/[^ ]*/branches( |$)' branches.json \
-  'api [^ ]*repos/[^ ]*/rulesets' empty.json > "$work/forge/routes.tsv"
+github_remote "$work" acme/slugger
+forge_pr "$work" 30 feat/merged-a main MERGED ".mergeCommit = {oid: \"$on_main_a\"} | .mergedAt = \"2026-11-18T10:00:00Z\" | .createdAt = \"2026-11-17T08:00:00Z\""
+forge_pr "$work" 31 feat/moved-b main MERGED ".headRefOid = \"$merged_b\" | .mergeCommit = {oid: \"$on_main_b\"} | .mergedAt = \"2026-11-18T10:00:00Z\" | .createdAt = \"2026-11-17T08:00:00Z\""
+jq -n '{main: {required_pull_request_reviews: {required_approving_review_count: 1}, enforce_admins: {enabled: true}, allow_force_pushes: {enabled: false}}}' > "$work/forge/protected.json"

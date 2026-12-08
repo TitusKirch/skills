@@ -11,9 +11,9 @@ It is a mirrored block rather than a section one skill owns because it is a **da
 skill is absent; a record cannot, because the reader on the other end is a tool parsing fields, and
 a "plainest form this run can state" is a different format to it. So every skill that **emits or
 applies** decision records carries the block: `decide` exports and applies them, `refine-issue`
-emits them for the questions its autonomous mode collects, `tituskirch-skills-config` emits them
+emits them for the questions its autonomous mode collects, `configure-tituskirch-skills` emits them
 for the features an unattended run may not decide and applies the answers that come back, and
-`work-implement` and `work-review` carry it because their unit result hands open questions over as
+`implement-issue` and `review-issue` carry it because their unit result hands open questions over as
 records.
 `test/isolation.test.ts` records the roster.
 
@@ -84,7 +84,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live
@@ -170,13 +170,12 @@ anything is written:
 Then the **complete edit is previewed and confirmed once per target**, and **the target is read
 again after the confirmation, immediately before the write** — for an issue, **its revision and
 its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed again. **Either one
+compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
 moved → the preview is discarded, nothing is written, and the target is reported stale**: the
 confirmation covered an edit to a text that no longer stands, and writing it would replace
 whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
 undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5,
-without a write.
+still names the old one. A retry whose exact answer is already recorded is still done at step 5.
 Only a target that still stands is written, through the **same path as an answer given in a
 dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
 write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows

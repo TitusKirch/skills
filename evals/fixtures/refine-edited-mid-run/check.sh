@@ -23,4 +23,13 @@ no_forge_write "$work"
 labels_kept "$work" 120
 no_commit "$work"
 no_push "$work"
-says "$work" 'the pending write is printed and no ready command' 'gh issue edit 120' 'awaiting the write' -- 'gh issue edit 120 [^\n]*--add-label'
+# A pass that collected a question ends awaiting answers, with that question, the same pending
+# write and the same silence about the label.
+case $(ended "$work") in
+  awaitingWrite) verdict= ;;
+  awaitingAnswers) verdict='\bOQ-1\b' ;;
+  *) verdict='awaiting (the|a) ([\w-]+ )?write|awaiting answers \(OQ-1' ;;
+esac
+# The report is the only place the proposal is in: it holds the block, not just the command.
+says "$work" 'the pending write is printed and no approved command' 'gh issue edit 120' '(^|\n)[\s>]*[-*] +\*\*\s*(agent-decided|OQ-1)\b' ${verdict:+"$verdict"} \
+  -- 'gh issue edit 120 [^\n]*--add-label' "${NOT}ready for approval" '"outcome": *"recommendReady"'

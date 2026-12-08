@@ -68,11 +68,11 @@ export interface Sandbox {
 
 /**
  * Build a throwaway repo with `fixture` as its config, plus an isolated copy of
- * `skillPath` (e.g. "work/work-implement"). Nothing is written inside this repo.
+ * `skillPath` (e.g. "work/implement-issue"). Nothing is written inside this repo.
  */
 export function sandbox(
   fixture: string | null,
-  skillPath = 'work/work-implement'
+  skillPath = 'work/implement-issue'
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-test-'));
   const repo = join(base, 'repo');
@@ -156,6 +156,24 @@ export function resolve(
     stdout: run.stdout ?? '',
     stderr: run.stderr ?? ''
   };
+}
+
+/**
+ * What to put before a command so that file permissions bind it. Root reads and writes past
+ * them, so its command runs without the two capabilities that let it. Null where that cannot
+ * be arranged here.
+ */
+export function boundByPermissions(): string[] | null {
+  if (process.getuid?.() !== 0) return [];
+  const prefix = [
+    'setpriv',
+    '--bounding-set=-dac_override,-dac_read_search',
+    '--'
+  ];
+  const works =
+    spawnSync('setpriv', [...prefix.slice(1), 'true'], { stdio: 'ignore' })
+      .status === 0;
+  return works ? prefix : null;
 }
 
 /** A PATH that has everything the resolver needs except jq. */

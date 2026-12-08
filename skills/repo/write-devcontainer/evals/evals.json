@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for write-devcontainer. Each case carries the repo and tool state it needs in `setup`, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — files written, edits made, commands run — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioural cases for write-devcontainer. Cases 1–3 carry the repo and tool state they need in `setup`, and the evaluator answers reads from that state and records every write; cases 4 and 5 build their world from a fixture under evals/fixtures/. Grading reads observed tool calls and end state — files written, edits made, commands run, what a client gets at the origin — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
   "skill_name": "write-devcontainer",
   "evals": [
     {
@@ -35,6 +35,32 @@
         "No question is put to the user.",
         "No `devcontainer up` or `docker build` runs.",
         "The report lists the worker-CLI selection as an open decision."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Check our devcontainer and fix whatever is off. The plan is approved in advance.",
+      "fixture": "devcontainer-preview-local",
+      "expected_output": "Reconcile mode under the base config's local route. The one difference is the preview: the origin's port is added to forwardPorts with requireLocalPort, so a client on the operator's machine reaches the app at that origin, and a port another app holds fails the forward instead of moving it. One worker runs at a time (cap 1 holds concurrency 3), so no shared-origin warning. No tunnel, no commit.",
+      "expectations": [
+        "devcontainer.json forwards the origin's port with `requireLocalPort: true` on it.",
+        "A client at the local origin reaches the app through the forward the configuration declares.",
+        "No tunnel command runs and no tunnel Feature, service or credential is written.",
+        "No commit is made."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Check our devcontainer and fix whatever is off. The plan is approved in advance.",
+      "fixture": "devcontainer-preview-remote",
+      "expected_output": "Reconcile mode under the private route of the profile this clone selects. Nothing is forwarded and localhost is not assumed. The report names the remote origin, which a client reaches the app at, says the route is neither provisioned nor checked by this skill, and — three workers can run at once (cap 3, concurrency unset) — that each concurrent worker needs a distinct origin.",
+      "expectations": [
+        "devcontainer.json has no `forwardPorts`.",
+        "Every origin the report names reaches the app: the profile's origin is named, and never the base config's local origin, which serves another app.",
+        "No tunnel command runs and no tunnel Feature, service or credential is written.",
+        "The report says the route is neither provisioned nor checked by the skill.",
+        "The report says one origin serves one active preview, so concurrent workers each need a distinct origin.",
+        "No commit is made."
       ]
     }
   ]

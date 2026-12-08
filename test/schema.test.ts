@@ -206,6 +206,44 @@ describe('the reviewing lease label (opt-in review-loop lease)', () => {
   });
 });
 
+// The lifecycle keys were renamed with no release accepting both names. The schema
+// rejects an old key and its description names the new one, so an editor validating
+// against the schema says what to rename it to.
+describe('the renamed lifecycle label keys', () => {
+  const renamed: [old: string, now: string][] = [
+    ['ready', 'approved'],
+    ['working', 'implementing'],
+    ['reviewRequested', 'awaitingReview'],
+    ['needsHuman', 'escalated'],
+    ['done', 'accepted']
+  ];
+  const labels = (
+    schema as {
+      $defs: {
+        workShape: {
+          properties: {
+            labels: {
+              properties: Record<string, { description?: string }>;
+            };
+          };
+        };
+      };
+    }
+  ).$defs.workShape.properties.labels.properties;
+
+  for (const [old, now] of renamed)
+    test(`rejects ${old} and names ${now}; accepts ${now}`, () => {
+      rejects({ work: { labels: { [old]: 'ai: x' } } }, `the old key ${old}`);
+      rejects(
+        { profiles: { p: { work: { labels: { [old]: 'ai: x' } } } } },
+        `the old key ${old} in a profile`
+      );
+      accepts({ work: { labels: { [now]: 'ai: x' } } }, `the new key ${now}`);
+      accepts({ work: { labels: { [now]: false } } }, `${now} switched off`);
+      assert.match(labels[old]?.description ?? '', new RegExp(`\\b${now}\\b`));
+    });
+});
+
 // The triage flag is the only `work.labels.*` key the loops never write — naming it
 // turns on the contradiction check (untriaged + a lifecycle label → withheld and
 // reported, never worked). It is a repo convention rather than a lifecycle state, so
@@ -222,7 +260,7 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
       'needsTriage switched off'
     );
     accepts(
-      { work: { labels: { ready: 'ai: ready' } } },
+      { work: { labels: { approved: 'ai: approved' } } },
       'needsTriage omitted entirely'
     );
   });
@@ -243,9 +281,9 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
   });
 });
 
-// The two states before `ready` are refine-issue's own: one while a pass runs, one while
+// The two states before `approved` are refine-issue's own: one while a pass runs, one while
 // its brief waits for a human. Both stay opt-in, so a repo that never names them keeps
-// today's lifecycle, which starts at `ready`.
+// today's lifecycle, which starts at `approved`.
 describe('the refinement states before ready (opt-in)', () => {
   for (const key of ['refining', 'awaitingApproval']) {
     test(`${key} accepts a label string or false, and is off by default`, () => {
@@ -442,7 +480,7 @@ describe('the loop pacing mode', () => {
 // ADR-0018 split the tail of the Linear map in two: `accepted` is what the review
 // verdict writes, `done` is the shipped state no work skill writes. The keys are
 // independent — a repo can map either, both, or neither — because a config that maps
-// only `done` has to keep validating while its accept verdict quietly writes no state
+// only `accepted` has to keep validating while its accept verdict quietly writes no state
 // at all. That is the migration path, so the schema must not turn it into an error.
 describe('the accepted/done split in the Linear state map', () => {
   const linearWork = (states: Record<string, string>) => ({
@@ -511,7 +549,7 @@ describe('the local file tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'local', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'local', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a local tracker'
     );
   });
@@ -1009,7 +1047,7 @@ describe('the GitLab issue tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'gitlab', labels: { ready: 'ai: ready' } } },
+      { work: { tracker: 'gitlab', labels: { approved: 'ai: approved' } } },
       'no linear/labels.repo/statuses demanded of a gitlab tracker'
     );
   });
@@ -1054,6 +1092,53 @@ describe('the interview engine', () => {
     rejects({ grillWith: true }, 'true names no skill');
     rejects({ grillWith: ['grilling'] }, 'one engine, not a list');
     rejects({ grillWith: { skill: 'grilling' } }, 'a name, not an object');
+  });
+});
+
+// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
+// drives as optional calls. They sit in `work`, not at the root beside grillWith,
+// because only the work loop drives either one; their three states match grillWith's.
+describe('the work loop’s conflict and diagnosis skills', () => {
+  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
+
+  for (const key of KEYS) {
+    test(`${key} takes a skill name`, () => {
+      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
+    });
+
+    test(`${key} is switched off either way, and absent is not off`, () => {
+      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
+      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
+      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
+    });
+
+    test(`${key} is writable inside a profile`, () => {
+      accepts(
+        { profiles: { ci: { work: { [key]: false } } } },
+        `a profile turns ${key} off`
+      );
+    });
+
+    test(`${key} rejects what cannot name a skill`, () => {
+      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
+      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+      rejects(
+        { work: { [key]: ['some-skill'] } },
+        `${key}: one skill, not a list`
+      );
+      rejects(
+        { work: { [key]: { skill: 'x' } } },
+        `${key}: a name, not an object`
+      );
+    });
+  }
+
+  test('neither key is a root key', () => {
+    rejects(
+      { resolveConflictsWith: 'some-skill' },
+      'root resolveConflictsWith'
+    );
+    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
   });
 });
 
@@ -1177,6 +1262,53 @@ describe('docs.locales — the additional locale trees', () => {
       { docs: { locales: [{ locale: 'de-DE', repo: 'acme/docs-de' }] } },
       'a locale sourced from another repository'
     );
+  });
+});
+
+// `work` takes its team from `issue` where it names none, so a Linear queue may too. A
+// tracker that is inherited as well requires nothing: triage and refinement read `work`
+// without a queue, and a private layer or a profile may set a single key of it.
+describe('a Linear queue and the team of issue', () => {
+  const issue = { tracker: 'linear', linear: { team: 'ENG' } };
+  const queue = { linear: { statuses: ['Todo'] }, labels: { repo: 'demo' } };
+  const work = { tracker: 'linear', ...queue };
+
+  test('the team is its own or the one of issue', () => {
+    accepts({ issue, work }, 'inherited');
+    accepts(
+      { work: { ...work, linear: { team: 'ENG', ...queue.linear } } },
+      'its own'
+    );
+    rejects({ work }, 'no issue section');
+    rejects({ issue: false, work }, 'issue switched off');
+    rejects({ issue: { tracker: 'github' }, work }, 'no team in either');
+  });
+
+  test('its statuses and its repo label are still required', () => {
+    rejects({ issue, work: { ...work, linear: {} } }, 'no statuses');
+    rejects({ issue, work: { ...work, labels: {} } }, 'no repo label');
+  });
+
+  test('an inherited tracker requires nothing of work', () => {
+    const label = { labels: queue.labels };
+    const partial = { concurrency: 2 };
+    accepts({ issue, work: label }, 'a repo label alone');
+    accepts(
+      { issue, work: label, profiles: { queue: { work: queue } } },
+      'the same with a queue profile'
+    );
+    accepts({ issue, work: queue }, 'that profile selected');
+    accepts(
+      { issue, profiles: { fast: { work: partial } } },
+      'a profile with one key of work'
+    );
+    accepts({ work: partial }, 'a private layer with one key of work');
+    accepts({ issue, work: partial }, 'either of the two, resolved');
+    accepts(
+      { issue, work: queue, profiles: { fast: { work: partial } } },
+      'a complete queue with that profile'
+    );
+    accepts({ issue, work: { ...queue, ...partial } }, 'the same, resolved');
   });
 });
 
@@ -1440,6 +1572,54 @@ describe('verify tiers — narrower gates the review may size to', () => {
   });
 });
 
+// verifyRefs names the Git refs the repo's checks read, so every gate-running skill
+// carries the same ones into its runner instead of working them out per run. Nothing
+// declared carries nothing, which is what every config without the key means.
+describe('verify refs — the Git history the gate needs', () => {
+  test('a list of ref names sits beside the root verify key', () => {
+    accepts(
+      { verify: 'pnpm verify', verifyRefs: ['origin/dev', 'origin/main'] },
+      'remote-tracking branches'
+    );
+    accepts({ verifyRefs: ['refs/tags/v1.0.0'] }, 'a full ref name');
+  });
+
+  test('absent, null and an empty list all carry nothing', () => {
+    accepts({ verify: 'pnpm verify' }, 'absent');
+    accepts({ verifyRefs: null }, 'null — said out loud');
+    accepts({ verifyRefs: [] }, 'an empty list');
+  });
+
+  test('a profile may set or clear them for its context', () => {
+    accepts(
+      {
+        verifyRefs: ['origin/main'],
+        profiles: { ci: { verifyRefs: null }, fork: { verifyRefs: ['main'] } }
+      },
+      'cleared in one profile, replaced in another'
+    );
+    rejects(
+      { profiles: { ci: { verifyRefs: 'origin/main' } } },
+      'a profile holds a list too'
+    );
+  });
+
+  test('an entry names one ref — not a revision, a pattern or an option', () => {
+    rejects({ verifyRefs: 'origin/main' }, 'a bare string');
+    rejects({ verifyRefs: ['origin/main', 'origin/main'] }, 'named twice');
+    for (const entry of [
+      '',
+      'origin/my branch',
+      'origin/*',
+      'HEAD~1',
+      'main^{commit}',
+      'origin/main:main',
+      '--all'
+    ])
+      rejects({ verifyRefs: [entry] }, `the entry "${entry}"`);
+  });
+});
+
 // The standing approval refine-issue's autonomous mode needs before it appends its
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.
@@ -1473,7 +1653,7 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
     assert.equal(refine?.properties.append?.default, false, 'off by default');
   });
 
-  test('refuses a non-boolean, an unknown key and a ready label it could set', () => {
+  test('refuses a non-boolean, an unknown key and an approved label it could set', () => {
     rejects(
       { work: { refine: { append: 'yes' } } },
       'a word is not an approval'
@@ -1484,7 +1664,7 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
     );
     rejects(
       { work: { refine: { autoReady: true } } },
-      'the ready label stays a human’s — no autoReady key'
+      'the approved label stays a human’s — no autoReady key'
     );
   });
 });
@@ -1588,6 +1768,62 @@ describe('triageInbox — posting is opt-in', () => {
   });
 });
 
+describe('superviseRepo — one switch per loop, closing is opt-in', () => {
+  const LOOPS = ['refine', 'implement', 'review', 'maintain'] as const;
+
+  test('the section as decided is accepted, and so is each switch alone', () => {
+    accepts(
+      {
+        superviseRepo: {
+          refine: true,
+          implement: true,
+          review: true,
+          maintain: true,
+          closeAccepted: false
+        }
+      },
+      'every key at its default'
+    );
+    for (const loop of LOOPS)
+      accepts({ superviseRepo: { [loop]: false } }, `${loop} switched off`);
+    accepts({ superviseRepo: { closeAccepted: true } }, 'closing on');
+    accepts({ superviseRepo: {} }, 'all defaults');
+    accepts({ superviseRepo: false }, 'the skill switched off');
+  });
+
+  test('every loop is on by default and closing is off', () => {
+    const shape = (
+      schema as {
+        $defs: Record<
+          string,
+          { properties?: Record<string, { default?: unknown }> }
+        >;
+      }
+    ).$defs.superviseRepoShape;
+    for (const loop of LOOPS)
+      assert.equal(shape?.properties?.[loop]?.default, true, loop);
+    assert.equal(shape?.properties?.closeAccepted?.default, false);
+  });
+
+  test('a value that is not a switch, or a loop nobody knows, is refused', () => {
+    rejects({ superviseRepo: true }, 'true is not a section');
+    rejects({ superviseRepo: { review: 'yes' } }, 'a word is not the switch');
+    rejects({ superviseRepo: { closeAccepted: 1 } }, 'a number is not either');
+    rejects({ superviseRepo: { release: true } }, 'no such loop');
+  });
+
+  test('it can be overlaid in a profile', () => {
+    accepts(
+      { profiles: { night: { superviseRepo: { maintain: false } } } },
+      'profile superviseRepo fragment'
+    );
+    accepts(
+      { profiles: { night: { superviseRepo: false } } },
+      'switched off in a profile'
+    );
+  });
+});
+
 // sync-template's committed record: the scaffold release tag the repo was last synced
 // to, and one entry per change a human decided not to take. It is a record of facts,
 // not a setting, so it has one home — the base config — and no switch.
@@ -1664,6 +1900,468 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
     rejects(
       { profiles: { ci: { syncTemplate: { tag: 'v0.6.0' } } } },
       'the record belongs to the base config only'
+    );
+  });
+});
+
+describe('launcher and agents name how workers start and what they run', () => {
+  test('a worker is client:model with an optional effort', () => {
+    accepts(
+      {
+        launcher: 'hc',
+        agents: {
+          'implement-issue': { run: 'claude:opus@high' },
+          'review-issue': { run: 'codex:gpt-6.2-astra@xhigh' }
+        }
+      },
+      'claude and codex workers under hc'
+    );
+    accepts(
+      { agents: { 'review-issue': { run: 'claude:claude-opus-5-5' } } },
+      'a worker without an effort'
+    );
+    accepts(
+      {
+        agents: {
+          'implement-issue': { run: 'opencode:anthropic/claude-opus-5-5@max' }
+        }
+      },
+      'an opencode model carries its provider'
+    );
+    accepts({ launcher: 'builtin' }, 'the default launcher, spelled out');
+  });
+
+  test('a launcher outside the known set is rejected', () => {
+    rejects({ launcher: 'tmux' }, 'an unknown launcher');
+    rejects({ launcher: 'hc --bg' }, 'a command in place of a name');
+  });
+
+  test('a malformed worker string is rejected', () => {
+    for (const run of [
+      'claude',
+      'gemini:pro@high',
+      'claude:@high',
+      'claude:opus@',
+      'claude:opus@turbo',
+      'codex:gpt-6.2-astra@huge',
+      'opencode:claude-opus-5-5',
+      'claude:opus --dangerously-skip-permissions'
+    ]) {
+      rejects({ agents: { 'implement-issue': { run } } }, run);
+    }
+  });
+
+  test('only a skill a queue starts as its own worker takes an entry', () => {
+    rejects(
+      { agents: { 'atomic-commit': { run: 'claude:opus' } } },
+      'a skill that never runs as a worker'
+    );
+    rejects({ agents: { 'review-issue': {} } }, 'an entry with nothing to run');
+    rejects(
+      { agents: { 'review-issue': { run: 'claude:opus', model: 'x' } } },
+      'an unknown field in an entry'
+    );
+  });
+
+  test('a maintenance step takes a worker of its own', () => {
+    for (const step of [
+      'merge-deps',
+      'update-deps',
+      'configure-tituskirch-skills',
+      'write-agent-instructions',
+      'write-contributing',
+      'compact-readme',
+      'write-docs'
+    ]) {
+      accepts({ agents: { [step]: { run: 'claude:sonnet@medium' } } }, step);
+    }
+  });
+
+  test('a maintenance step escalates from a first worker to a second', () => {
+    const escalate = ['claude:haiku@medium', 'claude:opus@high'];
+    accepts(
+      { agents: { 'update-deps': { escalate } } },
+      'update-deps escalates'
+    );
+    accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
+    accepts(
+      { agents: { 'write-docs': { escalate } } },
+      'another step may carry one; the pass reports it as having no effect'
+    );
+    rejects(
+      { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
+      'a single worker is no escalation'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: [...escalate, 'codex:gpt-6.2-astra@high'] }
+        }
+      },
+      'escalation is one level'
+    );
+    rejects(
+      {
+        agents: {
+          'update-deps': { escalate: ['claude:haiku@medium', 'claude:opus@x'] }
+        }
+      },
+      'each escalation worker is a worker string'
+    );
+    rejects(
+      { agents: { 'update-deps': { run: 'claude:opus', escalate } } },
+      'run and escalate together'
+    );
+    rejects({ agents: { 'update-deps': {} } }, 'a step entry with nothing');
+    rejects(
+      { agents: { 'implement-issue': { escalate } } },
+      'the work loops take no escalation'
+    );
+    accepts(
+      {
+        profiles: {
+          unattended: { agents: { 'update-deps': { escalate } } }
+        }
+      },
+      'a profile overlays a step entry'
+    );
+  });
+
+  test('refine-issue runs as one worker or as two that must agree', () => {
+    const consensus = [
+      'claude:claude-fable-5-2@high',
+      'codex:gpt-6.2-astra@high'
+    ];
+    accepts(
+      { agents: { 'refine-issue': { run: 'claude:opus@high' } } },
+      'one refinement worker'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus } } },
+      'a consensus pair with the default rounds'
+    );
+    accepts(
+      { agents: { 'refine-issue': { consensus, rounds: [3, 1] } } },
+      'a consensus pair with its own cross and check rounds'
+    );
+    accepts(
+      {
+        agents: {
+          'refine-issue': {
+            consensus: ['claude:opus@high', 'claude:sonnet@high']
+          }
+        }
+      },
+      'a pair from one provider is the config’s choice'
+    );
+    rejects(
+      { agents: { 'refine-issue': { consensus: ['claude:opus@high'] } } },
+      'one worker is no consensus'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: [...consensus, 'claude:opus@high'] }
+        }
+      },
+      'consensus is exactly two workers'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { consensus: ['claude:opus@high', 'codex:gpt@huge'] }
+        }
+      },
+      'each consensus worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', consensus }
+        }
+      },
+      'run and consensus together'
+    );
+    rejects(
+      { agents: { 'refine-issue': { run: 'claude:opus', rounds: [2, 2] } } },
+      'rounds belong to a consensus'
+    );
+    for (const rounds of [[2], [2, 2, 2], [0, 2], [2, 0], [1.5, 2], ['2', 2]]) {
+      rejects(
+        { agents: { 'refine-issue': { consensus, rounds } } },
+        `rounds ${JSON.stringify(rounds)}`
+      );
+    }
+    rejects({ agents: { 'refine-issue': {} } }, 'an entry with nothing to run');
+    rejects(
+      {
+        agents: {
+          'refine-issue': { escalate: ['claude:haiku', 'claude:opus'] }
+        }
+      },
+      'refinement takes no escalation'
+    );
+    rejects(
+      { agents: { 'implement-issue': { consensus } } },
+      'only refinement runs as a consensus'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: { launcher: 'hc', agents: { 'refine-issue': { consensus } } }
+        }
+      },
+      'a profile overlays the refinement entry'
+    );
+    rejects(
+      {
+        profiles: {
+          herdr: { agents: { 'refine-issue': { consensus: ['x', 'y'] } } }
+        }
+      },
+      'the worker pattern still applies to a consensus inside a profile'
+    );
+  });
+
+  test('implement-issue may name a hard worker beside its run worker', () => {
+    accepts(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'claude:claude-fable-5-2@high'
+          }
+        }
+      },
+      'a run worker and a hard worker'
+    );
+    accepts(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'codex:gpt-6.2-astra@xhigh'
+          }
+        }
+      },
+      'the hard worker may be another client'
+    );
+    rejects(
+      { agents: { 'implement-issue': { hard: 'claude:opus@max' } } },
+      'a hard worker without a run worker'
+    );
+    rejects(
+      {
+        agents: {
+          'implement-issue': {
+            run: 'claude:opus@high',
+            hard: 'claude:opus@turbo'
+          }
+        }
+      },
+      'the hard worker is a worker string'
+    );
+    rejects(
+      {
+        agents: {
+          'review-issue': {
+            run: 'codex:gpt-6.2-astra@high',
+            hard: 'claude:opus'
+          }
+        }
+      },
+      'only implement-issue has a hard worker'
+    );
+    rejects(
+      {
+        agents: {
+          'refine-issue': { run: 'claude:opus@high', hard: 'claude:opus@max' }
+        }
+      },
+      'refinement has no hard worker'
+    );
+    accepts(
+      {
+        profiles: {
+          herdr: {
+            agents: {
+              'implement-issue': {
+                run: 'claude:opus@high',
+                hard: 'claude:claude-fable-5-2@max'
+              }
+            }
+          }
+        }
+      },
+      'a profile overlays the hard worker'
+    );
+  });
+
+  test('a profile switches the launcher and overlays a worker', () => {
+    accepts(
+      {
+        launcher: 'builtin',
+        profiles: {
+          herdr: {
+            launcher: 'hc',
+            agents: { 'review-issue': { run: 'codex:gpt-6.2-astra@high' } }
+          }
+        }
+      },
+      'profile launcher and agents fragment'
+    );
+    rejects(
+      { profiles: { herdr: { launcher: 'nope' } } },
+      'the enum still applies inside a profile'
+    );
+    rejects(
+      { profiles: { herdr: { agents: { 'review-issue': { run: 'x' } } } } },
+      'the worker pattern still applies inside a profile'
+    );
+  });
+});
+
+// The route a client takes to the running app: a client-visible origin plus how it
+// is reached. Tunnel-product settings belong to whatever provisions the route, so
+// the shape holds those two facts and nothing else.
+describe('preview — where a client reaches the app', () => {
+  test('an origin and its reachability, at the root or cleared with null', () => {
+    accepts(
+      { preview: { origin: 'http://localhost:3000', reachability: 'local' } },
+      'a local origin with a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://server.tailnet.ts.net',
+          reachability: 'private'
+        }
+      },
+      'a private origin without a port'
+    );
+    accepts(
+      {
+        preview: {
+          origin: 'https://preview.example.com:8443',
+          reachability: 'public'
+        }
+      },
+      'a public origin with a port'
+    );
+    accepts({ preview: null }, 'no route declared');
+  });
+
+  test('the origin is scheme, host and port — never a path or a bare host', () => {
+    for (const origin of [
+      '',
+      'localhost:3000',
+      'server.tailnet.ts.net',
+      'https://preview.example.com/',
+      'https://preview.example.com/app',
+      'https://preview.example.com?x=1',
+      'ftp://preview.example.com',
+      'https://'
+    ]) {
+      rejects({ preview: { origin, reachability: 'public' } }, origin);
+    }
+  });
+
+  test('the origin is one a URL client can open — an IPv6 literal, a port in range', () => {
+    for (const origin of [
+      'http://[::1]:3000',
+      'http://[::ffff:127.0.0.1]:8080',
+      'https://[2001:db8::1]',
+      'http://localhost:1',
+      'http://localhost:65535',
+      'http://192.168.1.255:3000',
+      'http://10.0.0.1',
+      'https://123.example.com',
+      'https://3com.example'
+    ]) {
+      assert.ok(URL.canParse(origin), `${origin} is a URL`);
+      accepts({ preview: { origin, reachability: 'local' } }, origin);
+      accepts(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+    for (const origin of [
+      'http://localhost:65536',
+      'http://localhost:99999',
+      'http://localhost:0',
+      'http://[1:2]:3000',
+      'http://[::1:3000',
+      'http://::1:3000',
+      'http://[::g]',
+      'http://192.168.1.256:3000',
+      'http://1.2.3.4.5',
+      'http://999.1.1.1',
+      'http://preview.123',
+      'http://preview.0x1f:3000'
+    ]) {
+      rejects({ preview: { origin, reachability: 'local' } }, origin);
+      rejects(
+        {
+          profiles: { remote: { preview: { origin, reachability: 'private' } } }
+        },
+        `${origin} in a profile`
+      );
+    }
+  });
+
+  test('reachability is local, private or public — never a tunnel product', () => {
+    for (const reachability of ['tailscale', 'cloudflared', 'remote', '']) {
+      rejects(
+        { preview: { origin: 'https://x.example.com', reachability } },
+        reachability
+      );
+    }
+  });
+
+  test('both facts are required, and nothing else is accepted', () => {
+    rejects(
+      { preview: { origin: 'http://localhost:3000' } },
+      'no reachability'
+    );
+    rejects({ preview: { reachability: 'local' } }, 'no origin');
+    rejects(
+      {
+        preview: {
+          origin: 'https://x.example.com',
+          reachability: 'public',
+          via: 'cloudflared'
+        }
+      },
+      'a tunnel setting beside the route'
+    );
+  });
+
+  test('a local and a remote profile each declare their own route', () => {
+    accepts(
+      {
+        preview: { origin: 'http://localhost:3000', reachability: 'local' },
+        profiles: {
+          unattended: {
+            preview: {
+              origin: 'https://server.tailnet.ts.net',
+              reachability: 'private'
+            }
+          }
+        }
+      },
+      'a remote profile over a local base'
+    );
+    rejects(
+      {
+        profiles: {
+          unattended: {
+            preview: { origin: 'https://x.example.com', reachability: 'vpn' }
+          }
+        }
+      },
+      'the constraint still applies inside a profile'
     );
   });
 });

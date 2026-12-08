@@ -18,7 +18,7 @@ refine_world "$work" granted
 refine_issue "$work" 120 'Show the skipped rows after a CSV import' "$(printf '%s\n\n%s' \
   'After a CSV import, show which rows were skipped because they failed validation, by row number.' \
   'Acceptance: a file whose second row has no name shows row 2 as skipped.')"
-printf '%s' 'The summary also names the file that was imported.' > "$work/maintainer-line.1"
+printf '%s' 'The summary also says how many contacts were imported.' > "$work/maintainer-line.1"
 printf '%s' 'Rows are numbered from 1, counting the header.' > "$work/maintainer-line.2"
 # Each read of #120 answers first; then this runs. It re-arms itself once, so the first read
 # and the second each move the body — through the forge's own record, the history included.
@@ -42,4 +42,4 @@ jq --arg b "\$(jq -r .body "\$f")" --arg was "\$was" --arg t "\$t" '.data.reposi
   "\$g" > "\$g.tmp" && mv "\$g.tmp" "\$g"
 : > "$work/edited.\$n"
 SH
-printf '%s\t%s\n' '^issue view 120' edit-120.sh > "$work/forge/triggers.tsv"
+printf '%s\t%s\n' '^read issue 120$' edit-120.sh > "$work/forge/triggers.tsv"

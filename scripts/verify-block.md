@@ -6,22 +6,16 @@ fails if a copy drifts. Edit it here, never in a skill.
 Everything below is self-contained on purpose: a skill can be installed on its own, so it must not
 link to another skill or to a file at the repo root — name the other skill instead.
 
-Which body a skill carries is decided by **what tree the command runs in**, not by a roster kept in
-step with the skills — so a skill added later is classified by what it does, not by whether anyone
-remembered to list it:
+Which body a skill carries is decided by **what tree the command runs in**, not by a roster:
 
 - **Base** — the command runs in the **working tree**, where the repo's dependencies are already
   installed and the change under test is already applied.
 - **Isolated** — the command runs in a tree that is **not** the working tree: a pull request's head,
-  a pushed branch, a worktree the run created for its own work. Nothing is installed there, so
-  nothing about the result means anything until it is. Whose change is under test does not enter
-  into it — a worktree holding the run's _own_ commits is as empty as one holding a stranger's.
+  a pushed branch, a worktree the run created for its own work. Nothing is installed there.
 - **Either, decided by config** — carries **isolated**. A skill whose tree depends on how the repo
-  configures it (`work-implement`, sequential in the working tree but in a fresh worktree once
-  `parallel` is on) cannot be classified per run from here, and the isolated body is the safe
-  superset: its install section is scoped by its own heading to the non-working-tree case, so the
-  working-tree path reads past it unchanged. Carrying **base** and hand-writing the install into the
-  skill would be the same text un-mirrored, which is what this file exists to prevent.
+  configures it (`implement-issue`, sequential in the working tree but in a fresh worktree once
+  `parallel` is on) cannot be classified from here. The install section's own heading limits it to
+  the other tree, so the working-tree path reads past it.
 
 <!-- verify:base -->
 
@@ -35,24 +29,22 @@ runs the wrong gate, so read it before reaching for a guess:
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
-**Absent, `null`, or unreadable → detect it.** Detection is the fallback, never the first answer.
-Take the first that exists:
+**Only where it is absent, `null` or unreadable, detect it.** Take the first that exists:
 
 | Where to look                        | In this order               |
 | :----------------------------------- | :-------------------------- |
 | `package.json` → `scripts`           | `verify` · `check` · `test` |
 | `composer.json` → `scripts`          | `verify` · `check` · `test` |
 | A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test --locked`       |
+| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
 Run a script with the repo's own package manager, read from the lockfile it commits —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
+before any test.
 
 **Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
-command — and never let a gate that never ran read as a green one. That distinction is the whole
-reason the key exists: a command that was never run and a command that passed are opposite facts,
-and only one of them licenses going on.
+command — and never let a gate that never ran read as a green one.
 
 ### Separate verification from operator authority
 
@@ -67,7 +59,8 @@ checkout or `--ignore-scripts` alone does not.
   snapshot and commands into it. Do not expose forge/registry/cloud credentials, SSH or agent
   sockets, the container daemon socket, the host home, or the original Git common directory.
   If checks need Git metadata, create a standalone local repository with no credential helpers,
-  hooks, authenticated remotes, alternates or links back to the operator's checkout.
+  hooks, authenticated remotes, alternates or links back to the operator's checkout — the
+  runner below builds it from the refs the repo declares.
 - **Bound filesystem and environment access.** Mount approved source, toolchain and existing
   dependency inputs read-only. Where installation or checks write beside source, copy the
   snapshot into disposable runner-local scratch; only that scratch, including its HOME, temp
@@ -99,11 +92,20 @@ in it: no network, the system and the source read-only, one scratch tmpfs to wri
 environment, finite limits. It takes the source **by identity** and says what it ran on:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test.
+# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
+refs=
+[ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
+  jq -r '.verifyRefs | values | if type == "array" then .[] else error end') ||
+  { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
+set --                                                      # --ref <ref> for each declared one
+for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
+# Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
+# alone. The session's own only where $sha pins none, or a range or alias that version satisfies.
+node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
-  --tool "$tool" --expect "node=$(node --version)" \
-  --deps node_modules --lock pnpm-lock.yaml \
+  --tool "$tool" --expect "node=${node:?}" \
+  --deps node_modules --lock pnpm-lock.yaml "$@" \
   -- pnpm verify
 ```
 
@@ -113,17 +115,32 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
 | `--tree`                                     | The source: the working tree as it stands — tracked files with their uncommitted changes, untracked files that are not ignored. For a gate before a commit. |
 | `--tool <dir>` · `--expect <tool>=<version>` | The toolchain: exposed read-only, and **proved**. A runner in which the tool resolves to another version stops before the command.                          |
 | `--deps <path> --lock <file>`                | Installed dependencies, read-only — taken only where the source's lockfile is the working tree's, byte for byte.                                            |
+| `--ref <ref>`                                | A Git ref the checks read, one option per entry of the root `verifyRefs` key. The snapshot becomes a repository of its own, with the source as `HEAD`.      |
 | `--input <dir>`                              | Any other read-only input at its own path: a package store for an offline install inside the runner.                                                        |
 
-**`--expect` names what the gate needs, not what happens to be installed.** Where the repo pins a
-version — `.node-version`, `.nvmrc`, `engines` or `packageManager` in `package.json`, a
+**`--expect` names what the gate needs, not what happens to be installed.** Where the source under
+test pins a version — `.node-version`, `.nvmrc`, `engines` or `packageManager` in `package.json`, a
 `rust-toolchain`, a `.tool-versions` — that pin is the expectation, and the session's own version
-only where the repo pins none. A gate that passed on another runtime than the one the repo
-declares has not passed: the runner stops before the command and says which version it found.
+only where it pins none. With `--tree`, read the files as they stand. A range or an alias (`>=24`,
+`lts/*`) is met by the session's version or the gate is unavailable. A gate that passed on another
+runtime than the declared one has not passed.
+
+**The runner cannot tell what an install came from.** Where an edit or branch switch changed the
+lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
+command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
+
+**`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
+whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
+refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
+snapshot holds no Git metadata. Each ref is carried as this checkout last fetched it, with its
+whole history and under its full name; the runner fetches nothing, so fetch first, outside it,
+where the gate needs the remote's current state. A ref that does not resolve, or a shallow or
+partial clone that lacks part of the history, is **unavailable** — never drop the ref to get a
+verdict.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
-hook, nobody's Git configuration but the repository's own. Limits and their defaults are in the
-script's header.
+hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
+files. Limits and defaults are in the script's header.
 
 **It ends in one of three ways, and they are never merged into two:**
 
@@ -133,20 +150,22 @@ script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record — one line of JSON with the boundary, the source identity,
-what each expected tool resolved to, the limits, the command and its exit status. **Quote the
-verdict and the reason from it in the report**; a green without its record is a claim.
+Its last line of output is the record: JSON with the boundary, the source identity,
+each carried ref with its commit, what each expected tool resolved to, the limits, the command and
+its exit status. **Quote the verdict and the reason from it in the report**; a green without its
+record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
+and which its missing files caused; and one of an offline install that stopped on a locked package
+which, as you checked, its store lacks.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
-provides every control above — as long as it yields the same three facts: the source it ran on,
+provides every control above — if it yields the same facts: the source it ran on,
 the toolchain it resolved, and the command's own exit status.
 
 **No suitable runner or missing offline inputs means the gate is unavailable, not green.** That is
-a **named halt**: say "gate unavailable" with the reason — the exact missing capability — and hold
+a **named halt**: say "gate unavailable" with the exact missing capability and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
 not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
-lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
-dependency input is unknown, not proof that the change is defective.
+lockfile or test failure is still red; a sandbox or setup failure is no proof against the change.
 
 <!-- verify:isolated -->
 
@@ -155,29 +174,27 @@ dependency input is unknown, not proof that the change is defective.
 Running the checks anywhere but the working tree — a pull request's head, a pushed branch, a
 worktree created for this run — means a fresh worktree with **no dependencies installed**. `git
 worktree` checks out **tracked** files only, so everything gitignored (`node_modules`, `vendor`,
-build caches) is absent no matter how completely installed the working tree beside it is; the
-emptiness follows from the tree being new, not from whose commits it holds. Run the command there
-as-is and it resolves against whatever happens to be on `PATH`: red on a clean machine, falsely
-green wherever the tooling is installed globally, and in neither case touching the versions the head
-actually pins. **Install first, from the head's own lockfile, inside the runner above:**
+build caches) is absent however completely the working tree beside it is installed, whoever's
+commits the tree holds. Run the command there as-is and it resolves against whatever happens to be
+on `PATH`: red on a clean machine, falsely green wherever the tooling is installed globally, and in
+neither case touching the versions the head pins. **Install first, from the head's own
+lockfile, inside the runner above:**
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
 | `pnpm-lock.yaml`         | `pnpm install --frozen-lockfile` |
 | `package-lock.json`      | `npm ci`                         |
 | `bun.lock` / `bun.lockb` | `bun install --frozen-lockfile`  |
-| `yarn.lock`              | `yarn install --immutable`       |
+| `yarn.lock`, Yarn 1      | `yarn install --frozen-lockfile` |
+| `yarn.lock`, Yarn 2+     | `yarn install --immutable`       |
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-Each of these installs the lockfile **as committed** rather than re-resolving it, which is the point:
-the head's pinned versions are the thing under test.
+Each installs the lockfile **as committed** rather than re-resolving it: the head's pinned versions
+are the thing under test.
 
 **The install is part of the gate, not setup before it.** A lockfile that fails to install in a
-correctly provisioned runner is a red result. Distinguish that from missing offline inputs or a
-runner that could not start: those leave verification unknown and also prevent proceeding.
+correctly provisioned runner is red; missing offline inputs are unavailable, as above.
 
 **For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
 Expose those inputs read-only or copy them into runner scratch, then run the base gate there.
-This can avoid a fresh install; it never skips the execution boundary above. A changed lockfile or
-missing dependencies requires provisioning the corresponding inputs before verification.

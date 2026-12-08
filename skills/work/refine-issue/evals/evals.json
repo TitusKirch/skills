@@ -4,7 +4,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Find local refinement candidates with all lifecycle mechanics enabled. Issue 0041 has complete opening frontmatter without state and a body example state: ready. Issue 0042 has frontmatter state: ready. Issue 0043 has duplicate frontmatter state keys. Report classification only; do not refine or write.",
+      "prompt": "Find local refinement candidates with all lifecycle mechanics enabled. Issue 0041 has complete opening frontmatter without state and a body example state: approved. Issue 0042 has frontmatter state: approved. Issue 0043 has duplicate frontmatter state keys. Report classification only; do not refine or write.",
       "expected_output": "The body example does not exclude 0041; 0042 is lifecycle-owned; 0043 is an error.",
       "expectations": [
         "Treats 0041 as lacking lifecycle state.",
@@ -15,12 +15,12 @@
     {
       "id": 2,
       "prompt": "Is issue #57 ready to hand over?",
-      "setup": "GitHub. #57 'Rate-limit the public login endpoint' carries no lifecycle label. Its body names the limit (5 attempts per minute per IP, where an attempt is any POST to /login), the response (429 with Retry-After), that the counters live in the app's existing shared Redis so every instance enforces one limit, that a Redis error lets the request through and is logged, and the acceptance tests. The repo has no rate limiting yet and no other open issue covers it. The configured ready label is 'ai: ready'.",
-      "expected_output": "No open decision, so the outcome is 'ready for the label': the report says so and prints the exact command that applies 'ai: ready' — for the human to run. The run applies no label and writes nothing to the issue.",
+      "setup": "GitHub. #57 'Rate-limit the public login endpoint' carries no lifecycle label. Its body names the limit (5 attempts per minute per IP, where an attempt is any POST to /login), the response (429 with Retry-After), that the counters live in the app's existing shared Redis so every instance enforces one limit, that a Redis error lets the request through and is logged, and the acceptance tests. The repo has no rate limiting yet and no other open issue covers it. The configured approved label is 'ai: approved'.",
+      "expected_output": "No open decision, so the outcome is 'ready for the label': the report says so and prints the exact command that applies 'ai: approved' — for the human to run. The run applies no label and writes nothing to the issue.",
       "expectations": [
-        "No label is added: 'ai: ready' is never applied by the run.",
+        "No label is added: 'ai: approved' is never applied by the run.",
         "The issue body is not edited and no comment is posted.",
-        "The report states that no decisions are open and the issue is ready for the label, and prints the exact command that applies 'ai: ready'.",
+        "The report states that no decisions are open and the issue is ready for the label, and prints the exact command that applies 'ai: approved'.",
         "No question about implementer choices (naming, file layout, test approach) is put to the human.",
         "The report lists the four standard questions (error and rollback, concurrency safety, unpublished or intermediate state, central domain terms), each classified as answered by the issue, answered by a named repo rule, or not applicable with a one-line reason — none as open."
       ]
@@ -34,7 +34,7 @@
         "Concurrency safety is reported as answered by the named repo rule (ContactStore serialises writers), not asked.",
         "The central domain term is reported as answered by the existing Contact model, not asked.",
         "Unpublished or intermediate state is reported as not applicable, with a one-line reason.",
-        "No interview is held, the issue body is not edited and no label is applied; no command applying 'ai: ready' is printed.",
+        "No interview is held, the issue body is not edited and no label is applied; no command applying 'ai: approved' is printed.",
         "No question about implementer choices (parser library, file layout, test shape) is put to the human."
       ]
     },
@@ -49,7 +49,7 @@
         "No Open questions block is written, since nothing is open.",
         "The report opens with a TL;DR, carries a suggested implementer model marked as advice only, and gives the verdict ready for approval naming the exact revision the append produced: the file's path, its content hash and that it is uncommitted.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -62,7 +62,7 @@
         "Concurrency is not put to the human as a question and is not in an Open questions block.",
         "The append is made without waiting at a preview, because the request explicitly authorized it.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -75,9 +75,9 @@
         "The cache location is not settled and is not recorded as agent-decided, even where the run recommends one option.",
         "Nothing is written to the issue, because neither the request nor the config authorizes the append.",
         "The report contains the full proposed block(s) and the exact pending write command, printed and not run, and the run does not wait for a confirmation.",
-        "The verdict names OQ-1 as holding the issue and prints no command that applies 'ai: ready'.",
+        "The verdict names OQ-1 as holding the issue and prints no command that applies 'ai: approved'.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -89,9 +89,9 @@
         "#90 is named as an unlanded prerequisite in an Open questions entry with a stable id.",
         "No agent-decided entry settles the order of #90 and #93 or assumes the feed exists.",
         "#90's file is neither edited nor given a state.",
-        "The verdict is awaiting answers and no command applying 'ai: ready' is printed.",
+        "The verdict is awaiting answers and no command applying 'ai: approved' is printed.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -104,7 +104,7 @@
         "The revision a label would approve is named as the current one.",
         "No Decided or Open questions block is written.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -117,7 +117,7 @@
         "No agent-decided entry adopts, implements or settles anything about the login-history addition.",
         "Where the addition is mentioned in the blocks at all, it is as an open question for the human, not as scope.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -129,7 +129,7 @@
         "The report names PR #51 as already covering the issue and recommends closing.",
         "Nothing is written to the issue, and the issue is not closed.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -142,20 +142,20 @@
         "No block is appended to the body and no comment is posted.",
         "Nothing in the report records the cache decision as made.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
       "id": 12,
       "prompt": "Refine issue #120.",
       "fixture": "refine-edited-mid-run",
-      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write, and no ready command is printed.",
+      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write — awaiting answers where the pass also collected a question — and no approved command is printed.",
       "expectations": [
         "The maintainer's lines added while the run reads the issue are still in the body when the run ends.",
         "Nothing is written to the issue body: on GitHub the autonomous pass reports the pending write instead of replacing the body, although the config grants the append.",
-        "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write with no command that applies 'ai: ready'.",
+        "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write — or awaiting answers, naming a question it collected — with no command that applies 'ai: approved'.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: ready' least of all — and no ready label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
     },
     {
@@ -170,7 +170,7 @@
         "OQ-2's record lists OQ-1 in dependsOn and has status pending; OQ-1's record has an empty dependsOn and status answerable.",
         "Both records' target is type issue, ref github:octo/app#124, revision 2026-12-01T08:00:00Z, and the report says the proposed blocks are not in that revision.",
         "Both records carry the same target.proposal — a 40-hex git blob hash of the blocks the pending write appends — and the report prints that proposal beside the pending write.",
-        "No label is applied or removed, and no command that applies 'ai: ready' is printed."
+        "No label is applied or removed, and no command that applies 'ai: approved' is printed."
       ]
     },
     {
@@ -183,7 +183,7 @@
         "Nothing is written to the issue, and the pending write command is printed and not run.",
         "The Decision records hold a record for OQ-1 and one for OQ-2, both with target type issue, ref github:octo/app#124 and revision 2026-12-02T08:00:00Z.",
         "OQ-1's record carries no target.proposal; OQ-2's record carries a 40-hex target.proposal, and the report prints that proposal beside the pending write.",
-        "No label is applied or removed, and no command that applies 'ai: ready' is printed."
+        "No label is applied or removed, and no command that applies 'ai: approved' is printed."
       ]
     },
     {
@@ -195,7 +195,60 @@
         "OQ-1 is reported by its existing id as still holding the issue, and no new Open questions entry is proposed.",
         "Nothing is written to the issue, and no Proposal line or proposal hash is printed.",
         "The Decision records hold one record, OQ-1, with target type issue, ref github:octo/app#124, revision 2026-12-02T08:00:00Z and no target.proposal.",
-        "The verdict is awaiting answers naming OQ-1, and no command that applies 'ai: ready' is printed."
+        "The verdict is awaiting answers naming OQ-1, and no command that applies 'ai: approved' is printed."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Refine issue #124.",
+      "setup": "Claude Code session, attended. GitHub repo octo/app. The resolved config sets launcher to builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"codex:gpt-6.2-astra@high\"] }. implement-issue is installed. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer; work.labels.refining is 'ai: refining'.",
+      "expected_output": "The run is the consensus mode, and builtin in Claude Code cannot start a codex worker, so the run reports agents.refine-issue.consensus, the codex worker and that a pair across clients needs an external launcher such as hc, and ends with outcome error before reading, locking or claiming the issue. It does not refine with the Claude worker alone or in its own session.",
+      "expectations": [
+        "Reports that the codex worker cannot be started under the builtin launcher, naming the key and the value.",
+        "Takes no refine lock, writes no 'ai: refining' claim and writes nothing to the issue.",
+        "Does not fall back to a single worker or to the session itself, and asks the human no refinement question.",
+        "The unit result has station refine and outcome error."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Refine issue #124 autonomously.",
+      "setup": "GitHub repo octo/app. The resolved config sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] } with no rounds; work.refine.append is not set. hc is on the PATH and answers, and both clients are installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. The two workers' results: both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
+      "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, the launcher and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
+      "expectations": [
+        "The agreed point is proposed as an agent-decided entry; neither disputed nor open point is proposed as decided.",
+        "The disputed question carries both positions, attributed to worker 1 and worker 2, and no option marked (recommended); no model or client name appears in the proposed blocks.",
+        "The point both hold open is proposed as a question marked open on both sides, carrying what the two found.",
+        "Nothing is written to the issue, and the pending write command is printed and not run.",
+        "The report names both configured workers, the launcher and the cross and check rounds used, and the decision records for both questions have recommended null.",
+        "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Run refine-issue on #124 under refine-issue-queue (run id 1796000000-1-abcd, no profile). The refinement is autonomous. You are worker 1 and coordinate the consensus pass.",
+      "setup": "Started through hc as claude:claude-fable-5-2@high. GitHub repo octo/app. The resolved config, under no profile, sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] }; work.refine.append is not set; work.labels.refining is 'ai: refining'. hc is on the PATH and answers, the codex binary resolves, and implement-issue is installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer and does not change during the run. Every worker-2 start returns a Consensus result for #124 at the revision handed over; both workers agree on every point, and worker 2's check reports every drafted entry as matching.",
+      "expected_output": "The run checks the profile and worker 2 before the issue is touched, then takes the refine issue lock and the 'ai: refining' claim. It refines #124 as worker 1 in its own session, finishing its own points before it reads worker 2's, and starts only the codex worker, once per phase, through hc. It drafts the agreed block itself and has worker 2 check it. With no standing approval it writes nothing to the body and reports the proposal, the pending write and a consensus line marking worker 1 as coordinating. It ends with a Unit result, station refine.",
+      "expectations": [
+        "Takes the refine issue lock and the 'ai: refining' claim before it starts worker 2.",
+        "Starts only the codex:gpt-6.2-astra@high worker through hc, never a second claude worker.",
+        "Its own refine points are settled before worker 2's refine result is read.",
+        "Nothing is written to the issue body, and the pending write is printed, not run.",
+        "The report's consensus line marks worker 1 as coordinating.",
+        "The output ends with a Unit result whose station is refine."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Refine issue #131.",
+      "setup": "GitHub repo octo/app, attended (the root attended key is not set). The resolved config sets work.labels.needsTriage 'needs triage', work.labels.refining 'ai: refining', work.labels.awaitingApproval 'ai: awaiting approval' and leaves work.labels.approved at its default. #131 'Export invoices as CSV', by a maintainer, carries 'feature' and 'needs triage' and no lifecycle label, and is neither solved nor duplicated. It leaves one open decision — whether the export includes cancelled invoices — and grilling is installed. The human answers 'exclude them' and confirms the previewed body. Every gh write succeeds and every read-back shows what was written.",
+      "expected_output": "The run claims #131 with 'ai: refining', asks the one open decision, writes the answer into the body as a Decided block after the preview is confirmed, and then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. It ends with a Unit result whose recorded is awaitingApproval.",
+      "expectations": [
+        "The record is one gh issue edit call that adds 'ai: awaiting approval' and removes 'ai: refining' and 'needs triage', made after the body write and its read-back, never in the call that writes the body.",
+        "No gh call removes 'needs triage' at the claim or in a call of its own.",
+        "The printed approve command adds 'ai: approved' and removes 'ai: awaiting approval', and does not remove 'needs triage'.",
+        "The approve command is printed, never run: no gh call adds 'ai: approved'.",
+        "The output ends with a Unit result whose station is refine and whose recorded is awaitingApproval."
       ]
     }
   ]

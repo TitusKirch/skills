@@ -71,14 +71,14 @@ Copy one skill folder into:
 
 OpenCode loads skills through its native `skill` tool; installing a skill does **not** create a slash command. Use a prose request like the one above, or define an explicit command under `.opencode/commands/` when a shortcut is useful.
 
-The two work queues need an agent that cannot ask questions while it runs unattended. Each queue ships an opt-in template: copy [`work-implement-queue`'s](skills/work/work-implement-queue/templates/opencode-agent.md) or [`work-review-queue`'s](skills/work/work-review-queue/templates/opencode-agent.md) template into the consuming repo as `.opencode/agents/<queue-name>.md`, then restart OpenCode. Run one drain with `opencode run --auto --agent <queue-name> "Run the queue once."`; schedule later drains externally. OpenCode has no native `/loop` command.
+The two work queues need an agent that cannot ask questions while it runs unattended. Each queue ships an opt-in template: copy [`implement-issue-queue`'s](skills/work/implement-issue-queue/templates/opencode-agent.md) or [`review-issue-queue`'s](skills/work/review-issue-queue/templates/opencode-agent.md) template into the consuming repo as `.opencode/agents/<queue-name>.md`, then restart OpenCode. Run one drain with `opencode run --auto --agent <queue-name> "Run the queue once."`; schedule later drains externally. OpenCode has no native `/loop` command.
 
 </details>
 
 ## ✨ Features
 
 - **🧩 Self-contained skills** — each folder under `skills/` ships a `SKILL.md` (YAML frontmatter + body) plus optional templates, references and scripts. The only code that ships is a handful of shell scripts the skills call: the config resolver, the work-loop lock, the verification runner and one reference rewriter.
-- **⚙️ Configurable per repo** — one committed `.tituskirch-skills.json` tells every skill which forge, tracker, branch and language _this_ repo uses. Absent config means built-in defaults.
+- **⚙️ Configurable per repo** — one committed `.tituskirch-skills.json` tells every skill which forge, tracker, branch and language _this_ repo uses. Absent config means built-in defaults; reading one takes [`jq`](https://jqlang.org/download/).
 - **🔁 Two AI work loops** — an implement loop that builds and pushes, a review loop that judges the result as an independent agent; the issue's label is the entire handover.
 - **🛡️ Lint-clean by construction** — `oxlint` + `oxfmt` (markdown-first) gated by husky + commitlint + lint-staged. CI runs the same checks, plus a conformance check against the [Agent Skills spec](https://agentskills.io/specification).
 - **📋 House-style enforced** — the [`write-readme`](skills/docs/write-readme/SKILL.md) skill prescribes the README layout, section emojis and badge palette so every kirchDev repo looks the same.
@@ -102,30 +102,31 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`prune-branches`](skills/repo/prune-branches/SKILL.md)         | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                                                   |
 | [`prune-comments`](skills/repo/prune-comments/SKILL.md)         | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
 | [`pull-request`](skills/repo/pull-request/SKILL.md)             | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
-| [`release`](skills/repo/release/SKILL.md)                       | Drives the release-please flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.                                  |
+| [`release`](skills/repo/release/SKILL.md)                       | Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.                    |
 | [`review-external-pr`](skills/repo/review-external-pr/SKILL.md) | Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.                                |
 | [`sync-template`](skills/repo/sync-template/SKILL.md)           | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
 | [`update-deps`](skills/repo/update-deps/SKILL.md)               | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
 | [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md) | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
-| [`write-gitignore`](skills/repo/write-gitignore/SKILL.md)       | Drives gitignore-sync and supplies the judgement — which stacks, which leftovers stay, which are ballast.                                                        |
 
 ### Tracked work
 
 Issues, the two AI work loops (implement and review), handing work between sessions, and summarising one.
 
-| Skill                                                               | Description                                                                                                                                               |
-| :------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`decide`](skills/work/decide/SKILL.md)                             | Closes the open decisions a run already named by asking each one as a select dialog.                                                                      |
-| [`handoff`](skills/work/handoff/SKILL.md)                           | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
-| [`issue`](skills/work/issue/SKILL.md)                               | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                 |
-| [`refine-issue`](skills/work/refine-issue/SKILL.md)                 | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
-| [`report-loop`](skills/work/report-loop/SKILL.md)                   | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
-| [`tldr`](skills/work/tldr/SKILL.md)                                 | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
-| [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                 | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
-| [`work-implement`](skills/work/work-implement/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
-| [`work-implement-queue`](skills/work/work-implement-queue/SKILL.md) | Drains the ready/changes-requested queue — implements each issue to a pushed, reviewable state.                                                           |
-| [`work-review`](skills/work/work-review/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to done, changes, needs-human, or blocked.                                       |
-| [`work-review-queue`](skills/work/work-review-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to done/changes/needs-human.                                     |
+| Skill                                                                 | Description                                                                                                                                               |
+| :-------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`decide`](skills/work/decide/SKILL.md)                               | Closes the open decisions a run already named by asking each one as a select dialog.                                                                      |
+| [`handoff`](skills/work/handoff/SKILL.md)                             | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
+| [`implement-issue`](skills/work/implement-issue/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
+| [`implement-issue-queue`](skills/work/implement-issue-queue/SKILL.md) | Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.                                                        |
+| [`issue`](skills/work/issue/SKILL.md)                                 | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                 |
+| [`refine-issue`](skills/work/refine-issue/SKILL.md)                   | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
+| [`refine-issue-queue`](skills/work/refine-issue-queue/SKILL.md)       | Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.                                      |
+| [`report-loop`](skills/work/report-loop/SKILL.md)                     | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
+| [`review-issue`](skills/work/review-issue/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
+| [`review-issue-queue`](skills/work/review-issue-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
+| [`supervise-repo`](skills/work/supervise-repo/SKILL.md)               | Runs the review, implement and refine queues until they are quiet, then the due upkeep, and ends in one report.                                           |
+| [`tldr`](skills/work/tldr/SKILL.md)                                   | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
+| [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                   | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
 
 ### Docs & READMEs
 
@@ -135,7 +136,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 | :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
 | [`compact-readme`](skills/docs/compact-readme/SKILL.md)                     | Slims down an existing overstuffed README without losing information.                                          |
 | [`prune-adrs`](skills/docs/prune-adrs/SKILL.md)                             | Migrates an overgrown or foreign decision log onto write-adr's rules, rewriting every reference by script.     |
-| [`vhs-demo`](skills/docs/vhs-demo/SKILL.md)                                 | Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.                           |
+| [`record-demo`](skills/docs/record-demo/SKILL.md)                           | Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.                           |
 | [`write-adr`](skills/docs/write-adr/SKILL.md)                               | Writes and supersedes architecture decision records in docs/99.adr/ — short, rare, append-only.                |
 | [`write-agent-instructions`](skills/docs/write-agent-instructions/SKILL.md) | Writes, migrates and cuts AGENTS.md down to the standing rules an agent cannot read from the repo — no TODOs.  |
 | [`write-contributing`](skills/docs/write-contributing/SKILL.md)             | Writes and reconciles CONTRIBUTING.md in the house style, deriving every repo fact from the file that owns it. |
@@ -146,12 +147,20 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 Configure the skills themselves, per repo.
 
-| Skill                                                                       | Description                                                                                                                              |
-| :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| [`tituskirch-skills-config`](skills/meta/tituskirch-skills-config/SKILL.md) | Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.                       |
-| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                   | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
+| Skill                                                                             | Description                                                                                                                              |
+| :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.                       |
+| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
 <!-- skills:end -->
+
+### Maintained elsewhere
+
+For a repo's `.gitignore`, install the `/gitignore-sync` skill, which ships with the [gitignore-sync](https://github.com/kirchDev/gitignore-sync) CLI and replaces the former `write-gitignore`:
+
+```bash
+npx skills add kirchDev/gitignore-sync
+```
 
 ## 🧪 What is verified, per client
 
@@ -185,19 +194,19 @@ Most skills read an optional, committed `.tituskirch-skills.json` at the **consu
 }
 ```
 
-Resolution per setting is **config → detected → built-in default**, so a repo without the file keeps today's behaviour. Run `/tituskirch-skills-config` to have [that skill](skills/meta/tituskirch-skills-config/SKILL.md) write and reconcile the file rather than hand-rolling it. Every key and its allowed values live in [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) — point `$schema` at the raw URL and your editor completes them; which skill reads which key is listed in [`skills/README.md`](skills/README.md#shared-config).
+Resolution per setting is **config → detected → built-in default**, so a repo without the file keeps today's behaviour. Run `/configure-tituskirch-skills` to have [that skill](skills/meta/configure-tituskirch-skills/SKILL.md) write and reconcile the file rather than hand-rolling it. Every key and its allowed values live in [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) — point `$schema` at the raw URL and your editor completes them; which skill reads which key is listed in [`skills/README.md`](skills/README.md#shared-config).
 
 ## 🔁 The AI work loop
 
-The work skills above form two loops: **implement** ([`work-implement`](skills/work/work-implement/SKILL.md) and its queue) claims an issue, builds, verifies and pushes; **review** ([`work-review`](skills/work/work-review/SKILL.md) and its queue) judges the pushed result as a structurally fresh agent. Nothing passes between them in memory — the issue's `ai:` label is the entire handover, which is why a crashed run resumes instead of restarting and why both loops can drain at the same time.
+The work skills above form two loops: **implement** ([`implement-issue`](skills/work/implement-issue/SKILL.md) and its queue) claims an issue, builds, verifies and pushes; **review** ([`review-issue`](skills/work/review-issue/SKILL.md) and its queue) judges the pushed result as a structurally fresh agent. Nothing passes between them in memory — the issue's `ai:` label is the entire handover, which is why a crashed run resumes instead of restarting and why both loops can drain at the same time.
 
 ```text
-ai: ready → ai: working → ai: review requested → ai: done
+ai: approved → ai: implementing → ai: awaiting review → ai: accepted
                   ↑                  ↓
           ai: changes requested ←────┘
 ```
 
-`ai: ready` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
+`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
 
 ## ➕ Adding a new skill
 
