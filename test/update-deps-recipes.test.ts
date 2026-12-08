@@ -7,7 +7,8 @@
 // tilde to a caret. A range that spans majors took the next one in a minor run, and a Go
 // module raised the Go version the project asks for. A major without names moved an exact
 // pin, and Go left out what only tests import, and the tools `go.mod` declares. pnpm saved an
-// approved `1.x` → `2.x` as `~2.1.0`.
+// approved `1.x` → `2.x` as `~2.1.0`. A Go patch run took a minor of a direct requirement, and
+// the vendor tree a Go workspace shares stayed at the old versions.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -105,7 +106,8 @@ describe(
       versions: string[],
       hasMod: boolean,
       needs: Record<string, string> = {},
-      source = 'package lib\n\nfunc F() {}\n'
+      source = 'package lib\n\nfunc F() {}\n',
+      requires: Record<string, string> = {}
     ) => {
       const dir = join(proxy, module, '@v');
       mkdirSync(dir, { recursive: true });
@@ -113,7 +115,10 @@ describe(
       for (const version of versions) {
         const at = `${module}@${version}`;
         const go = needs[version] ? `\ngo ${needs[version]}\n` : '';
-        const mod = `module ${module}\n${go}`;
+        const require = requires[version]
+          ? `\nrequire ${requires[version]}\n`
+          : '';
+        const mod = `module ${module}\n${go}${require}`;
         writeFileSync(
           join(dir, `${version}.info`),
           JSON.stringify({ Version: version, Time: '2024-01-01T00:00:00Z' })
@@ -287,6 +292,43 @@ describe(
           assert.ok(after.includes(`${module} ${version}\n`), after);
       });
 
+    it('a patch run keeps a direct requirement below the minor another patch needs', () => {
+      const common = 'example.org/common';
+      const ui = 'example.org/ui';
+      serve(common, ['v1.0.0', 'v1.0.1', 'v1.1.0'], true);
+      serve(
+        ui,
+        ['v1.0.0', 'v1.0.1'],
+        true,
+        {},
+        `package ui\n\nimport _ "${common}"\n\nfunc F() {}\n`,
+        { 'v1.0.0': `${common} v1.0.0`, 'v1.0.1': `${common} v1.1.0` }
+      );
+      const after = (command: string) => {
+        const app = mkdtempSync(join(base, 'direct-'));
+        writeFileSync(
+          join(app, 'go.mod'),
+          `module app\n\ngo 1.18\n\nrequire (\n\t${common} v1.0.0\n\t${ui} v1.0.0\n)\n`
+        );
+        writeFileSync(
+          join(app, 'main.go'),
+          `package main\n\nimport (\n\tcommon "${common}"\n\tui "${ui}"\n)\n\nfunc main() { common.F(); ui.F() }\n`
+        );
+        sh(app, `go mod tidy && ${command} && go mod tidy`, env);
+        return sh(app, printed(go, /^go list (?!.*-u ).*-m all$/), env);
+      };
+      const patch = printed(go, bulk.patch);
+      assert.match(after(patch), /common v1\.1\.0/);
+      assert.match(
+        go,
+        /in a `patch` run, a direct requirement that crossed a minor/
+      );
+      assert.equal(
+        after(`${patch} ${common}@v1.0.1`),
+        `app\n${common} v1.0.1\n${ui} v1.0.0\n`
+      );
+    });
+
     const minor = /go1\.(\d+)/.exec(
       spawnSync('go', ['version'], {
         encoding: 'utf8',
@@ -346,6 +388,52 @@ describe(
           'example.org/lint example.org/gen@v1.0.0'
         );
         assert.deepEqual(after(held), ['v1.1.0', 'v1.0.0', 'v1.1.0']);
+      }
+    );
+    it(
+      'rebuilds the vendor tree a workspace shares, once its members moved',
+      {
+        skip:
+          Number(minor) >= 22 ? false : 'this go has no go work vendor (1.22)'
+      },
+      () => {
+        serve('example.org/shared', ['v1.0.0', 'v1.1.0'], true);
+        const root = mkdtempSync(join(base, 'work-'));
+        const members = ['one', 'two'];
+        writeFileSync(
+          join(root, 'go.work'),
+          'go 1.22\n\nuse (\n\t./one\n\t./two\n)\n'
+        );
+        for (const member of members) {
+          mkdirSync(join(root, member));
+          writeFileSync(
+            join(root, member, 'go.mod'),
+            `module example.test/${member}\n\ngo 1.22\n\nrequire example.org/shared v1.0.0\n`
+          );
+          writeFileSync(
+            join(root, member, 'main.go'),
+            'package main\n\nimport shared "example.org/shared"\n\nfunc main() { shared.F() }\n'
+          );
+        }
+        for (const member of members)
+          sh(join(root, member), 'go mod tidy', env);
+        const vendor = printed(go, /^go work vendor$/);
+        sh(root, vendor, env);
+        // What tells this tree from one `go mod vendor` made for a single module.
+        assert.match(go, /starts with `## workspace`, `go work vendor`/);
+        const manifest = join(root, 'vendor/modules.txt');
+        assert.match(readFileSync(manifest, 'utf8'), /^## workspace\n/);
+        for (const member of members)
+          sh(
+            join(root, member),
+            `${printed(go, bulk.minor)} && go mod tidy`,
+            env
+          );
+        sh(root, `${vendor} && go vet ./one ./two`, env);
+        assert.match(
+          readFileSync(manifest, 'utf8'),
+          /^# example\.org\/shared v1\.1\.0$/m
+        );
       }
     );
   }

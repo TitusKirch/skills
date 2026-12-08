@@ -182,9 +182,9 @@ only where it pins none. With `--tree`, read the files as they stand. A range or
 `lts/*`) is met by the session's version or the gate is unavailable. A gate that passed on another
 runtime than the declared one has not passed.
 
-**The runner cannot tell which lockfile an installation came from.** Where an edit or a branch
-switch changed the lockfile since the last install, pass no `--deps`: install in the same command,
-`sh -c '<frozen install> || exit; <gate>'`, with the package store as `--input`.
+**The runner cannot tell what an install came from.** Where an edit or branch switch changed the
+lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
+command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
@@ -197,7 +197,7 @@ verdict.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
-files. Limits and their defaults are in the script's header.
+files. Limits and defaults are in the script's header.
 
 **It ends in one of three ways, and they are never merged into two:**
 
