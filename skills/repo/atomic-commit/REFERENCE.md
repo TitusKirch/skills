@@ -14,7 +14,7 @@ Conventions change rarely and are identical on every branch, so persist them per
 - **Migration** — the old flat `$(git rev-parse --git-common-dir)/atomic-commit-cache` is obsolete. Don't read it; just re-detect once into the new path. Optionally `rm -f` the old file when writing the new one.
 - **Validity — two halves, two rules.** The cache holds two kinds of value. **What the commitlint config says** — its limits, its enums, the preset it extends — is valid while the config file's hash matches, **at any age**. **What was read off the history** — scopes on or off, the types and scope words in use, the message language — is valid for **three days** (259200 s) whatever the hash says: a new scope, a rename or a switch of language arrives through commits, and no config file changes when it does. A matching hash with an old sample means: keep the rules, sample the history again, rewrite the cache.
 - **Never the last word on a scope.** A change whose path names a scope the cached vocabulary does not hold → sample the history now, before calling the scope new.
-- **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`, so staleness stays visible and the user can force a refresh.
+- **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`.
 
 Read and validate:
 
@@ -126,7 +126,7 @@ node_modules/.bin/commitlint --print-config json 2>/dev/null |
 
 A rule that is switched off (level `0`) or absent prints `null`: no limit, no enum. **Reading the config file instead is the fallback, and it is a guess about presets**: no commitlint installed, or one too old to print JSON → look in priority order — `commitlint.config.{js,cjs,mjs,ts,cts,mts}` → `.commitlintrc` / `.commitlintrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}` → a `"commitlint"` key in `package.json` — and where it extends `@commitlint/config-conventional`, apply that preset's defaults unless the file overrides them: the standard type list (below), a non-empty subject, **header ≤ 100 chars** (`header-max-length`), **body and footer lines ≤ 100 chars**, lowercase type and scope, no trailing period, and a subject that is not sentence-, start-, pascal- or upper-case. An 80-character header is legal under that preset; a limit of 72 is a convention of other tools, not a rule this hook enforces — shorten for readability, never because of it.
 
-Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. A body written as one long paragraph is the most common hook rejection — `body-max-line-length` counts every line, including the body you pass via a single `-m`.
+Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. `body-max-line-length` counts every line, including the body you pass via a single `-m`.
 
 ### Language
 
@@ -140,7 +140,7 @@ If subjects are consistently in another language, match it. Otherwise write Engl
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Resolution per setting: **config → detected/native → built-in default**.
+`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
 Keys this skill reads:
 
@@ -220,9 +220,8 @@ Some repos ship only on a release, and **release-please cuts a release only for 
 
 So when a repo uses release-please (detect via `release-please-config.json`, `.release-please-manifest.json`, or a workflow that runs `googleapis/release-please-action`):
 
-- **When in doubt, `feat`/`fix` — never `refactor`.** The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release and the changelog, while an over-typed `feat`/`fix` only adds a changelog line.
 - **Type by effect, not by how the diff looks.** A change that alters behavior or deployed/rendered state must be `feat`/`fix` so it actually ships — even if it reads like a restructure. This bites hardest in IaC/config (Terraform/OpenTofu, Helm, k8s YAML), where renaming or reordering can change the applied result (a rename can mean destroy + recreate), but it applies to ordinary code too.
-- **When the changed files _are_ the shipped product, improving them is `feat`/`fix`.** In a skills, library, template, or docs-as-product repo the content _is_ the release — clarifying a description, tightening guardrails, deduping a body, or adjusting an API are user-facing improvements that belong in the changelog. Typing them `refactor` ships the work invisibly, which is the mistake this rule exists to prevent.
+- **When the changed files _are_ the shipped product** — a docs-as-product repo too — clarifying a description, tightening guardrails, deduping a body or adjusting an API is a user-facing improvement: `feat`/`fix`.
 - **Dependency bumps, by release relevance.** A **runtime** dependency that should reach users → `fix` (release-please's own maintainers do exactly this: `fix: bump deps for security alerts`). A **dev-/CI-only** bump → `chore` (intentionally no release). Avoid `feat(deps)` — it over-inflates the minor; `build(deps)`/`chore(deps)` ship nothing, which is correct only for dev/CI deps.
 - **Prod may be gated on the release.** A `deploy-prod` that runs only on `release_created` never sees a non-releasable type, so a shipping change mis-typed `chore`/`refactor` never reaches production — one more reason to bias `feat`/`fix`.
 - Advisory, not blocking: surface the type choice in the plan and offer to re-type. There is **no config switch** — the rule keys purely off release-please being present.
@@ -335,9 +334,25 @@ commit_beside() {
 **Run it a line at a time**: each is a command of its own.
 
 - **The group's patch is taken before step 1**, from `git diff -- <file>`: the diff between the index as found and the working tree, trimmed to this commit's hunks.
-- **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. That is a question for the human — which goes first, or both in one commit — not something to force with `--3way`.
+- **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. Ask the human which goes first, or both in one; never force it with `--3way`.
 - **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids, because the committed base moved — so compare the hunks, not the bytes.
 - **After a rejected commit the index is byte-identical** to what was found.
+
+**Pre-staged hunks the human approved** belong to the group, not to what is put back. Write them to `approved.patch` — `git diff --cached --binary --ignore-submodules=none --submodule=short -- <paths>`, trimmed to those hunks — and take them out of the index first, from the root:
+
+```bash
+# approved-staging:begin
+git apply --cached -R "$dir/approved.patch" && {
+  commit_beside "$dir" "$dir/msg" git apply --cached "$dir/approved.patch" || {
+    # Not committed (3 is): stage them again.
+    [ $? -eq 3 ] || git apply --cached "$dir/approved.patch"
+    false
+  }
+}
+# approved-staging:end
+```
+
+A group that holds more than them is a function, as in the [plan](#plan-output).
 
 ### Fallback — drive interactive add non-interactively
 

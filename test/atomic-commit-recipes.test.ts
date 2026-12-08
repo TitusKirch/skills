@@ -6,7 +6,8 @@
 // config". The same cache never aged what it had read off the history. The header limit
 // was written down as 72 where the preset enforces 100. And the hunk recipe committed with
 // a plain `git commit`, which takes the whole index — somebody else's staged hunk with it.
-// Its replacement did the same from a subdirectory, where `git apply` skips what is outside.
+// Its replacement did the same from a subdirectory, where `git apply` skips what is outside,
+// and un-staged the rest of somebody's staging once a part of it was approved and committed.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -326,6 +327,77 @@ describe("a commit beside somebody else's staging", () => {
       const rejected = w.call('git add mine');
       assert.equal(rejected.status, 1, rejected.stderr);
       assert.equal(w.git('diff', '--cached'), w.before);
+      assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
+    });
+  });
+
+  describe('where a part of the earlier staging was approved', () => {
+    /** `config.js` with two staged hunks, and the new `retry.js` and `notes.md` staged too. */
+    const approved = (prefix: string, ...paths: string[]) => {
+      const w = world(prefix, [2, 26]);
+      w.git('add', 'config.js');
+      writeFileSync(join(w.dir, 'retry.js'), 'export const retry = 3;\n');
+      writeFileSync(join(w.dir, 'notes.md'), 'later\n');
+      w.git('add', 'retry.js', 'notes.md');
+      const patch = join(w.patches, 'approved.patch');
+      writeFileSync(
+        patch,
+        w.git('diff', '--cached', '--binary', '--', ...paths)
+      );
+      const run = () =>
+        spawnSync(
+          'sh',
+          [
+            '-c',
+            `dir=$1\n${beside}\n${recipe('approved-staging')}`,
+            'sh',
+            w.patches
+          ],
+          { cwd: w.dir, encoding: 'utf8' }
+        );
+      return { ...w, patch, run };
+    };
+    const names = (text: string) => text.trim().split('\n');
+
+    it('commits the approved file and leaves the others staged', () => {
+      const w = approved('beside-approved-', 'retry.js');
+      const done = w.run();
+      assert.equal(done.status, 0, done.stderr);
+      assert.deepEqual(
+        names(w.git('show', '--format=', '--name-only', 'HEAD')),
+        ['retry.js']
+      );
+      assert.deepEqual(names(w.git('diff', '--cached', '--name-only')), [
+        'config.js',
+        'notes.md'
+      ]);
+      assert.equal(w.git('diff'), '');
+    });
+
+    it('commits one approved hunk and leaves the other one of its file staged', () => {
+      const w = approved('beside-approved-hunk-', 'config.js');
+      const [head, , second] = readFileSync(w.patch, 'utf8').split(/^(?=@@ )/m);
+      writeFileSync(w.patch, `${head}${second}`);
+      const done = w.run();
+      assert.equal(done.status, 0, done.stderr);
+      const commit = w.changes(w.git('show', '--format=', 'HEAD'));
+      assert.match(commit, /\+const retries = 3;/);
+      assert.doesNotMatch(commit, /timeout/);
+      const staged = w.changes(w.git('diff', '--cached'));
+      assert.match(staged, /\+const timeout = 60;/);
+      assert.match(staged, /\+later/);
+      assert.doesNotMatch(staged, /retries/);
+    });
+
+    it('a rejected commit leaves all of it staged, and fails', () => {
+      const w = approved('beside-approved-hook-', 'retry.js');
+      const hook = join(w.dir, '.git', 'hooks', 'commit-msg');
+      writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+      chmodSync(hook, 0o755);
+      const before = w.git('diff', '--cached');
+      const done = w.run();
+      assert.equal(done.status, 1, done.stderr);
+      assert.equal(w.git('diff', '--cached'), before);
       assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
     });
   });
