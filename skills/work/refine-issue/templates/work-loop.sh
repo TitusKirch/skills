@@ -342,10 +342,14 @@ approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=
       else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
 printf '%s\n' "$approval"
 
-# Who changed the description after that, and when — these ARE system notes.
+# Who changed the description after that, and when — these ARE system notes. A checklist toggle
+# is such a change, under a note of its own (`edit_kind` in triage-inbox's GitLab recipe).
 at=$(printf '%s' "$approval" | jq -r '.at // empty')
 [ -z "$at" ] || gitlab_rows "projects/:id/issues/$iid/notes?sort=asc&per_page=100" |
-  jq -c --arg at "$at" 'map(select(.system and (.body | test("changed the description")) and .created_at > $at)
+  jq -c --arg at "$at" '
+    def edited: .body // "" | gsub("<[^>]*>"; "") | sub("^\\s+"; "")
+      | test("^changed the description") or test("^marked the (checklist item|task table item|task) ");
+    map(select(.system and edited and .created_at > $at)
     | {login: .author.username, id: .author.id, at: .created_at})'
 # approved-label:end
     ;;

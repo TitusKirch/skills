@@ -1767,6 +1767,35 @@ describe('GitLab: who set the label is read from the label events', () => {
       { login: 'reporter', id: 55, at: '2026-11-21T07:30:00.000Z' }
     ]);
   });
+
+  it('a checklist toggle changes the description, in every form triage-inbox reads', () => {
+    const at = (minute: number) => `2026-11-21T07:0${minute}:00.000Z`;
+    const changes = run({
+      'labels-1': [event('2026-11-20T09:01:00.000Z', 'add', 'maintainer')],
+      'notes-1': [
+        'marked the checklist item **Verify the export** as completed',
+        'marked the task table item **row** as incomplete',
+        'marked the task **Verify the export** as completed',
+        '<p>changed the description</p>',
+        // None of these touches the description.
+        'changed title from **a** to **b: changed the description**',
+        'marked this issue as related to #9',
+        'added ~3 label'
+      ].map((body, i) => note(at(i), 'reporter', body))
+    })[1];
+    assert.deepEqual(
+      changes,
+      [0, 1, 2, 3].map((i) => ({ login: 'reporter', id: 55, at: at(i) }))
+    );
+    // One classification, kept in two skills.
+    const body = (path: string) =>
+      readFileSync(join(ROOT, path), 'utf8').match(
+        /test\("\^(?:changed the description|marked the )[^"]*"\)/g
+      );
+    const triage = body('skills/work/triage-inbox/trackers/gitlab.md');
+    assert.equal(triage?.length, 2);
+    assert.deepEqual(body(WORK_LOOP), triage);
+  });
 });
 
 describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
