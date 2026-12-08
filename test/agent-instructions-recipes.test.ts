@@ -84,11 +84,11 @@ describe('the inventory names every instruction file with what git knows about i
     .replaceAll('\\\n', ' ')
     .split('\n')
     .filter((line) => line.startsWith('git '));
-  const listing = (flag: string) => {
+  const listing = (flag: string, from = '.') => {
     const command = commands.find((line) => line.includes(flag));
     assert.ok(command, `no listing with ${flag}`);
     const out = spawnSync('sh', ['-c', command], {
-      cwd: repo,
+      cwd: join(repo, from),
       encoding: 'utf8'
     });
     assert.equal(out.status, 0, out.stderr);
@@ -151,6 +151,16 @@ describe('the inventory names every instruction file with what git knows about i
   it('a link is told from a file by its mode', () => {
     assert.equal(tracked.get('GEMINI.md'), '120000');
     assert.equal(tracked.get('AGENTS.md'), '100644');
+  });
+
+  it('the directory it starts in changes nothing', () => {
+    for (const flag of [
+      '--cached',
+      '--others --exclude-standard',
+      '--ignored',
+      'git status'
+    ])
+      assert.deepEqual(listing(flag, 'packages/b'), listing(flag), flag);
   });
 
   it('nothing is listed twice and nothing else is listed', () => {

@@ -54,32 +54,33 @@ All reads. Nothing here writes.
 ```sh
 # instruction-inventory:begin
 # Every instruction file of any client, root and nested: three listings, then what changed.
-# Each is a single git call, which this skill may run without asking.
+# Each is a single git call, which this skill may run without asking, and covers the
+# whole repo from any directory in it; paths count from the root.
 
 # Tracked. The mode comes first: 120000 is a link — a pointer to wherever
 # `readlink <path>` says, not a copy.
-git ls-files --cached --stage -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --cached --stage -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
 
 # In no commit and not ignored. Git cannot bring these back.
-git ls-files --others --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --others --exclude-standard -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
 
 # Ignored: local by intent, and as unrecoverable.
-git ls-files --others --ignored --exclude-standard -- ':(glob)**/AGENTS.md' ':(glob)**/AGENT.md' ':(glob)**/AGENTS.override.md' \
-  ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/GEMINI.md' \
-  .github/copilot-instructions.md ':(glob).github/instructions/**' \
-  ':(glob)**/.cursorrules' ':(glob)**/.cursor/rules/**' ':(glob)**/.claude/rules/**' \
-  ':(glob)**/.windsurfrules' ':(glob)**/.windsurf/rules/**' \
-  ':(glob)**/.clinerules' ':(glob)**/.clinerules/**' ':(glob)**/.rules'
+git ls-files --full-name --others --ignored --exclude-standard -- ':(top,glob)**/AGENTS.md' ':(top,glob)**/AGENT.md' ':(top,glob)**/AGENTS.override.md' \
+  ':(top,glob)**/CLAUDE.md' ':(top,glob)**/CLAUDE.local.md' ':(top,glob)**/GEMINI.md' \
+  ':(top).github/copilot-instructions.md' ':(top,glob).github/instructions/**' \
+  ':(top,glob)**/.cursorrules' ':(top,glob)**/.cursor/rules/**' ':(top,glob)**/.claude/rules/**' \
+  ':(top,glob)**/.windsurfrules' ':(top,glob)**/.windsurf/rules/**' \
+  ':(top,glob)**/.clinerules' ':(top,glob)**/.clinerules/**' ':(top,glob)**/.rules'
 
 # A tracked file named here holds text no commit has — with an `A`, all of it.
 git status --porcelain --untracked-files=no
@@ -132,8 +133,6 @@ A trap is something the repo does that an agent would not guess from the file it
 
 **State each as what happens and what to do**, not as a description of the tool. "pnpm only; an `.npmrc` setting other than auth is silently ignored" is a trap. "This project uses pnpm" is the lockfile's statement, repeated.
 
-**Finding none is a result.** A trap is never invented to fill the section, and never carried over from another repo because it was true there.
-
 ## Cut rules
 
 - **Read the file whole before classifying.** A statement's class depends on the sentences around it, not on a grep hit.
@@ -171,7 +170,7 @@ One file states the repo's rules; every other repo-wide instruction file is a se
 
 **Folding is classifying.** Nothing is copied across wholesale: every statement of a folding file goes through [What earns a line](SKILL.md#what-earns-a-line) and [What never goes in](SKILL.md#what-never-goes-in), and the plan lists what does not come along. A file is deleted only when each of its statements has a place in the plan — kept, dropped with a reason, or held.
 
-**A file is deleted only where the loading is shown.** "Shown" is one of three things: the request names the clients and surfaces in use; a committed client configuration settles it (`.gemini/settings.json`, a `.claude/settings.json` that sets _Project instructions_); or the user answers the plan's question. A client being on the [table](#clients) with a "yes" is not that — the table says what a client **can** read, not which surface of it this team opens. **Not shown → the file stays or becomes a pointer**, and the plan says so in the file's line.
+**A file is deleted only where the loading is shown.** "Shown" is one of three things: the request names the clients and surfaces in use; a committed client configuration settles it (`.gemini/settings.json`, a `.claude/settings.json` that sets _Project instructions_); or the user answers the plan's question. A client being on the [table](#clients) with a "yes" is not that — the table says what a client **can** read, not which surface of it this team opens.
 
 **A folded file is removed with `rm`, and the deletion is left unstaged** — staging belongs to the commit, which is not this skill's. The command is deliberately not pre-approved: it is the one step here that removes something, so it asks.
 
@@ -188,8 +187,6 @@ The default is one file. A client's own file stays as **exactly one line** — `
 
 - **Claude Code** reads `AGENTS.md` by itself from v2.1.277, and until v2.1.281 not in every session (Bedrock, telemetry off). An older or restricted session needs the pointer. So does a repo that relies on an **`InstructionsLoaded` hook**: the hook fires for a `CLAUDE.md` and for what it imports, and does not fire for an `AGENTS.md` read directly — deleting `CLAUDE.md` there silently switches the hook off.
 - **Gemini CLI** reads `GEMINI.md` unless its settings list another name. A `GEMINI.md` of one import line keeps it loading the shared file without a setting.
-
-Anything more than that line makes it a second file again.
 
 ### A file can switch the root file off
 
