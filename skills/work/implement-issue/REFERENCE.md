@@ -1168,7 +1168,7 @@ sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn 
 - **On `10` with `left=` not 0**, call again with the printed `began=` value as one more argument. A held-back push stays unpublished in its tree, under its `implementing` lease.
 - **A push waits one stale window at most.** Then the call exits `0` with `overtaking` and names the gates still running: push anyway and report them. The overtaken review runs its gate again.
 - **A gate is never forced past a push.** Still `held` with `left=0`, it gives up: no verdict, the issue stays in or returns to `awaitingReview`, and the report names the push.
-- **Only the push itself runs under `push:<name>`.** A rejected push **releases first**, then rebases, runs the checks again and takes a new turn.
+- **Only the push itself runs under `push:<name>`.** A rejected push **releases first**; if the tip moved, it rebases, checks and takes a turn.
 - **An orphaned record holds nobody back here.** The call exits `0` and prints it with its removal command, for the report; only a human removes it.
 - **It paces, it proves nothing.** Another clone, a human or an overtaking push still moves the tip, so the review re-reads the tip before its verdict.
 
@@ -1176,11 +1176,11 @@ sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn 
 
 ## Queue state
 
-Each queue's final step names the queue's state as exactly one of these, so that a repeating driver — `/loop`, a cron job, a human — knows what to do. The skill calls no driver API.
+Each queue's final step names its state as exactly one of these, so that a repeating driver — `/loop`, a cron job, a human — knows what to do. The skill calls no driver API.
 
 | State            | Means                                                                              | What a repeating driver does           |
 | :--------------- | :--------------------------------------------------------------------------------- | :------------------------------------- |
-| `work remaining` | the run stopped on `work.cap` with eligible issues still in the queue              | **run again immediately** — never wait |
+| `work remaining` | stopped on `work.cap` with eligible issues left, or a late CI result to hand on    | **run again immediately** — never wait |
 | `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below)        |
 | `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                               |
 
@@ -1198,7 +1198,7 @@ Each queue's final step names the queue's state as exactly one of these, so that
 | implement | `approved`, `changesRequested` | `awaitingReview`, `reviewing`                  |
 | review    | `awaitingReview`               | `approved`, `changesRequested`, `implementing` |
 
-`accepted`, `blocked` and `escalated` are **terminal for both loops** and never keep one alive.
+`accepted`, `blocked` and `escalated` are **terminal for both loops** and, a late CI result aside, keep none alive.
 
 ### The bound is the counterpart's heartbeat, not a round count
 
@@ -1210,9 +1210,9 @@ Read the **counterpart's** lock: its drain lock (`review` for the implement loop
 | **readable**, `refreshed` frozen past the stale window | —                                                                        | the counterpart **crashed**                   | **stop** and report the probably orphaned lock with its removal command |
 | **absent**                                             | issues in the waited-on states, `updatedAt` fresh                        | backpressure — **restart gap or other clone** | **wait**                                                                |
 | **absent**                                             | issues in the waited-on states, `updatedAt` frozen past the stale window | **orphaned**                                  | **stop** and report how many sit unattended                             |
-| **absent**                                             | terminal states only (`accepted` / `blocked` / `escalated`)              | `quiescent`                                   | **stop**                                                                |
+| **absent**                                             | terminal states only, and no late CI result                              | `quiescent`                                   | **stop**                                                                |
 
-**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A counterpart that hit its cap releases its lock before its driver restarts it, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window, in hours, because a long implementation writes nothing to the tracker while it runs.
+**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A counterpart that hit its cap releases its lock before its driver restarts it, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window, in hours, because a long implementation writes nothing to the tracker.
 
 ### How long to wait — `work.loop.mode`
 
@@ -1475,7 +1475,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- <path>`), committed or not                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live
