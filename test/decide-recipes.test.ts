@@ -13,10 +13,21 @@ import { it } from 'node:test';
 import { ROOT } from './helpers.ts';
 
 it('an artifact’s revision is the hash of its contents as read, whatever git filters', () => {
-  const command =
-    /contents as read \(`(git hash-object [^`]*<path>)`\)/.exec(
-      readFileSync(join(ROOT, 'scripts/decision-block.md'), 'utf8')
-    )?.[1] ?? assert.fail('the artifact revision moved');
+  const printed = (file: string, pattern: RegExp) =>
+    pattern.exec(readFileSync(join(ROOT, file), 'utf8'))?.[1] ??
+    assert.fail(`the artifact revision moved in ${file}`);
+  const command = printed(
+    'scripts/decision-block.md',
+    /contents as read \(`(git hash-object [^`]*<path>)`\)/
+  );
+  // The config's own records are checked by the block's command, so they are exported by it.
+  assert.equal(
+    printed(
+      'skills/meta/configure-tituskirch-skills/REFERENCE.md',
+      /blob hash as read \(`(git hash-object [^`]*)`\)/
+    ),
+    command.replace('<path>', '.tituskirch-skills.json')
+  );
   const dir = mkdtempSync(join(tmpdir(), 'decide-revision-'));
   try {
     const sh = (script: string) => {

@@ -208,7 +208,7 @@ Setup and reconcile may present the features as one list, but **a list shown rec
 | `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals                                                           |
 | `dependsOn`   | empty — an applicable feature never waits on another's answer                                                                                                     |
 | `status`      | `answerable`                                                                                                                                                      |
-| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` the file's blob hash as read (`git hash-object .tituskirch-skills.json`)                                 |
+| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` the file's blob hash as read (`git hash-object --no-filters -- .tituskirch-skills.json`)                 |
 | `answer`      | `null`                                                                                                                                                            |
 
 ```json
