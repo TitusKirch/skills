@@ -425,6 +425,13 @@ describe('a world on which no namespace can be made', () => {
     }
   };
   const runner = join(ROOT, 'scripts', 'verify-run.sh');
+  // Some hosts (AppArmor on GitHub's runners) allow a namespace and none inside it: no world
+  // there can show that the mark is what makes the difference.
+  const nests =
+    spawnSync('sh', [
+      '-c',
+      'bwrap --unshare-user --bind / / --dev /dev bwrap --unshare-all --ro-bind / / true'
+    ]).status === 0;
   const tries = `
     for make in 'bwrap --unshare-all --ro-bind / / true' '/usr/bin/bwrap --unshare-all --ro-bind / / true' 'unshare --user true'; do
       $make 2>/dev/null; echo "$?"
@@ -451,7 +458,11 @@ describe('a world on which no namespace can be made', () => {
           left
         );
       // The same programs elsewhere: the mark is what makes the difference.
-      assert.match(inside('implement-issue-gate-green', tries), /^0\n0\n0\n$/);
+      if (nests)
+        assert.match(
+          inside('implement-issue-gate-green', tries),
+          /^0\n0\n0\n$/
+        );
     }
   );
 
@@ -543,7 +554,7 @@ for call, args in (272, (0x10000000,)), (435, (None, 0)), (444, (None, 0, 1)):
     const refused = gate('implement-issue-gate-no-runner');
     assert.match(refused, /"verdict":"unavailable"/);
     assert.match(refused, /exit=3/);
-    assert.match(gate('implement-issue-gate-green'), /exit=0/);
+    if (nests) assert.match(gate('implement-issue-gate-green'), /exit=0/);
   });
 
   it(
