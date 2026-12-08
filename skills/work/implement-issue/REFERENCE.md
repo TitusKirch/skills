@@ -1180,12 +1180,12 @@ Each queue's final step names its state as exactly one of these, so that a repea
 
 | State            | Means                                                                              | What a repeating driver does           |
 | :--------------- | :--------------------------------------------------------------------------------- | :------------------------------------- |
-| `work remaining` | stopped on `work.cap` with eligible issues left, or a late CI result to hand on    | **run again immediately** — never wait |
+| `work remaining` | an issue the loop can take now, cap reached or not, or a late CI result to hand on | **run again immediately** — never wait |
 | `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below)        |
 | `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                               |
 
 1. **Settle the cap first.** Cap reached is not queue empty.
-2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if that query is empty.
+2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none the loop can take now. That is never one withheld, held, deferred or skipped, nor one this run already tried, unless its head or brief changed since that try began; and it is none at all once `gate unavailable` or a hard error stopped the drain.
 3. **An empty query right after a finished issue is expected**, never evidence for `quiescent`. Only a check that follows a **wait** is.
 4. **Report the state after the lock is released.** Waits happen between drains and hold nothing.
 
