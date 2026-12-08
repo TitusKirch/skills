@@ -157,7 +157,7 @@ description: Wire a new provider into the registry and expose it in the UI.
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
 - **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below). The contract stays minimal on purpose; any future field is rolled out across the tree by the reconciler, not added ad hoc.
-- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is still an unknown key, and the reconciler still strips it.
+- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
 ## Page types
 
@@ -235,7 +235,7 @@ The mode is `docs.render` in `.tituskirch-skills.json` (see [Config](#config)) �
 
 **Detection was ruled out by the target's own design.** duxt is multi-repo: a repo whose `docs/` is pulled into someone else's site carries no dependency to detect. Sniffing for one would read that tree as portable and write the **portable** contract into precisely the tree that needs the other — the failure mode with no signal at all, since portable pages render on a site, just wrongly.
 
-The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys and the [mechanical auto-fix](#reconcile-rules) strips them on its next pass, from exactly the pages that need them.
+The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys, each [up for a decision](#reconcile-rules) on exactly the pages that need them.
 
 ## Architecture decision records
 
@@ -261,7 +261,7 @@ Desired-state and idempotent. Blast radius: **structure + frontmatter only, pros
 
 **An unknown key is somebody else's instruction, not noise.** `slug` and `permalink` are a page's address, `sidebar_position` its place in a navigation, `aliases` its redirects — written for a generator this format does not know about, and load-bearing for it. Stripping one is a change to a published site that no diff of the Markdown shows. So a key the format does not know is never mechanical: the plan names it, says what it does where that can be read off the repo (a `docusaurus.config.*`, a `mkdocs.yml`, a `_config.yml`), and keeps it unless the human says yes to **that** removal. The same holds for a rename where file names are URLs.
 
-**Resolve the [render mode](#render-mode) before categorizing anything.** Two of the fixes are written against the portable contract and become destructive under the mode: _unknown frontmatter keys_ would strip the theme's fields off exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
+**Resolve the [render mode](#render-mode) before categorizing anything.** Two findings are written against the portable contract and wrong under the mode: _unknown frontmatter keys_ would offer up the theme's fields on exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
 
 **`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
 
@@ -384,7 +384,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
-- ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the reconciler strips the field on its next pass.
+- ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
 - ❌ Keeping the portable form under the mode — a body H1 the theme renders a second time, a hand-written bullet list where the page-cards component belongs, a `> [!NOTE]` that renders with its marker showing.
 - ❌ [Detecting](#declared-never-detected) the mode from a dependency, a lockfile or a config file instead of reading `docs.render` — the target is multi-repo, so the tree that most needs the mode is the one carrying no trace of it.
 - ❌ Copying the target's frontmatter field list or component set into this file instead of [pointing at it](#the-target-and-why-its-contract-is-linked-rather-than-copied) — a copy is correct until the next release, and nothing catches it afterwards.
