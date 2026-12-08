@@ -133,6 +133,8 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 | `--fragments=drop`                    | lets a move collapse links carrying a `#fragment` onto the target page's top                                                         |
 | `--exclude=PATH`                      | a path left out, repeatable — a vendored tree or an imported log; nothing under it is rewritten, removed, renamed **or checked**     |
 
+**Another log beside this one is left out on every run**: next to `docs/adr`, `--exclude=docs/billing/adr`. The script takes `docs/<name>/adr` for a locale tree where the name reads like a locale or the log has all its file names too, and stops at any other. `hr` and `it` read like locales: before the first run, open each such tree `docs.locales` does not list, and ask where its role is unclear.
+
 | Exit | Means                                                                                                                                                                                                                                                                       |
 | :--: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | done, or clean                                                                                                                                                                                                                                                              |
@@ -143,7 +145,7 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 **What counts as a reference — resolved, never pattern-matched.** Every tracked text file is read, and every untracked one git does not ignore, because the pages a batch writes are still new when it runs — except changelogs and the protocol. In it, a **bare `ADR-NNNN`** (matched whole and at a boundary, so `ADR-00031` and `ADR-0030` are never touched for `0003`, and neither is another scheme's `MADR-0003`; inside a URL to another site it is left as written), and every **link target** — inline, reference-style, `href="…"`, `<…>` autolinks, and a path written as text in code or prose that names the log or its route. Each target is **resolved against the file it sits in** — `./` and `../` normalised, a leading `/` read as the site route or else the repo root, a known URL prefix stripped — and counts only when it lands on a record of this log, in the default or a locale tree. So `guide/0002-jobs.md` is never mistaken for record 0002, and `https://example.org/adr/0002-x` is left alone and named as a note. A blob URL at a full commit id is left alone too: that commit keeps its file names. A merge keeps a link's form and anchor and swaps the record; a move replaces the target, written relative to each linking file — or from the repo root, where a path written as text was read from there — and turns the bare id into the label. A site path is written as given, after the site URL where the link matched `--site-url`.
 
-**What `--apply` refuses before writing anything.** A `drop` that something still references; a reference in a form the script cannot rewrite — a wiki link `[[0003-x]]`; a move that would collapse a link's `#fragment` onto a page top, unless `--fragments=drop` says that is meant; with another `--log` in `docs/` under the same route (`/adr/`, the default), a site route that could mean either log. A map the protocol already holds is refused too.
+**What `--apply` refuses before writing anything.** A `drop` that something still references; a reference in a form the script cannot rewrite — a wiki link `[[0003-x]]`; a move that would collapse a link's `#fragment` onto a page top, unless `--fragments=drop` says that is meant; with another `--log` in `docs/` under the same route (`/adr/`, the default), a site route that could mean either log.
 
 **What it only notes.** Dry run, `--apply` and `--check` list each line where a removed record's **file name** (`0003-x.md`) stands in a form the script does not rewrite — an AsciiDoc `xref:`, a single-quoted `href`, prose — and the first two each link a merge turns onto its own record. Some lines mean another file, so no exit code changes. Once the record is gone, `--check` cannot know its name. **Whoever confirms a `drop`, `merge` or `move` sees these lines with the plan**: no page exists yet, so dry-run a copy of the map holding only those rows, each as `drop`, and read its note, not its refusals. A `drop` with such a line is that person's decision.
 
@@ -159,7 +161,7 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 ### Sentences move, never get rewritten
 
-The rule is literal provenance: every sentence a batch leaves behind is a committed sentence with words removed. A batch breaks it unnoticed — a stale count updated, two clauses joined around a new link — so `--reworded` makes it mechanical. It compares every **trimmed** record and the pages its row names, every record **split off** one (named in the map), every **merge target** and every **relative move target** against the committed text of the page and of the records that fed it, word sequence by word sequence, a table row by row, case-insensitively, with the map's own token rewrites applied first — a moved record's `ADR-NNNN` reads as its label.
+The rule is literal provenance: every sentence a batch leaves behind is a committed sentence with words removed. A batch breaks it unnoticed — a stale count updated, two clauses joined around a new link — so `--reworded` makes it mechanical. It compares every **trimmed** record and the pages its row names, every record **split off** one (named in the map), every **merge target** and every **relative move target** against the committed text of the page and of the records that fed it, word sequence by word sequence, a table row by row and a list item by item, case-insensitively, with the map's own token rewrites applied first — a moved record's `ADR-NNNN` reads as its label.
 
 **The named exceptions, and nothing else:**
 
@@ -182,7 +184,7 @@ batch-01	2e162f3a91c0	0032	move	skills/repo/merge-deps/DESIGN.md	the merge-deps 
 renumber	9b1c04d2e7aa	0039	renumber	0032
 ```
 
-It is never scanned and never rewritten, so it keeps naming the old ids it maps. It stays committed until **every reviewer** has signed the migration off — every batch checked, the renumbering checked, nothing left open — and is then deleted in a commit of its own, on explicit confirmation. Nothing in the script deletes it.
+It is never scanned and never rewritten, so it keeps naming the old ids it maps. It stays committed until the [sign-off](SKILL.md#2-prune) — every batch checked, the renumbering checked, nothing left open; nothing in the script deletes it.
 
 ### Renumbering
 
@@ -194,12 +196,10 @@ Ids stay stable through every batch, because maps, citations and reviews all nam
 
 A repo may already hold ADRs that were written **somewhere else, in someone else's format** — another tool's `docs/adr/0001-slug.md` with no frontmatter and a two-sentence body, a migrated repo's log, a human contributor following a different convention. No docs reconcile fixes such a file, so the decision it records is **absent from the decision log** — the one failure a log must not have, because an incomplete log still reads as complete.
 
-`write-docs`' reconcile reports such a directory and names this skill.
-
 **Detection is a dedicated ADR directory, and nothing else.** Inside `docs/`, a directory whose whole content is decision records: `adr/`, `adrs/`, `decisions/`, `architecture-decisions/` and near variants of those names.
 
 - **Never match on filenames.** A page called `adr-caching.md` sitting in a section, or an `adr/` holding a mix of decisions and other material, is **report only** — filename matching starts collecting documents nobody meant as decision records, and a wrong import is far more expensive than a missed one. Unsure → report, don't import.
-- **A decision directory outside `docs/`** (a root-level `adr/`) is likewise **report only**: the import's blast radius stops at `docs/`, so name it in the report and leave the move to a human.
+- **A decision directory outside `docs/`** (a root-level `adr/`) is likewise **report only**: the import's blast radius stops at `docs/`, and the move is a human's.
 - **A source file the map cannot address** is **report only** too. Check every name before proposing or writing a copy: the script knows a source record only as `0001-slug.md`, directly in the directory or its locale trees, digits first and as many as the run's `--width`. `ADR-0001-slug.md` is none. Two files with one id in one tree stop the script: until one has a free id, import nothing from that directory.
 
 **The import is one proposal, and nothing moves unasked.** Move, rename, index row and the missing values are presented **together** and applied only on confirmation: a half-imported log is worse than an unimported one.
@@ -231,7 +231,7 @@ Admission has **four** outcomes, all of them proposed in the same plan:
 | The decision log's row | `99.adr/index.md`, in the same change                                                                                                                                                            |
 
 - **`date` is the decision's date, not the import's** — the first commit stands in for it, and the plan says so. Never the day it moved: the field records when the `status` last changed.
-- **`--follow` is not optional here.** `git log` stops at a rename without it, and a foreign ADR directory has usually been moved at least once already, so without the flag the date is the move's.
+- **`--follow` is not optional here.** `git log` stops at a rename without it, and a foreign ADR directory has usually been moved, so the date would be the move's.
 - **Untracked, or no commit for the file** → git has no answer; fall back to a date the file itself states, else propose today's and say which of the two it is.
 - **The title states the decision, not the source's topic.** A foreign H1 is characteristically a noun phrase (`ADR-0003: Caching strategy`); the imported filename and `title` restate it in this log's shape by the naming rule of `write-adr`'s file schema. Entry is the **only** chance to get it right: nothing may rename a record once it is in `99.adr/`.
 - **Re-homing is not rewriting.** The sentences are the author's and stay the author's — they move under the H2 they belong to, and a section the source never wrote is left empty rather than invented. What the import cannot place goes in the plan for a human to place.
@@ -262,13 +262,13 @@ Admission has **four** outcomes, all of them proposed in the same plan:
 **So the record is split, and the split is one proposal.** The decision enters `99.adr/` as the record; what fails the expiry test goes through the routing matrix of `write-docs` as an ordinary page — in the **same** confirmed change, never as a follow-up, since a half-applied split leaves the log holding a record whose other half is nowhere. It rests on the same licence as the id assignment above, which ends when the record lands.
 
 - **A split is a move, never a rewrite.** The sentences are the author's on both sides of it, exactly as re-homing leaves them, and each goes to one destination or the other whole. A record whose decision cannot be separated without rewriting prose is **not splittable** — report it and let the human decide, the same answer borderline admission gets.
-- **The human confirms it, and the plan names it per file.** Which sentences become the record and which become the page is stated file by file in the plan, and applied only on confirmation — the shape the empty-required-section rule above already uses.
+- **The human confirms it, and the plan names it per file.** Which sentences become the record and which become the page is stated file by file in the plan, and applied only on confirmation.
 - **Cross-link both halves, both ways.** The record points at the page that now carries the convention; the page points back at the decision that established it. Neither half is left orphaned, and both pointers are written on entry, because afterwards the record may not gain one.
 - **A fragment that belongs on no page is dropped — the only thing an import deletes.** Prose that fails the expiry test, records no decision and would not earn a page anywhere — a bare statement of state, "`system.*` currently holds two permissions" — is neither imported nor routed. Name it in the import plan and remove it **only** on explicit confirmation. It is bound to the record being imported and to nothing else: it never reaches an existing `docs/` page, since trimming one is rewriting prose, which neither skill may do, and it never applies to a whole record — one that fails the threshold takes **report it and leave it alone**, where nothing is deleted either way.
 - **A missing target section is created in the same proposal.** Routing a fragment needs a section to route it into, and the repo may not have one — a `conventions/` that never appeared because nothing had earned it yet. Create it, directory and `index.md`, alongside the rest of the change: that is structure inside `docs/`, and both are within the import's blast radius, and the page itself follows `write-docs`' contract. This holds for a plain **route it as an ordinary docs page** too.
-- **Unsure → report.** A wrong split costs what a wrong import costs. Propose one only where the seam is plain in the prose; otherwise name the record in the report and leave the call to the human.
+- **Unsure → report.** Propose a split only where the seam is plain in the prose; otherwise name the record and leave the call to the human.
 
-**An unsplit import carries its expiring material.** A record admitted whole enters with the author's sentences intact — the _currently_, the version, the enumeration a later change will extend, all of it. Nobody may fix those sentences afterwards. Say so in the plan rather than importing quietly, and where the human has not settled what the record should hold, `status: proposed` is available.
+**An unsplit import carries its expiring material.** A record admitted whole enters with the author's sentences intact — the _currently_, the version, the enumeration a later change will extend. Say so in the plan rather than importing quietly, and where the human has not settled what the record should hold, `status: proposed` is available.
 
 ## Config
 

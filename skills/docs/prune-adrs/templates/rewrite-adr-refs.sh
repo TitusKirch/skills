@@ -24,7 +24,7 @@
 #               id still resolves, but the sentence a citation leans on may have left
 #   --reworded  report every sentence a trim, split, merge or relative move added that is not
 #               a deletion from committed text (--base, default HEAD); no sentence reaches
-#               past its table row. Exempt: a pointer
+#               past its table row or list item. Exempt: a pointer
 #               line (Supersedes / Partly supersedes / superseded by) and, on a page the
 #               batch created, its headings and the paragraph right under its H1. A sentence that
 #               only points at a link (the pointer a trim leaves) and a deletion that lost a
@@ -36,7 +36,9 @@
 #   --diff             with a dry run, print a unified diff per changed file
 #   --base=REV         --reworded compares against REV; it must resolve
 #   --log=DIR          the log directory (default docs/99.adr); DIR's siblings' DIR-named
-#                      children are its locale trees (docs/<locale>/99.adr)
+#                      children are its locale trees (docs/<locale>/99.adr). One that is neither
+#                      named like a locale nor holds only file names DIR has too is a log of its
+#                      own: every mode stops until --exclude names it
 #   --width=N          digits per id (default: read from the log's file names, else 4)
 #   --route=PATH       the site route the log renders under (default /adr/)
 #   --repo-url=PREFIX  an absolute URL prefix that maps to the repo root (repeatable). The
@@ -655,6 +657,14 @@ tables
 awk -F '\t' 'FILENAME == ARGV[1] { used[$4] = 1; next } $1 == "" || ($1 in used) { print $4 }' \
   "$work/records" "$work/left-out" > "$work/covered"
 if [ -s "$work/covered" ]; then echo "--exclude covers records of the log being worked on:" >&2; cat "$work/covered" >&2; exit 2; fi
+# A log of its own beside this one has its own 0001, which a map would remove with this log's.
+awk -F '\t' '
+  { n = $2 "-" $3 }
+  NR == FNR { if ($4 == "") own[n] = 1; next }
+  $4 == "" || (n in own) || $4 ~ /^([A-Za-z][A-Za-z]|ast|ckb|dsb|fil|hsb|kok|yue)([-_][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]?[A-Za-z0-9]?)*$/ { next }
+  { d = $1; sub(/\/[^\/]*$/, "", d); if (!seen[d]++) print "--exclude=" d }
+' "$work/records" "$work/records" > "$work/siblings"
+if [ -s "$work/siblings" ]; then echo "logs beside $log that are no translation of it; leave each one out, on every run:" >&2; cat "$work/siblings" >&2; exit 2; fi
 # A map names a record by its id alone, so an id two records of one tree share names neither.
 awk -F '\t' '{ k = $4 FS $2; if (k in p) { if (p[k] != "") print p[k]; print $1; p[k] = "" } else p[k] = $1 }' "$work/records" > "$work/twice"
 if [ -s "$work/twice" ]; then echo "records that share an id; give one of them a free id first:" >&2; cat "$work/twice" >&2; exit 2; fi
@@ -768,6 +778,13 @@ if [ "$mode" = reworded ]; then
     esac
   done < "$work/entries"
   cat > "$work/reworded.awk" <<'AWK'
+function item(line, fresh,   at) { # does a list item start here? COL: where the open text stands
+  match(line, /^[ \t>]*/); at = RLENGTH; if (fresh) COL = at
+  if (!match(line, /^[ \t>]*([-*+]|[0-9]+[.)])[ \t]/)) return 0
+  # In running text only a 1 opens a numbered list: a wrapped line may start with "2019."
+  if (!fresh && at >= COL && substr(line, at + 1) !~ /^([-*+]|1[.)])/) return 0
+  COL = RLENGTH; return 1
+}
 function body(file, P,   line, got, n, st, np, cur, fence) {
   n = 0; st = 0; np = 0; cur = ""
   while ((got = (getline line < file)) > 0) {
@@ -777,6 +794,9 @@ function body(file, P,   line, got, n, st, np, cur, fence) {
     if (line ~ /^(```|~~~)/) { fence = !fence; continue }
     if (fence) continue
     if (line ~ /^[ \t]*$/ || line ~ /^#/) { if (cur != "") P[++np] = cur; cur = ""; if (line ~ /^#/) P[++np] = line; continue }
+    if (item(line, cur == "")) { # it starts a unit, and its number is none of its words
+      sub(/^[ \t>]*[0-9]+[.)][ \t]+/, "&\n", line); cur = cur "\n"
+    }
     cur = cur (line ~ /^[ \t]*\|/ ? "\n" line "\n" : line " ") # a table row stands alone
   }
   if (got < 0) { printf "cannot read: %s\n", file > "/dev/stderr"; exit 3 }

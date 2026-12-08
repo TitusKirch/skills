@@ -1400,6 +1400,63 @@ describe('an excluded path beside the log', () => {
   });
 });
 
+describe('a log beside the one being worked on', () => {
+  const files = (sibling: string, name = '0001-round-invoices.md') => ({
+    'docs/adr/0001-use-shared-cache.md': '# 1. Use a shared cache\n',
+    'docs/adr/0002-use-queues.md': '# 2. Use queues\n',
+    [`docs/${sibling}/adr/${name}`]: '# 1. Round invoices\n',
+    'docs/99.adr/0001-use-shared-cache.md': '# Use a shared cache\n'
+  });
+  const MOVE =
+    '0001\tmove\tdocs/99.adr/0001-use-shared-cache.md\tADR-new-0001\n';
+
+  test('that is no translation of it stops every mode until it is excluded', () => {
+    for (const sibling of ['billing', 'api', 'hr-policies', '2.billing']) {
+      const dir = repo(files(sibling));
+      for (const flags of [[], ['--apply'], ['--check'], ['--cites']]) {
+        const out = run(dir, MOVE, '--log=docs/adr', ...flags);
+        assert.equal(out.status, 2, `${sibling}: ${out.stdout}${out.stderr}`);
+        assert.ok(
+          out.stderr.endsWith(`--exclude=docs/${sibling}/adr\n`),
+          out.stderr
+        );
+      }
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+
+      const out = run(
+        dir,
+        MOVE,
+        '--log=docs/adr',
+        `--exclude=docs/${sibling}/adr`,
+        '--apply'
+      );
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.ok(!existsSync(join(dir, 'docs/adr/0001-use-shared-cache.md')));
+      assert.equal(
+        read(dir, `docs/${sibling}/adr/0001-round-invoices.md`),
+        '# 1. Round invoices\n'
+      );
+    }
+  });
+
+  test('follows it as a locale tree by its name, or by the file names it shares', () => {
+    for (const [sibling, name] of [
+      ['de', '0001-gemeinsamer-cache.md'],
+      ['pt-BR', '0001-cache-partilhada.md'],
+      ['zh_CN', '0001-cache.md'],
+      ['zh-Hans-CN', '0001-cache.md'],
+      ['es-419', '0001-cache.md'],
+      ['fil', '0001-cache.md'],
+      ['german', '0001-use-shared-cache.md']
+    ] as const) {
+      const dir = repo(files(sibling, name));
+      const out = run(dir, MOVE, '--log=docs/adr', '--apply');
+      assert.equal(out.status, 0, `${sibling}: ${out.stdout}${out.stderr}`);
+      assert.ok(!existsSync(join(dir, `docs/${sibling}/adr/${name}`)));
+    }
+  });
+});
+
 describe('two records with one id', () => {
   test('stop every mode, and both are named', () => {
     const dir = repo({
@@ -1773,6 +1830,62 @@ describe('a table row a trim moved into an existing table', () => {
       `${HEAD}| /users | List users. Never cached. Serve it. |\n`
     );
     assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+});
+
+describe('a list a trim shortened', () => {
+  const trimmed = (before: string, after: string) => {
+    const dir = repo({
+      'docs/99.adr/0001-access.md': `# ADR-0001 — Access\n\n## Decision\n\n${before}`
+    });
+    writeFileSync(
+      join(dir, 'docs/99.adr/0001-access.md'),
+      `# ADR-0001 — Access\n\n## Decision\n\n${after}`
+    );
+    return run(dir, '0001\ttrim\n', '--reworded');
+  };
+
+  test('is a finding where one item is joined from two', () => {
+    for (const [before, after] of [
+      ['- Allow reads\n- Reject writes\n', '- Allow writes\n'],
+      ['* Allow reads\n* Reject writes\n', 'Allow writes\n'],
+      ['1) Allow reads\n2) Reject writes\n', '1) Allow writes\n'],
+      ['1. Allow reads\n2. Reject writes\n', '1. Allow writes\n'],
+      ['- Allow\n  - reads\n  - no writes\n', '- Allow writes\n'],
+      ['> - Allow reads\n> - Reject writes\n', '> - Allow writes\n'],
+      ['We allow\n- reads\n- no writes\n', 'We allow writes\n'],
+      // The same boundary on the side that is checked.
+      ['Allow reads and reject writes\n', 'Allow\n- writes\n']
+    ] as const) {
+      const out = trimmed(before, after);
+      assert.equal(out.status, 1, `${before}${out.stdout}${out.stderr}`);
+      assert.match(out.stdout, /not a deletion from committed text/);
+    }
+  });
+
+  test('is clean where items left whole, lost words or were wrapped anew', () => {
+    for (const [before, after] of [
+      ['- Allow reads\n- Reject all writes\n', '- Reject writes\n'],
+      [
+        '- Allow reads\n  from any host\n- B\n',
+        '- Allow reads from any host\n'
+      ],
+      ['- Allow reads from any host\n- B\n', '- Allow reads\nfrom any host\n'],
+      ['1) Allow\n2) Log\n3) Reject\n', '1) Allow\n2) Reject\n'],
+      ['1. Allow\n2. Log\n3. Reject\n', '1. Allow\n2. Reject\n'],
+      // A wrapped line that starts with a number is no item.
+      [
+        'We chose it in\n2019) and kept it\n',
+        'We chose it in 2019) and kept it\n'
+      ],
+      [
+        '- We chose it in\n  2019. It held\n',
+        '- We chose it in 2019. It held\n'
+      ]
+    ] as const) {
+      const out = trimmed(before, after);
+      assert.equal(out.status, 0, `${before}${out.stdout}${out.stderr}`);
+    }
   });
 });
 
