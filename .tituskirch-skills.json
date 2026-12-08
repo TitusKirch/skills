@@ -48,7 +48,6 @@
       "review-issue-queue",
       "write-contributing",
       "write-devcontainer",
-      "write-gitignore",
       "write-docs",
       "write-adr",
       "prune-adrs",
