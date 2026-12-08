@@ -184,9 +184,9 @@ only where it pins none. With `--tree`, read the files as they stand. A range or
 `lts/*`) is met by the session's version or the gate is unavailable. A gate that passed on another
 runtime than the declared one has not passed.
 
-**The runner cannot tell which lockfile an installation came from.** Where an edit or a branch
-switch changed the lockfile since the last install, pass no `--deps`: install in the same command,
-`sh -c '<frozen install> || exit; <gate>'`, with the package store as `--input`.
+**The runner cannot tell what an install came from.** Where an edit or branch switch changed the
+lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
+command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
@@ -199,7 +199,7 @@ verdict.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
-files. Limits and their defaults are in the script's header.
+files. Limits and defaults are in the script's header.
 
 **It ends in one of three ways, and they are never merged into two:**
 
@@ -599,7 +599,7 @@ Anything else **stops the probe there** — nothing is started, the gate is unav
 
 `--expect` names the repo's pin, not whatever the image happens to hold — a base image that drifted fails here rather than passing on another runtime. `$status` is the verdict ([Running the repo's checks](#running-the-repos-checks)), and the last line of output is the record the report quotes.
 
-**No `devcontainer` CLI or no container engine** → the probe cannot run: gate unavailable, naming which. Installing the CLI (`npm install -g @devcontainers/cli`) is offered, never done unasked.
+**No `devcontainer` CLI** → installing it (`npm install -g @devcontainers/cli`) is offered, never done unasked.
 
 ## The loosened option
 
