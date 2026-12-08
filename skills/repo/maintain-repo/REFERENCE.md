@@ -50,9 +50,8 @@ git --no-optional-locks status --porcelain --untracked-files=all
 # Bring the remote's side up to date. A fetch that fails is not "level": it is unknown.
 git fetch origin "$base" || echo "fetch failed — the state of origin/$base is only known as of the last fetch"
 
-# Level with the remote — THE BASE, not the branch the session is on. Measured from HEAD on
-# another branch, the answer is that branch's: "0 1" where the base itself is level. This
-# read asks about the base by name, wherever the session is. One line:
+# Level with the remote — THE BASE, by name, wherever the session is: measured from HEAD on
+# another branch, the answer is that branch's. One line:
 #   "<base> <its upstream> <track>" — track is empty (level), "ahead N", "behind N",
 #   "ahead N, behind M", or "gone" (the upstream ref does not exist).
 # No line → there is no local base. No upstream, another upstream than origin/<base>, or
@@ -85,7 +84,7 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 
 **The base is measured again immediately before step 1**, on the base: the plan may be minutes old, and where its first action was a switch or a pull the earlier numbers were another branch's.
 
-**Not on the base branch** → the plan's first action is switching to it, which the clean tree makes safe. **`pr.base` unset** → ask; where the answer should outlive the run, `configure-tituskirch-skills` writes it — that is step 3's skill, and its own plan.
+**Not on the base branch** → the plan's first action is `git switch --no-overwrite-ignore "$base"`. Where it refuses, stop before any step and name the local files it would overwrite, ignored ones included. **`pr.base` unset** → ask; where the answer should outlive the run, `configure-tituskirch-skills` writes it — that is step 3's skill, and its own plan.
 
 **The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
 

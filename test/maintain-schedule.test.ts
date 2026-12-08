@@ -733,3 +733,55 @@ describe('the script runs under the shells a skill meets', () => {
       assert.equal(call(['status']), NOTHING);
     });
 });
+
+describe('the preflight’s switch to the base', () => {
+  const command = /`(git switch [^`]*"\$base")`/.exec(
+    readFileSync(REFERENCE, 'utf8')
+  )?.[1];
+  /** `feat` ignores the `settings.json` that `dev` tracks; the session stands on `feat`. */
+  function onFeature() {
+    const dir = mkdtempSync(join(tmpdir(), 'maintain-switch-'));
+    dirs.push(dir);
+    git(dir, 'init', '-q', '-b', 'dev');
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@example.invalid');
+    git(dir, 'config', 'commit.gpgsign', 'false');
+    const file = join(dir, 'settings.json');
+    writeFileSync(file, 'defaults\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'init');
+    git(dir, 'switch', '-qc', 'feat');
+    git(dir, 'rm', '-q', 'settings.json');
+    writeFileSync(join(dir, '.gitignore'), 'settings.json\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'settings are local');
+    const run = () =>
+      spawnSync('sh', ['-c', `base=dev\n${command}`], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+    const branch = () =>
+      spawnSync('git', ['branch', '--show-current'], {
+        cwd: dir,
+        encoding: 'utf8'
+      }).stdout.trim();
+    return { file, run, branch };
+  }
+
+  it('is printed, and switches a clean tree', () => {
+    assert.ok(command);
+    const { run, branch } = onFeature();
+    assert.equal(run().status, 0);
+    assert.equal(branch(), 'dev');
+  });
+
+  it('refuses, naming the file, where the base would overwrite an ignored one', () => {
+    const { file, run, branch } = onFeature();
+    writeFileSync(file, 'mine\n');
+    const done = run();
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /settings\.json/);
+    assert.equal(readFileSync(file, 'utf8'), 'mine\n');
+    assert.equal(branch(), 'feat');
+  });
+});
