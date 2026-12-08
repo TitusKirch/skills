@@ -1,5 +1,5 @@
 {
-  "total": 2199512,
+  "total": 2199404,
   "aboveLimit": {
     "repo/maintain-repo": 22063,
     "repo/merge-deps": 23805,
@@ -19,7 +19,7 @@
     "plan-block.md": 1818,
     "result-block.md": 13710,
     "tldr-block.md": 2199,
-    "verify-block.md": 15174,
+    "verify-block.md": 15066,
     "worklock-block.md": 14831
   },
   "skills": {

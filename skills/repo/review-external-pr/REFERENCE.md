@@ -557,15 +557,11 @@ refs=
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
-# The Node version $sha pins, the first of these that names one; else the session's own.
-pin=$({
-  for file in .node-version .nvmrc; do git show "$sha:$file"; echo; done
-  git show "$sha:.tool-versions" | sed -n 's/^nodejs[[:space:]]*\([^[:space:]]*\).*/\1/p'
-  git show "$sha:package.json" | jq -r '.engines.node'
-} 2>/dev/null | sed -n 's/^v\{0,1\}\([0-9][0-9.]*\)[[:space:]]*$/v\1/p' | head -n 1)
-case $pin in '') pin=$(node --version) ;; *.*.*) ;; *) pin=$pin. ;; esac   # 24 is v24., never v240
+# Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
+# alone. The session's own only where $sha pins none, or a range or alias that version satisfies.
+node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
-  --tool "$tool" --expect "node=$pin" \
+  --tool "$tool" --expect "node=${node:?}" \
   --deps node_modules --lock pnpm-lock.yaml "$@" \
   -- pnpm verify
 ```
@@ -619,7 +615,9 @@ the toolchain it resolved, and the command's own exit status.
 **No suitable runner or missing offline inputs means the gate is unavailable, not green.** That is
 a **named halt**: say "gate unavailable" with the reason — the exact missing capability — and hold
 every action that requires a passing gate (merge, acceptance, push, the next step of a pass). Do
-not retry natively with operator privileges; there is no host fallback to opt into.
+not retry natively with operator privileges; there is no host fallback to opt into. A demonstrated
+lockfile or test failure is still red; a sandbox/setup failure, a wrong toolchain or an unavailable
+dependency input is unknown, not proof that the change is defective.
 
 ### When the tree is not the working tree
 
