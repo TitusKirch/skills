@@ -30,6 +30,7 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, th
 | `awaitingApproval` only | none                  | no state → `awaitingApproval`, committing the brief   | nothing to undo               |
 
 - **Before each of these commits of `$f` but `unclaim` below, which checks for itself, under the store lock, `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`**; a record that commits an append adds `"$after" "$read"`, or the hash `stale-brief` named alone, and one of a pass that appended nothing makes a second call with `"$read" "$read"`. Non-zero → write nothing, report the path: somebody's edit is in it. Where only that second call fails, a commit moved the issue: assess the new text first.
+- **A pass without a claim that started in `awaitingApproval`** expects and keeps it: its record commits the append and, attended, the marker's removal, or nothing if it is unchanged.
 - **A write from no state** expects the `state` line absent, empty or `null`. An empty or `null` line is **replaced in place**; an absent one becomes the last frontmatter line. Never write a second `state` key. **A way back to no state** removes the line.
 - **A way back changes the hash a pending write is bound to.** Where `$f` still hashes to `$read` right before it, under that store lock, the pending `append` and the decision records name the hash the way back left. Otherwise the issue moved (**Bound to the revision it was built from** in `REFERENCE.md`).
 - **An attended record also drops the untriaged marker**, in the same snapshot and the same commit: the `labels` entry equal to `work.labels.needsTriage` is removed and the field written back in the single-quoted flow form (`labels: ['feature']`, `labels: []` where it was the only entry), every other entry kept in order. Every other write leaves `labels` byte for byte, and so does an attended record where `labels` has no such entry or cannot be parsed. Then the marker stays, and the report names it and prints its removal.
@@ -40,7 +41,7 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, th
   sh "$skill/templates/work-loop.sh" unclaim "$main" "$f" "$after" '<message>'
   ```
 
-  It prints the file's new content hash, which the report names in place of the append's. **A maintainer's copy is never written over**: a staged copy of the issue, or a working copy that moved since the append, stops it before anything is written, and one that changes while the commit runs is kept, the commit standing. Either way it exits `1`, and stderr says whether the claim is off; the report says which copy was kept.
+  It prints the file's new content hash. **A maintainer's copy is never written over**: a staged copy of the issue, or a working copy that moved since the append, stops it before anything is written, and one that changes while the commit runs is kept, the commit standing. Either way it exits `1`, and stderr says whether the claim is off; the report says which copy was kept.
 
 A claim's age is the commit time of the store commit that wrote `state: 'refining'`. **The claim rewrites the frontmatter**, so take the revision later comparisons are made against (`$read` below) **after** the claim's commit.
 
@@ -76,11 +77,11 @@ since=$(git -C "$main" log --diff-filter=A --format=%aI --follow -- "$f") || exi
 since=$(printf '%s\n' "$since" | tail -1)
 ```
 
-Empty means the file was never committed: nothing has landed since it was filed, so say so and carry on. Otherwise both halves of the check run as `REFERENCE.md` states them, the pull-request one wherever the repo has a forge.
+Empty means the file was never committed: say so and carry on. Otherwise both halves of the check run as `REFERENCE.md` states them, the pull-request one wherever the repo has a forge.
 
 ## Writing the answers — append only
 
-The write is a **pure append** to the end of the file, which leaves the frontmatter and every line a human wrote as they are, and the one write the autonomous mode may make unwatched:
+The write is a **pure append**, which leaves the frontmatter and every line a human wrote as they are, and the one write the autonomous mode may make unwatched:
 
 ```sh
 read=$(git hash-object --no-filters "$f") || exit # at step 3, after the claim's commit
@@ -96,7 +97,7 @@ after=$(printf '%s\n' "$block" | sh "$skill/templates/work-loop.sh" append "$f" 
 After a `3` nothing is taken back: the report names what stands there and prints no approved command (**Bound to the revision it was built from** in `REFERENCE.md`).
 
 - **Append only while the tracker's tree is on `pr.base`** (the assert in **Which tree is the tracker**): made on an issue branch, it lands in that branch's copy.
-- **With `awaitingApproval` off this skill does not commit the append**, so the report **names the path and says the block is uncommitted**. The revision an approved label would approve is the file as the run left it: its path and its content hash, `$after` or the one `unclaim` printed, stated as **uncommitted**.
+- **With `awaitingApproval` off** the revision an approved label would approve is the file as the run left it: the report names its path and its content hash, `$after` or the one `unclaim` printed, and says that the block is **uncommitted**.
 
 ## Report output
 
