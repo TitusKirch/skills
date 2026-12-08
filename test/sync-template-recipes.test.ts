@@ -2,7 +2,8 @@
 //
 // A failed fetch used to fall through to the cached tags and exit 0, so a stale cache read
 // as the template's current state. The marker check looked for three of the four lines
-// `git merge-file --diff3` writes, so a lone separator let the tag advance.
+// `git merge-file --diff3` writes, so a lone separator let the tag advance. The merge of a
+// nested file had no directory to write to, and its exit status read as two conflicts.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -15,7 +16,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ROOT } from './helpers.ts';
 
@@ -82,29 +83,35 @@ describe('fetching the template', () => {
 });
 
 describe('a conflict marker left in a written file', () => {
-  const merge = /^git merge-file [^>]*> "\$run\/merged\/\$new"$/m.exec(
-    reference
-  )?.[0];
+  const merge =
+    /^(?:mkdir .*\n)?git merge-file [^>]*> "\$run\/merged\/\$new"$/m.exec(
+      reference
+    )?.[0];
   const parent = /^parent\(\) \{[^]*?^\}$/m.exec(reference)?.[0];
   assert.ok(merge && parent, 'the merge or the parent check is gone');
 
   /** The printed merge of three versions of one file. */
-  const merged = (local: string, old: string, target: string) => {
+  const merged = (
+    local: string,
+    old: string,
+    target: string,
+    path = 'a.md'
+  ) => {
     const run = mkdtempSync(join(base, 'merge-'));
     for (const [side, text] of Object.entries({ local, base: old, target })) {
-      mkdirSync(join(run, side));
-      writeFileSync(join(run, side, 'a.md'), text);
+      mkdirSync(dirname(join(run, side, path)), { recursive: true });
+      writeFileSync(join(run, side, path), text);
     }
     mkdirSync(join(run, 'merged'));
     const { status } = sh(run, merge, {
       run,
       base: 'v1.0.0',
       target: 'v1.1.0',
-      local: join(run, 'local', 'a.md'),
-      old: 'a.md',
-      new: 'a.md'
+      local: join(run, 'local', path),
+      old: path,
+      new: path
     });
-    return { status, text: readFileSync(join(run, 'merged', 'a.md'), 'utf8') };
+    return { status, text: readFileSync(join(run, 'merged', path), 'utf8') };
   };
   const check = (dir: string) =>
     sh(dir, `${parent}\n${recipe('marker-check')}`, { new: 'a.md' }).stdout;
@@ -139,6 +146,17 @@ describe('a conflict marker left in a written file', () => {
         );
       assert.equal(check(written(title('Ours'))), '');
     });
+
+  it('merges the first file of a nested directory', () => {
+    const { status, text } = merged(
+      'ours\nb\nc\nd\n',
+      'a\nb\nc\nd\n',
+      'a\nb\nc\ntheirs\n',
+      '.github/workflows/ci.yml'
+    );
+    assert.equal(status, 0);
+    assert.equal(text, 'ours\nb\nc\ntheirs\n');
+  });
 
   it('leaves a clean merge alone that keeps an underline of each side', () => {
     const body = 'a\nb\nc\nd\ne\n';

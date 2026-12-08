@@ -253,9 +253,10 @@ A file's mode is its executable bit, `100644` or `100755`, so the same bytes in 
 
 **"Already in" is claimed only where the run can show it.** A rename that leaves the content as it was gives the merge identical base and target inputs, and `git merge-file` then returns whatever file sits at `$new` unchanged and clean, an unrelated one included. So a merge that changes nothing proves nothing there, and a destination that is not the template's own version goes to the human. A rename an earlier run applied with the repo's edits merged in therefore comes back as a conflict, and keeping the repo's file as it stands is one resolution the human can give.
 
-The three-way merge itself, for the `merged` rows where all three entries are regular files. `$local` is the captured copy of the repo's file — `$run/local/$old` for a rename, `$run/local/$p` for the one path otherwise:
+The three-way merge itself, for `merged` rows of three regular files. `$local` is the captured copy — `$run/local/$old` for a rename, else `$run/local/$p`:
 
 ```sh
+mkdir -p "$run/merged/$(dirname -- "$new")" || exit 1
 git merge-file -p --diff3 --marker-size=97 -L repo -L "$base" -L "$target" \
   "$local" "$run/base/$old" "$run/target/$new" > "$run/merged/$new"
 status=$?   # 0 clean · 1..127 that many conflicts · anything else: git could not merge it
