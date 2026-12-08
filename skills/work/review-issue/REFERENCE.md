@@ -1017,12 +1017,12 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 **What counts, and the command applies it:**
 
 - **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it.
-- **A passing job is no passed run**: until the run is over, it is `pending`.
+- **A passing job is no passed run**: until the run is over, it is `pending`, whatever a sibling skipped.
 - **A workflow without a draft gate ran for real on the draft**, so its finished run counts too. A failure counts whenever it ran, and so does every check outside a workflow.
 - **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
 - **Checks that are not marked required count too.**
 
-**A red can come back while sibling jobs still run**: the feedback then says that the run was still in flight.
+**A red can come back while sibling jobs still run**: the feedback then says so.
 
 **Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
 

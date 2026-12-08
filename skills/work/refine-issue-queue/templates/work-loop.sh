@@ -730,6 +730,7 @@ printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --arg
       (.bucket != "skipping" or (.id != null and .run.status != "completed"))
       and (.id == null or .run == null or $flip == ""
         or .run.created_at >= $flip                                # this round’s own run
+        or (.bucket != "skipping" and .run.status != "completed")  # still at work on the draft
         or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
     ))) as $counted
   # Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
