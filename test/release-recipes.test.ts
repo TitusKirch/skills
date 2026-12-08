@@ -853,7 +853,11 @@ describe('an issue is shipped when the head its review accepted is on the defaul
       git: (...args: string[]) => string,
       dir: string
     ) => { head: string; pulls?: object[] },
-    { later = (_remote: string) => {}, broken = false } = {}
+    {
+      later = (_remote: string) => {},
+      broken = false,
+      fork = undefined as 'stale' | 'ahead' | 'alone' | undefined
+    } = {}
   ) => {
     let given: { head: string; pulls?: object[] } = { head: '' };
     return world(
@@ -873,6 +877,22 @@ describe('an issue is shipped when the head its review accepted is on the defaul
         );
         later(remote);
         if (broken) git('remote', 'set-url', 'origin', `${remote}.gone`);
+        if (fork) {
+          // `origin` is the maintainer's fork, `upstream` the release repository.
+          const copy = `${clone}-fork.git`;
+          execFileSync('git', ['clone', '-q', '--bare', remote, copy]);
+          execFileSync(
+            'git',
+            [
+              'update-ref',
+              'refs/heads/main',
+              fork === 'stale' ? 'refs/heads/main~1' : 'refs/heads/dev'
+            ],
+            { cwd: copy }
+          );
+          git('remote', 'set-url', 'origin', copy);
+          if (fork !== 'alone') git('remote', 'add', 'upstream', remote);
+        }
         const answer = given.pulls ? JSON.stringify(given.pulls) : '';
         return spawnSync(
           'sh',
@@ -888,7 +908,13 @@ ${cut('# shipped:begin', '# shipped:end')}`
           {
             cwd: clone,
             encoding: 'utf8',
-            env: { ...process.env, head: given.head, default: 'main', answer }
+            env: {
+              ...process.env,
+              head: given.head,
+              default: 'main',
+              repo: broken ? `${remote}.gone` : remote,
+              answer
+            }
           }
         ).stdout.trim();
       }
@@ -1011,6 +1037,21 @@ ${cut('# shipped:begin', '# shipped:end')}`
       }),
       ''
     );
+  });
+
+  it("a fork's default branch says nothing, whatever it is called", () => {
+    const build =
+      (promoted: boolean) =>
+      (git: (...args: string[]) => string, dir: string) => {
+        commit(git, dir, 'fix: complete it');
+        const head = tip(git);
+        if (promoted) promote(git);
+        return { head, pulls: [] };
+      };
+    assert.equal(verdict(build(true), { fork: 'stale' }), 'shipped');
+    assert.equal(verdict(build(false), { fork: 'ahead' }), '');
+    // No remote fetches from the release repository: unverified.
+    assert.equal(verdict(build(false), { fork: 'alone' }), '');
   });
 
   it('a verdict without a full SHA, and a failed fetch, prove nothing', () => {

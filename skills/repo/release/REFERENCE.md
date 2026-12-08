@@ -340,13 +340,8 @@ Then, after the confirmation, each `sync` line in order:
 # release-sync-push:begin
 # $repo as the plan had it, $remote from its `destination` line, and $stage, the full $from and
 # the full $to from the confirmed `sync` line — restored from the plan, never re-read.
-# The lease is the compare-and-swap that keeps this write to the confirmed update: the stage
-# moves only while it is still exactly $from, so one deleted or moved since the plan — along the
-# same history too — is refused, never recreated or carried on. With $from an ancestor of $to it
-# can let nothing through but that fast-forward. No --force and no `+` refspec, and no tag rides
-# along (push.followTags). A stage another push already moved to $to leaves git nothing to do:
-# it reports the ref up to date and exits 0 whatever the lease said, so that answer is a stage
-# that moved, and stops the walk like any other refusal. Every stop prints one line of its own,
+# The lease lets nothing through but the confirmed fast-forward, and "up to date" is a stage that
+# moved: "Its own confirmation" above. No --force, no `+` refspec. Every stop prints one line,
 # `<stage> on <host/path>: <reason>`, and none of git's.
 name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
 [ "$(name "$(git remote get-url "$remote")")" = "$(name "$repo")" ] || {
@@ -359,8 +354,7 @@ url=$(git remote get-url --push --all "$remote") || exit 1
   exit 1
 }
 [ "$(name "$url")" = "$(name "$repo")" ] || { echo "$remote pushes to $(name "$url"), not $(name "$repo")" >&2; exit 1; }
-# git's own output is never printed: it can carry a URL, and a URL's user information can be a
-# token. A failed fetch or push is captured, and this turns it into the recipe's own reason.
+# As in the plan: git's output is captured, and only this reason is printed.
 reason() {
   case $1 in
     *'Authentication failed'* | *'could not read Username'* | *'Permission denied'* | *'error: 403'*) echo 'access was refused' ;;
@@ -427,15 +421,23 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 **Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
 
 ```sh
-default=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
+repo=$(gh repo view --json url --jq .url)   # the repository the edge was merged in
+default=$(gh repo view "$repo" --json defaultBranchRef --jq '.defaultBranchRef.name')
 ```
 
 ```sh
 # shipped:begin
 # $head is the SHA from the verdict. Full, or nothing: a branch name would resolve too.
 printf '%s\n' "$head" | grep -Eqx '[0-9a-f]{40}' || exit 1
-git fetch origin "+refs/heads/$default:refs/remotes/origin/$default" || exit 1
-on_default() { git merge-base --is-ancestor "$1" "refs/remotes/origin/$default"; }
+# The remote that fetches from $repo, as in the stage sync: `origin` can be a fork.
+name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
+remote=
+for r in $(git remote); do
+  [ "$(name "$(git remote get-url "$r")")" = "$(name "$repo")" ] && { remote=$r; break; }
+done
+[ -n "$remote" ] || { echo "unverified: no remote fetches from $(name "$repo")" >&2; exit 1; }
+git fetch "$remote" "+refs/heads/$default:refs/remotes/$remote/$default" || exit 1
+on_default() { git merge-base --is-ancestor "$1" "refs/remotes/$remote/$default"; }
 if on_default "$head"; then echo shipped; exit; fi   # no forge read needed
 gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
   --jq ".[] | select(.merged_at != null and .head.sha == \"$head\") | .merge_commit_sha" |
@@ -443,7 +445,7 @@ gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
 # shipped:end
 ```
 
-`shipped` → `save_issue` with the issue's `id` and `states.done`. **Anything else, an unreadable verdict or a failed fetch included, leaves the issue in accepted and lists it in the report.** **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
+`shipped` → `save_issue` with the issue's `id` and `states.done`. **Anything else, an unreadable verdict, no matching remote or a failed fetch included, leaves the issue in accepted and lists it in the report.** **Nothing else is touched**: not the lifecycle label, not an issue in any other lifecycle state, not an issue a promoted commit merely mentions.
 
 **Idempotent, and honest about its gap.** An issue already in `states.done` is no longer a candidate, so a re-run writes nothing — **because `states.accepted` is the filter**. The gap is a repo that never runs this skill, promoting by hand or without a release tool. There the board rests at accepted, which is why `states.done` is better left unmapped than mapped to a `Done` nothing will observe. **The filter has the matching exposure**: `states.accepted` is a best-effort write — Linear's own GitHub integration moves that field on any event on the issue's pull request, and no reconcile puts it back (**The board has a second writer**, in `implement-issue`'s REFERENCE) — so an issue moved off `accepted` is simply not a candidate here, and its ship goes unmarked.
 
