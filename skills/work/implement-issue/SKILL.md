@@ -14,7 +14,7 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it so a **different** agent can review it — the stateless implement-unit behind `implement-issue-queue`. State lives in the issue's **lifecycle label**, never in the agent, so a crashed run's work is **built on**.
+Take **one** tracked issue, implement it, and push it for a **different** agent to review — the unit behind `implement-issue-queue`. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
 
 Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, or a human took the issue out), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push), and `escalated` for the authority stop of step 3 only. It never sets `accepted` or `changes-requested`.
 
@@ -73,10 +73,10 @@ Re-stamp both locks at each step boundary. Release them only **after** the hand-
 
 ### 5. Prepare the branch
 
-A tree that has turned dirty since step 4 is not this run's to build on: take the way back. Then per `work.branch` ([branch strategy](REFERENCE.md#branch-strategy)):
+A tree that has turned dirty since step 4 → take the way back. Then per `work.branch` ([branch strategy](REFERENCE.md#branch-strategy)):
 
 - **`worktree`** — a fresh branch off the fetched `pr.base`: `ai/<ref>-<slug>`, or `ai/queue/<ref>-<slug>` when [`work.queueBranch`](REFERENCE.md#queue-branch) is on. **An issue that already has a branch keeps it**, under either prefix. Install from the lockfile where nothing is installed.
-- **`branch:<name>`** — work on that shared branch; review happens [after the commits land](REFERENCE.md#review-after-land). Where `ai/kept/<ref>` exists, put its work commits back on the branch's tip first ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
+- **`branch:<name>`** — work on that shared branch; review happens [after the commits land](REFERENCE.md#review-after-land). Fetch, then `git merge --ff-only --no-overwrite-ignore origin/<name>`: a branch that is only behind gets what landed. Where it refuses, carry on as is. Then, where `ai/kept/<ref>` exists, put its work commits back on the branch's tip ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
 
 ### 6. Implement
 
@@ -98,7 +98,7 @@ So does **scope this run cannot finish**: never leave it open silently. Private 
 
 **When the issue itself is a bug, the work _is_ the diagnosis**: drive the skill `work.diagnoseWith` names (absent: `diagnosing-bugs`) and build a feedback loop that goes red on this bug **before** hypothesising. Not installed or turned off → implement without it ([diagnosis](REFERENCE.md#diagnosis-discipline)).
 
-**Keep the change scoped to this one issue. Comment only what the code cannot say** — the why, an invariant, a workaround — in short docblocks, never naming the issue, the round, the review or the agent. Before committing, check the run's own diff against `prune-comments`' delete test and drop what it would flag, never code, a tool directive, a `TODO`/`FIXME` or a license header ([comments in the change](REFERENCE.md#comments-in-the-change)).
+**Comment only what the code cannot say** — the why, an invariant, a workaround — in short docblocks, never naming the issue, the round, the review or the agent. Before committing, check the run's own diff against `prune-comments`' delete test and drop what it would flag, never code, a tool directive, a `TODO`/`FIXME` or a license header ([comments in the change](REFERENCE.md#comments-in-the-change)).
 
 ### 7. Verify
 
@@ -124,14 +124,14 @@ Until the **push** succeeds the issue stays `implementing`.
    - **`branch:<name>`** — push the commits. Rejected → release the turn and go back to 2. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`, or under [`work.queueBranch`](REFERENCE.md#queue-branch) what `queue-base` prints, resolved **here, per issue**. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
 7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd): the seams from the body and the slices driven, or that the change was prose-only or `tdd` absent. A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
-8. **Hand off**, the state re-read: `implementing`, with that label off the one it was claimed from, becomes `awaitingReview`. Then release the issue lock and the tree lock (a drain keeps its own). Report the issue id and PR url.
+8. **Hand off**, the state re-read: `implementing`, with that label off the one it was claimed from, becomes `awaitingReview`. Then release the locks (a drain keeps its own). Report the issue id and PR url.
 
 **Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). `station` is `implement` and `recorded` is `null`. The outcome is the state this run wrote and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, `approved` or `changesRequested` for `brief changed`. Where it handed nothing on it is `skipped`, `gateUnavailable`, `preview` or `error`. A `blocked` that asks a concrete question carries it as a decision record in `questions`.
 
 ## Guardrails
 
-- **Only this issue.** Never touch sibling issues, never merge, never close anything you were not asked to.
+- **Only this issue, in the change too.** Never touch sibling issues, never merge, never close anything you were not asked to.
 - **Never review your own work.**
 - **Every optional call has a stated fallback, and the report names the one taken** ([REFERENCE.md](REFERENCE.md#optional-skill-calls)). A named skill no other skill may drive is a config error that takes the same fallback.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in branches, commits, PRs or comments; scan the change and context for secrets and exclude them.
-- **The approved label is the approval — of the text that was there when it was set.** A drain, or a direct run on an `approved` or `changes-requested` issue, works it **without re-confirming**. Confirm first only where there is no such opt-in: an issue not in an approved state, or `labels.approved: false`.
+- **The approved label is the approval.** A drain, or a direct run on an `approved` or `changes-requested` issue, works it **without re-confirming**. Confirm first only where there is no such opt-in: an issue not in an approved state, or `labels.approved: false`.

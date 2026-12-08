@@ -302,6 +302,25 @@ describe('review-issue reads CI against what was expected, never the first green
     }
   });
 
+  it('a draft’s run that is still testing is waited for, whatever a sibling job skipped', () => {
+    const at = (bucket: string, state: string, expected: string[] = []) =>
+      poll(
+        [row('CI', 'skipping', BEFORE), row('CI', bucket, BEFORE)],
+        expected,
+        { runs: state }
+      ).ci;
+    for (const expected of [[], ['CI']]) {
+      assert.equal(at('pending', 'in_progress', expected), 'pending');
+      assert.equal(at('pass', 'in_progress', expected), 'pending'); // a job behind `needs` is next
+      assert.equal(at('fail', 'in_progress', expected), 'red');
+    }
+    assert.equal(at('pass', 'success'), 'none');
+    assert.equal(at('pass', 'success', ['CI']), 'missing');
+    // Every row skipped: the draft gate, which nothing is waited for.
+    assert.equal(at('skipping', 'in_progress'), 'none');
+    assert.equal(at('skipping', 'in_progress', ['CI']), 'missing');
+  });
+
   it('a check without a run of its own does not stand for an expected workflow', () => {
     // What a job reports through the checks API carries the workflow’s name and no run.
     const report = {
@@ -1830,6 +1849,67 @@ describe('GitLab recipes use what the CLI has', () => {
     const failed = run('echo "401 Unauthorized" >&2; exit 1');
     assert.equal(failed.status, 1);
     assert.match(failed.stderr, /could not read !7/);
+  });
+});
+
+describe('implement-issue starts a shared branch that is only behind at the remote’s tip', () => {
+  const command = /`(git merge --ff-only [^`]*)`/
+    .exec(readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8'))?.[1]
+    ?.replace('<name>', 'dev');
+
+  /** `dev` after the printed command: `origin/dev` has landed `parser`, `own` is unpushed. */
+  function start({ own = false, ignored = false } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'shared-start-'));
+    try {
+      const git = (...args: string[]) => {
+        const done = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+        assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+        return done.stdout.trim();
+      };
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      writeFileSync(join(dir, '.gitignore'), 'parser\n');
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+      git('checkout', '-qb', 'landed');
+      writeFileSync(join(dir, 'parser'), 'landed\n');
+      git('add', '-f', 'parser');
+      git('commit', '-qm', 'parser');
+      git('update-ref', 'refs/remotes/origin/dev', 'landed');
+      git('checkout', '-q', 'dev');
+      if (own) git('commit', '-qm', 'own', '--allow-empty');
+      if (ignored) writeFileSync(join(dir, 'parser'), 'mine\n');
+      const before = git('rev-parse', 'dev');
+      assert.ok(command);
+      const { status } = spawnSync('sh', ['-c', command], { cwd: dir });
+      return {
+        done: status === 0,
+        moved: git('rev-parse', 'dev') !== before,
+        level: git('rev-parse', 'dev') === git('rev-parse', 'origin/dev'),
+        clean: git('status', '--porcelain') === '',
+        parser: spawnSync('cat', [join(dir, 'parser')]).stdout.toString()
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('the prerequisite that made the issue eligible is in the tree', () => {
+    assert.deepEqual(start(), {
+      done: true,
+      moved: true,
+      level: true,
+      clean: true,
+      parser: 'landed\n'
+    });
+  });
+
+  it('a branch with commits of its own, or an ignored file in the way, stays as it was', () => {
+    const still = { done: false, moved: false, level: false, clean: true };
+    assert.deepEqual(start({ own: true }), { ...still, parser: '' });
+    assert.deepEqual(start({ ignored: true }), { ...still, parser: 'mine\n' });
   });
 });
 
