@@ -236,3 +236,21 @@ describe('a planned file is measured without being written', () => {
     assert.equal(out.stdout.trim(), '8');
   });
 });
+
+// A relative import resolves from the file that holds it, so `@AGENTS.md` in `.claude/`
+// named a file nobody has, and the session lost the rules.
+describe('the pointer line kept in .claude/CLAUDE.md', () => {
+  const skill = readFileSync(
+    join(ROOT, 'skills/docs/write-agent-instructions/SKILL.md'),
+    'utf8'
+  );
+  for (const [name, text, printed] of [
+    ['SKILL.md', skill, /\(in `\.claude\/`: `@([^`]+)`\)/],
+    ['REFERENCE.md', reference, /`@([^`]+)` in `\.claude\/CLAUDE\.md`/]
+  ] as const)
+    it(`reaches the root file, ${name}`, () => {
+      const target = printed.exec(text)?.[1];
+      assert.ok(target, 'no pointer is printed for .claude/CLAUDE.md');
+      assert.equal(join('.claude', target), 'AGENTS.md');
+    });
+});
