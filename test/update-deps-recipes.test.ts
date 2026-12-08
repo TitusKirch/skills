@@ -875,3 +875,11 @@ describe(
     });
   }
 );
+
+// One sentence gave both ranges the minor release, so a patch run took it.
+it('a patch run keeps a fully-qualified action tag inside its minor', () => {
+  assert.match(
+    reference,
+    /`patch` moves a fully-qualified tag inside its minor \(`actions\/checkout@v4\.2\.1 → @v4\.2\.2`\), `minor` inside its major \(`→ @v4\.3\.0`\)/
+  );
+});
