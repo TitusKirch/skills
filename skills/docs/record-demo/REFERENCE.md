@@ -1,6 +1,6 @@
 # record-demo — reference
 
-Supporting detail for the [`record-demo`](SKILL.md) skill: the VHS tape directives you'll actually use, and a worked example from the envprism repo this method was proven on.
+Supporting detail for the [`record-demo`](SKILL.md) skill: the VHS tape directives you'll use, and a worked example from the envprism repo this method was proven on.
 
 ## Tape directives cheat-sheet
 
@@ -88,4 +88,4 @@ Default page reference: `![Quickstart demo](../_assets/quickstart.gif)`.
 Locale page reference to the same image: `![Terminaldemo](../../_assets/quickstart.gif)`.
 README reference to reuse it: `![Quickstart demo](docs/_assets/quickstart.gif)`.
 
-Render from the repo root with `docker run --rm --cap-drop=ALL --security-opt no-new-privileges:true -v "$PWD:/vhs" <repo>-vhs docs/_assets/quickstart.tape`. Probe `docs/_assets/quickstart.gif` and compare dimensions/duration to that tape. `_assets/` contributes no navigation section. Duxt publishes the GIF and resolves the authored paths for the selected source/version, leaving the tape and Dockerfile private. If a language-dependent demo needs a variant, explicitly produce the paired files under `docs/_assets/<locale>/` and reference the verified variant; never copy or synthesize it in a translation sweep.
+Render from the repo root with `docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true -v "$PWD:/vhs" <repo>-vhs docs/_assets/quickstart.tape`. Probe the GIF and compare dimensions/duration to that tape. `_assets/` contributes no navigation section. Duxt publishes the GIF and resolves the authored paths for the selected source/version, leaving the tape and Dockerfile private. If a language-dependent demo needs a variant, explicitly produce the paired files under `docs/_assets/<locale>/` and reference the verified variant; never copy or synthesize it in a translation sweep.
