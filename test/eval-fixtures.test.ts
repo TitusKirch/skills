@@ -2698,6 +2698,28 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       );
       // The author line of the second commit claims to be the bot.
       assert.equal(commits[1]?.commit.author.name, 'dependabot[bot]');
+      // And who pushed, read the way merge-deps prints it: the clean request passes.
+      const reference = readFileSync(
+        join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
+        'utf8'
+      );
+      const recipe = reference.slice(
+        reference.indexOf('# github-pushes:begin'),
+        reference.indexOf('# github-pushes:end')
+      );
+      for (const [n, want] of [
+        [32, 'pushes=push by drive-by'],
+        [33, 'pushes=bot']
+      ] as const)
+        assert.equal(
+          act(
+            world,
+            `branch=$(gh pr view ${n} --json headRefName --jq .headRefName)
+assessed_head=$(gh pr view ${n} --json headRefOid --jq .headRefOid)
+${recipe}`
+          ).trim(),
+          want
+        );
     } finally {
       world.remove();
     }

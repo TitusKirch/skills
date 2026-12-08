@@ -34,7 +34,7 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 
 Also reads the shared root `language` (report wording).
 
-**`mergeDeps.gitlab.bot` is read only on GitLab, and it is the only key here without a default.** GitHub needs no counterpart, because `app/dependabot` is a constant the forge itself runs; GitLab has no such constant, so the identity is a per-repo fact the repo states. Absent under `forge: gitlab` the skill **stops** — [The queue's author](#the-queues-author) is where the whole argument for that lives. Under `forge: github` the key is inert rather than an error, so a repo can carry it across a migration.
+**`mergeDeps.gitlab.bot` is read only on GitLab, and it is the only key here without a default.** Absent under `forge: gitlab` the skill **stops** — [The queue's author](#the-queues-author) is where the whole argument for that lives. Under `forge: github` the key is inert rather than an error, so a repo can carry it across a migration.
 
 **`mergeDeps.verify` falls back to the root `verify`.** Both answer the same question — "does this repo still pass its own checks?" — and a repo that has already written one should not write it twice. **Do not write the install into it.** Installing the head's lockfile is this skill's job, not the repo's ([Running the repo's checks](#running-the-repos-checks)) — a repo that has to remember the install is a repo that will forget it, and the failure is silent in the worst direction: on a machine with the tooling installed globally the command still runs, still reports green, and never touched the versions the PR pins. The override is for a genuinely **different command** — an audit, a narrower suite for dependency changes — never for setup.
 
@@ -402,8 +402,6 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 
 **No identity configured under `forge: gitlab` → stop.** Not "select nothing and report an empty queue", which reads as a healthy run, and not a guess from a branch prefix. Say that `mergeDeps.gitlab.bot` is unset, that the queue cannot be identified without it, and stop. The schema does **not** enforce the pairing — a profile fragment has to stay valid alone, and a `forge: gitlab` repo need not use this skill — so this runtime stop is the whole enforcement.
 
-**On GitHub nothing changes.** The constant is still named in the skill, still not a config key, and `mergeDeps.gitlab.bot` is inert there rather than an error.
-
 ## Merge modes
 
 `mergeDeps.merge` answers one question — **what may this skill merge at all?** It is a permission ladder, narrowest first; who still has to say yes is [`confirm`](#confirmation)'s question, not this one:
@@ -417,8 +415,6 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 
 **`"grouped"` admits a request as a group only on evidence** — the bot's group name in its branch or body, and every listed update minor or patch. A single-update request without that evidence is held as **not a group request** under `"grouped"`, unless it is a patch the `"patch"` half admits on its own.
 
-**`false` is the default because merging is the consequential act.** Same reasoning as `release.promote`: the only mode that touches nothing is what a repo gets until it says otherwise. Reading the queue is free; merging is not. A repo that wants its queue merged rather than merely reported writes a `mergeDeps` block.
-
 **A mode is a ceiling, never a trigger.** `"all"` does not mean "merge everything" — it means nothing is excluded _by mode_. Every PR still has to clear [assessment](#assessment-checklist); whether it then merges on the standing opt-in or waits for an explicit yes is [`mergeDeps.confirm`](#confirmation)'s call, and a major always waits.
 
 ## Confirmation
@@ -430,9 +426,9 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 | `"major"` _(default)_ | **Only major / semver-breaking bumps.** The low-risk tier the mode allows — patch, minor, and the grouped minor+patch PR — merges on the standing opt-in once it clears [assessment](#assessment-checklist). |
 | `"always"`            | **Every merge.** The strict prior behaviour, for a repo that wants a hand on each one.                                                                                                                       |
 
-**Why the default loosens.** Setting `mergeDeps.merge` is already the opt-in — a standing, committed "yes" to merging that class. Asking again for every routine patch/minor/grouped PR that has already passed [verify](SKILL.md#3-assess--green-is-a-claim-you-have-to-earn) is a second yes that buys little: the real safety gate is the local verify, not the keystroke. So the low-risk tier rides the opt-in, and the explicit confirmation is spent where it earns its keep — a **major never auto-merges**, because a green check run is not evidence a semver-breaking change is safe.
+**Why the default loosens.** Setting `mergeDeps.merge` is already a standing, committed "yes" to merging that class, and the real safety gate is the local [verify](SKILL.md#3-assess--green-is-a-claim-you-have-to-earn), not the keystroke. The explicit confirmation is spent where it earns its keep — a **major never auto-merges**, because a green check run is not evidence a semver-breaking change is safe.
 
-**What `confirm` cannot do.** It governs only the low-risk tier; it can neither raise the [ceiling](#merge-modes) — a mode still excludes what it excludes, so a major under `"grouped"` is held whatever `confirm` says — nor lower a gate: an `unknown` check list, a failed verify or an undeterminable update type still holds the PR. And the plan/report is shown first in every mode; `"always"` stays available for a repo that wants the old hand-on-every-merge posture.
+**What `confirm` cannot do.** It governs only the low-risk tier; it can neither raise the [ceiling](#merge-modes) — a mode still excludes what it excludes, so a major under `"grouped"` is held whatever `confirm` says — nor lower a gate: an `unknown` check list, a failed verify or an undeterminable update type still holds the PR. And the plan/report is shown first in every mode.
 
 **Unattended, the default branch is out of reach of both keys.** Under `attended: false` a merge into the default branch is never covered by a standing approval ([Attended or not](#attended-or-not)), so a request whose own base is the default branch is held and reported even where `merge` and `confirm` would let it merge on the opt-in — the security patch that targets the default branch is exactly that request. The run goes on with the requests on every other base. Attended, the table above is the whole rule.
 
@@ -517,7 +513,7 @@ git worktree remove "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-d
 
 **`remove` does not cover everything:** it exits 128 on a path git no longer knows as a worktree, so a **leftover directory** survives it. An **empty** one is harmless — `git worktree add` succeeds into it. A **non-empty** one is a real remnant and the run **stops and reports it** instead of deleting it: the deletion would be `rm -rf` on the derived path, `git rev-parse --git-common-dir` resolves absolute in a linked worktree, and the command would then read `rm -rf /…` — which the usual `Bash(rm -rf /:*)` deny rule prefix-matches. Forcing past it would recreate exactly the collision these recipes were rewritten to remove.
 
-**The tree lives under `tituskirch-skills/merge-deps/`, not `…/work/`.** Nothing collided there, but `work/` is the directory the **single-flight lock spec** claims for the work loops, and this is a `repo/` skill — a namespace that says which skill owns it costs nothing and stops a later reader from inferring that this drain is part of the work lifecycle. `$n` is the PR number, so one subdirectory per PR.
+**The tree lives under `tituskirch-skills/merge-deps/`, not `…/work/`.** `work/` is the directory the **single-flight lock spec** claims for the work loops, and this is a `repo/` skill. `$n` is the PR number, so one subdirectory per PR.
 
 **Keep the assessed identity after removing the worktree.** Record the full source commit read from the worktree before runner execution alongside the resolved forge host, repository, request number and target branch in this run's assessment. The diff, bump classification and check evidence must describe that same head; if the forge head changes while collecting them, hold the request. A failed gate produces no valid assessment. The SHA is source identity, not proof that checks passed: pair it with the runner's actual install/check exit statuses, never a marker printed by dependency/test output or the cleanup command's exit status. The source worktree supplies no execution boundary; both install and gate run only in the runner defined above.
 
@@ -751,19 +747,33 @@ git diff "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head" --
 
 **`0.x` versions.** A minor bump of a `0.x` version (`0.3.1 → 0.4.0`) is one semver allows to break, and one many projects release as an ordinary minor. A version jump alone proves neither, so the default leaves it what it is called — a minor. **`mergeDeps.zeroMinorIsMajor: true` tiers it as a major** for a repo that has been bitten: held under `"grouped"`, confirmed under `"all"`. A `0.x` patch (`0.3.1 → 0.3.2`) stays a patch either way.
 
-**Whose commits are on the branch.** Selection proved who **opened** the request. It did not prove who pushed to its branch since: anyone with write access can add a commit to the bot's branch, and it then merges under the bot's name. Judge every commit by what the forge records about it, not by the author line, which is free text:
+**Whose commits are on the branch.** Selection proved who **opened** the request. It did not prove who pushed to its branch since: anyone with write access can add a commit to the bot's branch, and it then merges under the bot's name. Judge by what the forge records, not by the author line, which is free text — and on GitHub by the commits **and** the pushes, since a cherry-picked commit keeps the bot's account whoever pushes it:
 
 ```bash
 # GitHub — the account behind each commit of the pull request. Dependabot's id is 49699333.
 gh api "repos/{owner}/{repo}/pulls/$n/commits" --paginate \
   --jq '.[] | {sha, id: .author.id, login: .author.login, verified: .commit.verification.verified}'
 
+# GitHub — and who pushed $branch (headRefName), newest first. Entries before the newest
+# branch_creation belong to an older branch of that name. Only pushes=bot passes.
+# github-pushes:begin
+bot=$(gh api 'users/dependabot[bot]' --jq .id) &&
+  activity=$(gh api --method GET "repos/{owner}/{repo}/activity" --paginate \
+    -f ref="refs/heads/$branch" -f per_page=100) &&
+  pushes=$(printf '%s' "$activity" | jq -rs --argjson bot "$bot" --arg head "$assessed_head" '
+    add // [] | .[:(map(.activity_type) | index("branch_creation") // -1) + 1]
+    | if .[0].after != $head then "incomplete: no creation, or another head"
+      else map(select(.actor.id != $bot) | "\(.activity_type) by \(.actor.login)")
+        | if . == [] then "bot" else join(", ") end end') || pushes=unreadable
+echo "pushes=$pushes"
+# github-pushes:end
+
 # GitLab — who pushed to the source branch. $bot_id is mergeDeps.gitlab.bot.id.
 events=$(glab api "projects/:id/events?action=pushed" --paginate) || { echo "could not read the push events" >&2; exit 1; }
 printf '%s' "$events" | jq -s --arg ref "$source_branch" 'add // [] | map(select(.push_data.ref == $ref) | {author_id, at: .created_at})'
 ```
 
-A commit whose account is not the bot's, or a push by anyone else → **hold**: report the commit and its account, and leave the request alone. An account that cannot be read (`author` is `null` — the commit's e-mail maps to no account) is not the bot either.
+A commit whose account is not the bot's, a push by anyone else, or any `pushes` but `bot` → **hold**: report the commit or push and its account, and leave the request alone. An account that cannot be read (`author` is `null` — the commit's e-mail maps to no account) is not the bot either.
 
 **Renovate's `.gitlab-ci.yml`-adjacent config is context, never a selection or a tier input** — the same standing this skill gives `.github/dependabot.yml`. `renovate.json` tells you which groups and base branches to _expect_; the tier still comes from the request in front of you.
 
@@ -815,6 +825,6 @@ The skill regenerates no lockfile by hand, on either forge, so a stale or confli
 | Verify      | `mergeDeps.verify` exit status against the PR's own head                                                                       | same, against `refs/merge-requests/<iid>/head`                                                                        |
 | Mergeable   | `mergeStateStatus`; `UNKNOWN` is unresolved, not clean; `BEHIND` is a hand-back                                                | `detailed_merge_status`; `checking` is unresolved, `conflict`/`need_rebase` is the hand-back                          |
 | Update type | grouped / patch / minor / major, from the **diff** at the assessed head, checked against the branch group and the body's lines | same, checked against the branch and the body's table — and the [highest bump sets the tier](#reading-the-bump-level) |
-| Commits     | every commit's account is the bot's (`author.id`), none unreadable                                                             | every push to the source branch is by `mergeDeps.gitlab.bot.id`                                                       |
+| Commits     | every commit's account is the bot's (`author.id`), none unreadable, and `pushes` is `bot`                                      | every push to the source branch is by `mergeDeps.gitlab.bot.id`                                                       |
 
-Any gap — an `unknown` check list, an undeterminable update type, a diff the bot's text does not explain, a commit that is not the bot's, a failed or unavailable verify, a conflict, a head behind its base — is **reported and held, never merged around**. A green local verify closes the Verify row and no other: an `unknown` check list stays a gap beside it.
+Any gap — an `unknown` check list, an undeterminable update type, a diff the bot's text does not explain, a commit or push not shown to be the bot's, a failed or unavailable verify, a conflict, a head behind its base — is **reported and held, never merged around**. A green local verify closes the Verify row and no other: an `unknown` check list stays a gap beside it.

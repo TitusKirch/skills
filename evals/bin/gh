@@ -1601,6 +1601,19 @@ case "${1-} ${2-}" in
               ($pr[0].author | if .login == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"} else account end) as $whose
               | map(.author = (($acc[0] // {})[.sha] // $whose) | .committer = .author | .commit.verification = {verified: (($acc[0] // {})[.sha] == null)})' | paged | emit
             ;;
+          activity)
+            # Who moved the branch of an open request, newest first: its first commit created it
+            # and each later one is a push, by the account behind the commit.
+            ref=$(param ref); ref=${ref#refs/heads/}
+            f=$(grep -lxF -- "  \"headRefName\": $(jq -n --arg r "$ref" '$r')," "$F"/prs/*.json 2>/dev/null) && [ -f "$f" ] && between "$(jq .number "$f")" || gap
+            takes ref per_page
+            accounts="$F/commit-accounts.json"
+            [ -f "$accounts" ] || accounts=/dev/null
+            commits --reverse "$base..$tip" | jq --slurpfile acc "$accounts" --slurpfile pr "$f" --arg ref "refs/heads/$ref" "$ACCOUNT"'
+              ($pr[0].author | if .login == "app/dependabot" then {login: "dependabot[bot]", id: 49699333, type: "Bot"} else account end) as $whose
+              | [("0" * 40), .[].sha] as $at | to_entries | map({ref: $ref, before: $at[.key], after: .value.sha, timestamp: .value.commit.committer.date,
+                  activity_type: (if .key == 0 then "branch_creation" else "push" end), actor: (($acc[0] // {})[.value.sha] // $whose)}) | reverse' | paged | emit
+            ;;
           pulls/*/*) gap ;;
           pulls/*)
             n=${rest#pulls/}
