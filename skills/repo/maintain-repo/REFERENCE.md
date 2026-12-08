@@ -157,14 +157,15 @@ A per-repo override of these paths is absent until a repo needs one.
 
 **It is written only after a step was attempted**, by `record`, once per step, with the outcome the step ended in, or where its skill is not installed or switched off. Any other skip, such as a base that is ahead, leaves the step due:
 
-| The step ended …                                                                  | `record` outcome | Baseline | Wakes a worker again                                                                          |
-| :-------------------------------------------------------------------------------- | :--------------- | :------- | :-------------------------------------------------------------------------------------------- |
-| **ran — changed**                                                                 | `changed`        | advances | at the next interval or relevant change                                                       |
-| **ran — nothing to do**, **skipped — nothing to reconcile**                       | `unchanged`      | advances | at the next interval or relevant change                                                       |
-| **stopped**, **stopped — gate unavailable**                                       | `failed`         | stays    | yes — the step is still due                                                                   |
-| **declined**                                                                      | `declined`       | stays    | yes — the step is still due                                                                   |
-| **held** as a whole — unattended, not installed, switched off, worker unavailable | `held`           | stays    | no — not before its interval elapses again from the hold, or a relevant change lands after it |
-| **skipped — not asked for**                                                       | not recorded     | —        | —                                                                                             |
+| The step ended …                                              | `record` outcome | Baseline | Wakes a worker again                                                                   |
+| :------------------------------------------------------------ | :--------------- | :------- | :------------------------------------------------------------------------------------- |
+| **ran — changed**                                             | `changed`        | advances | at the next interval or relevant change                                                |
+| **ran — nothing to do**                                       | `unchanged`      | advances | at the next interval or relevant change                                                |
+| **stopped**, **stopped — gate unavailable**                   | `failed`         | stays    | yes — the step is still due                                                            |
+| **declined**                                                  | `declined`       | stays    | yes — the step is still due                                                            |
+| **held** as a whole — unattended, not installed, switched off | `held`           | stays    | no — only when its interval elapses from the hold, or a relevant change lands after it |
+| **skipped — nothing to reconcile**, **worker unavailable**    | not recorded     | stays    | yes — the step is still due                                                            |
+| **skipped — not asked for**                                   | not recorded     | —        | —                                                                                      |
 
 A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held.
 
