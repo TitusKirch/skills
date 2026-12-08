@@ -75,7 +75,7 @@ Commit the file via `atomic-commit` and push. Until it is pushed, the handoff ha
 | No id, several handoffs    | **List them and ask.** Never guess.                                                         |
 | No id, none at all         | Say so and stop.                                                                            |
 
-**The document is on the branch that carries the work**, whatever its name. No id was asked, or the asked one is not in the tree → search every branch of the remote, and read the table above over the tree's notes and what that lists:
+**The document is on the branch that carries the work**, whatever its name. Search every branch of the remote, an asked id too, and read the table above over the tree's notes and what that lists:
 
 ```sh
 # remote-notes

@@ -1185,7 +1185,7 @@ Each queue's final step names its state as exactly one of these, so that a repea
 | `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                               |
 
 1. **Settle the cap first.** Cap reached is not queue empty.
-2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none the loop can take now. That is never one withheld, held, deferred or skipped, nor one this run already tried, unless its head or brief changed since that try began; and it is none at all once `gate unavailable` or a hard error stopped the drain.
+2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none to take now. That is never one withheld, held, deferred or skipped, nor one this run itself left in its input state, unless its head or brief changed since; and it is none at all once `gate unavailable` or a hard error stopped the drain.
 3. **An empty query right after a finished issue is expected**, never evidence for `quiescent`. Only a check that follows a **wait** is.
 4. **Report the state after the lock is released.** Waits happen between drains and hold nothing.
 
