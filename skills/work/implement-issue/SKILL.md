@@ -75,7 +75,7 @@ Re-stamp both locks at each step boundary. Release them only **after** the hand-
 
 A tree that has turned dirty since step 4 is not this run's to build on: take the way back. Then per `work.branch` ([branch strategy](REFERENCE.md#branch-strategy)):
 
-- **`worktree`** — a fresh branch off `pr.base`: `ai/<ref>-<slug>`, or `ai/queue/<ref>-<slug>` when [`work.queueBranch`](REFERENCE.md#queue-branch) is on. **An issue that already has a branch keeps it**, under either prefix. Install from the lockfile where nothing is installed.
+- **`worktree`** — a fresh branch off the fetched `pr.base`: `ai/<ref>-<slug>`, or `ai/queue/<ref>-<slug>` when [`work.queueBranch`](REFERENCE.md#queue-branch) is on. **An issue that already has a branch keeps it**, under either prefix. Install from the lockfile where nothing is installed.
 - **`branch:<name>`** — work on that shared branch; review happens [after the commits land](REFERENCE.md#review-after-land). Where `ai/kept/<ref>` exists, put its work commits back on the branch's tip first ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
 
 ### 6. Implement
@@ -122,9 +122,9 @@ Until the **push** succeeds the issue stays `implementing`.
 5. **Under `branch:<name>`: check that every commit the push would publish is this issue's**, or a `local` tracker's store commit. Otherwise take the way back, never push it ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push the commits. Rejected → release the turn and go back to 2. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
-   - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`, or under [`work.queueBranch`](REFERENCE.md#queue-branch) what `queue-base` prints, resolved **here, per issue**. Report the base you **set**, and never correct it later. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
+   - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`, or under [`work.queueBranch`](REFERENCE.md#queue-branch) what `queue-base` prints, resolved **here, per issue**. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
 7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd): the seams from the body and the slices driven, or that the change was prose-only or `tdd` absent. A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
-8. **Hand off**, the state re-read: `implementing`, with that label off the one it was claimed from, becomes `awaitingReview`. Then release the issue lock and the tree lock (a drain keeps its own). Report the issue id and the PR url.
+8. **Hand off**, the state re-read: `implementing`, with that label off the one it was claimed from, becomes `awaitingReview`. Then release the issue lock and the tree lock (a drain keeps its own). Report the issue id and PR url.
 
 **Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). `station` is `implement` and `recorded` is `null`. The outcome is the state this run wrote and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, `approved` or `changesRequested` for `brief changed`. Where it handed nothing on it is `skipped`, `gateUnavailable`, `preview` or `error`. A `blocked` that asks a concrete question carries it as a decision record in `questions`.
 

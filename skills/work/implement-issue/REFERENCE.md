@@ -1252,7 +1252,7 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`worktree`**        | own branch + PR per issue, one tree, hops | own branch + PR per issue, **each in its own git worktree** |
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
-- **`worktree`** cuts `ai/<ref>-<slug>` off `pr.base`. [`queueBranch`](#queue-branch) changes only that name and the PR's base.
+- **`worktree`** fetches `origin/<pr.base>` and cuts `ai/<ref>-<slug>` from it, `--no-track`. Under `tracker: local`, whose store may be unpushed, or without that remote, it cuts from the local `pr.base`.
 - **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex).
 - **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
 - **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
@@ -1284,8 +1284,6 @@ base=$(sh "$skill/templates/work-loop.sh" queue-base <pr.base>)
 | none                                              | `pr.base` — no error, carry on                     |
 | more than one (`ambiguous` on stderr)             | `pr.base`, **and named in the report**             |
 | the list could not be read (non-zero exit)        | none: **stop before opening the PR** and report it |
-
-**Never correct a base after opening.** Report the base that was **set**.
 
 **The CI saving is the repo's to make**: it exists only where the repo's workflows do not run for a PR against `ai/queue-*`. Never promise it.
 
