@@ -118,8 +118,8 @@ fix  .vscode           smothers !.vscode/extensions.json +2 — remove, vscode@v
 ### 6. Apply — through the CLI, and nowhere else
 
 - **Header changes**: `gitignore-sync add <stacks>` / `gitignore-sync remove <stacks>`, then `gitignore-sync sync` to re-render. Preview any of them with `--dry-run` first where the result is not obvious.
-- **Adoption**: `gitignore-sync init` and let it prompt, or `gitignore-sync init --stacks=<list>` with the set the human just confirmed. Never `--yes` — taking detection unreviewed is the one thing this skill is for.
-- **Migration**: after step 7's backup and before snapshots, `gitignore-sync init --stacks=<list>` with the confirmed set, `--dry-run` first. `add` refuses a file without a region.
+- **Adoption**: `gitignore-sync init` and let it prompt, or `gitignore-sync init --stacks=<list>` with the set a human confirmed. Never `--yes` — taking detection unreviewed is the one thing this skill is for.
+- **Migration**: after step 7's backup and its `when=before` snapshots, `gitignore-sync init --stacks=<list>` with the confirmed set, `--dry-run` first. `add` refuses a file without a region.
 - **Free-zone edits only, and only the ones step 4 justified** — a smothered line, a pattern the human agreed is ballast. **Never inside the region markers**, for any reason: `sync` would overwrite it, and a hand-edited region is a `.gitignore` the CLI no longer round-trips.
 - **`gitignore-sync check` after every write.** Non-zero means the region and the header disagree, and the run stops there rather than reporting a green it did not get.
 
@@ -127,7 +127,7 @@ fix  .vscode           smothers !.vscode/extensions.json +2 — remove, vscode@v
 
 **Mandatory in migrate mode, and worth it wherever free-zone lines were removed.** The question is never "does the new file look right", it is **"does git ignore the same things"**.
 
-Two snapshots, taken before the migration and again after: **what git ignores that it does not track**, and **which tracked files an ignore rule now matches**. Diff both. Anything that flipped is reported **with its reason** — the pattern that changed and why — and the backup taken before the first write is the way back. All three as commands: [Behaviour verification](REFERENCE.md#behaviour-verification).
+Two snapshots, before the migration and again after: **what git ignores that it does not track**, and **which tracked files an ignore rule now matches**. Diff both. Anything that flipped is reported **with its reason** — the pattern that changed and why — and the backup taken before the first write is the way back. All three as commands: [Behaviour verification](REFERENCE.md#behaviour-verification).
 
 A flip is not automatically wrong: recovering a smothered `!.vscode/extensions.json` is exactly the point, and it shows up here as a file no longer ignored. What is forbidden is a flip **nobody saw**.
 
