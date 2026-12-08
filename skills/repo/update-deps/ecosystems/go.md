@@ -2,7 +2,7 @@
 
 The **Go modules** branch of `update-deps` — reached when step 1 detects a `go.mod`. Everything a run needs whatever its ecosystem stays in `REFERENCE.md`.
 
-**Go has no ranges.** `go.mod` records an **exact** version per module — `require github.com/spf13/cobra v1.8.1` — with no `^`, no `~` and nothing for a native updater to move _within_. Every other ecosystem here lets the manifest do the ranging; Go moves that job into the command:
+**Go has no ranges.** `go.mod` records an **exact** version per module — `require github.com/spf13/cobra v1.8.1` — with no `^`, no `~` and nothing for a native updater to move _within_. The command does the ranging instead:
 
 | Range               | Command                    | Reaches                                          |
 | :------------------ | :------------------------- | :----------------------------------------------- |
@@ -10,7 +10,8 @@ The **Go modules** branch of `update-deps` — reached when step 1 detects a `go
 | `minor` _(default)_ | `go get -u -t ./...`       | newest minor+patch, majors held by name (below)  |
 | `major`             | —                          | **not performed** — reported and stopped (below) |
 
-- **`go mod tidy` follows every write**, and `go mod vendor` after it where the repo tracks a `vendor/modules.txt`. That rebuilds `vendor/`, so local changes in it (`git status --porcelain --ignored -- vendor`) hold the Go update in the plan. `tidy` prunes what is not imported and adds what is.
+- **`go mod tidy` follows every write**, and `go mod vendor` after it where the repo tracks a `vendor/modules.txt`. That rebuilds `vendor/`, so local changes in it (`git status --porcelain --ignored -- vendor`) hold the Go update in the plan.
+- **Where `go.mod` has `tool` directives and all of them are to move, `tool` follows `./...`** in the `go get`, `go get -u -t ./... tool`: a tool nothing imports is not in `./...`. Where only some are, or a version is named for one, name the approved tools' packages in its place.
 - **A bare `go get -u -t ./...` can cross a major**: v1 has the same module path as v0, and a `+incompatible` major the path of v1. `go list -mod=readonly -u -m all`, the report of what is available, shows each one; without the flag, a vendored repo refuses these reads. Name every such module at the newest version of its current major (`go list -mod=readonly -m -versions <module>`), and report the major as held: `go get -u -t ./... <module>@<version>`.
 - **An update can raise the project's own Go minimum**: where a module needs a newer Go, `go get` rewrites the `go` line. Read what each candidate needs, `go list -mod=readonly -m -f '{{.Path}} {{.GoVersion}} {{.GoMod}}' <module>@<version>`. Go leaves the version empty where it is newer than itself: read the `go` line of the printed file. No line there needs nothing; no file is unknown, so held. A candidate above the project's `go` line is named at its current version in the same command, and reported as held — needs Go `<version>`, unless that runtime change was approved. Only an added `.0` (`1.24` → `1.24.0`) is taken without that, since every stable 1.24 still builds the project; the plan and the report name it.
 - **Compare `go list -mod=readonly -m all` and the `go` line with the plan after the write.** A module that crossed a major or raised the `go` line anyway, by more than that `.0`, a transitive one included, is named too, and the command runs again from the `go.mod`, `go.sum` and `go.work` before it.

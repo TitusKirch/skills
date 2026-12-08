@@ -6,7 +6,8 @@
 // `require-dev`, into what production installs. `npm install <pkg>@<version>` rewrote a
 // tilde to a caret. A range that spans majors took the next one in a minor run, and a Go
 // module raised the Go version the project asks for. A major without names moved an exact
-// pin, and Go left out what only tests import.
+// pin, and Go left out what only tests import, and the tools `go.mod` declares. pnpm saved an
+// approved `1.x` → `2.x` as `~2.1.0`.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -103,7 +104,8 @@ describe(
       module: string,
       versions: string[],
       hasMod: boolean,
-      needs: Record<string, string> = {}
+      needs: Record<string, string> = {},
+      source = 'package lib\n\nfunc F() {}\n'
     ) => {
       const dir = join(proxy, module, '@v');
       mkdirSync(dir, { recursive: true });
@@ -121,7 +123,7 @@ describe(
           join(dir, `${version}.zip`),
           zip({
             ...(hasMod ? { [`${at}/go.mod`]: mod } : {}),
-            [`${at}/lib.go`]: 'package lib\n\nfunc F() {}\n'
+            [`${at}/lib.go`]: source
           })
         );
       }
@@ -284,6 +286,68 @@ describe(
         for (const module of modules)
           assert.ok(after.includes(`${module} ${version}\n`), after);
       });
+
+    const minor = /go1\.(\d+)/.exec(
+      spawnSync('go', ['version'], {
+        encoding: 'utf8',
+        env: { ...process.env, ...env }
+      }).stdout
+    )?.[1];
+    it(
+      'also updates the tools go.mod declares, and holds one by name',
+      {
+        skip:
+          Number(minor) >= 24 ? false : 'this go has no tool directive (1.24)'
+      },
+      () => {
+        const modules = [
+          'example.org/used',
+          'example.org/gen',
+          'example.org/lint'
+        ];
+        for (const module of modules)
+          serve(
+            module,
+            ['v1.0.0', 'v1.0.1', 'v1.1.0'],
+            true,
+            {},
+            module === 'example.org/used'
+              ? undefined
+              : 'package main\n\nfunc main() {}\n'
+          );
+        const after = (command: string) => {
+          const app = mkdtempSync(join(base, 'tools-'));
+          writeFileSync(
+            join(app, 'go.mod'),
+            `module app\n\ngo 1.24\n\ntool (\n\texample.org/gen\n\texample.org/lint\n)\n\nrequire (\n${modules.map((module) => `\t${module} v1.0.0\n`).join('')})\n`
+          );
+          writeFileSync(
+            join(app, 'main.go'),
+            'package main\n\nimport used "example.org/used"\n\nfunc main() { used.F() }\n'
+          );
+          sh(app, `go mod tidy && ${command} && go mod tidy`, env);
+          const listed = sh(app, 'go list -m all', env);
+          return modules.map(
+            (module) => new RegExp(`^${module} (.+)$`, 'm').exec(listed)?.[1]
+          );
+        };
+        const tools = printed(go, /^go get -u -t .* tool$/);
+        assert.equal(tools, `${printed(go, bulk.minor)} tool`);
+        assert.deepEqual(after(tools), ['v1.1.0', 'v1.1.0', 'v1.1.0']);
+        assert.deepEqual(after(`${printed(go, bulk.patch)} tool`), [
+          'v1.0.1',
+          'v1.0.1',
+          'v1.0.1'
+        ]);
+        // `tool` and a version for a tool's own module conflict: the other tool is named.
+        assert.match(go, /name the approved tools' packages in its place/);
+        const held = printed(go, /^go get -u .*<module>@<version>$/).replace(
+          '<module>@<version>',
+          'example.org/lint example.org/gen@v1.0.0'
+        );
+        assert.deepEqual(after(held), ['v1.1.0', 'v1.0.0', 'v1.1.0']);
+      }
+    );
   }
 );
 
@@ -617,22 +681,34 @@ describe('a major run on a native Node project', () => {
       }
     );
 
-  it('npm takes the approved declaration as it was edited', async (t) => {
-    assert.match(
-      reference,
-      /edit the approved declaration alone.*`npm install`/
+  for (const manager of ['npm', 'pnpm', 'bun'])
+    it(
+      `${manager} takes the approved declaration as it was edited`,
+      {
+        skip:
+          manager === 'bun' && !runs('bun', '--version')
+            ? 'bun is not installed'
+            : false
+      },
+      async (t) => {
+        const rule = /edit the approved declaration alone.*/.exec(reference);
+        assert.ok(rule, 'no rule for a declaration the updater rewrites');
+        const install = printed(rule[0], new RegExp(`^${manager} install$`));
+        const names = ['sample', 'held'];
+        const registry = await npmRegistry(t, names, ['1.2.0', '2.1.0']);
+        const { manifest, read, installed, run } = nodeProject(registry);
+        manifest({ sample: '1.x', held: '^1.2.0' });
+        await run(install);
+        const edited = { sample: '2.x', held: '^1.2.0' };
+        manifest(edited);
+        // Under CI pnpm installs from a frozen lock alone, so that is written first.
+        if (manager === 'pnpm')
+          await run(`CI=true ${printed(rule[0], /^pnpm install --lock/)}`);
+        await run(manager === 'pnpm' ? `CI=true ${install}` : install);
+        assert.deepEqual(read('package.json').dependencies, edited);
+        assert.deepEqual(names.map(installed), ['2.1.0', '1.2.0']);
+      }
     );
-    const names = ['sample', 'held'];
-    const registry = await npmRegistry(t, names, ['1.2.0', '2.0.0']);
-    const { manifest, read, installed, run } = nodeProject(registry);
-    manifest({ sample: '1.x', held: '^1.2.0' });
-    await run('npm install');
-    const edited = { sample: '2.x', held: '^1.2.0' };
-    manifest(edited);
-    await run('npm install');
-    assert.deepEqual(read('package.json').dependencies, edited);
-    assert.deepEqual(names.map(installed), ['2.0.0', '1.2.0']);
-  });
 });
 
 describe('a major run on Cargo', () => {
