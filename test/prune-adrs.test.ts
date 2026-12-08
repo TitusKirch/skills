@@ -182,6 +182,37 @@ describe('apply', () => {
   });
 });
 
+describe('a bare path to a record that moves to a page', () => {
+  test('is written from where it was resolved: the repo root, or its own file', () => {
+    const script = (path: string) =>
+      `cat ${path}\ncat "$(git rev-parse --show-toplevel)/${path}"\n`;
+    const dir = repo({
+      'docs/99.adr/0001-backups.md': '# ADR-0001 — Backups\n\nNightly.\n',
+      'docs/1.guides/1.backups.md': '# Backups\n\nNightly.\n',
+      'scripts/show.sh': script('docs/99.adr/0001-backups.md'),
+      'docs/2.concepts/own.md': 'Read `../99.adr/0001-backups.md`\n'
+    });
+    const show = () =>
+      spawnSync('sh', ['scripts/show.sh'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(show().status, 0);
+    const out = run(
+      dir,
+      '0001\tmove\tdocs/1.guides/1.backups.md\tthe backup guide\n',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(
+      read(dir, 'scripts/show.sh'),
+      script('docs/1.guides/1.backups.md')
+    );
+    assert.equal(show().status, 0, show().stderr);
+    assert.equal(
+      read(dir, 'docs/2.concepts/own.md'),
+      'Read `../1.guides/1.backups.md`\n'
+    );
+  });
+});
+
 describe("a move into a component's own design notes", () => {
   test('a relative target outside docs/ is a repo path too', () => {
     const dir = repo({
@@ -535,6 +566,14 @@ describe('a split checked for rewording', () => {
       out.stdout,
       /0005-weigh-a\.md: It was weighed with great care/
     );
+  });
+
+  test('a head without an introduction exempts nothing below the next heading', () => {
+    const out = split(
+      '# ADR-0005 — Weigh a\n\n## Context\n\nThe customer asked for it.\n\n## Decision\n\nIt was not weighed lightly.\n'
+    );
+    assert.equal(out.status, 1, out.stdout);
+    assert.match(out.stdout, /0005-weigh-a\.md: The customer asked for it/);
   });
 
   test('a deletion that drops a negation is listed for review', () => {
@@ -1785,7 +1824,7 @@ describe('importing beside a log that renders under the same route', () => {
     assert.equal(out.status, 0, out.stdout + out.stderr);
     assert.equal(
       read(dir, 'docs/guide.md'),
-      '[Postgres](/adr/0001-use-postgres) [cache](99.adr/0002-cache-reads.md)\n' +
+      '[Postgres](/adr/0001-use-postgres) [cache](/adr/0002-cache-reads)\n' +
         'Read /adr/0001-use-postgres.\n' +
         '[new](/adr/0002-cache-reads)\n'
     );
@@ -1824,30 +1863,35 @@ describe('importing beside a log that renders under the same route', () => {
     }
   });
 
-  test("another log's own batch does not look at docs/99.adr", () => {
-    const flags = ['--log=billing/adr', '--route=/billing/'];
-    const billing = {
-      'docs/99.adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n',
-      'billing/adr/0002-b.md': '# ADR-0002 — B\n',
-      'guide.md': '[x](/billing/0001-use-postgres)\n'
-    };
-    // Both logs have the name: the link follows this log's merge.
-    const merged = repo({
-      ...billing,
-      'billing/adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n'
+  for (const [of, log, route] of [
+    ['with a route of its own', 'billing/adr', '/billing/'],
+    ['in another docs tree', 'services/api/docs/adr', '/adr/'],
+    ['in a docs tree inside docs/', 'docs/api/docs/adr', '/adr/']
+  ])
+    test(`the own batch of a log ${of} does not look at docs/99.adr`, () => {
+      const flags = [`--log=${log}`, `--route=${route}`];
+      const billing = {
+        'docs/99.adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n',
+        [`${log}/0002-b.md`]: '# ADR-0002 — B\n',
+        'guide.md': `[x](${route}0001-use-postgres)\n`
+      };
+      // Both logs have the name: the link follows this log's merge.
+      const merged = repo({
+        ...billing,
+        [`${log}/0001-use-postgres.md`]: '# ADR-0001 — Use Postgres\n'
+      });
+      const out = run(merged, '0001\tmerge\t0002\n', ...flags, '--apply');
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(read(merged, 'guide.md'), `[x](${route}0002-b)\n`);
+      // Only the other log has it: the link is broken here.
+      const broken = repo({
+        ...billing,
+        [`${log}/0001-use-redis.md`]: '# ADR-0001 — Use Redis\n'
+      });
+      const check = run(broken, '0001\tkeep\n', ...flags, '--check');
+      assert.equal(check.status, 1, check.stdout + check.stderr);
+      assert.match(check.stdout, /guide\.md:1:/);
     });
-    const out = run(merged, '0001\tmerge\t0002\n', ...flags, '--apply');
-    assert.equal(out.status, 0, out.stdout + out.stderr);
-    assert.equal(read(merged, 'guide.md'), '[x](/billing/0002-b)\n');
-    // Only the other log has it: the link is broken here.
-    const broken = repo({
-      ...billing,
-      'billing/adr/0001-use-redis.md': '# ADR-0001 — Use Redis\n'
-    });
-    const check = run(broken, '0001\tkeep\n', ...flags, '--check');
-    assert.equal(check.status, 1, check.stdout + check.stderr);
-    assert.match(check.stdout, /guide\.md:1:/);
-  });
 
   test('a record that keeps its id and slug is no question', () => {
     const dir = repo({
@@ -1863,7 +1907,76 @@ describe('importing beside a log that renders under the same route', () => {
       '--apply'
     );
     assert.equal(out.status, 0, out.stdout + out.stderr);
-    assert.equal(read(dir, 'docs/guide.md'), '[x](99.adr/0001-cache.md)\n');
+    assert.equal(read(dir, 'docs/guide.md'), '[x](/adr/0001-cache)\n');
+  });
+
+  test('a batch that only moves to pages tells the two logs apart too', () => {
+    for (const [target, written, log] of [
+      ['/guides/cache', '/guides/cache', 'docs/adr'],
+      ['docs/1.guides/1.cache.md', '1.guides/1.cache.md', 'docs/adr'],
+      ['/guides/cache', '/guides/cache', 'docs/architecture/decisions']
+    ] as const) {
+      const page = (cache: string) =>
+        `[Postgres](/adr/0001-use-postgres) [cache](${cache})\n`;
+      const dir = repo({
+        'docs/99.adr/0001-use-postgres.md': '# ADR-0001 — Use Postgres\n',
+        [`${log}/0001-cache.md`]: '# 1. Cache\n',
+        'docs/1.guides/1.cache.md': '# Cache\n',
+        'docs/guide.md': page('/adr/0001-cache')
+      });
+      const map = `0001\tmove\t${target}\tthe cache guide\n`;
+      const out = run(dir, map, `--log=${log}`, '--apply');
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(read(dir, 'docs/guide.md'), page(written));
+    }
+  });
+
+  test('a page that keeps the name of a record both logs have settles nothing', () => {
+    const dir = repo({
+      'docs/99.adr/0001-cache.md': '# ADR-0001 — Cache\n',
+      'docs/adr/0001-cache.md': '# 1. Cache\n',
+      'docs/guides/0001-cache.md': '# Cache\n',
+      'docs/guide.md': '[x](/adr/0001-cache)\n'
+    });
+    const map = '0001\tmove\tdocs/guides/0001-cache.md\tthe cache guide\n';
+    const out = run(dir, map, '--log=docs/adr', '--apply');
+    assert.equal(out.status, 1, out.stdout + out.stderr);
+    assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+  });
+
+  test('a site route to an imported record stays one, a file link stays a file link', () => {
+    for (const [route, flags] of [
+      ['/adr/', []],
+      ['/decisions/', ['--route=/decisions/']]
+    ] as const) {
+      const dir = repo({
+        'docs/adr/0001-cache.md': '# 1. Cache\n',
+        'docs/1.guides/1.setup.md':
+          `[a](${route}0001-cache) [b](${route}0001-cache/)\n` +
+          `[c](../adr/0001-cache.md)\n`,
+        'README.md': `[a](https://book.invalid${route}0001-cache)\n`
+      });
+      mkdirSync(join(dir, 'docs/99.adr'));
+      writeFileSync(join(dir, 'docs/99.adr/0002-cache-reads.md'), '# New\n');
+      const out = run(
+        dir,
+        CACHE,
+        '--log=docs/adr',
+        '--site-url=https://book.invalid',
+        ...flags,
+        '--apply'
+      );
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(
+        read(dir, 'docs/1.guides/1.setup.md'),
+        '[a](/adr/0002-cache-reads) [b](/adr/0002-cache-reads/)\n' +
+          '[c](../99.adr/0002-cache-reads.md)\n'
+      );
+      assert.equal(
+        read(dir, 'README.md'),
+        '[a](https://book.invalid/adr/0002-cache-reads)\n'
+      );
+    }
   });
 });
 

@@ -25,7 +25,7 @@
 #   --reworded  report every sentence a trim, split, merge or relative move added that is not
 #               a deletion from committed text (--base, default HEAD). Exempt: a pointer
 #               line (Supersedes / Partly supersedes / superseded by) and, on a page the
-#               batch created, its headings and the paragraph under its H1. A sentence that
+#               batch created, its headings and the paragraph right under its H1. A sentence that
 #               only points at a link (the pointer a trim leaves) and a deletion that lost a
 #               negation are not refused but listed, for the reviewer to read. A sentence
 #               that adds words of its own around a link is a finding like any other
@@ -58,14 +58,17 @@
 #   move   <href> <label>
 #                     references move to a page: a link becomes <href>, a bare `ADR-NNNN`
 #                     becomes <label>. A relative <href> is a repo path (a docs page, a skill's
-#                     DESIGN.md), written relative to each linking file; an absolute one (a
-#                     site path such as `/concepts/x`) is written as given. <label> may not
+#                     DESIGN.md), written relative to each linking file, or from the repo root
+#                     where a bare path was read from there; an absolute one (a site path
+#                     such as `/concepts/x`) is written as given. <label> may not
 #                     name a record this map removes: nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
-# An import is a run on another --log whose map moves a record into docs/99.adr. Both logs may
-# render under one route, so there a site route is this log's only when id and slug both match one of
-# its records; one with a removed id that fits both logs or neither is refused before any write.
+# Another --log in docs/, or one whose map moves a record into docs/99.adr, shares the route /adr/
+# (the default) with the records there. With a map a site route is then this log's only when id and
+# slug both match one of its records; one with a removed id that fits both logs or neither is
+# refused before any write. A log in another docs tree is a site of its own.
+# A site route to a record that moves into docs/99.adr stays a site route: that record's own.
 #
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
 # much as removals — and every renumbering, with the batch and the commit it was applied to,
@@ -205,10 +208,11 @@ done
 set +f; IFS=$oldifs
 tr '\000' '\n' < "$work/excluded.z" > "$work/excluded"
 
-# An import, a map that moves records into docs/99.adr: that log's records, locale trees included.
+# Another log on the site of docs/99.adr: that log's records, locale trees included.
 : > "$work/house"
-if [ "$log" != docs/99.adr ] && [ -n "$map" ] &&
-  awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; then
+if [ "$log" != docs/99.adr ] && [ "$route" = /adr/ ] && [ -n "$map" ] && {
+  case "$log" in docs/*/docs/*) false ;; docs/*) ;; *) false ;; esac ||
+  awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; }; then
   for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; fi
   done > "$work/house"
@@ -358,7 +362,11 @@ function resolve_repo(p,   n, d, b, loc) {
   loc = loglocale(d); if (loc == SUBSEP || !seg(b) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = d "/" CI "-" CS ".md"; return "rec"
 }
-function resolve_route(r,   loc, rest, s, t, here, there) {
+function housed(id,   t) { # the id-slug of the docs/99.adr record a move targets, else ""
+  t = substr(TGT[id], 1, 1) == "/" ? "" : normalize(TGT[id])
+  return t ~ /^docs\/99\.adr\/[0-9]+-[^\/]+\.md$/ ? substr(t, 13, length(t) - 15) : ""
+}
+function resolve_route(r,   loc, rest, s, here, there) {
   loc = ""
   if (substr(r, 1, length(ROUTE)) != ROUTE) {
     if (!match(r, /^\/[A-Za-z][A-Za-z](-[A-Za-z0-9]+)?\//)) return "none"
@@ -368,17 +376,19 @@ function resolve_route(r,   loc, rest, s, t, here, there) {
   rest = substr(r, length(ROUTE) + 1)
   if (index(rest, "/") || !seg(rest) || ((loc, CI, CS) in LEFT)) return "none"
   CL = loc; CP = ""
-  if (!IMPORT) return "route"
+  if (!SHARED) return "route"
   s = CS; if (BARE) sub(/\.+$/, "", s) # the full stop of the sentence a bare path ends
   here = ((loc SUBSEP CI) in REC) && RSLUG[loc SUBSEP CI] == s; there = ((loc, CI, s) in HOUSE)
   if (there && !here) return "house"
   if (MODE != "rewrite" || (here && !there)) return "route"
-  t = TGT[CI]; sub(/\.md$/, "", t)
-  return here && substr(t, lastslash(t) + 1) == CI "-" s ? "route" : "either" # moved under its old name
+  return here && housed(CI) == CI "-" s ? "route" : "either" # moved under its old name
 }
-function classify(path,   i, r) {
-  if (BARE) { r = classify_(path); if (r == "none" && substr(path, 1, 1) != "/" && path !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) r = resolve_repo(path); return r }
-  return classify_(path)
+function classify(path,   r) { # sets ROOTED: a bare path that was read from the repo root
+  ROOTED = 0; r = classify_(path)
+  if (!BARE || path ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) return r
+  if (substr(path, 1, 1) == "/") ROOTED = (r == "rec")
+  else if (r == "none") { r = resolve_repo(path); ROOTED = 1 }
+  return r
 }
 function pinned(prefix) { # a repo URL at a full commit id: that commit keeps its file names
   sub(/\/$/, "", prefix); sub(/^.*\//, "", prefix)
@@ -428,7 +438,12 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (ACT[CI] == "drop") { ev("dropref", CI); return h }
   if (ACT[CI] == "move") {
     if (length(frag) > 1) ev("fragment", CI)
-    return substr(TGT[CI], 1, 1) == "/" ? TGT[CI] : relpath(DIR, TGT[CI])
+    if (substr(TGT[CI], 1, 1) == "/") return TGT[CI]
+    if (k == "route" && SUF == "" && housed(CI) != "") { # what stands before the route is a site origin
+      pre = substr(path, 1, lastslash(path) - length(ROUTE) - (CL == "" ? 0 : length(CL) + 1))
+      return pre HOUSEROUTE housed(CI) ts qs
+    }
+    return ROOTED ? (substr(path, 1, 1) == "/" ? "/" : "") TGT[CI] : relpath(DIR, TGT[CI])
   }
   if (ACT[CI] == "merge" && NEW[CI] == FREC) ev("left", CI)
   pre = substr(path, 1, lastslash(path))
@@ -521,11 +536,11 @@ function delrow(line,   id) { # an index row of a removed record
   return (id in REMOVED)
 }
 BEGIN {
-  FS = "\t"
+  FS = "\t"; HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : "/adr/"
   DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
   while ((getline l < HOUSELIST) > 0) { # docs/99.adr/… or docs/<locale>/99.adr/…
     n = lastslash(l); if (!seg(substr(l, n + 1))) continue
-    b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; IMPORT = 1
+    b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; SHARED = 1
   }
   while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
@@ -765,7 +780,7 @@ function sentences(P, np, S, X, isnew,   k, n, cur, h1, done, head) {
   n = 0; h1 = 0; done = 0
   for (k = 1; k <= np; k++) {
     head = 0
-    if (P[k] ~ /^#/) { if (P[k] ~ /^# /) h1 = k; S[++n] = P[k]; X[n] = isnew; continue }
+    if (P[k] ~ /^#/) { if (h1) done = 1; if (P[k] ~ /^# /) h1 = k; S[++n] = P[k]; X[n] = isnew; continue }
     if (isnew && h1 && !done && !pointer(P[k])) { head = 1; done = 1 }
     cur = P[k]
     while (match(cur, /[.!?][*_`")]*[ ]+/)) { S[++n] = substr(cur, 1, RSTART + RLENGTH - 1); X[n] = head; cur = substr(cur, RSTART + RLENGTH) }
