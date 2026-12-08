@@ -1901,7 +1901,8 @@ describe('only the approved label moves the approved text forward', () => {
         verdict.later.map((l: Record<string, unknown>) => [l.editor, l.text]),
         [['outsider', 'the bug\n\nand also this']]
       );
-      assert.deepEqual(gitlab(how, events, [extended, filed]), {
+      const { opened: _, ...read } = gitlab(how, events, [extended, filed]);
+      assert.deepEqual(read, {
         approved: 'label',
         login: 'maintainer',
         id: 1,
@@ -1973,6 +1974,23 @@ describe('only the approved label moves the approved text forward', () => {
       }
     });
   }
+
+  it('a re-work names who sent it back beside who approved the text', () => {
+    const triager: Event = [12, 'triager', CHANGES];
+    const events = [approved, claimed, triager];
+    const { approval } = github('changesRequested', events, [filed]);
+    assert.deepEqual(
+      [approval.login, approval.opened.login],
+      ['maintainer', 'triager']
+    );
+    const read = gitlab('changesRequested', events, [filed]);
+    assert.deepEqual(
+      [read.login, read.opened.login],
+      ['maintainer', 'triager']
+    );
+    assert.equal(github('rerun', events, [filed]).approval.opened, undefined);
+    assert.equal(gitlab('rerun', events, [filed]).opened, undefined);
+  });
 
   it('a claim still needs its own label standing', () => {
     for (const [how, events] of [

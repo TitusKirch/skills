@@ -271,17 +271,19 @@ approved_revision() {
   #    $changes opens an issue for work and approves no text. Only where $ready was never added
   #    is the first $changes the approval, and with $ready off the last one. The label events
   #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
-  #    `last` inside it is the last of each page, not of the issue.
+  #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
+  #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
   approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
     jq -sc --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
       def is($l): $l != "" and (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")); # GitHub ignores case
       def added($l): map(select(is($l) and .event == "labeled"));
-      sort_by(.at)
-      | if $claim != "" and (map(select(is($from))) | last | .event) != "labeled" then empty
+      def who: {login, id, at};
+      sort_by(.at) | (map(select(is($from))) | last) as $open
+      | if $claim != "" and $open.event != "labeled" then empty
         else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) // empty end
-      | {login, id, at}') || return 1
+      | who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
   # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
@@ -337,11 +339,12 @@ approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=
   jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
     def of($l): map(select($l != "" and .label.name == $l));
     def added($l): of($l) | map(select(.action == "add"));
-    sort_by(.created_at)
-    | if $claim != "" and (of($from) | last | .action) != "add" then null
+    def who: {login: .user.username, id: .user.id, at: .created_at};
+    sort_by(.created_at) | (of($from) | last) as $open
+    | if $claim != "" and $open.action != "add" then null
       else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) end
     | if . == null then {approved: "none"}
-      else {approved: "label", login: .user.username, id: .user.id, at: .created_at} end')
+      else {approved: "label"} + who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end end')
 printf '%s\n' "$approval"
 
 # Who changed the description after that, and when — these ARE system notes. A checklist toggle

@@ -7,7 +7,6 @@ Why the review works the way `REFERENCE.md` says. No run needs this file. Decisi
 - **Only a blocking finding opens a round.** Otherwise each imagined fault gets a broad fix, and the fix the next, narrower edge case, round after round.
 - **An unreadable value is never the permissive reading.** A missing round count read as zero never trips `hardCap`, an empty draft state read as "already ready" skips the flip, and an unreadable timeline read as "never a draft" lets stale rows through. Each fails in the direction the check exists to guard.
 - **The schema cannot reject a `hardCap` below `maxRounds`**, since a profile overlay can set either key alone. So the review checks the pair.
-- **The round count is left one too high after a reclaim.** That only escalates earlier.
 - **A `Decided` block after the push goes back even where the head meets it.** The implementer has not worked against it. Neither the push nor the label event can be the cutoff: a human can write between the two, and a reclaim re-adds the label without a push.
 - **The findings record exists because no reading of Markdown tells a finding from a quoted example every time.** Its place directly under the opening line identifies it: nothing above it can open a fence.
 - **Under `local` the verdict is part of the issue file.** A second file would split one document, and the next implement round would have to know about it.

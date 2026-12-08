@@ -724,7 +724,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 - **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
 - **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
-- **`gateUnavailable`** — the issue stands again in the state it was claimed from, and in no lease.
+- **`gateUnavailable`** — the issue stands again in the state it was claimed from, or where [the check](#setting-approved-back) put it, and in no lease.
 - **`error`** confirms nothing: reconcile that issue.
 
 `gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
@@ -908,11 +908,12 @@ An approval covers the **revision of the text that existed when an authorized pe
 - **Never added** → the **first** time `changesRequested` was: a human opened the issue that way.
 - **`labels.approved: false`** → the last `changesRequested`; a review looks for none.
 
-Before the claim, read three facts, as the tracker's recipe says (**Approved revision**):
+Before the claim, read these facts, as the tracker's recipe says (**Approved revision**):
 
 | Fact                                    | Decides                                                                                        |
 | :-------------------------------------- | :--------------------------------------------------------------------------------------------- |
 | **who set the label, and when**         | whether there is an approval at all: a label set by someone without authority approves nothing |
+| **who `opened` a re-work**              | whether a claim from `changesRequested` may go on: without authority, that label opens nothing |
 | **who edited the body since, and when** | whether the current text is the approved one, or holds later revisions                         |
 | **what the body said at the approval**  | the scope, as soon as a later revision is by someone without authority                         |
 
@@ -925,7 +926,7 @@ Before the claim, read three facts, as the tracker's recipe says (**Approved rev
 <a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
 
 - **Every edit since is covered** → set it, without a comment.
-- **The body still holds an edit that nobody with authority made or adopted, or the read finds no approval, fails or is `unreadable`** → the stop above instead, the assignee dropped. A worker reports `escalated`, why it gave the issue back and where its work is.
+- **The body still holds an edit that nobody with authority made or adopted, or the read finds no approval, fails or is `unreadable`** → the stop above instead, the assignee dropped. A worker still ends as `gateUnavailable` or `error` where that was its reason, so that the drain stops; otherwise, `brief changed` included, as the state it wrote. It reports the reason and where its work is.
 - **The tracker takes no write either** → `error`, like any failed write.
 
 ### Body vs comment precedence
@@ -947,8 +948,8 @@ A human may settle a question after the loop picked the issue up, by appending a
 
 - **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
 - **pushes nothing**, opens no PR and runs the gate no further;
-- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), as said there), the assignee dropped, its locks released, issue lock first. Never `blocked`, and `escalated` only by [the check](#setting-approved-back);
-- **reports `brief changed`**: the block, its author and time, and where the kept work is.
+- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), as said there), the assignee dropped, its locks released, issue lock first. Never a stop for a human, except by [the check](#setting-approved-back);
+- **reports `brief changed`**, or the state that check wrote: the block, its author and time, and where the kept work is.
 
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
 
