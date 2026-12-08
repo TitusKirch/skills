@@ -343,7 +343,7 @@ RUN set -eu; \
 }
 ```
 
-**What is absent is the point.** No `mounts` entry binds a host path, no `runArgs` widens the runtime, no `remoteEnv` exists until the operator names a variable to forward, and no `forwardPorts` or `portsAttributes` exists unless the resolved `preview` is `local` ([the preview route](#the-preview-route)). `postCreateCommand` installs the lockfile as committed; it runs the repo's lifecycle scripts, which is the trusted-workspace model this container is for.
+**What is absent is the point.** No `mounts` entry binds a host path, no `runArgs` widens the runtime, no `remoteEnv` exists until the operator names a variable to forward, and no `forwardPorts` or `portsAttributes` exists unless the resolved `preview` is `local` ([the preview route](#the-preview-route)). `postCreateCommand` installs the lockfile as it stands; it runs the repo's lifecycle scripts, which is the trusted-workspace model this container is for.
 
 ## The preview route
 
@@ -566,7 +566,7 @@ done
 set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 devcontainer exec --workspace-folder . --config "$config" --container-id "$id" \
-  sh -s -- --commit HEAD \
+  sh -s -- --tree \
     --tool /usr/local --expect "node=v<node>" \
     --deps node_modules --lock pnpm-lock.yaml "$@" \
     -- sh -c "$verify" < "$skill/templates/verify-run.sh"
