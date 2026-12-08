@@ -435,11 +435,6 @@ const UNDEMONSTRATED_REASONS: Record<string, string> = {
  * *does* demonstrate fails, so the list can only shrink.
  */
 const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
-  'meta/configure-tituskirch-skills Bash(git rev-parse:*)': {
-    why: 'undemonstrated',
-    detail:
-      'the only `git rev-parse` in the folder is inside `templates/resolve-config.sh`, which the skill runs as one `sh` call — nothing the agent types is covered by the rule'
-  },
   'meta/configure-tituskirch-skills Bash(gh issue list:*)': {
     why: 'undemonstrated',
     detail:

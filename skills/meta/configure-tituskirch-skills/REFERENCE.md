@@ -208,7 +208,7 @@ Setup and reconcile may present the features as one list, but **a list shown rec
 | `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals                                                           |
 | `dependsOn`   | empty — an applicable feature never waits on another's answer                                                                                                     |
 | `status`      | `answerable`                                                                                                                                                      |
-| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` the file's blob hash as read (`git hash-object --no-filters -- .tituskirch-skills.json`)                 |
+| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` hashed as [for any artifact](#decision-records)                                                          |
 | `answer`      | `null`                                                                                                                                                            |
 
 ```json
@@ -319,7 +319,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- <path>`), committed or not                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live

@@ -2,11 +2,18 @@
 //
 // `git hash-object <path>` hashes what git would commit. A clean filter that strips a notebook's
 // output therefore gave a changed benchmark the revision its decision was exported at, and the
-// stale answer passed.
+// stale answer passed. The path is relative to the repo root, and git opens it from the shell's
+// directory: run in a package, the root README's record carried the package README's hash.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -18,21 +25,19 @@ it('an artifact’s revision is the hash of its contents as read, whatever git f
     assert.fail(`the artifact revision moved in ${file}`);
   const command = printed(
     'scripts/decision-block.md',
-    /contents as read \(`(git hash-object [^`]*<path>)`\)/
+    /contents as read \(`(git hash-object [^`]*<path>"?)`\)/
   );
-  // The config's own records are checked by the block's command, so they are exported by it.
-  assert.equal(
-    printed(
-      'skills/meta/configure-tituskirch-skills/REFERENCE.md',
-      /blob hash as read \(`(git hash-object [^`]*)`\)/
-    ),
-    command.replace('<path>', '.tituskirch-skills.json')
+  // The config's own records are checked by the block's command, so they name no other.
+  const config = readFileSync(
+    join(ROOT, 'skills/meta/configure-tituskirch-skills/REFERENCE.md'),
+    'utf8'
   );
+  assert.equal(config.split('git hash-object --no-filters').length, 2);
   const dir = mkdtempSync(join(tmpdir(), 'decide-revision-'));
   try {
-    const sh = (script: string) => {
+    const sh = (script: string, cwd = dir) => {
       const done = spawnSync('sh', ['-c', script], {
-        cwd: dir,
+        cwd,
         encoding: 'utf8'
       });
       assert.equal(done.status, 0, done.stderr);
@@ -47,6 +52,13 @@ it('an artifact’s revision is the hash of its contents as read, whatever git f
     const read = revision('p99 = 70ms');
     assert.notEqual(revision('p99 = 700ms'), read);
     assert.equal(revision('p99 = 70ms'), read);
+
+    const below = join(dir, 'packages/api');
+    mkdirSync(below, { recursive: true });
+    writeFileSync(join(below, 'b.ipynb'), 'another notebook\n');
+    assert.equal(sh(command.replace('<path>', 'b.ipynb'), below), read);
+    const nested = command.replace('<path>', 'packages/api/b.ipynb');
+    assert.equal(sh(nested, below), sh(nested));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
