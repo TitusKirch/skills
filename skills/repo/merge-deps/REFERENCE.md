@@ -28,7 +28,7 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 | `mergeDeps.confirm`          | Which opted-in merges still wait for a human — see [Confirmation](#confirmation). Default: `"major"`.                                                    |
 | `mergeDeps.verify`           | A **different** command to run against the request's own head — not a place for an install. Default: the root `verify`, else detected.                   |
 | `verifyRefs` _(root)_        | The Git refs that command reads, carried into the runner whichever key named it — [Running the repo's checks](#running-the-repos-checks). Default: none. |
-| `mergeDeps.cap`              | Max requests merged per run. Default: 5.                                                                                                                 |
+| `mergeDeps.cap`              | Max merges per run, finished or queued. Default: 5.                                                                                                      |
 | `mergeDeps.zeroMinorIsMajor` | Tier a minor bump of a `0.x` version as a major ([reading the bump level](#reading-the-bump-level)). Default: `false`.                                   |
 | `mergeDeps.gitlab.bot`       | `{id, login}` — the **one** account whose MRs are this repo's queue. **Required on GitLab**, no default ([why](#the-queues-author)).                     |
 

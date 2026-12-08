@@ -818,7 +818,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 5,
-          "description": "Max PRs merged per run. Default: 5."
+          "description": "Max PRs merged per run; a merge the forge accepted but only queued counts too. Default: 5."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
