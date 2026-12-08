@@ -2699,6 +2699,82 @@ describe('the local recipes hold on their own', () => {
     });
 });
 
+describe('an implement run on local files stops where its shared branch is not the store’s', () => {
+  /** The command as `skill` prints it, in a repository whose origin has `main` as its default. */
+  function check(skill: string, config: unknown, head = true) {
+    const command = readFileSync(
+      join(ROOT, 'skills/work', skill, 'SKILL.md'),
+      'utf8'
+    ).match(/`(sh "\$skill\/templates\/work-loop\.sh" store-branch)`/)?.[1];
+    assert.ok(command, `${skill} prints no such command`);
+    const dir = mkdtempSync(join(tmpdir(), 'store-branch-'));
+    try {
+      spawnSync('git', ['init', '-q', dir]);
+      if (head)
+        spawnSync(
+          'git',
+          [
+            'symbolic-ref',
+            'refs/remotes/origin/HEAD',
+            'refs/remotes/origin/main'
+          ],
+          { cwd: dir }
+        );
+      configured(dir, config);
+      const done = spawnSync('sh', ['-c', command], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...bare(dir), skill: join(ROOT, 'skills/work', skill) }
+      });
+      return [done.status, done.stdout, done.stderr] as const;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const dev = { tracker: 'local', branch: 'branch:dev' };
+
+  for (const skill of ['implement-issue']) {
+    it(`${skill}: both values and the settings that work are named`, () => {
+      for (const config of [
+        { pr: { base: 'main' }, work: dev },
+        { work: dev }, // pr.base falls back to origin's default branch
+        { pr: false, work: dev },
+        { issue: { tracker: 'local' }, work: { branch: 'branch:dev' } }
+      ]) {
+        const [status, stdout, stderr] = check(skill, config);
+        assert.equal(status, 1, JSON.stringify(config));
+        assert.equal(stdout, '');
+        assert.match(stderr, /work\.branch is branch:dev/);
+        assert.match(stderr, /pr\.base is main/);
+        assert.match(
+          stderr,
+          /work\.branch to branch:main or worktree, or pr\.base to dev/
+        );
+      }
+    });
+
+    it(`${skill}: every other combination runs as before`, () => {
+      for (const config of [
+        {},
+        { pr: { base: 'dev' }, work: dev },
+        { work: { ...dev, branch: 'branch:main' } },
+        { pr: { base: 'dev' }, work: { ...dev, branch: 'worktree' } },
+        { pr: { base: 'dev' }, work: { tracker: 'local' } },
+        { pr: { base: 'main' }, work: { ...dev, tracker: 'github' } },
+        { issue: { tracker: 'local' }, work: { ...dev, tracker: 'linear' } },
+        { issue: false, work: { branch: 'branch:dev' } }
+      ])
+        assert.deepEqual(
+          check(skill, config),
+          [0, '', ''],
+          JSON.stringify(config)
+        );
+      // No base to compare with: the store's own assert answers that, as before.
+      assert.deepEqual(check(skill, { work: dev }, false), [0, '', '']);
+    });
+  }
+});
+
 describe('review-issue finds an issue’s own range by its tracker’s reference', () => {
   /** A repository whose `origin/dev` is set by `push()`; commits made on `dev`. */
   function branch() {
@@ -4532,6 +4608,7 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['tier', 'main'],
     ['ready', '96', 'github.com/o/r'],
     ['open-issues', '7'],
+    ['store-branch', 'dev'],
     ['ci', '96'],
     ['hint-route', 'severe'],
     ['hint-issue', 'a/b', '42', 'f'.repeat(40), 'Title'], // no text

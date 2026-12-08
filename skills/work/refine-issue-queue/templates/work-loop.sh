@@ -56,6 +56,9 @@
 #   work-loop.sh grant
 #       true | false: whether the committed config approves refinement's unattended append. On
 #       false, stderr says why.
+#   work-loop.sh store-branch
+#       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
+#       implement run does not support; stderr names the settings that work.
 #   work-loop.sh append <issue file> <its hash as read>
 #       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
 #       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
@@ -1052,6 +1055,20 @@ grant)
   done
   rm -f "$tmp"
   echo true
+  ;;
+
+store-branch)
+  [ $# -eq 0 ] || usage
+  config
+  shared=$(printf '%s' "$resolved" | jq -r '
+    select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
+  case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
+  # pr.base as the store's own assert reads it, which also answers for one that does not resolve.
+  base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+  [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
+  [ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
+  echo "work-loop: the tracker is local and its issue files are kept on pr.base, but work.branch is branch:$shared and pr.base is $base: set work.branch to branch:$base or worktree, or pr.base to $shared" >&2
+  exit 1
   ;;
 
 append)
