@@ -282,6 +282,28 @@ describe('resuming ends on the branch the note names', () => {
     });
   });
 
+  it('keeps an ignored file the branch would replace, and stays where it was', () => {
+    const c = clone({ 'feat/auth': ['0003-auth.md'] });
+    writeFileSync(join(c.work, '.git/info/exclude'), '.agents/\n');
+    const own = join(c.work, '.agents/handoffs/0003-auth.md');
+    const refused = () => {
+      mkdirSync(join(c.work, '.agents/handoffs'), { recursive: true });
+      writeFileSync(own, 'mine\n');
+      const done = c.resume('feat/auth');
+      assert.notEqual(done.status, 0);
+      assert.equal(done.on, 'main');
+      assert.match(done.said, /\.agents\/handoffs\/0003-auth\.md/);
+      assert.equal(readFileSync(own, 'utf8'), 'mine\n');
+    };
+    refused();
+    // The same with a local branch; a file the branch does not carry is in nobody's way.
+    rmSync(own);
+    writeFileSync(join(c.work, '.agents/notes'), 'mine\n');
+    assert.equal(c.resume('feat/auth').on, 'feat/auth');
+    c.git('checkout', '-q', 'main');
+    refused();
+  });
+
   it('on the local branch of a clone whose remote has another name', () => {
     const c = clone({ 'feat/auth': ['0003-auth.md'] });
     c.git('branch', 'feat/auth');
@@ -316,5 +338,25 @@ describe('the highest id is the repository’s, wherever the session stands', ()
     c.git('rm', '-q', '.agents/handoffs/0002-import.md');
     c.git('commit', '-qm', 'done');
     assert.deepEqual(both(), ['0002', '0002']);
+  });
+
+  it('counts a note another machine pushed, and one whose branch is gone since', () => {
+    const c = clone({ 'feat/export': ['0001-export.md'] });
+    c.git('config', 'fetch.prune', 'true');
+    assert.equal(c.highest(), '0001');
+    c.remote('branch', '-D', 'feat/export');
+    assert.equal(c.highest('work/sub'), '0001');
+    const named = clone({ 'feat/export': ['0001-export.md'] });
+    named.git('remote', 'rename', 'origin', 'team');
+    assert.equal(named.highest(), '0001');
+  });
+
+  it('counts what the clone knows where the remote cannot be read', () => {
+    const c = clone({ 'feat/export': ['0001-export.md'] });
+    c.git('fetch', '-q', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+    c.git('remote', 'set-url', 'origin', join(c.work, 'gone'));
+    assert.equal(c.highest(), '0001');
+    c.git('remote', 'remove', 'origin');
+    assert.equal(c.highest(), '0001');
   });
 });

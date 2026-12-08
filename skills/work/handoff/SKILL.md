@@ -52,7 +52,7 @@ Handoffs live in **`.agents/handoffs/`**, named `NNNN-lower-kebab-case.md` (`000
 
 Copy [`templates/handoff.md`](templates/handoff.md) and fill every section. Frontmatter carries the machine-readable fields (`title`, `status`, `created`, `updated`, `branch`, `issue`); the body carries the prose, in fixed H2s: `Goal`, `Context`, `Progress`, `Next steps`, `Open questions`. Full contract: [REFERENCE.md](REFERENCE.md#document-contract).
 
-Write it **self-contained**:
+Write it **self-contained**, every reference resolvable from the document alone:
 
 - **No deixis.** No "the file we looked at", "as discussed", "the failing test from earlier". Name paths, symbols, commands, issue numbers and commit shas outright.
 - **Dead ends are the most valuable content.** What was tried and did not work saves the resumer from spending the same hours. Record it under `Context`, with the reason it failed.
@@ -100,15 +100,15 @@ elif git show-ref -q --verify "refs/heads/$branch"; then
     [ "$(git config "branch.$branch.merge")" = "refs/heads/$branch" ] && # else it tracks its base
       git config "branch.$branch.remote"
   } || git remote | grep -x origin || git remote)
-  git fetch -q && git checkout -q "$branch" -- &&
+  git fetch -q && git checkout -q --no-overwrite-ignore "$branch" -- &&
     if git fetch -q "$remote" "refs/heads/$branch" 2> /dev/null; then
       git merge-base --is-ancestor FETCH_HEAD HEAD || echo "parked again since: $(git rev-parse FETCH_HEAD)"
     fi
 else git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
-  git checkout -q -b "$branch" "refs/remotes/origin/$branch"; fi
+  git checkout -q --no-overwrite-ignore -b "$branch" "refs/remotes/origin/$branch"; fi
 ```
 
-**`parked again since: <sha>`** → the remote's branch holds newer work. On a clean tree run `git merge --ff-only --no-overwrite-ignore <sha>`; with a dirty tree, or where that refuses, change nothing and ask the user. Then **read the document again**: the branch may hold a newer one. Confirm the tree matches what `Progress` describes — if it does not, say so before working; the document is the writer's snapshot, and the branch may have moved since.
+**A checkout that refuses** names the local files it would overwrite, ignored ones included: change nothing and ask the user. **`parked again since: <sha>`** → the remote's branch holds newer work. On a clean tree run `git merge --ff-only --no-overwrite-ignore <sha>`; with a dirty tree, or where that refuses, change nothing and ask the user. Then **read the document again**: the branch may hold a newer one. Confirm the tree matches what `Progress` describes — if it does not, say so before working; the document is the writer's snapshot, and the branch may have moved since.
 
 Then do the work: `Goal` is the target, `Next steps` is the running order, `Context` is what you need not rediscover. `Open questions` are for the **human**: put them to the user.
 
@@ -118,7 +118,7 @@ Then do the work: `Goal` is the target, `Next steps` is the running order, `Cont
 
 The file is deleted **in the same commit that finishes the work** — not on read, not on resume, not on the first green test.
 
-A handoff deleted on read exists nowhere the moment the resuming session crashes — which is precisely the situation it was written to survive.
+A handoff deleted on read exists nowhere the moment the resuming session crashes — the very situation it was written to survive.
 
 ### 9. Unfinished? Update in place
 
@@ -127,11 +127,9 @@ Resumed work that is being parked again **updates the existing document** — sa
 ## Guardrails
 
 - **Reachable or honest.** Never write a handoff that implies work is available elsewhere when it was never pushed ([step 2](#2-make-the-work-reachable--before-writing-anything)).
-- **Self-contained or worthless.** Every reference is resolvable from the document alone.
-- **Delete on done, never on read** ([step 8](#8-delete-the-handoff-when-the-work-is-done)).
 - **Ids are permanent and never reused** — even though the files are not ([REFERENCE.md](REFERENCE.md#id-allocation)).
 - **Attribution-free.** No agent or model name, no `Generated with`/🤖 line, no session url, in the document, the commit, or anything this skill writes. The frontmatter has no author field on purpose — a handoff is a note to the next worker, not a signed artifact.
-- **Secret-free.** The document is committed. Scan what you paste into `Context` — logs, env dumps and config excerpts are where secrets get in.
+- **Secret-free.** Scan what you paste into `Context` — logs, env dumps and config excerpts are where secrets get in.
 - **A handoff is not an ADR.** Same `NNNN-title.md` shape, opposite lifecycle — an ADR (`write-adr`) is a permanent record that must never be deleted; a handoff is working state that is consumed and removed. Never file a decision as a handoff, and never let a handoff's deletion take a decision's record with it — if the work settled something architectural, that belongs in an ADR before the handoff goes ([REFERENCE.md](REFERENCE.md#relationship-to-the-siblings)).
 
 ## Reference
