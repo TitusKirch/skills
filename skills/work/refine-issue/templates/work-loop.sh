@@ -618,7 +618,7 @@ ready)
     now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
   fi
   # Whoever merged or closed it has settled it. A failed read is no state, and no head below.
-  case ${now%% *} in OPEN | opened | '') ;; *) echo closed; exit 1 ;; esac
+  case ${now%% *} in OPEN | opened | '') ;; null) echo unreadable; exit 1 ;; *) echo closed; exit 1 ;; esac
   now=${now#* }
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
   if [ "$forge" = gitlab ]; then

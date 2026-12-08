@@ -483,6 +483,13 @@ describe('review-issue marks ready only the head it reviewed', () => {
         ]);
   });
 
+  it('an answer without a state is unreadable, neither open nor closed', () => {
+    assert.deepEqual(
+      flip({ state: undefined, headRefOid: 'aaa', isDraft: true }),
+      ['unreadable', 1, false]
+    );
+  });
+
   it('a draft state it cannot read, or a refused flip, is never "already ready"', () => {
     assert.deepEqual(flip({ headRefOid: 'aaa', isDraft: '' }), [
       'unreadable',
@@ -537,6 +544,11 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     for (const unread of [null, ['']])
       assert.deepEqual(flip(unread), ['moved', 1, false]);
     assert.deepEqual(flip([{ state: 'opened', sha: 'aaa' }]), [
+      'unreadable',
+      1,
+      false
+    ]);
+    assert.deepEqual(flip([{ sha: 'aaa', draft: true }]), [
       'unreadable',
       1,
       false
