@@ -177,6 +177,38 @@ describe('green, red and "could not run" are three different answers', () => {
   });
 
   it(
+    'a command the runner cannot start is no verdict, and is named',
+    { skip },
+    () => {
+      const dir = repo({ 'gate.sh': 'true\n' });
+      // `cd` is a builtin of the runner's shell, and no program; `gate.sh` is not executable.
+      for (const command of ['no-such-manager', 'cd', './none', './gate.sh']) {
+        const out = run(dir, ['--', command, 'test']);
+        assert.equal(out.status, 3, command);
+        assert.equal(out.record.verdict, 'unavailable');
+        assert.ok(out.record.reason.includes(command), out.record.reason);
+        assert.equal(out.record.exit, null);
+      }
+      chmodSync(join(dir, 'gate.sh'), 0o755);
+      assert.equal(run(dir, ['--tree', '--', './gate.sh']).status, 0);
+    }
+  );
+
+  it(
+    'a command that started keeps its status, also one the runner uses itself',
+    { skip },
+    () => {
+      const dir = repo();
+      for (const status of [96, 97, 98, 127]) {
+        const out = run(dir, ['--', 'sh', '-c', `exit ${status}`]);
+        assert.equal(out.status, 1, String(status));
+        assert.equal(out.record.verdict, 'red');
+        assert.equal(out.record.exit, status);
+      }
+    }
+  );
+
+  it(
     'a command that does not finish hits the wall clock and is unknown, not red',
     { skip },
     () => {
@@ -347,6 +379,39 @@ describe('the source', () => {
       writeFileSync(join(dir, 'untracked.txt'), 'newer\n');
       const again = run(dir, ['--tree', '--', 'true']);
       assert.notEqual(again.record.source.content, out.record.source.content);
+    }
+  );
+
+  it(
+    '--tree: a tracked file a sparse checkout leaves out is missing, not deleted',
+    { skip },
+    () => {
+      const dir = repo({
+        'app/main.js': '\n',
+        'app/old.js': '\n',
+        'tests/main.test.js': 'process.exit(1);\n'
+      });
+      const sparse = (...args: string[]) =>
+        assert.equal(
+          spawnSync('git', ['sparse-checkout', ...args], { cwd: dir }).status,
+          0
+        );
+      sparse('init', '--cone');
+      sparse('set', 'app');
+      assert.ok(!existsSync(join(dir, 'tests')));
+      const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+      assert.equal(out.status, 3, out.stderr);
+      assert.equal(out.record.verdict, 'unavailable');
+      assert.match(out.record.reason, /sparse.*tests\/main\.test\.js/);
+      assert.doesNotMatch(out.stdout, /ran/);
+
+      // With every tracked file selected, a deletion is part of the change as ever.
+      sparse('set', 'app', 'tests');
+      rmSync(join(dir, 'app/old.js'));
+      const whole = run(dir, ['--tree', '--', 'ls', 'app', 'tests']);
+      assert.equal(whole.status, 0, whole.stderr);
+      assert.match(whole.stdout, /main\.test\.js/);
+      assert.doesNotMatch(whole.stdout, /old\.js/);
     }
   );
 

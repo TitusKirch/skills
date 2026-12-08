@@ -53,8 +53,9 @@
 #   0  green        the command ran in the boundary and exited 0
 #   1  red          the command ran in the boundary and failed
 #   3  unavailable  the gate did not run as required: no boundary can be made here, an input
-#                   is missing or does not match, the toolchain is another one, a limit was
-#                   hit. That is unknown — not green, and not proof the change is defective.
+#                   or the command itself is missing, an input does not match, the toolchain is
+#                   another one, a limit was hit. That is unknown — not green, and not proof
+#                   the change is defective.
 #   2  usage
 set -u
 
@@ -109,6 +110,7 @@ done
 
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t' '  '; }
 command_line=$*
+program=$1
 identity=
 carried=
 toolchain=
@@ -219,10 +221,13 @@ else
     unavailable 'a file name holds a tab, a quote or a backslash: the working tree cannot be snapshotted by name'
   fi
   # What is listed and still there — a tracked file deleted in the tree is part of the change. One
-  # in a directory this account may not enter only looks deleted.
+  # that a sparse checkout leaves out, or in a directory this account may not enter, only looks
+  # deleted.
+  git ls-files -t 2> "$hold/err" > "$hold/tagged" || unavailable 'cannot list the working tree'
   : > "$hold/present"
   while IFS= read -r file; do
     if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file" >> "$hold/present"; continue; fi
+    ! grep -qxF -e "S $file" "$hold/tagged" || unavailable "cannot copy the working tree: the sparse checkout leaves out $file"
     dir=$file
     while case "$dir" in */*) dir=${dir%/*} ;; *) dir=. ;; esac; [ ! -d "$dir" ]; do :; done
     [ -x "$dir" ] || unavailable "cannot copy the working tree: no access to $dir"
@@ -345,6 +350,15 @@ for pair in ${VERIFY_RUN_EXPECTS-}; do
   printf '%s\t%s\t%s\n' "$tool" "$want" "$got" >&3
   case "$got" in "$want"*) ;; *) exit 97 ;; esac
 done
+# Looked up as exec does it: `command -v` would also answer for a builtin.
+startable() (
+  case "$1" in */*) [ -f "$1" ] && [ -x "$1" ]; exit ;; esac
+  set -f
+  IFS=:
+  for dir in $PATH; do [ ! -f "$dir/$1" ] || [ ! -x "$dir/$1" ] || exit 0; done
+  exit 1
+)
+startable "$1" || exit 98
 echo ready >&4
 unset VERIFY_RUN_EXPECTS
 exec "$@" 3>&- 4>&-
@@ -396,14 +410,16 @@ if [ -s "$hold/toolchain" ]; then
   toolchain=$(awk -F '\t' '{ gsub(/["\\]/, "", $3); printf "%s{\"tool\":\"%s\",\"expected\":\"%s\",\"resolved\":\"%s\"}", (NR > 1 ? "," : ""), $1, $2, $3 }' "$hold/toolchain")
 fi
 
-case "$status" in
+# Only a run that never got to the command ends with a status of the runner's own.
+[ -s "$hold/ready" ] || case "$status" in
+  98) unavailable "the runner cannot start the command: $program is missing there or not executable" ;;
   97)
     wrong=$(awk -F '\t' 'index($3, $2) != 1 { printf "%s resolves to %s inside the runner, expected %s", $1, ($3 == "" ? "nothing" : $3), $2; exit }' "$hold/toolchain")
     unavailable "wrong toolchain: ${wrong:-an expected tool did not resolve}"
     ;;
   96) unavailable 'the runner could not copy the source into its scratch' ;;
+  *) unavailable "the runner did not reach the command (status $status)" ;;
 esac
-[ -s "$hold/ready" ] || unavailable "the runner did not reach the command (status $status)"
 case "$status" in
   124 | 137) unavailable "a limit was hit: the command did not finish within ${timeout_s}s of wall clock, or was killed" ;;
 esac
