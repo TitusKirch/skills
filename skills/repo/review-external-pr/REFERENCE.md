@@ -585,7 +585,7 @@ runtime than the declared one has not passed.
 
 **The runner cannot tell which lockfile an installation came from.** Where an edit or a branch
 switch changed the lockfile since the last install, pass no `--deps`: install in the same command,
-`sh -c '<frozen install> && { <gate>; }'`, with the package store as `--input`.
+`sh -c '<frozen install> || exit; <gate>'`, with the package store as `--input`.
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
@@ -664,17 +664,25 @@ Through the runner in [Running the repo's checks](#running-the-repos-checks), on
 
 ```bash
 # $skill is this skill's directory; $sha the record's head; $verify the check command; $refs the
-# root verifyRefs, one per line as Running the repo's checks reads it, empty where none is declared.
+# root verifyRefs, one per line as Running the repo's checks reads it.
+# $options is one runner option with its value per line: --expect <tool>=<version> for each tool the
+# gate runs on, the one that installs included (node=v22.14.0 and bun=1.3.2, or make=GNU Make 4.4 alone), as
+# `<tool> --version` prints it; --tool <dir> for each outside the system's directories; and the
+# dependencies below.
+: "${options?}"
 set --
+while read -r option value; do
+  [ -z "$option" ] || set -- "$@" "$option" "$value"
+done << OPTIONS
+$options
+OPTIONS
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
-sh "$skill/templates/verify-run.sh" --commit "$sha" \
-  --tool "$tool" --expect "node=<the version the head pins>" "$@" \
-  -- sh -c "<install from the head's lockfile> && $verify"
+sh "$skill/templates/verify-run.sh" --commit "$sha" "$@" \
+  -- sh -c "<install from the head's lockfile> || exit; $verify"
 ```
 
-- **The head's own lockfile, installed offline inside the runner.** Its dependencies are what is under test; a store of them is handed in read-only with `--input`. Installed dependencies of the working tree are reused with `--deps`/`--lock` **only** where the head's lockfile is the working tree's byte for byte — the runner refuses them otherwise.
-- **Missing offline inputs, no boundary, another toolchain** → **unavailable**, with the reason the record names. That is the outcome the comment reports; it never becomes a native run.
-- **The record is the evidence.** Quote its verdict and reason in the comment and the report; the runner's last output line is the record, never a line the head's own code printed.
+- **The head's own lockfile, installed offline in the runner.** A store of its dependencies goes in with `--input`, never an installation with `--deps`.
+- **The record is the evidence.** Quote its verdict and reason in comment and report.
 
 ## The result comment
 
