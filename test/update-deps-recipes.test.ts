@@ -4,7 +4,8 @@
 // A default Go run took v1 of a module it had at v0, because the two share a path. A
 // `patch` run used the minor command, and a Composer major moved a package out of
 // `require-dev`, into what production installs. `npm install <pkg>@<version>` rewrote a
-// tilde to a caret.
+// tilde to a caret. A range that spans majors took the next one in a minor run, and a Go
+// module raised the Go version the project asks for.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -21,7 +22,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, it } from 'node:test';
+import { after, describe, it, type TestContext } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { ROOT } from './helpers.ts';
 
@@ -95,29 +96,47 @@ describe(
   'a default Go run',
   { skip: runs('go', 'version') ? false : 'go is not installed' },
   () => {
+    const proxy = join(base, 'proxy');
+    /** Puts `module` on the proxy; `needs` names the Go a version's go.mod asks for. */
+    const serve = (
+      module: string,
+      versions: string[],
+      hasMod: boolean,
+      needs: Record<string, string> = {}
+    ) => {
+      const dir = join(proxy, module, '@v');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'list'), `${versions.join('\n')}\n`);
+      for (const version of versions) {
+        const at = `${module}@${version}`;
+        const go = needs[version] ? `\ngo ${needs[version]}\n` : '';
+        const mod = `module ${module}\n${go}`;
+        writeFileSync(
+          join(dir, `${version}.info`),
+          JSON.stringify({ Version: version, Time: '2024-01-01T00:00:00Z' })
+        );
+        writeFileSync(join(dir, `${version}.mod`), mod);
+        writeFileSync(
+          join(dir, `${version}.zip`),
+          zip({
+            ...(hasMod ? { [`${at}/go.mod`]: mod } : {}),
+            [`${at}/lib.go`]: 'package lib\n\nfunc F() {}\n'
+          })
+        );
+      }
+    };
+    const env = {
+      GOPROXY: `file://${proxy}`,
+      GOSUMDB: 'off',
+      GONOPROXY: 'none',
+      GOTOOLCHAIN: 'local',
+      GOFLAGS: '-modcacherw',
+      GOMODCACHE: join(base, 'modcache'),
+      GOCACHE: join(base, 'gocache')
+    };
+    const go = ecosystem('go');
+
     it('stays below a major that shares the module path, vendored', () => {
-      const proxy = join(base, 'proxy');
-      const serve = (module: string, versions: string[], hasMod: boolean) => {
-        const dir = join(proxy, module, '@v');
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, 'list'), `${versions.join('\n')}\n`);
-        for (const version of versions) {
-          const at = `${module}@${version}`;
-          const mod = `module ${module}\n`;
-          writeFileSync(
-            join(dir, `${version}.info`),
-            JSON.stringify({ Version: version, Time: '2024-01-01T00:00:00Z' })
-          );
-          writeFileSync(join(dir, `${version}.mod`), mod);
-          writeFileSync(
-            join(dir, `${version}.zip`),
-            zip({
-              ...(hasMod ? { [`${at}/go.mod`]: mod } : {}),
-              [`${at}/lib.go`]: 'package lib\n\nfunc F() {}\n'
-            })
-          );
-        }
-      };
       serve('example.org/zero', ['v0.9.0', 'v0.9.1', 'v1.0.0'], true);
       serve(
         'example.org/one',
@@ -135,16 +154,6 @@ describe(
         join(app, 'main.go'),
         'package main\n\nimport (\n\tone "example.org/one"\n\tzero "example.org/zero"\n)\n\nfunc main() { one.F(); zero.F() }\n'
       );
-      const env = {
-        GOPROXY: `file://${proxy}`,
-        GOSUMDB: 'off',
-        GONOPROXY: 'none',
-        GOTOOLCHAIN: 'local',
-        GOFLAGS: '-modcacherw',
-        GOMODCACHE: join(base, 'modcache'),
-        GOCACHE: join(base, 'gocache')
-      };
-      const go = ecosystem('go');
       sh(app, 'go mod tidy && go mod vendor', env);
 
       const offered = sh(app, printed(go, /^go list .*-u -m all$/), env);
@@ -179,6 +188,63 @@ describe(
         env
       );
     });
+
+    it('holds a module that needs a newer Go than the project does', () => {
+      serve('example.org/api', ['v1.2.0', 'v1.2.1'], true, {
+        'v1.2.0': '1.17',
+        'v1.2.1': '1.21'
+      });
+      serve('example.org/plain', ['v1.0.0', 'v1.1.0'], true, {
+        'v1.0.0': '1.17',
+        'v1.1.0': '1.17'
+      });
+      const app = join(base, 'minimum');
+      mkdirSync(app);
+      const manifest = join(app, 'go.mod');
+      writeFileSync(
+        manifest,
+        'module app\n\ngo 1.18\n\nrequire (\n\texample.org/api v1.2.0\n\texample.org/plain v1.0.0\n)\n'
+      );
+      writeFileSync(
+        join(app, 'main.go'),
+        'package main\n\nimport (\n\tapi "example.org/api"\n\tplain "example.org/plain"\n)\n\nfunc main() { api.F(); plain.F() }\n'
+      );
+      sh(app, 'go mod tidy', env);
+
+      // A Go that is older than the candidate asks for prints no version, as for one
+      // that asks for nothing; the file tells them apart.
+      serve('example.org/future', ['v1.0.0'], true, { 'v1.0.0': '1.999' });
+      serve('example.org/bare', ['v1.0.0'], true);
+      const needs = printed(go, /^go list .*GoVersion.* <module>@<version>$/);
+      const candidates =
+        'example.org/api@v1.2.1 example.org/plain@v1.1.0 example.org/future@v1.0.0 example.org/bare@v1.0.0';
+      const rows = sh(app, needs.replace('<module>@<version>', candidates), env)
+        .trim()
+        .split('\n')
+        .map((row) => {
+          const [path, version, file] = row.split(' ');
+          assert.ok(file, row);
+          const line = /^go (.+)$/m.exec(readFileSync(file, 'utf8'))?.[1];
+          return [path, version || line];
+        });
+      assert.deepEqual(rows, [
+        ['example.org/api', '1.21'],
+        ['example.org/plain', '1.17'],
+        ['example.org/future', '1.999'],
+        ['example.org/bare', undefined]
+      ]);
+
+      const bounded = printed(go, /^go get -u \.\/\.\.\. <module>@<version>$/);
+      sh(
+        app,
+        `${bounded.replace('<module>@<version>', 'example.org/api@v1.2.0')} && go mod tidy`,
+        env
+      );
+      const after = readFileSync(manifest, 'utf8');
+      assert.match(after, /^go 1\.18$/m);
+      assert.match(after, /example\.org\/api v1\.2\.0$/m);
+      assert.match(after, /example\.org\/plain v1\.1\.0$/m);
+    });
   }
 );
 
@@ -196,8 +262,8 @@ describe(
     };
     const composer = ecosystem('composer');
 
-    /** A project whose `section` holds demo/lib at ^1.2.0, locked at 1.2.0. */
-    const project = (section: string) => {
+    /** A project whose `section` holds demo/lib at `range`, locked at 1.2.0. */
+    const project = (section: string, range = '^1.2.0') => {
       const dir = mkdtempSync(join(base, 'php-'));
       const versions = ['1.2.0', '1.2.1', '1.3.0', '7.0.0'];
       writeFileSync(
@@ -214,7 +280,7 @@ describe(
             },
             { 'packagist.org': false }
           ],
-          [section]: { 'demo/lib': '^1.2.0' }
+          [section]: { 'demo/lib': range }
         })
       );
       sh(dir, 'composer update --with demo/lib:1.2.0', env);
@@ -241,6 +307,28 @@ describe(
       }
     );
 
+    it('a minor run stays in the locked major where the constraint admits the next', () => {
+      const { dir, read } = project('require', '^1.2 || ^7.0');
+      const dry = printed(composer, /^composer update --dry-run$/);
+      // Composer reports what it would do on stderr.
+      assert.match(
+        sh(dir, `${dry} 2>&1`, env),
+        /demo\/lib \(1\.2\.0 => 7\.0\.0\)/
+      );
+      const bounded = printed(composer, /^composer update --with /);
+      sh(dir, bounded.replace('<pkg>:6.*', 'demo/lib:1.*'), env);
+      assert.equal(read('composer.lock').packages[0].version, '1.3.0');
+      assert.deepEqual(read('composer.json').require, {
+        'demo/lib': '^1.2 || ^7.0'
+      });
+    });
+
+    it('the report names options this composer has', () => {
+      const { dir } = project('require');
+      const option = printed(composer, /^--minor/);
+      sh(dir, `composer outdated --direct ${option}`, env);
+    });
+
     it('a major leaves a development package in require-dev', () => {
       const { dir, read } = project('require-dev');
       const major = printed(composer, /^composer require --dev /);
@@ -264,53 +352,75 @@ function pack(folder: string, files: Record<string, string>): Buffer {
   return tar.stdout;
 }
 
-describe('a patch run on a native npm project', () => {
-  it('takes the patch and leaves the declared constraint as it was', async (t) => {
-    const tarballs = new Map(
-      ['1.2.0', '1.2.1', '1.3.0'].map((version) => [
-        version,
-        pack('package', {
-          'package.json': JSON.stringify({ name: 'sample', version })
-        })
+/** A registry on this machine that serves each of `names` at `versions`. */
+async function npmRegistry(
+  t: TestContext,
+  names: string[],
+  versions: string[]
+): Promise<string> {
+  const tarballs = new Map(
+    names.flatMap((name) =>
+      versions.map((version) => [
+        `${name}-${version}`,
+        pack('package', { 'package.json': JSON.stringify({ name, version }) })
       ])
-    );
-    const server = createServer((request, response) => {
-      const asked = /sample-(.+)\.tgz$/.exec(request.url ?? '')?.[1];
-      if (asked) return void response.end(tarballs.get(asked));
-      const versions = [...tarballs].map(([version, tarball]) => [
+    )
+  );
+  const server = createServer((request, response) => {
+    const url = request.url ?? '';
+    const asked = /([^/]+)\.tgz$/.exec(url)?.[1];
+    if (asked) return void response.end(tarballs.get(asked));
+    const name = url.slice(1);
+    if (!names.includes(name)) return void response.writeHead(404).end('{}');
+    const entry = (version: string) => {
+      const tarball = tarballs.get(`${name}-${version}`) as Buffer;
+      return {
+        name,
         version,
-        {
-          name: 'sample',
-          version,
-          dist: {
-            tarball: `${registry}/sample-${version}.tgz`,
-            integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}`
-          }
+        dist: {
+          tarball: `${registry}/${name}-${version}.tgz`,
+          integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}`
         }
-      ]);
-      response.end(
-        JSON.stringify({
-          name: 'sample',
-          'dist-tags': { latest: '1.3.0' },
-          versions: Object.fromEntries(versions)
-        })
-      );
-    });
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    t.after(() => server.close());
-    const registry = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      };
+    };
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        name,
+        'dist-tags': { latest: versions.at(-1) },
+        time: Object.fromEntries(
+          versions.map((version) => [version, '2024-01-01T00:00:00Z'])
+        ),
+        versions: Object.fromEntries(
+          versions.map((version) => [version, entry(version)])
+        )
+      })
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const registry = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return registry;
+}
 
-    const dir = mkdtempSync(join(base, 'npm-'));
-    const manifest = (range: string) =>
+/** A Node project of its own, with nothing of the caller's home or environment. */
+function nodeProject(registry: string) {
+  const dir = mkdtempSync(join(base, 'node-'));
+  writeFileSync(join(dir, '.npmrc'), `registry=${registry}/\n`);
+  const read = (file: string) =>
+    JSON.parse(readFileSync(join(dir, file), 'utf8'));
+  return {
+    read,
+    manifest: (dependencies: Record<string, string>) =>
       writeFileSync(
         join(dir, 'package.json'),
-        JSON.stringify({ name: 'app', dependencies: { sample: range } })
-      );
-    const read = (file: string) =>
-      JSON.parse(readFileSync(join(dir, file), 'utf8'));
+        JSON.stringify({ name: 'app', dependencies })
+      ),
+    installed: (name: string) =>
+      read(`node_modules/${name}/package.json`).version,
     // Not `sh`: that one blocks, and the registry answers from this process.
-    const npm = async (command: string) => {
+    run: async (command: string) => {
       const child = spawn('sh', ['-c', command], {
         cwd: dir,
         stdio: 'ignore',
@@ -324,18 +434,109 @@ describe('a patch run on a native npm project', () => {
       });
       const [status] = await once(child, 'close');
       assert.equal(status, 0, command);
-    };
-    manifest('1.2.0');
-    await npm('npm install');
-    manifest('~1.2.0');
-    await npm('npm install');
+    }
+  };
+}
+
+describe('a patch run on a native npm project', () => {
+  it('takes the patch and leaves the declared constraint as it was', async (t) => {
+    const versions = ['1.2.0', '1.2.1', '1.3.0'];
+    const registry = await npmRegistry(t, ['sample'], versions);
+    const { manifest, read, run } = nodeProject(registry);
+    manifest({ sample: '1.2.0' });
+    await run('npm install');
+    manifest({ sample: '~1.2.0' });
+    await run('npm install');
 
     const patch = printed(reference, /^npm \w+ <pkg>/);
-    await npm(patch.replace('<pkg>', 'sample').replace('<version>', '1.2.1'));
+    await run(patch.replace('<pkg>', 'sample').replace('<version>', '1.2.1'));
     const lock = read('package-lock.json').packages;
     assert.equal(lock['node_modules/sample'].version, '1.2.1');
     assert.equal(read('package.json').dependencies.sample, '~1.2.0');
   });
+});
+
+describe('a minor run on a native Node project', () => {
+  const ranges = { sample: '^1.2.0', series: '1.2.x' };
+  const bulk = (manager: string) =>
+    printed(reference, /^pnpm update$/).replace('pnpm', manager);
+  const cases = [
+    { manager: 'npm', command: () => bulk('npm'), saved: ranges },
+    {
+      manager: 'pnpm',
+      command: () => bulk('pnpm'),
+      saved: { sample: '^1.3.0', series: '1.2.1' }
+    },
+    {
+      manager: 'pnpm',
+      command: () => printed(reference, /^pnpm update --no-save$/),
+      saved: ranges
+    },
+    {
+      manager: 'bun',
+      command: () => bulk('bun'),
+      saved: { sample: '^1.3.0', series: '^1.2.1' }
+    }
+  ];
+  for (const { manager, command, saved } of cases)
+    it(
+      `${manager} takes every update and writes ${Object.values(saved).join(', ')}`,
+      {
+        // npm comes with Node, and pnpm runs these tests.
+        skip:
+          manager === 'bun' && !runs('bun', '--version')
+            ? 'bun is not installed'
+            : false
+      },
+      async (t) => {
+        const versions = ['1.2.0', '1.2.1', '1.3.0', '2.0.0'];
+        const registry = await npmRegistry(t, Object.keys(ranges), versions);
+        const { manifest, read, installed, run } = nodeProject(registry);
+        const install =
+          manager === 'pnpm'
+            ? 'pnpm install --no-frozen-lockfile'
+            : `${manager} install`;
+        manifest({ sample: '1.2.0', series: '1.2.0' });
+        await run(install);
+        manifest(ranges);
+        await run(install);
+        assert.equal(installed('sample'), '1.2.0');
+
+        await run(command());
+        assert.deepEqual(read('package.json').dependencies, saved);
+        // What the lock holds is what a frozen install brings back.
+        await run(
+          manager === 'npm' ? 'npm ci' : `${manager} install --frozen-lockfile`
+        );
+        assert.equal(installed('sample'), '1.3.0');
+        assert.equal(installed('series'), '1.2.1');
+
+        // bun widened `1.2.x`: the old constraint goes back, and the update stays.
+        if (manager === 'bun') {
+          manifest({ ...saved, series: ranges.series });
+          await run(printed(reference, /^bun install$/));
+          assert.equal(read('package.json').dependencies.series, '1.2.x');
+          await run('bun install --frozen-lockfile');
+          assert.equal(installed('series'), '1.2.1');
+        }
+
+        // The same command crosses a major the range admits. The lock alone shows it, with
+        // nothing installed and no hook run.
+        manifest({ ...saved, sample: '^1.2.0 || ^2.0.0' });
+        await run(install);
+        assert.equal(installed('sample'), '1.3.0');
+        const lockOnly = printed(
+          reference,
+          new RegExp(`^${manager} update --(package-lock|lockfile)-only$`)
+        );
+        await run(lockOnly);
+        assert.equal(installed('sample'), '1.3.0');
+        await run(
+          manager === 'npm' ? 'npm ci' : `${manager} install --frozen-lockfile`
+        );
+        assert.equal(installed('sample'), '2.0.0');
+      }
+    );
 });
 
 describe(

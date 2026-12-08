@@ -84,6 +84,12 @@ const PROBES: {
     word: /cargo/i,
     here: () => runs('cargo', '--version'),
     covers: 'a Cargo patch of one of two locked versions'
+  },
+  {
+    name: 'bun',
+    word: /\bbun\b/,
+    here: () => runs('bun', '--version'),
+    covers: 'a bun update that keeps the declared constraint'
   }
 ];
 
