@@ -82,7 +82,7 @@ language=en
 EOF
 ```
 
-`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)) — 100 each under `@commitlint/config-conventional` unless the repo overrides them; `pull-request` reuses the first for its titles without reading commitlint again.
+`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)); `pull-request` reuses the first for its titles without reading commitlint again.
 
 ### Scope usage
 
@@ -160,9 +160,9 @@ scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) |
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
 
-**commitlint stays on top.** `commit.scopes` / `commit.scopeVocab` are _soft_ preferences that only fill a detection gap (thin history, an intended-but-unused vocabulary). They never override a commitlint rule the `commit-msg` hook enforces: if `scope-enum` exists, drop any `commit.scopeVocab` entry not in it; if `scope-empty` forbids/requires scopes, it beats `commit.scopes`. Format rules the hook owns — `header-max-length`, `body-max-line-length`, `subject-case` — have **no** config key on purpose: duplicating them here would create a second source of truth that can diverge from the hook. Set those in commitlint. `commit.instructions` is likewise additive — it shapes wording, never the guardrails.
+**commitlint stays on top.** `commit.scopes` / `commit.scopeVocab` are _soft_ preferences that only fill a detection gap (thin history, an intended-but-unused vocabulary). They never override a commitlint rule the `commit-msg` hook enforces: if `scope-enum` exists, drop any `commit.scopeVocab` entry not in it; if `scope-empty` forbids/requires scopes, it beats `commit.scopes`. Format rules the hook owns — `header-max-length`, `body-max-line-length`, `subject-case` — have **no** config key on purpose: duplicating them here would create a second source of truth that can diverge from the hook. Set those in commitlint. `commit.instructions` shapes wording, never the guardrails.
 
-`language` is a shared root key (it also drives `pull-request` and `issue`); `commit.language` overrides it for commit messages, mirroring `pr.language` / `issue.language`. `commit.instructions` mirrors `pr.instructions` / `issue.instructions`. Full schema: the repo-root `tituskirch-skills.schema.json`.
+The root `language` also drives `pull-request` and `issue`. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
 <skills-config>
 
@@ -274,13 +274,22 @@ When one file holds changes that belong to different commits, stage only the rel
    Add `--recount` if you trimmed context lines and the counts no longer match. **Apply from the repository root**: in a subdirectory `git apply` skips every path outside it without an error.
 4. Repeat for the next commit's hunks; the rest stays in the working tree.
 
-**Keep patch files out of the working tree** — beside the convention cache, in `$(git rev-parse --git-common-dir)/tituskirch-skills/`. A patch lying in the tree is an untracked file the next `git add` takes along.
+**Keep the patches and the message out of the working tree**, where the next `git add` takes them along. Each run makes one directory of its own for them, because every linked worktree shares the place:
 
-**`git commit` commits the whole index.** The three lines above are right only while nothing else is staged. Where somebody staged something before this run, in this file or any other, use the recipe below instead.
+```bash
+# run-dir:begin
+shared=$(cd "$(git rev-parse --git-common-dir)" && pwd)/tituskirch-skills
+mkdir -p "$shared" && mktemp -d "$shared/run.XXXXXX"
+# run-dir:end
+```
+
+The path it prints is `$dir` in every command below.
+
+**`git commit` commits the whole index.** Step 3's lines are right only while nothing else is staged. Where somebody staged something before this run, in this file or any other, use the recipe below instead.
 
 ### Committing beside somebody else's staging
 
-What was staged before the run is not in this session's commits unless the human says so for that hunk — and is still staged when the run ends. `git commit <path>` cannot do that for a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
+`git commit <path>` cannot leave the earlier staging out of a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
 
 ```bash
 # beside-staging:begin
@@ -393,7 +402,7 @@ Already staged, not by this session — left staged as is:
 In plan-only mode, follow the plan with the runnable commands, per commit. Print [`commit_beside`](#committing-beside-somebody-elses-staging) first, without its comments (an interactive zsh runs them), also where nothing was staged before: it un-stages a group that fails.
 
 ```bash
-dir=$(git rev-parse --git-common-dir)/tituskirch-skills
+dir='<the path run-dir printed>'
 group() { git add src/auth/login.ts && git apply --cached "$dir/router-login.patch"; }
 echo "feat(auth): add password-based login endpoint" > "$dir/msg"
 commit_beside "$dir" "$dir/msg" group

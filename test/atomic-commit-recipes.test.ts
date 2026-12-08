@@ -8,6 +8,8 @@
 // a plain `git commit`, which takes the whole index — somebody else's staged hunk with it.
 // Its replacement did the same from a subdirectory, where `git apply` skips what is outside,
 // and un-staged the rest of somebody's staging once a part of it was approved and committed.
+// Runs in two linked worktrees kept their patches in one place and restored each other's
+// staging, and a group committed while a merge was pending finished that merge.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -170,6 +172,61 @@ describe('the limits are the ones the hook enforces', () => {
         /header ≤ 72|header_max_length=72|72 under config-conventional/,
         path
       );
+  });
+});
+
+/** The directory a run makes for its patches and its message, by the printed command. */
+const runDir = (cwd: string) => {
+  const done = spawnSync('sh', ['-c', recipe('run-dir')], {
+    cwd,
+    encoding: 'utf8'
+  });
+  assert.equal(done.status, 0, done.stderr);
+  return done.stdout.trim();
+};
+
+describe('a pending merge is not finished by a group', () => {
+  const skill = read('skills/repo/atomic-commit/SKILL.md');
+  const survey = skill.slice(
+    skill.indexOf('### 2. '),
+    skill.indexOf('### 3. ')
+  );
+  const check = survey.match(/`(git rev-parse [^`]*MERGE_HEAD)`/)?.[1];
+  const pending = (dir: string) => {
+    assert.ok(check, 'nothing looks for a pending merge before the plan');
+    return spawnSync('sh', ['-c', check], { cwd: dir, encoding: 'utf8' })
+      .stdout;
+  };
+
+  it('is seen before anything is staged or planned, and only while it is pending', () => {
+    const { dir, git } = repository('merge-pending-');
+    const settings = (value: string) =>
+      writeFileSync(join(dir, 'settings'), `${value}\n`);
+    settings('one');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: initial');
+    git('switch', '-q', '-c', 'feature');
+    settings('two');
+    writeFileSync(join(dir, 'feature.txt'), 'new\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'feat: two');
+    git('switch', '-q', 'main');
+    settings('three');
+    assert.equal(pending(dir), '', 'an ordinary run');
+    git('commit', '-q', '-a', '-m', 'feat: three');
+    git('merge', 'feature');
+    settings('both');
+    git('add', 'settings');
+    assert.equal(pending(dir), git('rev-parse', 'feature'));
+    git('commit', '-q', '--no-edit');
+    assert.equal(pending(dir), '', 'the merge is finished');
+  });
+
+  it('stops a plan-only run too', () => {
+    assert.match(
+      survey,
+      /A pending merge stops the run here\*\*, plan-only too/
+    );
   });
 });
 
@@ -402,6 +459,49 @@ describe("a commit beside somebody else's staging", () => {
     });
   });
 
+  it('two linked worktrees at once each get their own staging back', () => {
+    const { dir, git } = repository('beside-worktrees-');
+    git('commit', '-q', '--allow-empty', '-m', 'chore: initial');
+    const other = `${dir}-linked`;
+    dirs.push(other);
+    git('worktree', 'add', '-q', '-b', 'side', other);
+    const script = (cwd: string, name: string) => {
+      const patches = runDir(cwd);
+      for (const file of [`foreign-${name}`, `mine-${name}`])
+        writeFileSync(join(cwd, file), `${file}\n`);
+      spawnSync('git', ['add', `foreign-${name}`], { cwd });
+      writeFileSync(join(patches, 'msg'), `feat: ${name}\n`);
+      return `cd '${cwd}' && commit_beside '${patches}' '${patches}/msg' git add mine-${name}`;
+    };
+    const first = script(dir, 'a');
+    const second = script(other, 'b');
+    // The second commit runs from start to end inside the hook of the first.
+    const hook = join(dir, '.git', 'hooks', 'pre-commit');
+    mkdirSync(join(dir, '.git', 'hooks'), { recursive: true });
+    writeFileSync(
+      hook,
+      `#!/bin/sh\n[ -z "$NESTED" ] || exit 0\nexport NESTED=1\nunset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX\n${beside}\n${second}\n`
+    );
+    chmodSync(hook, 0o755);
+    const done = spawnSync('sh', ['-c', `${beside}\n${first}`], {
+      encoding: 'utf8'
+    });
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(git('status', '--porcelain'), 'A  foreign-a\n');
+    assert.equal(git('-C', other, 'status', '--porcelain'), 'A  foreign-b\n');
+    assert.equal(git('log', '--format=%s', '-1', 'side'), 'feat: b\n');
+  });
+
+  it('a run from a subdirectory gets an absolute directory outside the tree', () => {
+    const { dir, git } = repository('beside-run-dir-');
+    mkdirSync(join(dir, 'sub'));
+    const made = [runDir(dir), runDir(join(dir, 'sub'))];
+    assert.notEqual(made[0], made[1]);
+    for (const path of made)
+      assert.match(path, /^\/.*\/\.git\/tituskirch-skills\/run\.\w+$/);
+    assert.equal(git('status', '--porcelain'), '');
+  });
+
   it('leaves a staged submodule out, whatever the display settings say', () => {
     for (const [key, value] of [
       ['submodule.lib.ignore', 'all'],
@@ -454,12 +554,13 @@ describe("a commit beside somebody else's staging", () => {
       (block) => block[1] ?? ''
     );
     const setup = blocks[0]?.split('\n')[0];
-    const printed = foreign ? blocks[0] : `${setup}\n${blocks.at(-1)}`;
     const { dir, git } = repository('beside-plan-');
     const at = (path: string) => join(dir, path);
-    const patches = at('.git/tituskirch-skills');
-    for (const path of [patches, at('src/auth')])
-      mkdirSync(path, { recursive: true });
+    const patches = runDir(dir);
+    const printed = (
+      foreign ? blocks[0] : `${setup}\n${blocks.at(-1)}`
+    )?.replaceAll('<the path run-dir printed>', patches);
+    mkdirSync(at('src/auth'), { recursive: true });
     writeFileSync(at('src/config.ts'), 'timeout = 30\n');
     writeFileSync(at('src/router.ts'), 'routes\n');
     git('add', '-A');
