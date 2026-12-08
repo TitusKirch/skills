@@ -100,16 +100,17 @@ The committed `.tituskirch-skills.json` holds what is true for everyone working 
 
 **Profiles in a private layer.** A private file may define profiles and select one with `defaultProfile`; definitions merge by name across the layers and the selected profile is applied once, last. Selection runs `TITUSKIRCH_SKILLS_PROFILE`, then CI detection, then the repo-local `defaultProfile`, then the global one. A private default naming a profile no layer defines falls back to the base config with a notice; an undefined name in the environment variable stays an error. Write a private profile only where the user names it, exactly as for a committed one.
 
-**A repo-local file is written only where it is ignored and untracked.** Check both at the main worktree's root before the plan offers the write — a linked worktree shares its clone's file, so that root is where it lives:
+**A repo-local file is written only where it is ignored and untracked.** Check both at the main worktree's root before the plan offers the write:
 
 ```sh
-cd "$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+main=$(git worktree list --porcelain | awk 'NR == 1 { t = substr($0, 10) } NR == 2 && $0 != "bare" { print t }')
+[ -n "$main" ] && cd "$main" || { echo 'no main worktree: the repository is bare' >&2; exit 1; }
 git ls-files --error-unmatch -- .tituskirch-skills.local.json >/dev/null 2>&1 && echo tracked
 git check-ignore -q -- .tituskirch-skills.local.json || echo not-ignored
 ```
 
-- **Tracked** → never write it. The resolver refuses a tracked local file, so say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
-- **Not ignored** → offer the ignore rule first, as its own confirmed step: through `write-gitignore` where gitignore-sync manages the `.gitignore` (the rule goes in the free zone, never the managed region), else as one line in the committed `.gitignore`, so every clone gets it — never `.git/info/exclude`, which covers one clone only. The rule belongs in gitignore-sync's `agents` stack in the end; until that stack carries it, the repo holds it itself. Declined → write nothing to the local file.
+- **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
+- **Not ignored** → offer the ignore rule first, as its own confirmed step: through `write-gitignore` where gitignore-sync manages the `.gitignore` (the rule goes in the free zone, never the managed region), else as one line in the committed `.gitignore`, never `.git/info/exclude`, which covers one clone only. The rule belongs in gitignore-sync's `agents` stack; until it is there, the repo holds it itself. Declined → write nothing to the local file.
 
 **Explain a surprising value from its layer.** `sh "$skill/templates/resolve-config.sh" --explain`, `$skill` being this skill's directory, prints per resolved leaf key the layer and profile that set it, never a value; `selectedBy` names what selected the profile: the environment, CI detection or the `local` or `global` default. In a check or reconcile report, name only the private layer a finding rests on — never print the private files whole.
 
@@ -318,7 +319,7 @@ contents.
 | `type`     | Further fields                                                                                                                                                                                                                                                |
 | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object <path>`), committed or not                                                                                                      |
+| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- <path>`), committed or not                                                                                      |
 | `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
 
 ### Where the records live
@@ -404,13 +405,12 @@ anything is written:
 Then the **complete edit is previewed and confirmed once per target**, and **the target is read
 again after the confirmation, immediately before the write** — for an issue, **its revision and
 its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed again. **Either one
+compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
 moved → the preview is discarded, nothing is written, and the target is reported stale**: the
 confirmation covered an edit to a text that no longer stands, and writing it would replace
 whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
 undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5,
-without a write.
+still names the old one. A retry whose exact answer is already recorded is still done at step 5.
 Only a target that still stands is written, through the **same path as an answer given in a
 dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
 write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
