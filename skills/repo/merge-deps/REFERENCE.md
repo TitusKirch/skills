@@ -787,7 +787,7 @@ After each merge, for every **remaining selected** request sharing that base:
 2. **Re-read mergeability before the next merge.** A rebase is asynchronous; `mergeStateStatus` reverts to `UNKNOWN` on GitHub and `detailed_merge_status` to `checking` on GitLab, and [neither is a pass](#assessment-checklist).
 3. **Re-verify the rebased head.** The tree that `mergeDeps.verify` passed is not the tree that will land — a rebase produces a new one. Carrying the old verdict forward is the same mistake as calling an empty check list green.
 
-Not doing this is not a silent risk — it is the ordinary case. A queue of three requests on one base is two rebases, and skipping them means merging two heads nobody verified.
+A queue of three requests on one base is two rebases, and skipping them means merging two heads nobody verified.
 
 ### Handing a request back
 
@@ -799,10 +799,10 @@ The skill regenerates no lockfile by hand, on either forge, so a stale or confli
 | Who acts | Dependabot, GitHub-hosted       | Renovate, self-run                                                      |
 | When     | seconds to minutes              | **whenever Renovate next runs** — a schedule this repo does not control |
 
-- **GitLab's native `/rebase` is not the counterpart, and reaching for it is the trap this whole section exists to prevent.** It performs a git rebase and regenerates **nothing** — so a lockfile whose base moved is rebased into a state no resolver produced, which is precisely the hand-editing the skill forbids itself. It is safe only where no lockfile is involved at all, which is not a condition this skill is in a position to prove. **Prefer the checkbox; where the checkbox is absent, hold and report.**
+- **GitLab's native `/rebase` is not the counterpart.** It performs a git rebase and regenerates **nothing** — so a lockfile whose base moved is rebased into a state no resolver produced, which is precisely the hand-editing the skill forbids itself. It is safe only where no lockfile is involved at all, which is not a condition this skill is in a position to prove. **Prefer the checkbox; where the checkbox is absent, hold and report.**
 - **The latency is unbounded, so the hand-back is fire-and-report, never fire-and-wait.** Say the request was handed back and move on; the next run picks up whatever Renovate has done by then. Waiting on a scheduled job inside a capped run is how a drain hangs.
 - **Renovate may already have done it.** Its `rebaseWhen` default rebases conflicted MRs on its own, so the checkbox is the **explicit** hand-back rather than the only path. Ticking an already-ticked box is a no-op and reporting it twice is cheaper than not reporting it.
-- **The dashboard rebases the whole queue at once**, where the repo has one: Renovate's Dependency Dashboard issue carries `<!-- rebase-all-open-prs -->`. Prefer it for a cascade over N of them, and say in the report that one tick covered N requests.
+- **The dashboard rebases every open Renovate request at once**, where the repo has one: Renovate's Dependency Dashboard issue carries `<!-- rebase-all-open-prs -->`. Prefer it only where those are exactly the N requests of this cascade, and say in the report that one tick covered N requests; with any other open, on another base or not selected, tick each MR's own checkbox.
 
 ## Assessment checklist
 
