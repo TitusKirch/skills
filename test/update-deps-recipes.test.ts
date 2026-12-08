@@ -8,7 +8,8 @@
 // module raised the Go version the project asks for. A major without names moved an exact
 // pin, and Go left out what only tests import, and the tools `go.mod` declares. pnpm saved an
 // approved `1.x` → `2.x` as `~2.1.0`. A Go patch run took a minor of a direct requirement, and
-// the vendor tree a Go workspace shares stayed at the old versions.
+// the vendor tree a Go workspace shares stayed at the old versions. So did a member's own one,
+// because Go refuses `go mod vendor` under a `go.work`.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -436,6 +437,31 @@ describe(
         );
       }
     );
+
+    it('rebuilds the vendor tree of a single member under a go.work', () => {
+      serve('example.org/single', ['v1.0.0', 'v1.1.0'], true);
+      const root = mkdtempSync(join(base, 'member-'));
+      const api = join(root, 'api');
+      mkdirSync(api);
+      writeFileSync(
+        join(api, 'go.mod'),
+        'module example.test/api\n\ngo 1.18\n\nrequire example.org/single v1.0.0\n'
+      );
+      writeFileSync(
+        join(api, 'main.go'),
+        'package main\n\nimport single "example.org/single"\n\nfunc main() { single.F() }\n'
+      );
+      // The member's standalone build made the tree; the workspace came on top.
+      sh(api, 'go mod tidy && go mod vendor', env);
+      writeFileSync(join(root, 'go.work'), 'go 1.18\n\nuse ./api\n');
+      const member = printed(go, /^GOWORK=off go mod vendor$/);
+      sh(api, `${printed(go, bulk.minor)} && go mod tidy && ${member}`, env);
+      assert.match(
+        readFileSync(join(api, 'vendor/modules.txt'), 'utf8'),
+        /^# example\.org\/single v1\.1\.0$/m
+      );
+      sh(api, 'GOWORK=off go vet ./...', env);
+    });
   }
 );
 
