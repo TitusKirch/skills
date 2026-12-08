@@ -370,6 +370,47 @@ describe("a commit beside somebody else's staging", () => {
     assert.equal(w.git('log', '--oneline').trim().split('\n').length, 1);
   });
 
+  /** The commands plan-only mode prints, run beside `timeout` staged or not. */
+  const planned = (foreign: boolean) => {
+    const plan = reference.slice(reference.indexOf('In plan-only mode'));
+    const [first = '', plain = ''] = [
+      ...plan.matchAll(/```bash\n([\s\S]*?)```/g)
+    ].map((block) => block[1]);
+    const printed = foreign ? first : `${first.split('\n')[0]}\n${plain}`;
+    const { dir, git } = repository('beside-plan-');
+    const at = (path: string) => join(dir, path);
+    const patches = at('.git/tituskirch-skills');
+    for (const path of [patches, at('src/auth')])
+      mkdirSync(path, { recursive: true });
+    writeFileSync(at('src/config.ts'), 'timeout = 30\n');
+    writeFileSync(at('src/router.ts'), 'routes\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'chore: initial');
+    writeFileSync(at('src/config.ts'), 'timeout = 60\n');
+    if (foreign) git('add', 'src/config.ts');
+    const staged = git('diff', '--cached');
+    writeFileSync(at('src/auth/login.ts'), 'login\n');
+    writeFileSync(at('src/router.ts'), 'routes\nlogin\n');
+    const patch = git('diff', '--', 'src/router.ts');
+    writeFileSync(join(patches, 'router-login.patch'), patch);
+    const done = spawnSync('sh', ['-c', `${beside}\n${printed}`], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(
+      git('show', '--format=%s', '--name-only', 'HEAD').trim(),
+      'feat(auth): add password-based login endpoint\n\nsrc/auth/login.ts\nsrc/router.ts'
+    );
+    assert.equal(git('diff', '--cached'), staged);
+  };
+
+  it("the plan's commands leave the staging the plan names where it is", () =>
+    planned(true));
+
+  it("the plan's plain commands read the patch from where it is kept", () =>
+    planned(false));
+
   it('with nothing staged beforehand it is an ordinary commit', () => {
     const { dir, git } = repository('beside-plain-');
     const patches = join(dir, '.git', 'tituskirch-skills');

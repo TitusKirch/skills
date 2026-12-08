@@ -277,11 +277,11 @@ When one file holds changes that belong to different commits, stage only the rel
 
 **Keep patch files out of the working tree** — beside the convention cache, in `$(git rev-parse --git-common-dir)/tituskirch-skills/`. A patch lying in the tree is an untracked file the next `git add` takes along.
 
-**`git commit` commits the whole index.** The three lines above are right only while nothing else is staged. Where somebody staged something before this run — in this file or in any other — it would ride along in the first commit: use the recipe below instead.
+**`git commit` commits the whole index.** The three lines above are right only while nothing else is staged. Where somebody staged something before this run, in this file or any other, use the recipe below instead.
 
 ### Committing beside somebody else's staging
 
-What was staged before the run is a selection somebody made. It is not in this session's commits unless the human says so for that hunk — and it is still staged when the run ends. `git commit <path>` cannot do that for a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is **set aside, and put back**: saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
+What was staged before the run is not in this session's commits unless the human says so for that hunk — and is still staged when the run ends. `git commit <path>` cannot do that for a file both parties changed: it commits the path's whole working-tree content. So the earlier staging is saved as a patch, taken out of the index, and re-applied once the commit exists. The working tree is never touched.
 
 ```bash
 # beside-staging:begin
@@ -332,11 +332,11 @@ commit_beside() {
 # beside-staging:end
 ```
 
-**Run it a line at a time** — it is written as one function so that it can be tested as one piece; every line is a command of its own.
+**Run it a line at a time**: each is a command of its own.
 
 - **The group's patch is taken before step 1**, from `git diff -- <file>`: the diff between the index as found and the working tree, trimmed to this commit's hunks.
 - **Hunks that touch the same lines cannot be committed apart.** Where this session's hunk sits inside the context of a pre-staged one, step 2 fails and the index is put back as found. That is a question for the human — which goes first, or both in one commit — not something to force with `--3way`.
-- **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids than before, because the file's committed base moved under it — so compare the hunks, not the bytes of `git diff --cached`.
+- **What "still staged" means afterwards.** The same lines added and removed, in the same files. The patch header's `index` line names other blob ids, because the committed base moved — so compare the hunks, not the bytes.
 - **After a rejected commit the index is byte-identical** to what was found.
 
 ### Fallback — drive interactive add non-interactively
@@ -345,7 +345,7 @@ commit_beside() {
 printf 'y\nn\nq\n' | git add -p path/to/file
 ```
 
-Fragile: the answer sequence must match hunk order and prompts (`y/n/s/e/q`). Prefer the patch method; if you use this, always `git diff --cached` before committing.
+Fragile: the answer sequence must match hunk order and prompts (`y/n/s/e/q`). Always `git diff --cached` before committing.
 
 ### New (untracked) files
 
@@ -375,18 +375,26 @@ Already staged, not by this session — left staged as is:
    └─ src/config.ts       (hunk: timeout 30 → 60)
 ```
 
-In plan-only mode, follow the plan with the runnable commands, e.g.:
+In plan-only mode, follow the plan with the runnable commands, per commit. Where something was staged before, as above, print [`commit_beside`](#committing-beside-somebody-elses-staging) first:
+
+```bash
+dir=$(git rev-parse --git-common-dir)/tituskirch-skills
+group() { git add src/auth/login.ts && git apply --cached "$dir/router-login.patch"; }
+echo "feat(auth): add password-based login endpoint" > "$dir/msg"
+commit_beside "$dir" "$dir/msg" group
+```
+
+With nothing staged before, after the same `dir=` line:
 
 ```bash
 git add src/auth/login.ts
-git apply --cached router-login.patch
+git apply --cached "$dir/router-login.patch"
 git commit -m "feat(auth): add password-based login endpoint"
-# …repeat per commit
 ```
 
 ## Worked example — a file that mixes concerns
 
-`src/utils.ts` got two unrelated edits in one session: a new `formatDate` helper (the feature) and a fix to an existing `parseId` off-by-one (a bug). Plan:
+`src/utils.ts` got two unrelated edits in one session, one hunk each:
 
-1. `fix(utils): correct off-by-one in parseId` — only the `parseId` hunk.
-2. `feat(utils): add formatDate helper` — only the `formatDate` hunk.
+1. `fix(utils): correct off-by-one in parseId`
+2. `feat(utils): add formatDate helper`
