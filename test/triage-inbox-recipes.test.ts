@@ -716,6 +716,22 @@ walk_inbox github 10`
     assert.equal(cursor.stdout.trim(), '4');
   });
 
+  it('fails, keeping its cursor, when an issue cannot be read to decide on it', () => {
+    const w = walker();
+    w.walk(3); // the cursor is the page of #4 and #3
+    const out = w.run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk'), PAGES],
+      `take() { case $1 in *4*) ;; *) return 2 ;; esac; }; walk_inbox github 5`
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '{"number":4}\n');
+    const cursor = w.run(
+      [REVISION(), LEDGER()],
+      'cat "$(ledger_file).cursor-github"'
+    );
+    assert.equal(cursor.stdout.trim(), '4');
+  });
+
   it('fails on a page that is not one, never reading it as the last page', () => {
     for (const body of ['', 'not json', '{"issues":[]}', '{"next":null}']) {
       const out = repo().run(

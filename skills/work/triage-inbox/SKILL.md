@@ -50,7 +50,7 @@ Config and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE
 
 The scope is **issues on the configured tracker** and nothing else. A question that belongs in a forum is a classification proposed to a person; nothing is converted, moved or transferred.
 
-An empty inbox is a result: say that nothing new is waiting, and stop. **An inbox that could not be read is not an empty one** — a page read that failed or came back as something other than a page ends the walk with a failure, and the report says the inbox could not be read past that point, never that nothing is waiting. The issues taken before it are still assessed.
+An empty inbox is a result: say that nothing new is waiting, and stop. **An inbox that could not be read is not an empty one** — a page read that failed or returned no page, or an issue whose comments could not be read, ends the walk with a failure, and the report says the inbox could not be read past that point. The issues taken before it are still assessed.
 
 ### 3. Read each issue, and settle whose text it is
 

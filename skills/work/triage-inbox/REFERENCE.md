@@ -217,9 +217,10 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 #                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
 #                        Its issues have a number, iid or id.
 #                        Non-zero where the read failed — never an empty page in its place
-#   take <issue-json>    the run's: 0 take it (not covered at its revision) · 1 pass over it
+#   take <issue-json>    the run's: 0 take it (not covered at its revision) · 1 pass over it ·
+#                        2 a read it needs failed, the issue's comments for one
 # Exit 0 the whole inbox was examined · 4 the cap stopped the walk; the rest waits for the next
-# run · 1 a page could not be read, or was not a page.
+# run · 1 a page or an issue could not be read, or a page was none.
 walk_inbox() {
   w_state="$(ledger_file).cursor-$1"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
@@ -243,7 +244,9 @@ walk_inbox() {
       # A new issue moves the pages, so the wrap can miss the one it began on.
       case $w_seen in *" $w_id "*) continue ;; esac
       w_seen="$w_seen$w_id "
-      take "$w_issue" < /dev/null || continue
+      w_got=0
+      take "$w_issue" < /dev/null || w_got=$?
+      case $w_got in 0) ;; 1) continue ;; *) return 1 ;; esac
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
       if [ "$w_taken" -ge "$2" ]; then
@@ -271,9 +274,9 @@ EOF
 # walk:end
 ```
 
-**A page that cannot be read ends the walk with a failure, never as the last page.** The walk then exits `1`, the cursor it started from stays saved, and the report says the inbox could not be read: the candidates already printed are assessed, and nobody is told the inbox is empty. A successful page with no issues on it is a page, and the walk goes on.
+**A page or an issue that cannot be read ends the walk with a failure, never as the last page or a covered issue.** The walk then exits `1`, the cursor it started from stays saved, and the report [says so](#report-output); the candidates already printed are assessed. A successful page with no issues on it is a page, and the walk goes on.
 
-The cursor lives beside [the ledger](#the-ledger), one per tracker, and is the same kind of thing: a per-clone cache, never a tracker write. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**): GitHub pages by GraphQL cursor, GitLab by page number, Linear by its `cursor`, and `local` is one page — every file, read each run.
+The cursor lives beside [the ledger](#the-ledger), one per tracker: a per-clone cache, no tracker write. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**).
 
 ### The ledger
 
@@ -455,6 +458,6 @@ No decision needed from this run; two closes are proposed below.
 Close #210 in favour of #188 · close #205, fixed by #201.
 ```
 
-A walk that ended on a page it could not read says so in the TL;DR — "the inbox could not be read past page …" with the error — and is never reported as an empty inbox; the issues it took before that page are listed as usual.
+A walk that ended on a page or an issue it could not read says so in the TL;DR — "the inbox could not be read past page …" (or `#<n>`) with the error — and is never reported as an empty inbox; the issues it took before that are listed as usual.
 
 Without an approval to post every line ends in **reported only**, the TL;DR says why posting is off — the key is not committed, the working tree withdrew it, or it names another target ([Posting approval](#posting-approval)) — and the assessments themselves follow the table in full, so the report carries everything a posted comment would have. A `local` file whose markers were ambiguous, or that ends in an entry this clone has no record of writing, is listed with its path and **nothing written**, and recorded `unwritable` so the next run waits for the file to change. "Left for the next run" counts candidates the walk did not reach once the cap was taken; where the list may be a prefix, it says so.
