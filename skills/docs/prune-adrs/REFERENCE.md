@@ -81,11 +81,11 @@ printf 'base\t%s\n' "$(git rev-parse HEAD)" > "$maps/batch-01/state"
 printf '%s\n' "$maps/batch-01/map.tsv"
 ```
 
-**The common dir is per clone; the protocol is not.** Another clone, or another machine, sees none of these files. What it sees is the committed **protocol**, which `--apply` writes ([the protocol](#the-protocol)) — so a batch counts as handed over only once a human has committed it. Delete the directory once the migration's final check is clean; the protocol has its own, later end.
+**The common dir is per clone; the protocol is not.** Another clone sees only the committed **protocol**, which `--apply` writes ([the protocol](#the-protocol)) — so a batch counts as handed over only once a human has committed it. Delete the directory once the migration's final check is clean; the protocol has its own, later end.
 
 ## Removed, not moved
 
-Most borrowed material in an overgrown record is borrowed **from a file that still owns it** — the validation schema the record transcribed, the test whose roster it listed, the mirrored block whose rule it restated, a skill's REFERENCE section. Moving those sentences to a new page would create a second copy of the owner, which is the drift the expiry test exists to prevent. So:
+Most borrowed material in an overgrown record is borrowed **from a file that still owns it** — the validation schema the record transcribed, the test whose roster it listed, the mirrored block whose rule it restated, a skill's REFERENCE section. Moving those sentences to a new page would create a second copy of the owner. So:
 
 - **Verify first.** Open the owning file and confirm it states what the sentences state. Where it states less, the difference is moved like any other material.
 - **Remove, then link.** The sentences leave the record, and the record gains one link to the owning file in their place — written once, on entry, the way a split cross-links.
@@ -94,7 +94,7 @@ Most borrowed material in an overgrown record is borrowed **from a file that sti
 ### Measured, not estimated
 
 A plan's word counts are confirmed as the batch's result, so they have to be the result. Draft each `trim` and `split` before planning — as a copy in the batch's `drafts/` directory, never in the working tree, so a plan the human declines or stops at leaves the tree as it was — and count the body with the same recipe the inventory uses, before and after. The confirmed draft is what the apply step copies into place.
-An estimate made from a reading drifts in one direction: it assumes more of a record is borrowed than turns out to be, because what is left after the borrowed material goes is reasoning, and reasoning is what a trim never cuts. A record still over 500 after an honest trim says so in the plan, with the reason `write-adr` asks for.
+An estimate assumes more of a record is borrowed than turns out to be: what is left is reasoning, which a trim never cuts. A record still over 500 after an honest trim says so in the plan, with the reason `write-adr` asks for.
 
 ## The script
 
@@ -145,11 +145,13 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 **What `--apply` refuses before writing anything.** A `drop` that something still references; a reference in a form the script cannot rewrite — a wiki link `[[0003-x]]`; a move that would collapse a link's `#fragment` onto a page top, unless `--fragments=drop` says that is meant; in an [import](#import--a-decision-log-written-elsewhere), a site route that could mean either log. The dry run shows the same list. A map the protocol already holds is refused too.
 
+**What it only notes.** Dry run, `--apply` and `--check` list each line where a removed record's **file name** (`0003-x.md`) stands in a form the script does not rewrite — an AsciiDoc `xref:`, a single-quoted `href`, prose — and the first two each link a merge turns onto its own record. Some lines mean another file, so no exit code changes. Once the record is gone, `--check` cannot know its name. **Whoever confirms a `drop`, `merge` or `move` sees these lines with the plan**: no page exists yet, so dry-run a copy of the map holding only those rows, each as `drop`, and read its note, not its refusals. A `drop` with such a line is that person's decision.
+
 **What the check resolves.** In documents — Markdown, MDX, HTML, reStructuredText, AsciiDoc — every link into the log must land on a record that exists **in the locale it names**, under the slug it names, and its `#anchor` must be a heading of **that** file: a GitHub-style slug, a `{#id}` heading attribute or an `id="…"` anchor. A renderer whose slugs differ needs its own build as the second check. In code and as bare paths only a removed id is a finding, since a fixture or an example may name a record that never existed.
 
 **What it validates before writing anything** — ids of the log's width, listed once and carried by one record per tree, a record for each, a known action, a merge target that exists and is not itself removed, a split-off record that exists, a `trim` or `move` page that exists when it is a repo path, a label on every `move` that names no record the map removes, and no `--exclude` over a record of the log itself or over part of a locale tree. Any failure exits `2` with the tree untouched. A file name holding a newline or a tab is refused the same way, because no line-based tool can carry it safely.
 
-**What it deliberately does not do.** It never decides an action, never writes a page, never edits a record's prose beyond the reference tokens, and never touches a changelog. A survivor whose `Supersedes ADR-0598` line now reads `Supersedes ADR-0601` on record 0601 is reported, not repaired: whether the line goes or says something else is a reading, and the script makes none.
+**What it deliberately does not do.** It never decides an action, never writes a page, never edits a record's prose beyond the reference tokens, and never touches a changelog. A survivor whose `Supersedes ADR-0598` line now reads `Supersedes ADR-0601` on record 0601 is reported, not repaired: whether the line goes or says something else is a reading.
 
 <a id="citations-of-a-trimmed-record"></a>
 
@@ -157,7 +159,7 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 ### Sentences move, never get rewritten
 
-The rule is literal provenance: every sentence a batch leaves behind is a committed sentence with words removed. It is the rule a batch is most likely to break unnoticed — a stale count updated, two clauses joined around a new link — and across a batch drafted by several agents nobody can hold it by reading. `--reworded` makes it mechanical. It compares every **trimmed** record and the pages its row names, every record **split off** one (named in the map), every **merge target** and every **relative move target** against the committed text of the page and of the records that fed it, word sequence by word sequence, case-insensitively, with the map's own token rewrites applied first — a moved record's `ADR-NNNN` reads as its label.
+The rule is literal provenance: every sentence a batch leaves behind is a committed sentence with words removed. A batch breaks it unnoticed — a stale count updated, two clauses joined around a new link — so `--reworded` makes it mechanical. It compares every **trimmed** record and the pages its row names, every record **split off** one (named in the map), every **merge target** and every **relative move target** against the committed text of the page and of the records that fed it, word sequence by word sequence, case-insensitively, with the map's own token rewrites applied first — a moved record's `ADR-NNNN` reads as its label.
 
 **The named exceptions, and nothing else:**
 
@@ -170,7 +172,7 @@ A deletion that **dropped a negation** — `not`, `never`, `only`, `without` …
 
 ### The protocol
 
-`--apply` appends every row of its map to `<log>/migration.tsv`, with the batch's name and the commit it was applied on, and `--renumber --apply` appends every old id with its new one. **Every row means every action** — a batch of `trim`, `split` and `keep` rows removes no record and is written all the same, because it is what a reviewer signs that batch off against. A row is written once: the same map again, on the same commit or a later one, is refused. It is the one place another clone, a reviewer or a reader holding an old link can look an old id up — **there are no redirects**, and a commit message, an issue or another repository that names an old id can only be resolved there.
+`--apply` appends every row of its map to `<log>/migration.tsv`, with the batch's name and the commit it was applied on, and `--renumber --apply` appends every old id with its new one. **Every row means every action** — a batch of `trim`, `split` and `keep` rows removes no record and is written all the same, because it is what a reviewer signs that batch off against. A row is written once: the same map again, on the same commit or a later one, is refused. **There are no redirects**: an old id in a link, a commit message, an issue or another repository can only be looked up there.
 
 **The record is written down before anything moves.** Before its first rename an applying run writes the rows it is about to apply and the files it adds to `<log>/migration.tsv.pending`, the journal, and removes it once the protocol holds the rows. The protocol itself is built beside the old file and renamed over it, so it is never half-written, and an **empty** `migration.tsv` gets its header like a missing one.
 
@@ -190,9 +192,9 @@ Ids stay stable through every batch, because maps, citations and reviews all nam
 
 ## Import — a decision log written elsewhere
 
-A repo may already hold ADRs that were written **somewhere else, in someone else's format** — another tool's `docs/adr/0001-slug.md` with no frontmatter and a two-sentence body, a migrated repo's log, a human contributor following a different convention. Such a file is not a numbering gap, not a missing `index.md`, not an unknown key on a page either skill owns. It is a page no docs reconcile looks at, so the decision it records is **absent from the decision log** — the one failure a log must not have, because an incomplete log still reads as complete.
+A repo may already hold ADRs that were written **somewhere else, in someone else's format** — another tool's `docs/adr/0001-slug.md` with no frontmatter and a two-sentence body, a migrated repo's log, a human contributor following a different convention. No docs reconcile fixes such a file, so the decision it records is **absent from the decision log** — the one failure a log must not have, because an incomplete log still reads as complete.
 
-This skill's **import** job therefore recognizes such a directory and offers to bring it into the contract. `write-docs`' reconcile reports such a directory and names this skill.
+`write-docs`' reconcile reports such a directory and names this skill.
 
 **Detection is a dedicated ADR directory, and nothing else.** Inside `docs/`, a directory whose whole content is decision records: `adr/`, `adrs/`, `decisions/`, `architecture-decisions/` and near variants of those names.
 

@@ -17,6 +17,9 @@
 #   --check     report every reference to a removed id, every link into the log that does
 #               not resolve (record, slug, locale or #anchor), a removed record still present
 #               and a survivor that now cites itself
+#   All three also note, for a person to read, each line where the file name of a removed
+#   record (0001-old.md) stands in a form the script does not rewrite. A note changes no exit
+#   code; once the record is gone its name is unknown, and --check has none to print
 #   --cites     list every line citing a trimmed or split record, for a human to read: the
 #               id still resolves, but the sentence a citation leans on may have left
 #   --reworded  report every sentence a trim, split, merge or relative move added that is not
@@ -418,6 +421,7 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (k == "none" || k == "house") return h
   if (k == "either") { if (wanted(CI)) ev("either", CI); return h }
   if (k == "url") { if (wanted(CI)) ev("url", CI); return h }
+  KNOWN = 1
   if (MODE == "cites") { if (CI in KEPT) cite(CI); return h }
   if (MODE == "check") { checklink(k, frag); return h }
   if (!(CI in REWRITE)) return h
@@ -426,13 +430,14 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
     if (length(frag) > 1) ev("fragment", CI)
     return substr(TGT[CI], 1, 1) == "/" ? TGT[CI] : relpath(DIR, TGT[CI])
   }
+  if (ACT[CI] == "merge" && NEW[CI] == FREC) ev("left", CI)
   pre = substr(path, 1, lastslash(path))
   return pre NEW[CI] "-" (NSLUG[CI] != "" ? NSLUG[CI] : CS) SUF ts qs frag
 }
-function hold(x) { PH[++NP] = x; return "\034" NP "\035" }
-function restore(s,   out, n) {
+function hold(x) { PH[++NP] = x; OURS[NP] = KNOWN; KNOWN = 0; return "\034" NP "\035" }
+function restore(s, bare,   out, n) { # bare: without the links this script resolved into the log
   out = ""
-  while (match(s, /\034[0-9]+\035/)) { n = substr(s, RSTART + 1, RLENGTH - 2); out = out substr(s, 1, RSTART - 1) PH[n]; s = substr(s, RSTART + RLENGTH) }
+  while (match(s, /\034[0-9]+\035/)) { n = substr(s, RSTART + 1, RLENGTH - 2); out = out substr(s, 1, RSTART - 1) (bare && OURS[n] ? " " : PH[n]); s = substr(s, RSTART + RLENGTH) }
   return out s
 }
 function links(s, re, skip,   out, m, lead, h) { # replace each href the regex finds
@@ -506,7 +511,9 @@ function process(line,   s, pre, rest, lead, h) {
   s = links(s, "<[A-Za-z][A-Za-z0-9+.-]*:[^> \t]+", 1)
   s = foreign(s)
   BARE = 1; s = links(s, BAREPATH, 0); BARE = 0
-  return restore(tokens(s))
+  s = tokens(s); rest = restore(s, 1)
+  for (h in GONE) if (index(rest, h)) { ev("left", substr(h, 1, W)); break }
+  return restore(s, 0)
 }
 function delrow(line,   id) { # an index row of a removed record
   if (!ISINDEX || !match(line, /^\|[ \t]*\[ADR-[0-9]+\]/)) return 0
@@ -529,6 +536,7 @@ BEGIN {
     if ((a[1] in REMOVED) || a[2] == "renumber") REWRITE[a[1]] = 1
     if (a[2] == "trim" || a[2] == "split") KEPT[a[1]] = 1
   }
+  for (k in RSLUG) { split(k, a, SUBSEP); if (a[2] in REMOVED) GONE[a[2] "-" RSLUG[k] ".md"] }
   while ((getline l < URLS) > 0) { split(l, a, "\t"); if (a[1] == "R") RU[++NR_] = a[2]; else SU[++NS_] = a[2] }
   while ((getline f < FILES) > 0) {
     FILE = f; n = lastslash(f); DIR = n ? substr(f, 1, n - 1) : "."; b = n ? substr(f, n + 1) : f
@@ -873,6 +881,7 @@ check() {
   report deadanchor "links into a surviving record whose anchor no longer exists:" && found=1
   report unsupported "references in a form this script cannot resolve — fix them by hand:" && found=1
   report url "note: links to another site's ADR path, left alone:" || true
+  report left "note: a removed record's file name still stands, or a survivor now links itself — read each line:" || true
   for id in $removed_ids; do awk -F '\t' -v i="$id" '$2 == i { print $1 }' "$work/records"; done > "$work/present"
   if [ -s "$work/present" ]; then echo "removed records still present:"; cat "$work/present"; found=1; fi
   # A survivor that now cites itself — its own Supersedes line rewritten onto its own id.
@@ -922,6 +931,7 @@ report unsupported "references in a form this script cannot rewrite — fix them
 if [ "$fragments" != drop ] && report fragment "links whose #fragment a move would collapse onto the page top (map a fragment-free target, fix them, or pass --fragments=drop):"; then refused=1; fi
 report either "site routes that could name a record of $log or of docs/99.adr — link the file instead:" && refused=1
 report url "note: links to another site's ADR path, left alone:" || true
+report left "note: a removed record's file name still stands, or a survivor now links itself — read each line:" || true
 
 finals() { # write each changed file's final text to $work/final/N, keeping a final newline
   rm -rf "$work/final"; mkdir "$work/final"

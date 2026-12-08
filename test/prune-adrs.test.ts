@@ -1510,6 +1510,88 @@ test('a definition with a URL is left as it is in a file that changes', () => {
   assert.equal(read(dir, 'README.md'), `See ADR-0002.\n\n${defs}`);
 });
 
+describe('the file name of a removed record in a form no rewrite knows', () => {
+  const OLD = 'docs/99.adr/0001-old.md';
+  const GUIDE = '# Guide\n\nSee [old](99.adr/0001-old.md).\n';
+  const base = {
+    [OLD]: '# ADR-0001 — Old\n',
+    'docs/99.adr/0002-new.md': '# ADR-0002 — New\n',
+    'docs/guide.md': '# Guide\n'
+  };
+  const ROWS = [
+    '0001\tdrop\n',
+    '0001\tmerge\t0002\n',
+    '0001\tmove\tdocs/guide.md\tthe guide\n'
+  ] as const;
+  const noted = (out: { stdout: string }) =>
+    out.stdout.match(
+      /^note: a removed record's file name.*\n(?:\S+:\d+:.*\n)+/m
+    )?.[0] ?? '';
+  // Every file but the page in question, the commit in the protocol's rows aside.
+  const tree = (dir: string, page: string) =>
+    git(dir, 'ls-files', '--cached', '--others')
+      .stdout.split('\n')
+      .filter((f) => f && f !== page && existsSync(join(dir, f)))
+      .map((f) => [f, read(dir, f).replace(/\t[0-9a-f]{12}\t/g, '\t')]);
+
+  for (const [page, line] of [
+    ['README.adoc', `See xref:${OLD}[the decision].`],
+    ['docs/99.adr/README.rst', 'See `the decision <0001-old.md>`_.'],
+    ['docs/99.adr/0003-x.md', "See <a href='0001-old.md'>it</a>."],
+    ['docs/99.adr/nav.js', "const href = '0001-old.md';"]
+  ] as const)
+    test(`${page}: ${line} is noted, and the batch runs as without it`, () => {
+      for (const row of ROWS) {
+        const body = `# X\n\n${line}\n`;
+        const dir = repo({ ...base, [page]: body });
+        const plain = repo({ ...base, [page]: '# X\n\nNothing.\n' });
+        for (const flags of [['--check'], [], ['--apply']]) {
+          const out = run(dir, row, '--batch=b', ...flags);
+          const without = run(plain, row, '--batch=b', ...flags);
+          assert.equal(out.status, without.status, out.stdout + out.stderr);
+          assert.ok(noted(out).endsWith(`:\n${page}:3:${line}\n`), out.stdout);
+          assert.equal(noted(without), '');
+          assert.equal(read(dir, page), body);
+          assert.deepEqual(tree(dir, page), tree(plain, page));
+        }
+        assert.ok(!existsSync(join(dir, OLD)));
+        // The map holds ids: with the record gone, a check cannot know its name.
+        const later = run(dir, row, '--check');
+        assert.equal(later.status, 0, later.stdout + later.stderr);
+        assert.equal(noted(later), '');
+      }
+    });
+
+  test('a link the script resolves is no such line, whatever it becomes', () => {
+    const files = { ...base, 'docs/x.md': GUIDE };
+    for (const row of [...ROWS, '0001\tmove\t/handbook/0001-old.md\tit\n'])
+      assert.equal(noted(run(repo(files), row)), '', row);
+  });
+
+  test('a plan lists them by a dry run of the removals as drops', () => {
+    const line = `xref:${OLD}[x]`;
+    const dir = repo({ ...base, 'docs/x.md': GUIDE, 'docs/y.adoc': line });
+    const planned = run(dir, '0001\tmove\tdocs/later.md\tit\n');
+    assert.equal(planned.status, 2, planned.stdout); // the page is not written yet
+    const out = run(dir, ROWS[0]);
+    assert.equal(out.status, 1, out.stdout + out.stderr);
+    assert.ok(noted(out).endsWith(`:\ndocs/y.adoc:1:${line}\n`), out.stdout);
+    assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+  });
+
+  test('a merge notes the link that now leads to its own record', () => {
+    const line = 'Supersedes [the original](0001-old.md).';
+    const dir = repo({
+      ...base,
+      'docs/99.adr/0002-new.md': `# ADR-0002 — New\n\n${line}\n`,
+      'docs/x.md': GUIDE
+    });
+    const out = run(dir, ROWS[1], '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.ok(noted(out).endsWith(`:\ndocs/99.adr/0002-new.md:3:${line}\n`));
+  });
+});
+
 describe('the pages a trim moved sentences to', () => {
   const trim = (page: string, target: string) => {
     const dir = repo({
