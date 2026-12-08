@@ -256,6 +256,67 @@ describe('the patch comparison reads the whole branch', () => {
   });
 });
 
+describe('a GitLab protection read that failed is not an empty list', () => {
+  type Answer = { says: string; status?: number };
+  const row = (name: string) => `{"name":"${name}","source_branch":"${name}"}`;
+  /** What the block makes of the answers to its two calls. */
+  const read = (rules: Answer, requests: Answer = { says: '[]' }) => {
+    const done = sh(
+      dir,
+      `glab() { case $1 in
+api) printf '%s' "$rules"; return "$rules_status" ;;
+mr) printf '%s' "$requests"; return "$requests_status" ;;
+esac; }
+${cut('gitlab-names')}
+echo "names:" $protected / $open`,
+      {
+        id: 'grp%2Frepo',
+        project: 'grp/repo',
+        rules: rules.says,
+        rules_status: String(rules.status ?? 0),
+        requests: requests.says,
+        requests_status: String(requests.status ?? 0)
+      }
+    );
+    return done.stdout.trim();
+  };
+
+  it('reads the names of every page, and an empty list is an answer', () => {
+    // `glab api --paginate` prints one list per page.
+    const pages = `[${row('main')},${row('release')}][${row('next')}]`;
+    assert.equal(
+      read({ says: pages }, { says: `[${row('feat/x')}]` }),
+      'names: main release next / feat/x'
+    );
+    assert.equal(read({ says: '[]' }), 'names: /');
+  });
+
+  it('either call failing ends at the report, whatever it printed', () => {
+    const good = { says: '[]' };
+    for (const bad of [
+      { says: '', status: 1 },
+      // A page arrived before the failure: the list looks complete.
+      { says: `[${row('main')}]`, status: 1 },
+      { says: '' },
+      { says: 'null' },
+      { says: '{"message":"403 Forbidden"}' },
+      { says: `[${row('main')}]{"message":"403 Forbidden"}` }
+    ]) {
+      const why = JSON.stringify(bad);
+      assert.match(read(bad, good), /^report only — protected/, why);
+      assert.match(read(good, bad), /^report only — open merge/, why);
+    }
+  });
+
+  it('one call failing leaves the names of the other in force', () => {
+    const requests = { says: `[${row('feat/active')}]` };
+    assert.match(
+      read({ says: '', status: 1 }, requests),
+      /^names: \/ feat\/active$/m
+    );
+  });
+});
+
 describe('the refresh prunes tracking refs and nothing else', () => {
   it('keeps a local tag under fetch.pruneTags', () => {
     const { source, clone, git, at } = world();

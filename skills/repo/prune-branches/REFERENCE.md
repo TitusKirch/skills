@@ -200,19 +200,35 @@ fi
 
 Six sources, all applied, every run. A branch matching any of them is removed from the run before classification — it is not a candidate to be dropped from the plan, it never enters it.
 
-| Source                  | GitHub                                                                                             | GitLab                                                                                                        |
-| :---------------------- | :------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| Forge default branch    | `gh repo view "$project" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$project" --output json \| jq -r .default_branch`                                            |
-| Integration branch      | `pr.base`, else the default branch                                                                 | same                                                                                                          |
-| Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too                    | same                                                                                                          |
-| Forge branch protection | `gh api "repos/$project/branches?protected=true" --paginate --jq '.[].name'`                       | `glab api --paginate "projects/$id/protected_branches" \| jq -r '.[].name'`                                   |
-| Open requests' heads    | `gh pr list --repo "$project" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `glab mr list --repo "$project" --per-page 100 --output json \| jq -r '.[].source_branch'` (follow the pages) |
-| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`               | same                                                                                                          |
+| Source                  | GitHub                                                                                             | GitLab                                                             |
+| :---------------------- | :------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
+| Forge default branch    | `gh repo view "$project" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$project" --output json \| jq -r .default_branch` |
+| Integration branch      | `pr.base`, else the default branch                                                                 | same                                                               |
+| Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too                    | same                                                               |
+| Forge branch protection | `gh api "repos/$project/branches?protected=true" --paginate --jq '.[].name'`                       | `$protected`, read below                                           |
+| Open requests' heads    | `gh pr list --repo "$project" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                                |
+| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`               | same                                                               |
 
 Plus `pruneBranches.protect`, which is added to the union — never subtracted from it. `$project` is the repository [named below](#git--forge-recipes), `$id` the same URL-encoded for GitLab's API (`grp%2Frepo`).
 
-- **The protection endpoint reports rules, not intent.** On GitHub `branches?protected=true` covers classic branch protection and rulesets alike; on GitLab `protected_branches` returns the project's protected entries, whose names may be **wildcards** (`release/*`) rather than literal branches — match them as globs, never as exact names. Both need only plain read access, and both return nothing for a repo that declares no rules, which is exactly the repo the name fallback exists for. The two are complementary, so neither switches the other off.
-- **A read failure is not an empty list — it is an _unknown_ list, and it ends the run at the report.** If the call errors, every other source still applies and every branch is still classified and listed with its evidence, but the run **offers no deletions at all**: nothing preselected, nothing confirmable, nothing deleted. It names the call that failed and says the run is a report only. Preselecting nothing would not be enough — the branch a rule protects is precisely the one the report cannot identify, so it is also the one a human could tick by hand in good faith. The report itself is safe and still worth producing, so the run is **disarmed rather than aborted**.
+```sh
+# gitlab-names:begin
+# names <field> <answer>: that field of every row. JSON lists only; [] is one.
+names() {
+  printf '%s' "$2" | jq -rs --arg f "$1" \
+    'if length > 0 and all(type == "array") then .[][][$f] else error("no list") end'
+}
+# Each call's status first: piped into jq, a failure reads as no rules.
+rows=$(glab api --paginate "projects/$id/protected_branches") && protected=$(names name "$rows") ||
+  echo "report only — protected branches unread"
+rows=$(glab mr list --repo "$project" --per-page 100 --output json) && # follow the pages
+  open=$(names source_branch "$rows") ||
+  echo "report only — open merge requests unread"
+# gitlab-names:end
+```
+
+- **The protection endpoint reports rules, not intent.** On GitHub `branches?protected=true` covers classic branch protection and rulesets alike; on GitLab `protected_branches` returns the project's protected entries, whose names may be **wildcards** (`release/*`) rather than literal branches — match them as globs, never as exact names. Both need only plain read access, and both return nothing for a repo that declares no rules, which is exactly the repo the name fallback exists for. Neither switches the other off.
+- **A read failure is not an empty list — it is an _unknown_ list, and it ends the run at the report.** If the call errors, every other source still applies and every branch is still classified and listed with its evidence, but the run **offers no deletions at all**: nothing preselected, nothing confirmable, nothing deleted. The run is **disarmed rather than aborted**.
 - **A checked-out branch is protected on both sides.** `git branch -d` refuses it anyway, but the remote counterpart has no such guard, and deleting the remote out from under an active worktree is the same accident one step removed.
 
 <skills-forge>
