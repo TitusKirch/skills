@@ -417,7 +417,7 @@ runtime than the declared one has not passed.
 
 **The runner cannot tell which lockfile an installation came from.** Where an edit or a branch
 switch changed the lockfile since the last install, pass no `--deps`: install in the same command,
-`sh -c '<frozen install> && { <gate>; }'`, with the package store as `--input`.
+`sh -c '<frozen install> || exit; <gate>'`, with the package store as `--input`.
 
 **`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
 whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
@@ -893,7 +893,7 @@ Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict theref
 
 ## Verifying the pushed head
 
-The review runs the repo's gate itself, in a runner, on exactly the head it assessed ([running the repo's checks](#running-the-repos-checks)).
+The review runs the repo's gate itself, in a runner, on the head it assessed ([running the repo's checks](#running-the-repos-checks)).
 
 ```sh
 # $assessed_head is the full SHA recorded before this fetch, $source_ref the bound source (below).
@@ -904,31 +904,37 @@ git fetch origin "$source_ref" &&
 # $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's;
 # $install is empty where the lockfile needs none.
 # $refs is the root verifyRefs, one per line, as Running the repo's checks reads it.
-# $node is the version $assessed_head itself pins, as `node --version` prints it (v22.14.0), and
-# the session's own only where it pins none.
+# $options is this gate's own tools and dependencies, one runner option with its value per line.
+: "${options?}"
 set --
+while read -r option value; do
+  [ -z "$option" ] || set -- "$@" "$option" "$value"
+done << OPTIONS
+$options
+OPTIONS
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
-tool=$(dirname "$(dirname "$(command -v node)")")
-sh "$skill/templates/verify-run.sh" --commit "$assessed_head" \
-  --tool "$tool" --expect "node=$node" "$@" \
-  -- sh -c "${install:-:} && $verify"
-# 0 green · 1 red · 3 unavailable — and the last line of output is the record.
+sh "$skill/templates/verify-run.sh" --commit "$assessed_head" "$@" \
+  -- sh -c "${install:-:} || exit; $verify"
 ```
 
-| The work is in …       | `$source_ref`                        | `$assessed_head`, read before the fetch                                                                                                              |
-| :--------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a GitHub pull request  | `refs/pull/<pr>/head`, forks too     | `headRefOid` of the bound PR                                                                                                                         |
-| a GitLab merge request | `refs/merge-requests/<iid>/head`     | the head SHA of the bound MR                                                                                                                         |
-| a shared branch        | `refs/heads/<validated branch name>` | the branch's tip, never the issue head alone, recorded with `gate:<name>` already held and [containing the issue head](#two-shas-on-a-shared-branch) |
+- **`--expect <tool>=<version>`** for each tool the gate runs on, the one that installs included: `node=v22.14.0` and `bun=1.3.2`, or `make=GNU Make 4.4` alone. The version is the one [that section](#running-the-repos-checks) names, as `<tool> --version` prints it; a tool without that flag gets none.
+- **`--tool <dir>`** for each of them outside the system's directories, for Node `$(dirname "$(dirname "$(command -v node)")")`.
+- **The dependencies**: `--input <store>`, which `$install` reads offline (`npm ci --offline --cache <store>`). No `--deps`, unlike that section's example: the install is part of the gate.
 
-`origin` must be the bound base repository; never substitute an identically named branch on it for a fork's PR ref. A mismatch stops the preparation and needs a fresh assessment.
+| The work is in …       | `$source_ref`                        | `$assessed_head`, read before the fetch                                                                                                  |
+| :--------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| a GitHub pull request  | `refs/pull/<pr>/head`, forks too     | `headRefOid` of the bound PR                                                                                                             |
+| a GitLab merge request | `refs/merge-requests/<iid>/head`     | the head SHA of the bound MR                                                                                                             |
+| a shared branch        | `refs/heads/<validated branch name>` | the branch's tip, never the issue head alone, read with `gate:<name>` held and [containing the issue head](#two-shas-on-a-shared-branch) |
 
-- **Execute only a disposable snapshot inside an established runner.** Another runner than the shipped one qualifies where it copies that exact SHA into an isolated scratch filesystem and exposes no `.git` link, common git directory, host home, credentials, agent sockets or writable host caches. Dependencies are fetched separately, and the install and the gate run offline. Target hooks, filters, installers and checks never run on the host.
-- **`unavailable` (exit `3`) is `unknown`**: no verdict, the issue back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record. Never fall back to native execution.
-- **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it explicitly in later calls. Cleanup never overwrites a failed or unavailable gate, its own failure is reported separately, and no text the target prints declares the gate green.
+`origin` must be the bound base repository; never substitute an identically named branch on it for a fork's PR ref. A mismatch needs a fresh assessment.
+
+- **Another runner than the shipped one** takes that exact SHA and provides every control of that section.
+- **`unavailable` (exit `3`) is `unknown`**: no verdict, the issue back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record.
+- **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it in later calls. A failed cleanup is reported separately.
 - **The shipped runner creates no worktree**, and the user's tree is never touched. Another runner that needs a checkout derives its path from the git common directory and the issue (`<git-common-dir>/tituskirch-skills/work/review-<n>`), reclaims it only under this issue's review lock, never with `--force`, and removes it with `git worktree remove` once the outcome is recorded.
 - **On a shared branch, red is not automatically _this_ issue's fault**: the gate judges the combined tree. Check whether the failure touches this issue's own commit range before writing `changes-requested`. It does not → the finding belongs on the branch: `escalated`.
-- **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, never a pass. Report what could not be run, in those words.
+- **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, never a pass.
 
 ## Sizing the gate to the change
 
@@ -1091,7 +1097,7 @@ The first is for a pull or merge request, the second for an issue. `escalated` a
 | GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` | `gh issue comment <n> --body-file <file>`       |
 | GitLab | `glab mr note "$iid" --message "$(cat <file>)"`            | `glab issue note <n> --message "$(cat <file>)"` |
 
-- **The comment carries every verdict, so post or reuse it first.** Then, in `pr` mode and only where the reviewer is demonstrably not the PR's author, `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>` may **add** a formal review with the same body, never replace the comment. GitHub refuses it on a self-authored PR, the normal case where both loops run as one identity: the comment stands, and the report names the refusal. GitLab has no such call.
+- **The comment carries every verdict, so post or reuse it first.** Then, for `changes-requested` alone, in `pr` mode and only where the reviewer is demonstrably not the PR's author, `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>` may **add** a formal review with the same body, never replace the comment. GitHub refuses it on a self-authored PR, the normal case where both loops run as one identity: the comment stands, and the report names the refusal. GitLab has no such call.
 - **`pr` mode with no pull/merge request** → the issue comment, named as a fallback in the report.
 - **A binding failure is neither.** It stops every PR action, writes no normal verdict, and is escalated only on the selected, in-scope Linear issue.
 - **Linear** — `pr` mode writes with `gh` after [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). The label, and any state `work.linear.states` maps, go through `save_issue` on the selected issue's immutable `id`, in one call where possible. `issue` mode posts the comment via the MCP. There is no separate `update_issue`.

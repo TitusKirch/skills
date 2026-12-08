@@ -2272,6 +2272,101 @@ describe('a local transition never commits somebody’s unfinished edit', () => 
   });
 });
 
+describe('local: a refinement hands over the revision it read', () => {
+  const FILED = '---\nnumber: 42\n---\n\nExport it.\n';
+  const CLAIMED = FILED.replace('42\n', "42\nstate: 'refining'\n");
+  const local = readFileSync(
+    join(ROOT, 'skills/work/refine-issue/trackers/local.md'),
+    'utf8'
+  );
+  const claimed = (
+    work: (s: {
+      f: string;
+      commit: (text: string) => void;
+      hash: () => string;
+      loop: (args: string, env: Record<string, string>) => number | null;
+    }) => void
+  ) => {
+    const main = mkdtempSync(join(tmpdir(), 'refine-read-'));
+    try {
+      const f = join(main, '0042.md');
+      const git = (...args: string[]) => {
+        const done = spawnSync('git', args, { cwd: main, encoding: 'utf8' });
+        assert.equal(done.status, 0, done.stderr);
+        return done.stdout.trim();
+      };
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+      const commit = (text: string) => {
+        writeFileSync(f, text);
+        git('add', '-A');
+        git('commit', '-qm', 'x');
+      };
+      commit(CLAIMED);
+      work({
+        f,
+        commit,
+        hash: () => git('hash-object', '--no-filters', f),
+        loop: (args, env) =>
+          spawnSync('sh', ['-c', `sh "$loop" ${args}`], {
+            cwd: main,
+            input: 'Open questions (2026-12-08):\n',
+            env: {
+              ...process.env,
+              loop: join(ROOT, WORK_LOOP),
+              main,
+              f,
+              ...env
+            }
+          }).status
+      });
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+    }
+  };
+
+  it('a record without an append stops at a commit the pass never read', () => {
+    const hashes =
+      /appended nothing makes a second call with `("\$read"[^`]*)`/.exec(
+        local
+      )?.[1];
+    assert.ok(
+      hashes,
+      'the record of a pass without an append names no revision'
+    );
+    claimed(({ f, commit, hash, loop }) => {
+      const read = hash();
+      const record = () => loop(`unedited "$main" "$f" ${hashes}`, { read });
+      assert.equal(record(), 0);
+      writeFileSync(f, `${CLAIMED}Draft\n`);
+      assert.equal(record(), 1);
+      commit(`${CLAIMED}A clarification.\n`);
+      assert.equal(record(), 1);
+      assert.equal(loop('unedited "$main" "$f"', {}), 0); // a commit, not a draft
+    });
+    claimed(({ f, hash, loop }) => {
+      writeFileSync(f, `${CLAIMED}Draft\n`); // there before the read
+      const record = `unedited "$main" "$f" ${hashes}`;
+      assert.equal(loop(record, { read: hash() }), 1);
+    });
+  });
+
+  it('a pending append applies to the file the way back left', () => {
+    assert.match(
+      local,
+      /the pending `append` and the decision records name the hash the way back left/
+    );
+    claimed(({ commit, hash, loop }) => {
+      const read = hash();
+      commit(FILED);
+      assert.equal(loop('append "$f" "$read"', { read }), 1);
+      assert.equal(loop('append "$f" "$read"', { read: hash() }), 0);
+    });
+  });
+});
+
 describe('the local recipes hold on their own', () => {
   /** A main tree on `dev` with one issue, and a shell that has the recipes' variables. */
   function tracker(
@@ -3523,16 +3618,31 @@ describe('review-issue counts every entry into review', () => {
   });
 });
 
+const bwrap =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
+    stdio: 'ignore'
+  }).status === 0 &&
+  spawnSync('sh', ['-c', 'command -v prlimit timeout'], { stdio: 'ignore' })
+    .status === 0;
+
 describe('review-issue gates the head on the toolchain that head pins', () => {
   /** What the printed recipe hands the runner; `run` is the stand-in for verify-run.sh. */
-  const gate = (install: string, verify: string, run = 'echo "$@"\n') => {
+  const gate = (
+    install: string,
+    verify: string,
+    run = 'echo "$@"\n',
+    options: string | undefined = '--expect node=v0.0.1',
+    skill = 'work/review-issue'
+  ) => {
     const text = readFileSync(
-      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      join(ROOT, 'skills', skill, 'REFERENCE.md'),
       'utf8'
     );
-    const recipe =
-      /```sh\n(# \$assessed_head is the full SHA[\s\S]*?)```/.exec(text)?.[1] ??
-      assert.fail('the gate recipe moved');
+    const recipe = (
+      /```(?:ba)?sh\n(# \$(?:assessed_head is the full SHA|skill is this skill's directory; \$sha the record)[\s\S]*?)```/.exec(
+        text
+      )?.[1] ?? assert.fail('the gate recipe moved')
+    ).replace("<install from the head's lockfile>", install);
     const dir = mkdtempSync(join(tmpdir(), 'review-gate-'));
     try {
       const git = (...args: string[]) =>
@@ -3544,15 +3654,18 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
       git('remote', 'add', 'origin', dir);
       mkdirSync(join(dir, 'templates'));
       writeFileSync(join(dir, 'templates/verify-run.sh'), run);
+      const head = git('rev-parse', 'HEAD');
+      git('update-ref', 'refs/remotes/origin/main', head);
       return spawnSync('sh', ['-c', recipe], {
         cwd: dir,
         encoding: 'utf8',
         env: {
           ...process.env,
           skill: dir,
-          assessed_head: git('rev-parse', 'HEAD'),
+          assessed_head: head,
+          sha: head,
           source_ref: 'refs/heads/dev',
-          node: 'v0.0.1',
+          ...(options === 'unset' ? {} : { options }),
           refs: 'refs/remotes/origin/main',
           install,
           verify
@@ -3568,7 +3681,67 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
     assert.equal(done.status, 0, done.stderr);
     assert.match(
       done.stdout,
-      / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i && v$/m
+      / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i \|\| exit; v$/m
+    );
+  });
+
+  for (const skill of ['work/review-issue', 'repo/review-external-pr']) {
+    const args = 'printf "[%s]" "$@"\n';
+    it(`${skill}: the runner gets the tools and dependencies of this gate, and no others`, () => {
+      const make = gate('i', 'v', args, '--expect make=GNU', skill);
+      assert.equal(make.status, 0, make.stderr);
+      assert.match(
+        make.stdout,
+        /^\[--commit\]\[[0-9a-f]+\]\[--expect\]\[make=GNU\]\[--ref\]\[refs\/remotes\/origin\/main\]\[--\]/
+      );
+      const store = gate(
+        'i',
+        'v',
+        args,
+        '--tool /opt/my node\n--expect node=v0.0.1\n--expect bun=1.3.2\n--input /store',
+        skill
+      );
+      assert.ok(
+        store.stdout.includes(
+          '[--tool][/opt/my node][--expect][node=v0.0.1][--expect][bun=1.3.2][--input][/store][--ref]'
+        ),
+        store.stdout
+      );
+      const shell = gate('i', 'v', args, '', skill); // a gate of plain shell
+      assert.match(shell.stdout, /^\[--commit\]\[[0-9a-f]+\]\[--ref\]/);
+      const forgotten = gate('i', 'v', args, 'unset', skill);
+      assert.notEqual(forgotten.status, 0);
+      assert.equal(forgotten.stdout, '');
+    });
+
+    it(
+      `${skill}: an installer the runner lacks is unavailable, not red`,
+      { skip: !bwrap && 'bubblewrap cannot work here' },
+      () => {
+        const run = readFileSync(join(ROOT, 'scripts/verify-run.sh'), 'utf8');
+        const none = 'no-such-installer';
+        const done = gate(
+          `${none} install`,
+          'true',
+          run,
+          `--expect ${none}=1`,
+          skill
+        );
+        assert.equal(done.status, 3, done.stderr);
+        assert.match(done.stdout, /"verdict":"unavailable"/);
+        assert.equal(gate('true', 'exit 7', run, '', skill).status, 1);
+      }
+    );
+  }
+
+  it('only a request for changes adds the formal review', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
+    );
+    assert.match(
+      text,
+      /for `changes-requested` alone, [^.]*`gh pr review [^`]*--request-changes/
     );
   });
 
