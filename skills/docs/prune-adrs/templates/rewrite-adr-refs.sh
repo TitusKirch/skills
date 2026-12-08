@@ -23,7 +23,8 @@
 #   --cites     list every line citing a trimmed or split record, for a human to read: the
 #               id still resolves, but the sentence a citation leans on may have left
 #   --reworded  report every sentence a trim, split, merge or relative move added that is not
-#               a deletion from committed text (--base, default HEAD). Exempt: a pointer
+#               a deletion from committed text (--base, default HEAD); no sentence reaches
+#               past its table row. Exempt: a pointer
 #               line (Supersedes / Partly supersedes / superseded by) and, on a page the
 #               batch created, its headings and the paragraph right under its H1. A sentence that
 #               only points at a link (the pointer a trim leaves) and a deletion that lost a
@@ -60,15 +61,17 @@
 #                     becomes <label>. A relative <href> is a repo path (a docs page, a skill's
 #                     DESIGN.md), written relative to each linking file, or from the repo root
 #                     where a bare path was read from there; an absolute one (a site path
-#                     such as `/concepts/x`) is written as given. <label> may not
-#                     name a record this map removes: nothing could tell it from an old id
+#                     such as `/concepts/x`) is written as given, after the --site-url the
+#                     link matched, if any. <label> may not name a record this map removes:
+#                     nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
 # Another --log in docs/, or one whose map moves a record into docs/99.adr, shares the route /adr/
 # (the default) with the records there. With a map a site route is then this log's only when id and
 # slug both match one of its records; one with a removed id that fits both logs or neither is
 # refused before any write. A log in another docs tree is a site of its own.
-# A site route to a record that moves into docs/99.adr stays a site route: that record's own.
+# A site route to a record that moves into docs/99.adr stays a site route: that record's own, in
+# the locale of the link where docs/<locale>/99.adr has the record, else without one.
 #
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
 # much as removals — and every renumbering, with the batch and the commit it was applied to,
@@ -208,14 +211,15 @@ done
 set +f; IFS=$oldifs
 tr '\000' '\n' < "$work/excluded.z" > "$work/excluded"
 
-# Another log on the site of docs/99.adr: that log's records, locale trees included.
+# The records of docs/99.adr, locale trees included, and whether this is another log on their site.
+for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
+  if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+done > "$work/landed"
 : > "$work/house"
 if [ "$log" != docs/99.adr ] && [ "$route" = /adr/ ] && [ -n "$map" ] && {
   case "$log" in docs/*/docs/*) false ;; docs/*) ;; *) false ;; esac ||
   awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; }; then
-  for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
-    if [ -f "$f" ]; then printf '%s\n' "$f"; fi
-  done > "$work/house"
+  cat "$work/landed" > "$work/house"
 fi
 
 # --- tables: every record in every locale tree, and the anchors each one defines ---------
@@ -366,6 +370,9 @@ function housed(id,   t) { # the id-slug of the docs/99.adr record a move target
   t = substr(TGT[id], 1, 1) == "/" ? "" : normalize(TGT[id])
   return t ~ /^docs\/99\.adr\/[0-9]+-[^\/]+\.md$/ ? substr(t, 13, length(t) - 15) : ""
 }
+function houselocale(b) { # "/<locale>" of the link where that tree of docs/99.adr has the record
+  return CL != "" && (("docs/" CL "/99.adr/" b ".md") in LANDED) ? "/" CL : ""
+}
 function resolve_route(r,   loc, rest, s, here, there) {
   loc = ""
   if (substr(r, 1, length(ROUTE)) != ROUTE) {
@@ -438,11 +445,10 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (ACT[CI] == "drop") { ev("dropref", CI); return h }
   if (ACT[CI] == "move") {
     if (length(frag) > 1) ev("fragment", CI)
-    if (substr(TGT[CI], 1, 1) == "/") return TGT[CI]
-    if (k == "route" && SUF == "" && housed(CI) != "") { # what stands before the route is a site origin
-      pre = substr(path, 1, lastslash(path) - length(ROUTE) - (CL == "" ? 0 : length(CL) + 1))
-      return pre HOUSEROUTE housed(CI) ts qs
-    }
+    # What stands before a route, its locale left out: the --site-url it matched, or nothing.
+    pre = k == "route" ? substr(path, 1, lastslash(path) - length(ROUTE) - (CL == "" ? 0 : length(CL) + 1)) : ""
+    if (substr(TGT[CI], 1, 1) == "/") return pre TGT[CI]
+    if (k == "route" && SUF == "" && housed(CI) != "") return pre houselocale(housed(CI)) HOUSEROUTE housed(CI) ts qs
     return ROOTED ? (substr(path, 1, 1) == "/" ? "/" : "") TGT[CI] : relpath(DIR, TGT[CI])
   }
   if (ACT[CI] == "merge" && NEW[CI] == FREC) ev("left", CI)
@@ -538,6 +544,7 @@ function delrow(line,   id) { # an index row of a removed record
 BEGIN {
   FS = "\t"; HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : "/adr/"
   DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
+  while ((getline l < LANDEDLIST) > 0) LANDED[l] = 1
   while ((getline l < HOUSELIST) > 0) { # docs/99.adr/… or docs/<locale>/99.adr/…
     n = lastslash(l); if (!seg(substr(l, n + 1))) continue
     b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; SHARED = 1
@@ -585,7 +592,7 @@ AWK
 engine() { # $1 = rewrite | check | cites; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
-    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v IDMAP="$work/idmap" \
+    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
     -v URLS="$work/urls" -v FILES="$work/files" -v OUT="$work/out" -v MANIFEST="$work/manifest" \
     -v EVENTS="$work/events" -v BAREPATH="$barepath" -f "$work/engine.awk" || {
     # Reported here, not left to `set -e`: the check runs in a condition, where a failed
@@ -770,21 +777,25 @@ function body(file, P,   line, got, n, st, np, cur, fence) {
     if (line ~ /^(```|~~~)/) { fence = !fence; continue }
     if (fence) continue
     if (line ~ /^[ \t]*$/ || line ~ /^#/) { if (cur != "") P[++np] = cur; cur = ""; if (line ~ /^#/) P[++np] = line; continue }
-    cur = cur line " "
+    cur = cur (line ~ /^[ \t]*\|/ ? "\n" line "\n" : line " ") # a table row stands alone
   }
   if (got < 0) { printf "cannot read: %s\n", file > "/dev/stderr"; exit 3 }
   if (cur != "") P[++np] = cur
   close(file); return np
 }
-function sentences(P, np, S, X, isnew,   k, n, cur, h1, done, head) {
+function sentences(P, np, S, X, isnew,   k, n, cur, h1, done, head, R, nr, r) {
   n = 0; h1 = 0; done = 0
   for (k = 1; k <= np; k++) {
     head = 0
     if (P[k] ~ /^#/) { if (h1) done = 1; if (P[k] ~ /^# /) h1 = k; S[++n] = P[k]; X[n] = isnew; continue }
     if (isnew && h1 && !done && !pointer(P[k])) { head = 1; done = 1 }
-    cur = P[k]
-    while (match(cur, /[.!?][*_`")]*[ ]+/)) { S[++n] = substr(cur, 1, RSTART + RLENGTH - 1); X[n] = head; cur = substr(cur, RSTART + RLENGTH) }
-    if (cur ~ /[^ ]/) { S[++n] = cur; X[n] = head }
+    nr = split(P[k], R, "\n")
+    for (r = 1; r <= nr; r++) {
+      cur = R[r]
+      while (match(cur, /[.!?][*_`")]*[ ]+/)) { S[++n] = substr(cur, 1, RSTART + RLENGTH - 1); X[n] = head; cur = substr(cur, RSTART + RLENGTH) }
+      # A table's delimiter row, or the bar that closes a row, holds no words.
+      if (cur ~ /[^ ]/ && cur !~ /^[ \t]*\|[ \t|:-]*$/) { S[++n] = cur; X[n] = head }
+    }
   }
   return n
 }

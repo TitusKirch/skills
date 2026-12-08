@@ -150,6 +150,33 @@ describe('apply', () => {
     );
   });
 
+  test('a move to a site path keeps the site a --site-url link named', () => {
+    const at = 'https://book.invalid/adr/0004-feature-d';
+    const blob = 'https://forge.invalid/o/r/blob/main/docs/99.adr';
+    const dir = repo({
+      ...FILES,
+      'README.md':
+        `[d](${at}) <${at}/> [de](https://book.invalid/de-DE/adr/0004-feature-d)\n` +
+        `[site](/adr/0004-feature-d) [file](docs/99.adr/0004-feature-d.md)\n` +
+        `[blob](${blob}/0004-feature-d.md)\n`
+    });
+    const out = run(
+      dir,
+      MAP,
+      '--site-url=https://book.invalid/',
+      '--repo-url=https://forge.invalid/o/r/blob/main',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    const to = 'https://book.invalid/concepts/d';
+    assert.equal(
+      read(dir, 'README.md'),
+      `[d](${to}) <${to}> [de](${to})\n` +
+        '[site](/concepts/d) [file](/concepts/d)\n' +
+        '[blob](/concepts/d)\n'
+    );
+  });
+
   test('an id is matched whole, never as a prefix of another', () => {
     assert.match(
       read(dir, 'docs/2.concepts/other.md'),
@@ -1691,6 +1718,64 @@ describe('the pages a trim moved sentences to', () => {
   });
 });
 
+describe('a table row a trim moved into an existing table', () => {
+  const HEAD = '| Route | Purpose |\n| --- | --- |\n';
+  const USERS = '| /users | List users. Never cached. |\n';
+  const ORDERS = '| /orders | List orders |\n';
+  const moved = (table: string) => {
+    const dir = repo({
+      'docs/99.adr/0001-api.md': `# ADR-0001 — Api\n\nServe it.\n\n${HEAD}| /carts | List carts |\n${ORDERS}`,
+      'docs/reference.md': `# Api\n\nThe routes:\n${HEAD}${USERS}`
+    });
+    writeFileSync(
+      join(dir, 'docs/99.adr/0001-api.md'),
+      `# ADR-0001 — Api\n\nServe it.\n\n${HEAD}| /carts | List carts |\n`
+    );
+    writeFileSync(
+      join(dir, 'docs/reference.md'),
+      `# Api\n\nThe routes:\n${table}`
+    );
+    return run(dir, '0001\ttrim\tdocs/reference.md\n', '--reworded');
+  };
+
+  test('is compared on its own, whatever the rows around it', () => {
+    for (const table of [
+      HEAD + USERS + ORDERS,
+      HEAD + ORDERS + USERS,
+      // A formatter pads the table to its widest row.
+      '| Route   | Purpose                   |\n| :------ | ------------------------- |\n' +
+        '| /users  | List users. Never cached. |\n| /orders | List orders               |\n'
+    ]) {
+      const out = moved(table);
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.doesNotMatch(out.stdout, /dropped a negation/);
+    }
+  });
+
+  test('is a finding once it is rewritten, or joined from two rows', () => {
+    for (const row of [
+      '| /orders | Delete orders |',
+      '| /carts | List orders |'
+    ]) {
+      const out = moved(`${HEAD}${USERS}${row}\n`);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.ok(
+        out.stdout.endsWith(
+          `not a deletion from committed text:\ndocs/reference.md: ${row}\n`
+        ),
+        out.stdout
+      );
+    }
+  });
+
+  test('may gain a sentence that moved into its cell', () => {
+    const out = moved(
+      `${HEAD}| /users | List users. Never cached. Serve it. |\n`
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+});
+
 describe('importing a log whose ids overlap the new ones', () => {
   const reference = readFileSync(
     join(ROOT, 'skills/docs/prune-adrs/REFERENCE.md'),
@@ -1975,6 +2060,41 @@ describe('importing beside a log that renders under the same route', () => {
       assert.equal(
         read(dir, 'README.md'),
         '[a](https://book.invalid/adr/0002-cache-reads)\n'
+      );
+    }
+  });
+
+  test('a localized site route keeps its locale where that tree has the new record', () => {
+    for (const [route, flags] of [
+      ['/adr/', []],
+      ['/decisions/', ['--route=/decisions/']]
+    ] as const) {
+      const dir = repo({
+        'docs/adr/0001-cache.md': '# 1. Cache\n',
+        'docs/de-DE/adr/0001-cache.md': '# 1. Cache\n',
+        'docs/fr/adr/0001-cache.md': '# 1. Cache\n',
+        'docs/99.adr/0002-cache-reads.md': '# New\n',
+        // Its own language link still names the old route: the file is read and looked up.
+        'docs/de-DE/99.adr/0002-cache-reads.md': `# Neu\n\n[de](/de-DE${route}0001-cache)\n`,
+        'README.md':
+          `[en](${route}0001-cache) [de](/de-DE${route}0001-cache/)\n` +
+          `[de](https://book.invalid/de-DE${route}0001-cache)\n` +
+          `[fr](/fr${route}0001-cache)\n`
+      });
+      const out = run(
+        dir,
+        CACHE,
+        '--log=docs/adr',
+        '--site-url=https://book.invalid',
+        ...flags,
+        '--apply'
+      );
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(
+        read(dir, 'README.md'),
+        '[en](/adr/0002-cache-reads) [de](/de-DE/adr/0002-cache-reads/)\n' +
+          '[de](https://book.invalid/de-DE/adr/0002-cache-reads)\n' +
+          '[fr](/adr/0002-cache-reads)\n'
       );
     }
   });
