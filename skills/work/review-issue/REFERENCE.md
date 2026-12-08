@@ -730,7 +730,7 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 - **`list`** — in the verdict and, where there is one, in the **bound** pull request's body (**Binding the pushed artifact** in `implement-issue`'s REFERENCE), each with its id, kind, severity and the follow-up it went to.
 - **`drop`** — list none. The follow-ups below are still made.
 
-**Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included. `changes-requested`, `escalated`, `blocked` and a human's verdict on an `escalated` issue route none.
+**Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included, never a human's verdict on an `escalated` issue.
 
 **A routing write that does not land writes no verdict**: the issue goes back to `awaitingReview` (the lease and its assignee dropped), and the report names the writes that landed and the one that did not. The next review routes again under the **same** ids, and links what is already there.
 
@@ -795,7 +795,7 @@ The reviewer escalates on **judgment**, guided by the repo's own signals:
 - **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
 - **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
 - **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
-- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead.
+- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is the normal answer.
 - **Size / risk** — too large or consequential to sign off confidently.
 - **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
 - **A [round limit](#round-limits) reached** with a blocking finding left.
@@ -847,7 +847,7 @@ glab mr list --source-branch <branch> --all --output json
 
 - **Merged by someone with [authority](#author-authority)** → `accepted`: that merge is the acceptance. The comment comes first: it opens `AI review — accepted (head <sha>): …` with the request's full head at the merge, which `release` reads, and names who merged.
 - **Closed, unmerged** → a comment saying so, which a closed request still takes, then `blocked`.
-- **Anything else** — merged by somebody without authority, a failed read — → write nothing: the issue stays in `awaitingReview`, and the report says why.
+- **Anything else** — merged by somebody without authority, a failed read — → no verdict: the issue stays in `awaitingReview`, or goes back to it (the lease and its assignee dropped), and the report says why.
 
 The comment is posted or reused like any verdict's ([feedback recipes](#feedback-recipes)), and routes no hint.
 
@@ -978,12 +978,12 @@ The implement loop opens every pull request as a **draft** and never un-drafts i
 sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```
 
-| Answer          | Means                                                                         | The review                                                                                                                       |
-| :-------------- | :---------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`         | the pull request is ready, flipped now or in an earlier round                 | waits for CI                                                                                                                     |
-| `closed`        | the request was merged or closed; nothing was flipped                         | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
-| `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped            | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
-| `unreadable`    | the draft state could not be read, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
+| Answer          | Means                                                                      | The review                                                                                                                       |
+| :-------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`         | the pull request is ready, flipped now or in an earlier round              | waits for CI                                                                                                                     |
+| `closed`        | the request was merged or closed; nothing was flipped                      | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
+| `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
+| `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
 **Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. Then poll, each workflow name one quoted argument. **Poll at least once, also where none is expected**: a deployment preview or another app's check is in no workflow file.
 
