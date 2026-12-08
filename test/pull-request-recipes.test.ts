@@ -95,6 +95,27 @@ describe('the content of a branch is read against the base the request gets', ()
     featureOnly(content('main', 'origin/main'));
   });
 
+  it('a commit the local base holds alone is in the request, so it is in the summary', () => {
+    at(clone)('switch', '-q', '--no-track', '-c', 'ahead', 'origin/main');
+    commit(clone, 'export.ts', 'Add export');
+    at(clone)('switch', '-q', '-c', 'topic');
+    commit(clone, 'export.md', 'Describe export');
+    const { log, stat } = content('origin/main');
+    at(clone)('switch', '-q', 'feature');
+    assert.match(log, /Describe export[\s\S]*Add export/);
+    assert.match(stat, /export\.ts/);
+    // `ahead` beside it would hide that commit. So a fetched ref is read alone; without a fetch
+    // the local base can be the newer copy (above), and the plan names what it hides.
+    assert.match(
+      step,
+      /the PR goes to where step 1 fetched that ref; otherwise `<base>` and, where it exists, that ref/
+    );
+    assert.match(
+      step,
+      /Where both are read and `<base>` holds commits that ref lacks, one plan line names them/
+    );
+  });
+
   it('only the destination counts beside the local base, and nothing is fetched again', () => {
     // A fork's own ref can hold commits the request is meant to bring.
     assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
