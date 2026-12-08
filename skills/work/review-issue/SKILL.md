@@ -64,7 +64,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 **The pushed diff**, scoped to _this_ issue:
 
-- **A bound pull/merge request** → that request's own diff ([recipes](REFERENCE.md#fetching-the-diff)).
+- **A bound pull/merge request** → that request's own diff ([recipes](REFERENCE.md#fetching-the-diff)). One [no longer open](REFERENCE.md#a-request-no-longer-open) gets no review.
 - **None** (`branch:<name>`) → the issue's own commit range on the branch ([review-after-land](REFERENCE.md#review-after-land-branchname)).
 - **A confirmation round** — nothing was pushed, and an authorized hand-off note confirms that the head the previous verdict named already meets a post-push `Decided` block → that same head against the current brief, under `branch:<name>` the issue's whole range up to it ([how](REFERENCE.md#a-confirmation-round)).
 
@@ -100,8 +100,9 @@ You are the skeptic. Judge, in this order:
 
 **A human's `Decided` block that this head's brief record does not list is `changes-requested`**, whether or not the head already meets it, at `maxRounds` and on no progress too; only `hardCap` escalates it. Name the block and what the head lacks, or why it already meets it; keep branch and PR ([a `Decided` block after the push](REFERENCE.md#a-decided-block-after-the-push)).
 
-**The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
+**The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, check that the request is still open, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
 
+- **Merged or closed** → no verdict on the work: [that act decides](REFERENCE.md#a-request-no-longer-open).
 - **Moved, or unreadable** → **no** verdict and no un-draft for it: review the new head afresh, or inside a drain leave the issue in `awaitingReview` and report the move.
 - **Under `branch:<name>`** compare the **issue head** and the **gated tip**. A tip that only another issue's push moved, whatever files it touched, leaves the judgement standing: release the gate lock, take it again and re-run the gate. Every verdict needs the tip read just before it to be the one the gate **ran on**; only `accepted` needs that run green ([two SHAs](REFERENCE.md#two-shas-on-a-shared-branch)).
 
@@ -132,7 +133,7 @@ Before posting, look for an equivalent comment of an earlier, crashed run ([de-d
 
 - **Review only.** No `Edit`, `Write`, commit, merge or push. An obvious fix is described in the feedback, never applied.
 - **Marking a PR ready is this loop's, and only on an otherwise `accepted` verdict**, never as housekeeping.
-- **`accepted` is a real acceptance**, by AI review or by a human via `escalated`. Never set it on a change you could not confidently review, and never to end a loop at its round limit.
+- **`accepted` is a real acceptance**, by AI review, or by a human via `escalated` or a merge. Never set it on a change you could not confidently review, and never to end a loop at its round limit.
 - **Only a blocking finding sends work back.** A hint never starts a round and never prevents acceptance, `duringRound: required` included.
 - **A hint goes where the committed config sends it, and nowhere else.** The review never writes `.tituskirch-skills.json`, never asks for one more commit for a hint, and never closes or deletes anything to settle a duplicate.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no agent self-naming in comments; scan the diff for secrets and flag them.

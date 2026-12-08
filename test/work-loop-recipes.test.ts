@@ -426,13 +426,17 @@ describe('review-issue reads CI against what was expected, never the first green
 
 describe('review-issue marks ready only the head it reviewed', () => {
   /** What `ready` said, and whether it flipped the draft. */
-  function flip(view: Record<string, unknown> | null, ready = 'exit 0') {
+  function flip(
+    view: Record<string, unknown> | null,
+    ready = 'exit 0',
+    state = 'OPEN'
+  ) {
     const done = workLoop(
       {},
       ['ready', '96', 'github.com/o/r', 'aaa'],
       '',
       forge('gh', [
-        ['pr view 96', view && [view]],
+        ['pr view 96', view && [{ state, ...view }]],
         ['pr ready 96', `echo flipped >&2; ${ready}`]
       ])
     );
@@ -463,6 +467,20 @@ describe('review-issue marks ready only the head it reviewed', () => {
       false
     ]);
     assert.deepEqual(flip(null), ['moved', 1, false]);
+  });
+
+  it('a request somebody merged or closed is not marked, whatever its head', () => {
+    for (const state of ['CLOSED', 'MERGED'])
+      for (const [headRefOid, isDraft] of [
+        ['aaa', true],
+        ['aaa', false],
+        ['bbb', true]
+      ])
+        assert.deepEqual(flip({ headRefOid, isDraft }, 'exit 0', state), [
+          'closed',
+          1,
+          false
+        ]);
   });
 
   it('a draft state it cannot read, or a refused flip, is never "already ready"', () => {
@@ -501,21 +519,39 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
         done.stderr.includes('flipped')
       ] as const;
     };
-    assert.deepEqual(flip([{ sha: 'aaa', draft: true }]), ['ready', 0, true]);
-    assert.deepEqual(flip([{ sha: 'aaa', draft: false }]), ['ready', 0, false]);
-    assert.deepEqual(flip([{ sha: 'bbb', draft: true }]), [
+    assert.deepEqual(flip([{ state: 'opened', sha: 'aaa', draft: true }]), [
+      'ready',
+      0,
+      true
+    ]);
+    assert.deepEqual(flip([{ state: 'opened', sha: 'aaa', draft: false }]), [
+      'ready',
+      0,
+      false
+    ]);
+    assert.deepEqual(flip([{ state: 'opened', sha: 'bbb', draft: true }]), [
       'moved bbb',
       1,
       false
     ]);
     for (const unread of [null, ['']])
       assert.deepEqual(flip(unread), ['moved', 1, false]);
-    assert.deepEqual(flip([{ sha: 'aaa' }]), ['unreadable', 1, false]);
-    assert.deepEqual(flip([{ sha: 'aaa', draft: true }], 'exit 1'), [
+    assert.deepEqual(flip([{ state: 'opened', sha: 'aaa' }]), [
       'unreadable',
       1,
-      true
+      false
     ]);
+    assert.deepEqual(
+      flip([{ state: 'opened', sha: 'aaa', draft: true }], 'exit 1'),
+      ['unreadable', 1, true]
+    );
+    for (const state of ['closed', 'merged'])
+      for (const draft of [true, false])
+        assert.deepEqual(flip([{ state, sha: 'aaa', draft }]), [
+          'closed',
+          1,
+          false
+        ]);
   });
 
   /** An instant `ago` seconds back as GitLab prints it, in the instance's own offset. */
@@ -1730,6 +1766,17 @@ describe('GitLab recipes use what the CLI has', () => {
         /'-' to remove from existing assignees, or '\+' to add new/
       )
   );
+
+  it('a review lease adds and removes its own assignee, and replaces nobody', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/review-issue/trackers/gitlab.md'),
+      'utf8'
+    );
+    assert.deepEqual(text.match(/--(?:un)?assign\S*(?: "[^"]*")?/g), [
+      '--assignee "+<user>"',
+      '--assignee "-<user>"'
+    ]);
+  });
 
   it('a failed read stops the recipe that compares the author', () => {
     const reference = readFileSync(
@@ -3239,7 +3286,7 @@ describe('a printed helper command runs from the repository being worked on', ()
         ])
       ],
       ['issues/95', [{ state: 'open', body: '' }]],
-      ['pr view', [{ headRefOid: sha, isDraft: true }]],
+      ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
       ['', [[]]]
     ]),
@@ -3455,7 +3502,8 @@ describe('review-issue counts every entry into review', () => {
 });
 
 describe('review-issue gates the head on the toolchain that head pins', () => {
-  it('the runner is told that version, not the session’s', () => {
+  /** What the printed recipe hands the runner; `run` is the stand-in for verify-run.sh. */
+  const gate = (install: string, verify: string, run = 'echo "$@"\n') => {
     const text = readFileSync(
       join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
       'utf8'
@@ -3473,8 +3521,8 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
       git('commit', '-q', '--allow-empty', '-m', 'init');
       git('remote', 'add', 'origin', dir);
       mkdirSync(join(dir, 'templates'));
-      writeFileSync(join(dir, 'templates/verify-run.sh'), 'echo "$@"\n');
-      const done = spawnSync('sh', ['-c', recipe], {
+      writeFileSync(join(dir, 'templates/verify-run.sh'), run);
+      return spawnSync('sh', ['-c', recipe], {
         cwd: dir,
         encoding: 'utf8',
         env: {
@@ -3484,18 +3532,30 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
           source_ref: 'refs/heads/dev',
           node: 'v0.0.1',
           refs: 'refs/remotes/origin/main',
-          install: 'i',
-          verify: 'v'
+          install,
+          verify
         }
       });
-      assert.equal(done.status, 0, done.stderr);
-      assert.match(
-        done.stdout,
-        / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i && v$/m
-      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  };
+
+  it('the runner is told that version, not the session’s', () => {
+    const done = gate('i', 'v');
+    assert.equal(done.status, 0, done.stderr);
+    assert.match(
+      done.stdout,
+      / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i && v$/m
+    );
+  });
+
+  it('a repo with nothing to install runs its gate, and that decides', () => {
+    const run = 'while [ "$1" != -- ]; do shift; done; shift; "$@"\n';
+    const green = gate('', 'echo tested', run);
+    assert.deepEqual([green.stdout, green.status], ['tested\n', 0]);
+    assert.equal(gate('', 'exit 7', run).status, 7);
+    assert.equal(gate('exit 5', 'echo tested', run).stdout, ''); // an install that fails
   });
 
   it('a merge request is looked up by its branch in every state, as a pull request is', () => {
@@ -3509,33 +3569,34 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
   });
 });
 
-describe('GitLab: the notes of an issue are read in full or not at all', () => {
-  const notes = (pages: unknown[] | null) =>
-    workLoop(
-      {},
-      ['notes', '7'],
-      '',
-      forge('glab', [['issues/7/notes?per_page=100&page=', pages]])
-    );
+for (const [what, args, path] of [
+  ['notes', ['notes', '7'], 'issues/7/notes?per_page=100&page='],
+  ['open issues', ['open-issues'], 'issues?state=opened&per_page=100&page=']
+] as const)
+  describe(`GitLab: the ${what} are read in full or not at all`, () => {
+    const notes = (pages: unknown[] | null) =>
+      workLoop({}, [...args], '', forge('glab', [[path, pages]]));
 
-  it('every page, as one list', () => {
-    const page = (from: number, count: number) =>
-      Array.from({ length: count }, (_, i) => ({ id: from + i, body: 'b' }));
-    const done = notes([page(1, 100), page(101, 1)]);
-    assert.equal(done.status, 0, done.stderr);
-    assert.equal(JSON.parse(done.stdout).at(-1).id, 101);
-    assert.equal(notes([[]]).stdout, '[]\n');
-  });
+    it('every page, as one list', () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: from + i, body: 'b' }));
+      const done = notes([page(1, 100), page(101, 1)]);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(JSON.parse(done.stdout).at(-1).id, 101);
+      assert.equal(notes([[]]).stdout, '[]\n');
+    });
 
-  it('a page that fails, comes back blank or is no list leaves none', () => {
-    for (const pages of [null, [''], [[{ id: 1 }], ''], [[{ id: 1 }], {}]]) {
-      const done = notes(pages);
-      assert.equal(done.status, 1); // the read, not the 2 of a wrong call
-      assert.match(done.stderr, /notes could not be read to the last page/);
-      assert.equal(done.stdout, '');
-    }
+    it('a page that fails, comes back blank or is no list leaves none', () => {
+      for (const pages of [null, [''], [[{ id: 1 }], ''], [[{ id: 1 }], {}]]) {
+        const done = notes(pages);
+        assert.equal(done.status, 1); // the read, not the 2 of a wrong call
+        assert.ok(
+          done.stderr.includes(`the ${what} could not be read to the last page`)
+        );
+        assert.equal(done.stdout, '');
+      }
+    });
   });
-});
 
 describe('the two round limits', () => {
   const limits = (review?: unknown) =>
@@ -3994,6 +4055,7 @@ case "$*" in
 *ready_for_review*) ;;
 *timeline* | *"pr checks"*) echo '[]' ;;
 *isDraft*) echo false ;;
+*state,headRefOid*) echo OPEN aaa ;;
 *"pr view"*) echo aaa ;;
 */commits/*) echo 2026-11-25T10:00:00Z ;;
 *issues?state=open*) ;;
@@ -4062,6 +4124,7 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['rounds', 'linear', 'ENG-7'],
     ['tier', 'main'],
     ['ready', '96', 'github.com/o/r'],
+    ['open-issues', '7'],
     ['ci', '96'],
     ['hint-route', 'severe'],
     ['hint-issue', 'a/b', '42', 'f'.repeat(40), 'Title'], // no text

@@ -31,13 +31,16 @@
 #       How often the issue entered review. Exit 3: the label is off.
 #   work-loop.sh notes <issue>
 #       GitLab: every note of the issue as one JSON array, system notes included.
+#   work-loop.sh open-issues
+#       GitLab: every open issue of the project as one JSON array.
 #   work-loop.sh limits
 #       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
 #   work-loop.sh tier <base rev> <head sha>
 #       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
 #   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
-#       Marks a draft ready. `ready`, or exit 1 with `moved [<head>]` or `unreadable`. On GitLab,
-#       here and in `ci`, <pr> is the merge request's iid.
+#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request is no longer open,
+#       merged included, `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the
+#       merge request's iid.
 #   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
 #       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
 #       left the seconds until the deadline, null where none could be derived. On GitLab any
@@ -549,6 +552,11 @@ notes)
   gitlab_rows "projects/:id/issues/$1/notes?per_page=100" || { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
   ;;
 
+open-issues)
+  [ $# -eq 0 ] || usage
+  gitlab_rows "projects/:id/issues?state=opened&per_page=100" || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
+  ;;
+
 limits)
   config
   limits=$(printf '%s' "$resolved" | jq -r '
@@ -605,10 +613,13 @@ ready)
   # The flip says "this is finished" about the reviewed head and no other.
   if [ "$forge" = gitlab ]; then
     merge_request
-    now=$(printf '%s' "$mr" | jq -r '.sha // empty') || now=
+    now=$(printf '%s' "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
   else
-    now=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) || now=
+    now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
   fi
+  # Whoever merged or closed it has settled it. A failed read is no state, and no head below.
+  case ${now%% *} in OPEN | opened | '') ;; *) echo closed; exit 1 ;; esac
+  now=${now#* }
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
   if [ "$forge" = gitlab ]; then
     draft=$(printf '%s' "$mr" | jq -r .draft) || draft=

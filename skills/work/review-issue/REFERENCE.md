@@ -9,6 +9,7 @@ Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (th
 | The review is …                      | Add                                                                                                        |
 | :----------------------------------- | :--------------------------------------------------------------------------------------------------------- |
 | on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                          |
+| on a request merged or closed        | [A request no longer open](#a-request-no-longer-open)                                                      |
 | about to accept a draft PR           | [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)                                   |
 | reading a red forge check            | [Attributing a red check](#attributing-a-red-check)                                                        |
 | handed a late CI result              | [A late CI result](#a-late-ci-result)                                                                      |
@@ -545,9 +546,7 @@ Two limits, each with its own count, and neither a stored counter:
 | `maxRounds` | the issue's **blocking verdicts** — those with at least one blocking finding, this one included       | 3                               |
 | `hardCap`   | every **entry into review**: the [round count](#round-count), its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**Both counts are read before any verdict is settled**, and one that cannot be established escalates to `escalated`, a head that passes included.
-
-**With both known, a limit stops unresolved work, never a pass.** A head with no blocking finding is accepted at either limit. A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
+**A limit stops unresolved work, never a pass.** A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
 
 1. the blocking verdicts, this one counted, reach `maxRounds`;
 2. the round makes [no progress](#no-progress) — the verdict also names the blockers that persisted;
@@ -705,7 +704,7 @@ The [unit result](#unit-result) is a different record and stays in the run's out
 
 `<k>` is `hardening` or `style`, the kinds that can be a hint; one that [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
 
-**A hint never opens a round and never prevents acceptance, whatever these keys say — `required` included.** `blockOn` is the only way to make a kind block.
+Whatever these keys say, `blockOn` is the only way to make a kind block.
 
 ### The hint id
 
@@ -731,11 +730,7 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 - **`list`** — in the verdict and, where there is one, in the **bound** pull request's body (**Binding the pushed artifact** in `implement-issue`'s REFERENCE), each with its id, kind, severity and the follow-up it went to.
 - **`drop`** — list none. The follow-ups below are still made.
 
-**There is no nit pass**: the review never asks for one more commit on the accepted head. A hint worth fixing becomes a follow-up, with its own implementation and review.
-
 **Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included. `changes-requested`, `escalated`, `blocked` and a human's verdict on an `escalated` issue route none.
-
-**The `accepted` label is the last write**, because selection skips an issue that has it and nothing would finish the routing. So, after the CI wait: the follow-ups, the collection entries and the pull request's hint list, then the verdict comment, which names where each hint went, then the label.
 
 **A routing write that does not land writes no verdict**: the issue goes back to `awaitingReview` (the lease and its assignee dropped), and the report names the writes that landed and the one that did not. The next review routes again under the **same** ids, and links what is already there.
 
@@ -793,10 +788,6 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 - **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
-### Hints that recur across issues
-
-A hint that keeps coming back on different issues wants a lint rule or an `AGENTS.md` line. `review-issue` reports, for every hint it routed, whether its id already had an entry from another issue, and `review-issue-queue` lists every id that more than one issue of the drain reported.
-
 ## Escalation to `escalated`
 
 The reviewer escalates on **judgment**, guided by the repo's own signals:
@@ -804,7 +795,7 @@ The reviewer escalates on **judgment**, guided by the repo's own signals:
 - **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
 - **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
 - **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
-- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is the normal answer.
+- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead.
 - **Size / risk** — too large or consequential to sign off confidently.
 - **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
 - **A [round limit](#round-limits) reached** with a blocking finding left.
@@ -849,6 +840,16 @@ glab mr list --source-branch <branch> --all --output json
 ```
 
 **No request exists** → the issue's own commit range ([review-after-land](#review-after-land-branchname)). A plain diff against `pr.base` is **not** the substitute: on a shared branch it carries every issue that landed before this one.
+
+## A request no longer open
+
+**Whoever merged or closed the bound request has settled it**, whatever gate and CI say. Under the issue lock, read its state, its head and who merged it (**Binding the pushed artifact** in `implement-issue`'s REFERENCE):
+
+- **Merged by someone with [authority](#author-authority)** → `accepted`: that merge is the acceptance. The comment comes first: it opens `AI review — accepted (head <sha>): …` with the request's full head at the merge, which `release` reads, and names who merged.
+- **Closed, unmerged** → a comment saying so, which a closed request still takes, then `blocked`.
+- **Anything else** — merged by somebody without authority, a failed read — → write nothing: the issue stays in `awaitingReview`, and the report says why.
+
+The comment is posted or reused like any verdict's ([feedback recipes](#feedback-recipes)), and routes no hint.
 
 ## Review-after-land (`branch:<name>`)
 
@@ -895,7 +896,8 @@ test -n "$assessed_head" && test -n "$source_ref" || exit 1
 git fetch origin "$source_ref" &&
   test "$(git rev-parse --verify FETCH_HEAD)" = "$assessed_head" || exit 1
 
-# $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's.
+# $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's;
+# $install is empty where the lockfile needs none.
 # $refs is the root verifyRefs, one per line, as Running the repo's checks reads it.
 # $node is the version $assessed_head itself pins, as `node --version` prints it (v22.14.0), and
 # the session's own only where it pins none.
@@ -904,7 +906,7 @@ for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")
 sh "$skill/templates/verify-run.sh" --commit "$assessed_head" \
   --tool "$tool" --expect "node=$node" "$@" \
-  -- sh -c "$install && $verify"
+  -- sh -c "${install:-:} && $verify"
 # 0 green · 1 red · 3 unavailable — and the last line of output is the record.
 ```
 
@@ -979,6 +981,7 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 | Answer          | Means                                                                         | The review                                                                                                                       |
 | :-------------- | :---------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | `ready`         | the pull request is ready, flipped now or in an earlier round                 | waits for CI                                                                                                                     |
+| `closed`        | the request was merged or closed; nothing was flipped                         | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
 | `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped            | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
 | `unreadable`    | the draft state could not be read, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
@@ -1010,8 +1013,6 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 - **Checks that are not marked required count too.**
 
 **A red can come back while sibling jobs still run.** The feedback names the failing job and its log link and says that the run was still in flight.
-
-**Never re-draft, on any verdict.**
 
 **Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
 

@@ -12,12 +12,12 @@ sh "$skill/templates/work-loop.sh" approved github <n> review
 
 The claim took the opening label off, so this reads the last time **either** opening label was set, whether or not it was removed since. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label.
 
-| `approved`   | The review                                                                                                                                                                     |
-| :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `current`    | the body is the requirement, once `approval.login` has authority                                                                                                               |
-| `revision`   | `text` is the requirement, plus what authorized editors changed in `later`, each revision judged by its own editor                                                             |
-| `unreadable` | `escalated`, never a review against the newer text                                                                                                                             |
-| `none`       | neither opening label was ever set: `escalated`, with a comment saying that no approval was found. With `labels.approved: false` it is the normal answer and escalates nothing |
+| `approved`   | The review                                                                                                                                 |
+| :----------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`    | the body is the requirement, once `approval.login` has authority                                                                           |
+| `revision`   | `text` is the requirement, plus what authorized editors changed in `later`, each revision judged by its own editor                         |
+| `unreadable` | `escalated`, never a review against the newer text                                                                                         |
+| `none`       | neither opening label was ever set: `escalated`, its comment saying that. With `labels.approved: false` it is normal and escalates nothing |
 
 A non-zero exit is a failed read, not a verdict: nothing is escalated as `none`.
 

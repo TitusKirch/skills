@@ -11,12 +11,12 @@ Every later call of the run goes to that one server, and its workspace `id` keys
 
 **The lease sets the label only**, via `save_issue`: `work.linear.states` has no `reviewing` mapping, so the workflow state stays as it is. **A verdict writes its label and, where `work.linear.states` maps the step, that state with it**:
 
-| Verdict             | State                                                                                                                         |
-| :------------------ | :---------------------------------------------------------------------------------------------------------------------------- |
-| `changes-requested` | `states.changesRequested`                                                                                                     |
-| `escalated`         | `states.needsHuman`                                                                                                           |
-| `accepted`          | `states.accepted`, never `states.done`, the shipped state neither loop writes (**Accepted is not shipped** in `REFERENCE.md`) |
-| `blocked`           | none                                                                                                                          |
+| Verdict             | State                                                                                  |
+| :------------------ | :------------------------------------------------------------------------------------- |
+| `changes-requested` | `states.changesRequested`                                                              |
+| `escalated`         | `states.needsHuman`                                                                    |
+| `accepted`          | `states.accepted`, never `states.done` (**Accepted is not shipped** in `REFERENCE.md`) |
+| `blocked`           | none                                                                                   |
 
 An unmapped step writes the label and leaves the board alone, also where a repo maps `done` but not `accepted`.
 
