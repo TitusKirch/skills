@@ -53,9 +53,9 @@ Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-co
 
 ### 2. Gather the branch's content
 
-- Commits since base: `git log <base>..HEAD` (subjects and bodies for the summary).
-- Change shape: `git diff --stat <base>...HEAD`.
-- Both read the base **step 1 resolved** — on a stacked branch that is the branch below, so the summary and the diff describe this layer alone.
+- Commits since base: `git log HEAD --not <bases> --` (subjects and bodies for the summary).
+- Change shape: `git merge-base HEAD <bases>`, then `git diff --stat <that commit> HEAD`.
+- Both read the base **step 1 resolved** — on a stacked branch that is the branch below, so the summary and the diff describe this layer alone. Either copy can be behind: `<bases>` is `<base>` and, where it exists, `<remote>/<base>` of the repository the PR goes to; on a stack `origin/<base>` alone, as checked. No fetch beyond step 1's, declined or not.
 - Linked issues: scan commit messages and the branch name for `#123` / `Closes #…` / `Fixes #…`.
 - If the branch isn't pushed (or its upstream is behind), offer to `git push` first — the create call needs the head on the remote either way. Ask before pushing.
 
@@ -95,13 +95,12 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Two forges, one host resolution.** The root `forge` key selects the driver — `github` (`gh`) or `gitlab` (`glab`) — and the host is resolved per repo, never once per session. No remote on that forge, wrong host, or the CLI unavailable → stop, naming the host tried; never fall back to raw `git` plumbing, and never quietly serve a `gitlab` repo the GitHub path because `github` is the default. Any other `forge` value isn't supported — say so and stop.
+- **Two forges, one host resolution.** The root `forge` key selects the driver — `github` (`gh`) or `gitlab` (`glab`) — and the host is resolved per repo, never once per session. Never fall back to raw `git` plumbing, and never quietly serve a `gitlab` repo the GitHub path because `github` is the default.
 - **Speak the forge's vocabulary.** On GitLab it is a merge request, a source branch, a target branch and `!42`; on GitHub a pull request, a head, a base and `#42`. The trigger phrases stay bilingual — "open a PR" on a GitLab repo means the MR — but the title, body, plan and report follow the forge the run is pointed at.
 - **Keep the title/body attribution-free** — no `Generated with`/🤖 line, no session/permalink URL, no agent self-naming (Claude, Codex, Copilot, Cursor, or any future assistant). Strip it if the harness injects it.
 - **Only ever touch your own PR.** Never edit a PR opened by another user or by automation, and never open a duplicate of one that already exists.
 - **Never force-push; never merge** unless explicitly asked. Push the head branch only after confirmation.
 - **No secrets in the body.** Scan the summary and diff for `.env`, keys, tokens; warn and exclude.
-- **Respect the base.** Show the detected `base ← head` and confirm before creating; don't assume `main`/`dev`.
 - **Never guess a stacked base — and never refuse over a candidate that was never the parent.** A branch sitting on another open PR's branch takes that branch as its base. Where the chain is genuinely ambiguous or out of sync, **stop**: a mis-based PR fails silently, and a wrong diff costs more to unpick than a run that asked. But a cross-fork, unfetchable or already-merged-into-trunk candidate is **skipped**, because a refusal there stops a branch that is stacked on nothing. **Read stacks, never write them:** this skill does not create, extend, dissolve or reorder a stack, and it never re-targets an existing PR's base — moving a base belongs to the human, or to GitHub: in a confirmed stack when the PR below merges, and outside any stack when the merged branch is deleted. Where neither happens, nothing moves it at all.
 
 ## Reference

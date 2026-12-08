@@ -1,0 +1,106 @@
+// The ranges `pull-request` reads a branch's content from, run as printed.
+//
+// They named the base by its short name, which is the local branch. That one is as old as its
+// last pull, so what had landed on the destination since went into the title and the summary.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+const root = mkdtempSync(join(tmpdir(), 'pull-request-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+describe('the content of a branch is read against the base the request gets', () => {
+  const seed = join(root, 'seed');
+  const clone = join(root, 'clone');
+  const at =
+    (cwd: string) =>
+    (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd, encoding: 'utf8' }
+      );
+  const commit = (cwd: string, file: string, subject: string) => {
+    writeFileSync(join(cwd, file), `${subject}\n`);
+    at(cwd)('add', '-A');
+    at(cwd)('commit', '-q', '-m', subject);
+  };
+  execFileSync('git', ['init', '-q', '-b', 'main', seed]);
+  commit(seed, 'readme.md', 'Start');
+  execFileSync('git', ['clone', '-q', seed, clone]);
+  // The destination moves on, and the feature starts from it. The local `main` stays behind.
+  commit(seed, 'defaults.ini', 'Update shared defaults');
+  at(clone)('fetch', '-q', 'origin');
+  at(clone)('switch', '-q', '--no-track', '-c', 'feature', 'origin/main');
+  commit(clone, 'guide.md', 'Document the setting');
+
+  const text = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/SKILL.md'),
+    'utf8'
+  );
+  const step = text.slice(
+    text.indexOf("### 2. Gather the branch's content"),
+    text.indexOf('### 3. ')
+  );
+
+  /** The log and the stat as printed, over the copies of the base named in `bases`. */
+  const content = (...bases: string[]) => {
+    const printed = (pattern: RegExp, commit = '') => {
+      const command = step.match(pattern)?.[1];
+      assert.ok(command, `${pattern} is gone`);
+      const args = command
+        .replace('<that commit>', commit)
+        .replace('<bases>', bases.join(' '))
+        .split(' ')
+        .slice(1);
+      return at(clone)(...args).trim();
+    };
+    const from = printed(/`(git merge-base HEAD <bases>)`/);
+    return {
+      log: printed(/`(git log [^`]*)`/),
+      stat: printed(/`(git diff --stat [^`]*)`/, from)
+    };
+  };
+  const featureOnly = ({ log, stat }: { log: string; stat: string }) => {
+    assert.match(log, /Document the setting/);
+    assert.doesNotMatch(log, /Update shared defaults/);
+    assert.match(stat, /guide\.md/);
+    assert.doesNotMatch(stat, /defaults\.ini/);
+  };
+
+  it('a local base that is behind adds nothing', () => {
+    featureOnly(content('main', 'origin/main'));
+  });
+
+  it('nor does a stale ref of the destination beside a local base that was pulled', () => {
+    const start = at(clone)('rev-parse', 'main').trim();
+    at(clone)('update-ref', 'refs/remotes/upstream/main', start);
+    at(clone)('branch', '-q', 'pulled', 'origin/main');
+    featureOnly(content('pulled', 'upstream/main'));
+  });
+
+  it('a directory named like the base is no obstacle', () => {
+    mkdirSync(join(clone, 'main'));
+    featureOnly(content('main', 'origin/main'));
+  });
+
+  it('only the destination counts beside the local base, and nothing is fetched again', () => {
+    // A fork's own ref can hold commits the request is meant to bring.
+    assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
+    assert.match(step, /on a stack `origin\/<base>` alone/);
+    // Step 1 asked for the fetch; a person who declined it is not asked again.
+    assert.doesNotMatch(step, /git fetch/);
+    assert.match(step, /No fetch beyond step 1's/);
+  });
+});
