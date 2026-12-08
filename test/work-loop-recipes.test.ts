@@ -538,31 +538,41 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
       commit = { committed_date: stamp(100) } as unknown
     } = {}
   ) => {
+    const { glab = '' } = forge('glab', [
+      [`${path}/merge_requests/5 ${host}`, mr === null ? null : [mr]],
+      [`${path}/merge_requests/5/notes?per_page=100&page=`, notes],
+      [
+        `${path}/repository/commits/aaa ${host}`,
+        commit === null ? null : [commit]
+      ]
+    ]);
     const done = workLoop(config, ['ci', '5', at, ...expected], '', {
       ...forge('gh', []),
-      ...forge('glab', [
-        [`${path}/merge_requests/5 ${host}`, mr === null ? null : [mr]],
-        [`${path}/merge_requests/5/notes?per_page=100&page=`, notes],
-        [
-          `${path}/repository/commits/aaa ${host}`,
-          commit === null ? null : [commit]
-        ]
-      ])
+      glab: glab.replace('\n', '\necho "tried: $*" >&2\n')
     });
     assert.equal(done.status, 0, done.stderr);
+    // Whatever the answer is, it comes from these two reads and not from a call nobody stubbed.
+    for (const read of [
+      `${path}/merge_requests/5 ${host}`,
+      `${path}/merge_requests/5/notes?per_page=100&page=1 ${host}`
+    ])
+      assert.ok(done.stderr.includes(`tried: ${read}\n`), done.stderr);
     return JSON.parse(done.stdout) as {
       ci: string;
       left: number | null;
       ready: string;
+      created: string;
     };
   };
   const on = (
     status: string,
     sha = 'aaa',
-    ref = 'refs/merge-requests/5/head'
+    ref = 'refs/merge-requests/5/head',
+    source = 'merge_request_event',
+    created_at = '2026-12-01T02:05:00.123+02:00'
   ) => ({
     sha: 'aaa',
-    head_pipeline: { sha, ref, status }
+    head_pipeline: { sha, ref, status, source, created_at }
   });
 
   it('the pipeline of the head decides', () => {
@@ -586,6 +596,38 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
       assert.equal(poll(mr).ci, 'none');
       assert.equal(poll(mr, { expected: ['pipeline'] }).ci, 'missing');
     }
+  });
+
+  it('a branch’s or a schedule’s pipeline on the same commit is not the merge request’s', () => {
+    for (const source of ['push', 'schedule'])
+      for (const status of ['success', 'failed', 'running']) {
+        const mr = on(status, 'aaa', 'topic', source);
+        assert.equal(poll(mr).ci, 'none');
+        const { ci, created } = poll(mr, { expected: ['pipeline'] });
+        assert.deepEqual([ci, created], ['missing', '']);
+      }
+  });
+
+  it('a draft’s pipeline counts, and its creation says that it is older than the un-draft', () => {
+    const notes = [[note('2026-12-01T01:00:00.000Z', flipNote)]];
+    const [draft, after] = ['00:05', '01:05'].map((time) =>
+      poll(
+        on(
+          'success',
+          'aaa',
+          'refs/merge-requests/5/head',
+          'merge_request_event',
+          `2026-12-01T${time}:00.123Z`
+        ),
+        { notes }
+      )
+    );
+    assert.ok(draft && after);
+    assert.deepEqual([draft.ci, after.ci], ['green', 'green']);
+    assert.equal(draft.created, '2026-12-01T00:05:00Z');
+    assert.ok(draft.created < draft.ready && after.ready < after.created);
+    // In the same zone as `ready`, whatever the instance prints.
+    assert.equal(poll(on('running')).created, '2026-12-01T00:05:00Z');
   });
 
   it('what cannot be read or tied to the head is unreadable, never none or green', () => {
@@ -3448,7 +3490,8 @@ describe('GitLab: the notes of an issue are read in full or not at all', () => {
   it('a page that fails, comes back blank or is no list leaves none', () => {
     for (const pages of [null, [''], [[{ id: 1 }], ''], [[{ id: 1 }], {}]]) {
       const done = notes(pages);
-      assert.notEqual(done.status, 0);
+      assert.equal(done.status, 1); // the read, not the 2 of a wrong call
+      assert.match(done.stderr, /notes could not be read to the last page/);
       assert.equal(done.stdout, '');
     }
   });

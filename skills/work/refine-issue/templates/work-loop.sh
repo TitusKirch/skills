@@ -41,7 +41,7 @@
 #   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
 #       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
 #       left the seconds until the deadline, null where none could be derived. On GitLab any
-#       expected name asks for the merge request's pipeline.
+#       expected name asks for the merge request's pipeline, and `created` says when it was created.
 #   work-loop.sh hint-route <hardening | style>
 #       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
 #   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
@@ -653,20 +653,24 @@ ci)
     head=
     [ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
       head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
-    # The pipeline GitLab shows for the merge request, and only where it ran on the head itself. A
-    # merged result's ran on a commit of its own, which does not say which head it merged.
+    # The pipeline GitLab shows for the merge request, which is a branch's or a schedule's where the
+    # merge request has none, and only where it ran on the head itself. A merged result's ran on a
+    # commit of its own, which does not say which head it merged.
     ci=
     [ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
       (if $expected == "" then "none" else "missing" end) as $silent
-      | .sha as $head | if has("head_pipeline") then .head_pipeline else {sha: $head} end
-      | if . == null then $silent
+      | .sha as $head | if has("head_pipeline") then .head_pipeline else {source: "merge_request_event", sha: $head} end
+      | if .source != "merge_request_event" then $silent
         elif .sha != $head then if (.ref // "" | test("^refs/merge-requests/.*/(merge|train)$")) then "unreadable" else $silent end
         elif .status == "success" then "green"
         elif .status == "failed" then "red"
         elif .status == "skipped" then $silent
         elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
         else "unreadable" end') || ci=
-    answer
+    # Marking ready normally starts no new pipeline, so the draft's counts, and the caller is told its age.
+    created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
+    row=$(answer) || exit 1
+    printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
     exit
   fi
   host=${pr_repo%%/*} repo=${pr_repo#*/}

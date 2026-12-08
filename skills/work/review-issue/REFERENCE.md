@@ -24,7 +24,7 @@ A section this table does not name is still binding when the review reaches what
 
 ## Principle
 
-> **The reviewer is independent and read-only.** A different agent than the implementer, with fresh context, judges the pushed work and writes a **verdict** — a label move plus a comment. State lives in the label, so a crashed review just re-runs.
+> **The reviewer is independent and read-only**: a different agent than the implementer, with fresh context.
 
 The two loops meet at two hand-off labels: `awaitingReview` (implement → review) and `changesRequested` (review → implement). See the **Lifecycle state machine** in `implement-issue`'s REFERENCE.
 
@@ -544,7 +544,7 @@ Two limits, each with its own count, and neither a stored counter:
 | `maxRounds` | the issue's **blocking verdicts** — those with at least one blocking finding, this one included       | 3                               |
 | `hardCap`   | every **entry into review**: the [round count](#round-count), its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**Both counts are read before any verdict is settled.** One that cannot be established — an unreadable round count, a verdict history not read in full — escalates to `escalated`, a head that passes included.
+**Both counts are read before any verdict is settled**, and one that cannot be established escalates to `escalated`, a head that passes included.
 
 **With both known, a limit stops unresolved work, never a pass.** A head with no blocking finding is accepted at either limit. A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
 
@@ -723,8 +723,6 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 - **`required`** — the implementer addresses every hint the round lists, by the same rule.
 - **`ignore`** — the implementer leaves every hint alone.
 
-**The next review never blocks on a hint the re-work left.**
-
 ### On acceptance — `onDone`
 
 **The hints still left** are every hint, of any round, that the accepted head still has — each once, by id, an earlier round's repeated here.
@@ -791,10 +789,8 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 **`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line to add (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
+- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
-
-**`review-issue` never writes `.tituskirch-skills.json`**; a human commits the line.
 
 ### Hints that recur across issues
 
@@ -822,7 +818,6 @@ A human may settle a question on an issue already in the loop by appending a dat
 - **What counts** — a block, or a new entry in one, by an author with [authority](#author-authority), that **the brief record of the head under review does not list**. An entry marked agent-decided, or a block nobody with authority wrote, never counts. Under `branch:<name>` the head is the **issue head**, never the shared tip ([two SHAs](#two-shas-on-a-shared-branch)).
 - **The brief record** is in the implementer's hand-off note for that head — the PR body under `worktree`, the issue comment under `branch:<name>`, or a confirmation's note. It names the full head SHA, the body revision re-read just before the push and every `Decided` entry that revision carried. A listed entry is an ordinary requirement. **Neither the push time nor the `awaitingReview` label event is the cutoff.**
 - **No record for this head** — a hand-off by an earlier copy, or the reconcile's crash-after-push advance → every authorized entry the body gained after the **issue head's** commit time counts.
-- **The body is re-read immediately before the verdict**, beside the head SHA.
 - **The verdict is `changes-requested`, whether or not the head already meets the block.** The feedback names the block and what the head lacks, or why it already meets it, so that the re-work can confirm it without a new commit. That holds at `maxRounds` and on no progress too: a verdict whose only reason is such a block carries no blocker and counts zero. `hardCap` is the exception: at it the issue escalates. Shortfalls against the rest of the body are blockers as always, under the [round limits](#round-limits).
 - **Branch and PR are kept**, and the fix goes forward on top; nothing on a shared branch is rewound.
 - **Never an `accepted` on the old brief**, and never `escalated` merely because the brief moved.
@@ -992,7 +987,7 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]     # {"ci":…,"left":…,"ready":…}
 ```
 
-**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where `.gitlab-ci.yml` creates one for it. Only a pipeline of the head itself counts; one that ran on a merged result is `unreadable`. Where its rules read the draft state, the draft's pipeline settles nothing: `escalated`, saying so.
+**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
 Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the later of the newest un-draft and the head's own commit. On a re-work round it has thus been running since the push, so size the timeout against that span and not the pipeline alone. `left: null` → no deadline could be derived: `escalated`, saying so.
 
@@ -1068,7 +1063,7 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 
 The verdict comment names the escalation it resolves and the late result it rests on. A late result never writes `escalated` a second time: an inconclusive red adds a comment with the attribution and leaves the label.
 
-**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person and changes no label (sweep (d) in `review-issue-queue` step 2). Re-opening is a person's decision.
+**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person with the failing job, the head and the log link: no label, no comment, whether the bound pull request is open, merged or closed. Only the **pull request's** own checks on the head the `accepted` verdict named are read. Re-opening is a person's decision.
 
 ## Feedback recipes
 
