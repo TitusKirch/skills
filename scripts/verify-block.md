@@ -31,19 +31,19 @@ runs the wrong gate, so read it before reaching for a guess:
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
-**Absent, `null`, or unreadable → detect it.** Detection is the fallback, never the first answer.
-Take the first that exists:
+**Only where it is absent, `null` or unreadable, detect it.** Take the first that exists:
 
 | Where to look                        | In this order               |
 | :----------------------------------- | :-------------------------- |
 | `package.json` → `scripts`           | `verify` · `check` · `test` |
 | `composer.json` → `scripts`          | `verify` · `check` · `test` |
 | A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test --locked`       |
+| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
 Run a script with the repo's own package manager, read from the lockfile it commits —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
+before any test.
 
 **Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
 command — and never let a gate that never ran read as a green one.
@@ -148,7 +148,7 @@ script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record — one line of JSON with the boundary, the source identity,
+Its last line of output is the record: JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
 its exit status. **Quote the verdict and the reason from it in the report**; a green without its
 record is a claim.
@@ -171,8 +171,8 @@ dependency input is unknown, not proof that the change is defective.
 Running the checks anywhere but the working tree — a pull request's head, a pushed branch, a
 worktree created for this run — means a fresh worktree with **no dependencies installed**. `git
 worktree` checks out **tracked** files only, so everything gitignored (`node_modules`, `vendor`,
-build caches) is absent no matter how completely installed the working tree beside it is; the
-emptiness follows from the tree being new, not from whose commits it holds. Run the command there
+build caches) is absent however completely the working tree beside it is installed; that
+follows from the tree being new, not from whose commits it holds. Run the command there
 as-is and it resolves against whatever happens to be on `PATH`: red on a clean machine, falsely
 green wherever the tooling is installed globally, and in neither case touching the versions the head
 actually pins. **Install first, from the head's own lockfile, inside the runner above:**
@@ -186,8 +186,8 @@ actually pins. **Install first, from the head's own lockfile, inside the runner 
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-Each of these installs the lockfile **as committed** rather than re-resolving it, which is the point:
-the head's pinned versions are the thing under test.
+Each installs the lockfile **as committed** rather than re-resolving it: the head's pinned versions
+are the thing under test.
 
 **The install is part of the gate, not setup before it.** A lockfile that fails to install in a
 correctly provisioned runner is a red result. Distinguish that from missing offline inputs or a

@@ -45,6 +45,18 @@ function configs(path: string): unknown[] {
   return found;
 }
 
+// Without a lockfile `cargo test --locked` stops before any test, and a library may commit none.
+describe('the gate detected for a Cargo project', () => {
+  it('is locked only where the lockfile is committed', () => {
+    const block = read('scripts/verify-block.md');
+    assert.match(
+      block,
+      /\| `Cargo\.toml`[^|]*\| `cargo test \[--locked\]` +\|/
+    );
+    assert.match(block, /`--locked` only with a committed `Cargo\.lock`/);
+  });
+});
+
 describe('a config a skill shows is one the schema accepts', () => {
   const files = ['repo', 'work', 'docs', 'meta'].flatMap((category) =>
     readdirSync(join(ROOT, 'skills', category)).flatMap((skill) =>

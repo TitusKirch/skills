@@ -180,19 +180,19 @@ runs the wrong gate, so read it before reaching for a guess:
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
-**Absent, `null`, or unreadable → detect it.** Detection is the fallback, never the first answer.
-Take the first that exists:
+**Only where it is absent, `null` or unreadable, detect it.** Take the first that exists:
 
 | Where to look                        | In this order               |
 | :----------------------------------- | :-------------------------- |
 | `package.json` → `scripts`           | `verify` · `check` · `test` |
 | `composer.json` → `scripts`          | `verify` · `check` · `test` |
 | A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test --locked`       |
+| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
 Run a script with the repo's own package manager, read from the lockfile it commits —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
+before any test.
 
 **Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
 command — and never let a gate that never ran read as a green one.
@@ -297,7 +297,7 @@ script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record — one line of JSON with the boundary, the source identity,
+Its last line of output is the record: JSON with the boundary, the source identity,
 each carried ref with its commit, what each expected tool resolved to, the limits, the command and
 its exit status. **Quote the verdict and the reason from it in the report**; a green without its
 record is a claim.
