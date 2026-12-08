@@ -136,3 +136,13 @@ for (const [skill, gate] of Object.entries(gates))
       );
     });
   });
+
+it('write-contributing: a Cargo repo takes its gate from CI, not from a fixed command', () => {
+  // `cargo test --locked` fails before the first test where no Cargo.lock is committed.
+  const text = readFileSync(
+    join(ROOT, 'skills/docs/write-contributing/REFERENCE.md'),
+    'utf8'
+  );
+  assert.doesNotMatch(text, /cargo test/);
+  assert.match(text, /Cargo has no scripts.*the command CI runs/);
+});
