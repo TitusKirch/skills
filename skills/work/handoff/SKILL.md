@@ -68,14 +68,14 @@ Commit the file via `atomic-commit` and push. Until it is pushed, the handoff ha
 
 ### 6. Find the handoff to resume
 
-| Input                      | Action                                                                                               |
-| :------------------------- | :--------------------------------------------------------------------------------------------------- |
-| An explicit id (`0003`)    | Open `.agents/handoffs/0003-*.md`. No match there or on the remote → say so, list what exists, stop. |
-| No id, exactly one handoff | That one. Unambiguous, so no question needed — name it in the report.                                |
-| No id, several handoffs    | **List them and ask.** Never guess.                                                                  |
-| No id, none at all         | Search the remote; none there either → say so and stop.                                              |
+| Input                      | Action                                                                                      |
+| :------------------------- | :------------------------------------------------------------------------------------------ |
+| An explicit id (`0003`)    | Open `.agents/handoffs/0003-*.md`. No match, remote included → say so, list the rest, stop. |
+| No id, exactly one handoff | That one. Unambiguous, so no question needed — name it in the report.                       |
+| No id, several handoffs    | **List them and ask.** Never guess.                                                         |
+| No id, none at all         | Say so and stop.                                                                            |
 
-**The document is on the branch that carries the work**, whatever its name. The asked id, or any handoff at all, is not in the tree → search every branch of the remote, and read the table above over what that lists:
+**The document is on the branch that carries the work**, whatever its name. No id was asked, or the asked one is not in the tree → search every branch of the remote, and read the table above over the tree's notes and what that lists:
 
 ```sh
 # remote-notes
@@ -84,7 +84,7 @@ git fetch -q --prune --refmap= origin '+refs/heads/*:refs/handoff-search/*' || e
 git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/handoff-search) -- ':(top).agents/handoffs/'
 ```
 
-Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff". One path on several branches is **one handoff**: the copy on the branch its `branch` field names. Where that branch no longer holds it, the work is finished.
+Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff": go by the tree's notes and say so. One path is **one handoff**: the copy on the branch its `branch` field names, or one never pushed. Where that branch no longer holds it, the work is finished.
 
 **Never resolve a handoff by recency.** Picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
