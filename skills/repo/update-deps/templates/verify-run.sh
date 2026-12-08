@@ -13,7 +13,8 @@
 # Source — exactly one:
 #   --commit <rev>     that commit of the repository this is started in (default: HEAD)
 #   --tree             the working tree as it stands: tracked files with their uncommitted
-#                      changes, and untracked files that are not ignored
+#                      changes, and untracked files that are not ignored — in a submodule or
+#                      another repository inside it, as that repository's own Git lists them
 #
 # Inputs:
 #   --tool <dir>       a toolchain to expose read-only and put on PATH (<dir>/bin where it
@@ -210,6 +211,49 @@ no_source() {
   unavailable "$1$(lacking < "$hold/refs")"
 }
 
+# What a repository inside the working tree holds, by its own Git. It is named outright, so a broken
+# one is an error and not the repository around it, and its file system monitor is not started.
+nested_files() ( # nested_files <directory>
+  # shellcheck disable=SC2046
+  unset $(git rev-parse --local-env-vars)
+  cd "./$1" && LC_ALL=C git -c core.fsmonitor= --git-dir=.git --work-tree=. ls-files -z --cached --others --exclude-standard
+)
+
+# Of the names that gave, the files that are there. A name below a link was replaced by the link, and
+# one in a directory that cannot be entered only looks deleted.
+cat > "$hold/select.sh" << 'SELECT'
+hold=$1 repo=$2 checked= linked=
+shift 2
+for file do
+  file=$repo/${file%/}
+  dir=${file%/*}
+  if [ "$dir" != "$checked" ]; then
+    checked=$dir linked=
+    while [ "$dir" != "$repo" ]; do [ ! -L "$dir" ] || linked=1; dir=${dir%/*}; done
+  fi
+  [ -z "$linked" ] || continue
+  if [ -L "$file" ] || [ -f "$file" ]; then
+    printf '%s\0' "$file"
+  elif [ -d "$file" ]; then
+    mkdir -p "$hold/src/$file" || exit 1
+    if [ -e "$file/.git" ] || [ -L "$file/.git" ]; then printf '%s\n' "${file#./}" >> "$hold/repos"; fi
+  else
+    dir=$file
+    until [ -d "$dir" ]; do dir=${dir%/*}; done
+    [ -x "$dir" ] || { echo "no access to $dir" >&2; exit 1; }
+  fi
+done
+SELECT
+# GNU tar reads a backslash in a name as an escape unless told not to; another one has no such option.
+cat > "$hold/copy.sh" << 'COPY'
+hold=$1
+shift
+[ $# -gt 0 ] || exit 0
+raw=--no-unquote
+tar "$raw" -cf /dev/null -T /dev/null 2> /dev/null || raw=
+{ tar $raw -cf - "$@" || : > "$hold/partial"; } | tar -xf - -C "$hold/src" && [ ! -e "$hold/partial" ]
+COPY
+
 head=$(git rev-parse --verify -q HEAD 2> /dev/null) || head=
 if [ "$source_kind" = commit ]; then
   sha=$(git rev-parse --verify -q "$rev^{commit}" 2> /dev/null) || no_source "no such commit: $rev"
@@ -229,19 +273,41 @@ else
   # deleted.
   git -c core.quotePath=false ls-files -t 2> "$hold/err" > "$hold/tagged" || unavailable 'cannot list the working tree'
   : > "$hold/present"
+  : > "$hold/plain"
+  : > "$hold/repos"
   while IFS= read -r file; do
-    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file" >> "$hold/present"; continue; fi
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      printf '%s\n' "$file" >> "$hold/present"
+      if [ ! -L "$file" ] && { [ -e "$file/.git" ] || [ -L "$file/.git" ]; }; then
+        printf '%s\n' "${file%/}" >> "$hold/repos"
+      else
+        printf '%s\n' "$file" >> "$hold/plain"
+      fi
+      continue
+    fi
     ! grep -qxF -e "S $file" "$hold/tagged" || unavailable "cannot copy the working tree: the sparse checkout leaves out $file"
     dir=$file
     while case "$dir" in */*) dir=${dir%/*} ;; *) dir=. ;; esac; [ ! -d "$dir" ]; do :; done
     [ -x "$dir" ] || unavailable "cannot copy the working tree: no access to $dir"
   done < "$hold/files"
-  if [ -s "$hold/present" ]; then
+  if [ -s "$hold/plain" ]; then
     # Both ends count: an archive that lacks a file it could not read still unpacks cleanly.
-    { tar -cf - -T "$hold/present" 2> "$hold/err" || : > "$hold/partial"; } |
+    { tar -cf - -T "$hold/plain" 2> "$hold/err" || : > "$hold/partial"; } |
       tar -xf - -C "$hold/src" 2>> "$hold/err" && [ ! -e "$hold/partial" ] ||
       unavailable "cannot copy the working tree: $(head -n 1 "$hold/err")"
   fi
+  # A repository found inside another one joins the list this loop reads. Any file name is taken.
+  while IFS= read -r repo; do
+    nested_files "$repo" > "$hold/listed" 2> "$hold/err" ||
+      unavailable "cannot list the files of the nested repository $repo: $(head -n 1 "$hold/err")"
+    # Git only warns about a directory it cannot open.
+    ! grep 'could not open directory' "$hold/err" > "$hold/unread" ||
+      unavailable "cannot list the files of the nested repository $repo: $(head -n 1 "$hold/unread")"
+    mkdir -p "$hold/src/$repo" 2> "$hold/err" &&
+      xargs -0 sh "$hold/select.sh" "$hold" "./$repo" < "$hold/listed" > "$hold/selected" 2> "$hold/err" &&
+      xargs -0 sh "$hold/copy.sh" "$hold" < "$hold/selected" 2> "$hold/err" ||
+      unavailable "cannot copy the nested repository $repo: $(head -n 1 "$hold/err")"
+  done < "$hold/repos"
   # The identity is the snapshot's: the bytes of each file, where each link points, and which
   # files are executable. A directory is a nested repository.
   : > "$hold/entries"

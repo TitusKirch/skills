@@ -585,7 +585,171 @@ describe('the source', () => {
     }
   );
 
+  /**
+   * A working tree with a submodule that has one of its own, and a repository it does not track.
+   * Each holds a file tracked although a rule ignores it, a changed, a deleted, an untracked and an ignored file, and a directory that a link
+   * out of the repository has replaced.
+   */
+  const nesting = () => {
+    const git = (cwd: string, ...args: string[]) => {
+      const out = spawnSync(
+        'git',
+        ['-c', 'protocol.file.allow=always', ...args],
+        { cwd, encoding: 'utf8' }
+      );
+      assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+    };
+    const outside = mkdtempSync(join(tmpdir(), 'verify-run-'));
+    dirs.push(outside);
+    writeFileSync(join(outside, 'b.txt'), 'outside\n');
+    const files = {
+      'deep/a.txt': 'old\n',
+      'gone.txt': 'x\n',
+      'moved/b.txt': 'x\n'
+    };
+    const library = () => {
+      const at = repo(files);
+      writeFileSync(join(at, 'deep/ignored.txt'), 'tracked\n');
+      git(at, 'add', '-f', 'deep/ignored.txt');
+      git(at, 'commit', '-qm', 'tracked all the same');
+      return at;
+    };
+    const inner = library();
+    const lib = library();
+    git(lib, 'submodule', '--quiet', 'add', inner, 'inner');
+    git(lib, 'commit', '-qm', 'submodule');
+    const dir = repo();
+    git(dir, 'submodule', '--quiet', 'add', lib, 'lib');
+    git(dir, 'submodule', '--quiet', 'update', '--init', '--recursive');
+    git(dir, 'commit', '-qm', 'submodule');
+    git(dir, 'clone', '-q', inner, 'own');
+    for (const nested of ['lib', 'lib/inner', 'own']) {
+      const at = join(dir, nested);
+      writeFileSync(join(at, 'deep/a.txt'), 'changed\n');
+      writeFileSync(join(at, 'deep/new "q"\t\\n\n.txt'), 'x\n');
+      symlinkSync('deep', join(at, 'link'));
+      rmSync(join(at, 'gone.txt'));
+      rmSync(join(at, 'moved'), { recursive: true });
+      symlinkSync(outside, join(at, 'moved'));
+      writeFileSync(join(at, 'ignored.txt'), 'local\n');
+      mkdirSync(join(at, 'node_modules'));
+      writeFileSync(join(at, 'node_modules/dep.js'), 'local\n');
+    }
+    return dir;
+  };
+
+  for (const refs of [[], ['--ref', 'main']])
+    it(
+      `--tree: a nested repository brings the files its own Git lists, nothing it ignores and no metadata (${refs.join(' ') || 'no ref'})`,
+      { skip },
+      () => {
+        const dir = nesting();
+        const list =
+          'find lib own ! -type d -print0 | LC_ALL=C sort -z | tr "\\n\\0" "?\\n"; cat lib/deep/a.txt lib/inner/deep/a.txt own/deep/a.txt; find . -mindepth 2 -name .git';
+        const args = ['--tree', ...refs, '--', 'sh', '-c', list];
+        const expected = [
+          ...['lib', 'lib/inner', 'own'].flatMap((at) =>
+            [
+              '.gitignore',
+              'deep/a.txt',
+              'deep/ignored.txt',
+              'deep/new "q"\t\\n?.txt',
+              'gate.js',
+              'link',
+              'moved',
+              'pnpm-lock.yaml'
+            ].map((file) => `${at}/${file}`)
+          ),
+          'lib/.gitmodules'
+        ].toSorted();
+        // A hook's environment names the outer repository, which is not the one to ask.
+        const hook: Record<string, string> = {
+          GIT_DIR: join(dir, '.git'),
+          GIT_INDEX_FILE: join(dir, '.git/index')
+        };
+        for (const env of [{}, hook]) {
+          const out = run(dir, args, env);
+          assert.equal(out.status, 0, out.stderr);
+          assert.deepEqual(out.stdout.trim().split('\n'), [
+            ...expected,
+            'changed',
+            'changed',
+            'changed'
+          ]);
+        }
+      }
+    );
+
+  it(
+    '--tree: listing a nested repository starts nothing it configures',
+    { skip },
+    () => {
+      const dir = nesting();
+      const ran = join(dir, 'own/.git/ran');
+      const hook = join(dir, 'own/.git/monitor');
+      writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+      for (const args of [
+        ['config', 'core.fsmonitor', hook],
+        ['update-index', '--fsmonitor']
+      ])
+        spawnSync('git', args, { cwd: join(dir, 'own') });
+      rmSync(ran, { force: true });
+      const out = run(dir, ['--tree', '--', 'test', '-f', 'own/gate.js']);
+      assert.equal(out.status, 0, out.stderr);
+      assert.ok(!existsSync(ran));
+    }
+  );
+
+  it(
+    '--tree: a nested repository whose files cannot be listed is no verdict',
+    { skip },
+    () => {
+      for (const nested of ['lib', 'lib/inner']) {
+        // A pointer to nothing, and a directory that is no repository: Git would go on to the
+        // one around it.
+        for (const broken of ['file', 'directory']) {
+          const dir = nesting();
+          const at = join(dir, nested, '.git');
+          rmSync(at);
+          if (broken === 'file') writeFileSync(at, 'gitdir: ../nowhere\n');
+          else mkdirSync(at);
+          const out = run(dir, ['--tree', '--', 'echo', 'ran']);
+          assert.equal(out.status, 3, `${nested}, ${broken}: ${out.stderr}`);
+          assert.equal(out.record.verdict, 'unavailable');
+          assert.match(
+            out.record.reason,
+            new RegExp(`cannot list .* nested repository ${nested}: .+`)
+          );
+          assert.doesNotMatch(out.stdout, /ran/);
+        }
+      }
+    }
+  );
+
   const bound = boundByPermissions();
+  // Git cannot open the first, and sees the names in the second without reaching the files.
+  for (const mode of [0o000, 0o600])
+    it(
+      `--tree: a directory of a nested repository that cannot be read is no verdict (${mode.toString(8)})`,
+      { skip: skip || (!bound && 'nothing here binds root to permissions') },
+      () => {
+        const dir = nesting();
+        const tree = () =>
+          run(dir, ['--tree', '--', 'echo', 'ran'], {}, bound ?? []);
+        // One the repository ignores is not part of it.
+        chmodSync(join(dir, 'lib/node_modules'), 0o000);
+        const whole = tree();
+        chmodSync(join(dir, 'lib/deep'), mode);
+        const out = tree();
+        chmodSync(join(dir, 'lib/deep'), 0o755);
+        chmodSync(join(dir, 'lib/node_modules'), 0o755);
+        assert.equal(whole.status, 0, whole.stderr);
+        assert.equal(out.status, 3, out.stderr);
+        assert.match(out.record.reason, /nested repository lib: .*deep/);
+        assert.doesNotMatch(out.stdout, /ran/);
+      }
+    );
+
   for (const locked of ['locked.txt', 'locked'])
     it(
       `--tree: a source that cannot be read in full is no verdict (${locked})`,
