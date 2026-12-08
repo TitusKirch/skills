@@ -2733,7 +2733,7 @@ describe('an implement run on local files stops where its shared branch is not t
   }
   const dev = { tracker: 'local', branch: 'branch:dev' };
 
-  for (const skill of ['implement-issue']) {
+  for (const skill of ['implement-issue', 'implement-issue-queue']) {
     it(`${skill}: both values and the settings that work are named`, () => {
       for (const config of [
         { pr: { base: 'main' }, work: dev },
