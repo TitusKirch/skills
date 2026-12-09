@@ -1,7 +1,7 @@
 {
-  "total": 2158685,
+  "total": 2157942,
   "aboveLimit": {
-    "repo/maintain-repo": 22024,
+    "repo/maintain-repo": 22008,
     "repo/merge-deps": 23798,
     "repo/release": 22603,
     "repo/update-deps": 25361,
@@ -32,8 +32,8 @@
       "markdown": 35216
     },
     "repo/maintain-repo": {
-      "skillMd": 22024,
-      "markdown": 56533
+      "skillMd": 22008,
+      "markdown": 56698
     },
     "repo/merge-deps": {
       "skillMd": 23798,
@@ -112,8 +112,8 @@
       "markdown": 25852
     },
     "work/supervise-repo": {
-      "skillMd": 9932,
-      "markdown": 30610
+      "skillMd": 9884,
+      "markdown": 30562
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -157,7 +157,7 @@
     },
     "meta/configure-tituskirch-skills": {
       "skillMd": 13131,
-      "markdown": 61733
+      "markdown": 60873
     },
     "meta/validate-skills": {
       "skillMd": 17239,

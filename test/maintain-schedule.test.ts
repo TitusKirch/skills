@@ -128,6 +128,61 @@ const stateOf = (out: string, step: string) =>
     .find((line) => line.startsWith(`${step}\t`))
     ?.split('\t')[1];
 
+describe('schedule: true is the default schedule', () => {
+  const on: Config = { pr: { base: 'dev' }, maintainRepo: { schedule: true } };
+  const steps = (dir: string) =>
+    run(dir, ['status'])
+      .lines.filter((line) => line.includes('\t'))
+      .map((line) => line.split('\t'))
+      .map(([step, , , every]) => `${step} ${every}`);
+
+  it('weekly for the dependencies, every 30 days for what the repo has', () => {
+    const dir = repo(on);
+    assert.deepEqual(steps(dir), [
+      'merge-deps every 7 d',
+      'update-deps every 7 d',
+      'configure-tituskirch-skills every 30 d',
+      'compact-readme every 30 d'
+    ]);
+    commit(dir, 'docs/index.md');
+    commit(dir, 'CLAUDE.md');
+    commit(dir, 'CONTRIBUTING.md');
+    assert.deepEqual(steps(dir), [
+      'merge-deps every 7 d',
+      'update-deps every 7 d',
+      'configure-tituskirch-skills every 30 d',
+      'write-agent-instructions every 30 d',
+      'write-contributing every 30 d',
+      'compact-readme every 30 d',
+      'write-docs every 30 d'
+    ]);
+  });
+
+  it('a repo without docs goes quiet once its own steps ran', () => {
+    const dir = repo(on);
+    assert.equal(run(dir, ['check']).status, DUE);
+    for (const step of [
+      'merge-deps',
+      'update-deps',
+      'configure-tituskirch-skills',
+      'compact-readme'
+    ])
+      assert.equal(run(dir, ['record', step, 'unchanged']).status, 0);
+    assert.equal(run(dir, ['check']).status, NOTHING);
+  });
+
+  it('is found from a folder inside the repo, and waits for its commit', () => {
+    const dir = repo({ pr: { base: 'dev' } });
+    commit(dir, 'docs/index.md');
+    writeFileSync(join(dir, '.tituskirch-skills.json'), JSON.stringify(on));
+    assert.equal(run(dir, ['check']).status, NOTHING);
+    git(dir, 'commit', '-qam', 'schedule');
+    const check = run(join(dir, 'docs'), ['check']);
+    assert.equal(check.status, DUE, check.out + check.err);
+    assert.match(check.verdict, /write-docs/);
+  });
+});
+
 describe('only a committed schedule wakes a worker', () => {
   const config = (dir: string, value: Config) =>
     writeFileSync(join(dir, '.tituskirch-skills.json'), JSON.stringify(value));

@@ -363,13 +363,13 @@ describe('the concurrency bound beside the run cap', () => {
 // the last offer showed is recorded once, at the root, so the next run can tell an
 // update's new features from ones already offered.
 describe('recording feature decisions', () => {
-  test('a schedule can be declined with false, or given as a map', () => {
+  test('a schedule can be declined with false, taken as true, or given as a map', () => {
     accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
     accepts(
       { maintainRepo: { schedule: { 'update-deps': { days: 7 } } } },
       'the on-value'
     );
-    rejects({ maintainRepo: { schedule: true } }, 'true is not a schedule');
+    accepts({ maintainRepo: { schedule: true } }, 'the default schedule');
     rejects({ maintainRepo: { schedule: [] } }, 'an array is not a schedule');
   });
 

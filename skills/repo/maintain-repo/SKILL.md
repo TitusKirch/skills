@@ -43,7 +43,7 @@ One upkeep pass over a repo: the maintenance skills, called in a fixed order, ea
 
 ## Scheduled upkeep
 
-**Opt-in, and only when asked for.** A repo schedules steps in `maintainRepo.schedule` — per step an interval in days ([Schedule](REFERENCE.md#schedule)); a step named nowhere there is never due, and `schedule: false` is the recorded decline — no step is. **The ordinary pass is unchanged**: it neither reads the schedule nor writes the run log. The schedule applies only to three requests:
+**Opt-in, and only when asked for.** A repo schedules steps in `maintainRepo.schedule`: `true` for the default intervals, or days per step ([Schedule](REFERENCE.md#schedule)). A step not scheduled is never due; `false` is the recorded decline. **The ordinary pass is unchanged**: it neither reads the schedule nor writes the run log. The schedule applies only to three requests:
 
 | Request                                                                     | Mode            | What runs                                                                                             |
 | :-------------------------------------------------------------------------- | :-------------- | :---------------------------------------------------------------------------------------------------- |

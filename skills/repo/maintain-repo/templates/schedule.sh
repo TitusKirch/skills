@@ -68,6 +68,27 @@ paths_of() {
   esac
 }
 
+# What `schedule: true` stands for: the interval of each step, and the files one of which HEAD has
+# to hold for the step to have anything to reconcile. Without that a repo with no docs would have
+# write-docs due for ever. Pinned against REFERENCE.md like the paths.
+default_days() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
+signal_of() {
+  case $1 in
+  configure-tituskirch-skills) echo ".tituskirch-skills.json" ;;
+  write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md" ;;
+  write-contributing) echo "CONTRIBUTING.md" ;;
+  compact-readme) echo "README.md" ;;
+  write-docs) echo "docs" ;;
+  esac
+}
+default_schedule() {
+  for s in $STEPS; do
+    signal=$(signal_of "$s") there=
+    for p in $signal; do git cat-file -e "HEAD:$p" 2>/dev/null && there=1 && break; done
+    [ -n "$signal" ] && [ -z "$there" ] || echo "$s $(default_days "$s")"
+  done
+}
+
 # Steps renamed after runs were logged, as old:new. A logged run under the old name still
 # counts for the new one; the config and `record` take the new name only.
 RENAMED_STEPS="tituskirch-skills-config:configure-tituskirch-skills"
@@ -144,7 +165,7 @@ fi
 # step, in the config's order. A section, a schedule or an entry of another shape than the
 # schema's prints one "!<what>" line instead: a schedule that cannot be read is unknown, never
 # read as an empty one. Only an absent section or schedule, an empty one, or `schedule: false`
-# — the recorded decline of the feature — is no schedule.
+# — the recorded decline of the feature — is no schedule. `schedule: true` is the default one.
 # Every key is held against the schema here, on the JSON itself and before anything becomes
 # a shell field: a key the schema does not know — a misspelt section key, a second key beside
 # days, a step name with a stray space — is reported as written, never dropped, ignored or
@@ -159,7 +180,8 @@ read_schedule() {
       elif ($m | keys_unsorted | map(select(. != "schedule")) | length) > 0
       then "!maintainRepo holds a key the schema does not know: \($m | keys_unsorted | map(select(. != "schedule"))[0] | tojson)"
       elif ($m | has("schedule") | not) or $m.schedule == false then empty
-      elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither false nor an object"
+      elif $m.schedule == true then "default"
+      elif ($m.schedule | type) != "object" then "!maintainRepo.schedule is neither a boolean nor an object"
       else $m.schedule | to_entries[]
         | .key as $k
         | if ($known | index([$k])) == null
@@ -172,6 +194,7 @@ read_schedule() {
           else "\($k) \(.value.days)" end
       end
     end') || unknown "the ${2}schedule could not be read"
+  [ "$schedule" != default ] || schedule=$(default_schedule)
   case $nl$schedule in *"$nl!"*)
     unknown "the ${2}schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
     ;;

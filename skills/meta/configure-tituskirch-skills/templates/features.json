@@ -4,7 +4,7 @@
     {
       "id": "maintenance-schedule",
       "key": "maintainRepo.schedule",
-      "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due, on intervals you set per step.",
+      "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due: weekly for the dependencies and every 30 days for the rest, or on intervals you set per step.",
       "recommend": "no",
       "since": "0.31.0"
     },

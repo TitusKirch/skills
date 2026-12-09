@@ -891,13 +891,10 @@
       "properties": {
         "schedule": {
           "type": ["object", "boolean"],
-          "not": {
-            "const": true
-          },
           "default": false,
           "x-feature": {
             "id": "maintenance-schedule",
-            "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due, on intervals you set per step.",
+            "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due: weekly for the dependencies and every 30 days for the rest, or on intervals you set per step.",
             "recommend": "no",
             "since": "0.31.0"
           },
@@ -913,7 +910,7 @@
               }
             }
           },
-          "description": "Opt-in schedule, per step of the maintenance pass, keyed by the step's skill name — or false, the recorded decline of the feature, which schedules nothing exactly like an absent or empty schedule. Only a step named here takes part in the status, the due-only run and the model-free check (templates/schedule.sh); an unnamed step is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent, empty or false → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key. Default: false.",
+          "description": "Opt-in schedule of the maintenance pass. true → the default one: merge-deps and update-deps every 7 days, every other step every 30 days where the repo has the file or folder it maintains. An object → only the steps it names, keyed by the step's skill name, each with its interval. false → the recorded decline of the feature, which schedules nothing exactly like an absent or empty schedule. Only a scheduled step takes part in the status, the due-only run and the model-free check (templates/schedule.sh); any other is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent, empty or false → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key. Default: false.",
           "propertyNames": {
             "enum": [
               "merge-deps",
