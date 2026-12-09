@@ -629,7 +629,7 @@ Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to O
 
 **Any failure ends the run** as `error`, naming the key, the value and what is missing, with nothing claimed or written. **Nothing is substituted**: not one worker for two, this session for a worker, another model or effort, or the `builtin` spawn for a launcher that is not there.
 
-**Every phase starts the worker afresh, with data handed over**: the issue reference, the **revision** step 3 read, its **role** (worker 1 or 2) and **phase**, the checkout, the profile the run resolved under, and after the first phase the results it answers, from the draft on with the sorted set. The prompt asks the client to run this skill on that issue **as a consensus worker** ([its rules](#as-a-consensus-worker)). Under `hc`: run, wait, read, as the queues do.
+**Every phase starts the worker afresh, with data handed over**: the issue reference, the **revision** step 3 read, its **role** (worker 1 or 2) and **phase**, the checkout, the profile the run resolved under, and after the first phase the results it answers, from the draft on with the sorted set. The prompt asks the client to run this skill on that issue **as a consensus worker** ([its rules](#as-a-consensus-worker)). Under `hc`: run, wait, read and close, as the queues do — a phase's terminal once the run holds its valid `Consensus result`; an incomplete consensus (below) keeps it.
 
 **A worker that fails, waits for input, or returns no result, a malformed one or one for another issue or revision leaves the consensus incomplete**: the run **writes nothing**, gives its claim back, and ends `error` naming the worker and the phase. One worker's result alone is never written.
 
@@ -759,7 +759,7 @@ A run started **as a consensus worker** — its prompt says so, and names the is
 | `draft`  | the two blocks as text                                                                                                                                                                                                                    |
 | `check`  | `matches`, `differs` (with the point as it was sorted) or `missing` on each point of the sorted set, by its id — on a point carrying a pending id, whether the revision still asks it there — and any drafted entry that answers no point |
 
-The run reads only the **last** `Consensus result` in that worker's output. A missing key, another issue, revision or phase is no result.
+The run reads only the **last** `Consensus result` in that worker's output. A missing key, another issue, revision, worker or phase is no result; a valid `counter`, `open` or `differs` completes its phase.
 
 <skills-decision>
 
