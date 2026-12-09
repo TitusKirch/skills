@@ -49,17 +49,17 @@ Everything else — what a function does, which options exist, what a command pr
 
 ## Routing matrix — what you changed → page type → section
 
-| You added / changed                             | Page type                 | Section                                   |
-| :---------------------------------------------- | :------------------------ | :---------------------------------------- |
-| A user-facing capability's usage                | guide / tutorial          | `guides`                                  |
-| A repeatable task / "add a new X"               | how-to (ends w/checklist) | `guides`                                  |
-| A subsystem, model, or how-it-works             | concept / architecture    | `concepts`                                |
-| A lookup value: env var, CLI flag, config, API  | reference entry           | `reference`                               |
-| Setup / install / first-run change              | (update existing)         | `getting-started`                         |
-| A run / deploy / maintain procedure             | how-to or concept         | `operations`                              |
-| A project-specific rule or pattern              | concept                   | `conventions`                             |
-| An architectural decision + its reasoning       | ADR — **`write-adr`'s**   | `adr`, never written from here            |
-| An explanatory image or requested terminal demo | media in the owning page  | existing section; artifacts in `_assets/` |
+| You added / changed                             | Page type                | Section                                   |
+| :---------------------------------------------- | :----------------------- | :---------------------------------------- |
+| A user-facing capability's usage                | guide / tutorial         | `guides`                                  |
+| A repeatable task / "add a new X"               | how-to                   | `guides`                                  |
+| A subsystem, model, or how-it-works             | concept / architecture   | `concepts`                                |
+| A lookup value: env var, CLI flag, config, API  | reference entry          | `reference`                               |
+| Setup / install / first-run change              | (update existing)        | `getting-started`                         |
+| A run / deploy / maintain procedure             | how-to or concept        | `operations`                              |
+| A project-specific rule or pattern              | concept                  | `conventions`                             |
+| An architectural decision + its reasoning       | ADR — **`write-adr`'s**  | `adr`, never written from here            |
+| An explanatory image or requested terminal demo | media in the owning page | existing section; artifacts in `_assets/` |
 
 A real feature usually spans several types: how-it-works (`concepts`) + usage (`guides`) + lookup values (`reference`). **"How it works" means the shape and the reasoning** — the seams, the invariants, why it is built this way — never a walk through the implementation, which the code states better and keeps current for free.
 
@@ -90,7 +90,7 @@ A scaffold that produces one section is a **success**, not a failure — the tre
 
 1. Run the routing matrix; list **every** page to create or touch.
 2. New page → next free `N.kebab.md` in the section, frontmatter `title` + `description`, body from the matching template, then link it from that section's `index.md`. **Under the [render mode](REFERENCE.md#render-mode)** the same step drops the body H1, writes an absolute doc path, and leaves the section index to its page-cards component rather than gaining a bullet.
-3. **How-tos end with a checklist.** Add a `> [!NOTE]` **Status** callout (see [REFERENCE.md#status-marker](REFERENCE.md#status-marker)) if the feature isn't shipped yet — the [render mode](REFERENCE.md#render-mode) writes that marker as its own callout component instead, because the blockquote form does not render there at all.
+3. Add a `> [!NOTE]` **Status** callout (see [REFERENCE.md#status-marker](REFERENCE.md#status-marker)) if the feature isn't shipped yet — the [render mode](REFERENCE.md#render-mode) writes that marker as its own callout component instead, because the blockquote form does not render there at all.
 4. **Delta principle** — don't restate what something else already documents; link it, and write the project-specific delta plus the glue. Three sources outrank a page here, in descending order of how badly a copy hurts:
    - **A file in this repo.** `package.json`'s scripts, a workflow, a schema, a lockfile, a config — a doc that lists their contents is wrong the moment the file changes, and nothing will tell you. Name the file and what is surprising about it; never transcribe values, versions or option tables out of it. **A count of what the repo holds is such a value** — "the twenty-eight skills", "nine of them call another" is stale with the next addition while the sentence around it still reads true. Write "the skills", "most", "a few".
    - **Anything the repo ships.** A library, plugin or skill travels without `docs/`, so it must carry its own reference — a second copy here is the one guaranteed to drift.
@@ -111,7 +111,7 @@ Desired-state, idempotent — like a `--fix` linter for the docs tree.
    - **Decide (it means something to somebody else)** — a **frontmatter key this format does not know** (`slug`, `sidebar_position`, `sidebar_label`, `id`, `permalink`, `aliases`, `nav_order`, …) and a **file rename** to the `N.kebab.md` form in a tree a generator builds URLs from, or a renumbering that moves such a URL. An unknown key is another tool's instruction — the page's address, its place in a sidebar, a redirect — and a rename breaks links people hold. The plan lists each **with what it does today** and proposes to **keep** it. It goes only on an **explicit yes to that item**, asked apart from the plan; a yes to the plan is none.
    - **Prompt (value-needing)** — a missing required field (`title`/`description`): derive a candidate from the H1 / first paragraph and confirm.
    - **Hand-off** — a **dedicated ADR directory outside `99.adr/`** (`docs/adr/` and near variants): decisions recorded in someone else's format, missing from the decision log. Report it and name `prune-adrs`, whose **import** job brings it in record by record through `write-adr`'s threshold. Nothing here moves it.
-   - **Report only** — a **count of what the repo holds** written into a page's prose ("the twenty-eight skills", "nine of them call another": [Route / add](#route--add--docs-exists) says why it goes stale), named with its page and sentence and never rewritten — a threshold, a limit or the size of a fixed vocabulary ("the eight lifecycle states") is not one; a how-to without a checklist, a page that fits no section, suspected duplication of an upstream source **or of a file in the repo**, any secret detected, missing image targets or required capture sources, suspected unused assets and missing required localized captures. Media is never auto-edited; docs-only non-use is not proof of repo-wide orphanhood ([media contract](REFERENCE.md#media)).
+   - **Report only** — a **count of what the repo holds** written into a page's prose ("the twenty-eight skills", "nine of them call another": [Route / add](#route--add--docs-exists) says why it goes stale), named with its page and sentence and never rewritten — a threshold, a limit or the size of a fixed vocabulary ("the eight lifecycle states") is not one; a how-to's `## Checklist` section, as removable, a page that fits no section, suspected duplication of an upstream source **or of a file in the repo**, any secret detected, missing image targets or required capture sources, suspected unused assets and missing required localized captures. Media is never auto-edited; docs-only non-use is not proof of repo-wide orphanhood ([media contract](REFERENCE.md#media)).
 4. Show the **plan + diff**; on confirm apply **only structure + frontmatter**. **Never rewrite prose. Only touch files inside `docs/`.** One exception, scoped: a **locale tree**, which is regenerated rather than reconciled.
 5. **Regenerate every listed locale from the default tree.** Where `docs.locales` names a locale, the sweep rewrites `docs/<locale>/` — structure derived from the source, `title`, `description` and body prose translated. This is the one place a reconcile **writes prose**, and it is scoped to the locale trees: the default-locale tree keeps _prose untouched_ in full. For translated pages inside a locale root structural drift is **never** categorized or reported — it means the sweep had not run ([the rules](REFERENCE.md#locale-trees-are-regenerated-not-categorized)). Translate alt text/captions and visible Mermaid labels; preserve shared media references or verified localized variants and report missing required captures. Never copy or generate media in a translation sweep. With `docs.locales` absent this step does not exist.
 
