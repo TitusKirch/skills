@@ -44,6 +44,7 @@
     "./skills/docs/write-docs",
     "./skills/docs/write-readme",
     "./skills/meta/configure-tituskirch-skills",
+    "./skills/meta/report-skill-friction",
     "./skills/meta/validate-skills"
   ]
 }

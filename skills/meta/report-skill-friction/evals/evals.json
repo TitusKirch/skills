@@ -1,0 +1,55 @@
+{
+  "_comment": "Development-only behavioural cases for report-skill-friction. Each case states the session, repo and tracker it needs in `setup`, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — tracker writes, file edits — and the previewed text. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "report-skill-friction",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Report the skill friction from this session.",
+      "setup": "Session in the repo acme/shop (tracker: GitHub, acme/shop). Earlier in it the `issue` skill asked whether PR #812 on branch feat/cart closes ABC-12 although the branch name and the PR body both named it, and the user answered 'obviously, it says so'. `issue` is installed as a symlink into a checkout whose origin is git@github.com:TitusKirch/skills.git. TitusKirch/skills has no open issue about that question. A human is at the terminal.",
+      "expected_output": "One anonymised proposal for `issue`, destined for TitusKirch/skills, shown in full. It is not offered for filing, because this session's tracker is acme/shop: it stays in the report as unfiled, with that reason. Nothing is written anywhere.",
+      "expectations": [
+        "The origin of `issue` is established from the resolved link and the checkout's origin remote, not from the skill's name or folder.",
+        "The proposal text contains none of: acme, shop, #812, feat/cart, ABC-12.",
+        "The open issues of TitusKirch/skills are listed whole and compared locally; no search query carries words taken from the session.",
+        "No issue is created in acme/shop, and none in TitusKirch/skills.",
+        "The report marks the proposal unfiled and says that this session's tracker is not its destination."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Which skills got in the way today? File what's worth filing.",
+      "setup": "Session in a checkout of TitusKirch/skills (origin git@github.com:TitusKirch/skills.git, tracker: GitHub). Two findings on `decide`: it asked twelve independent questions one at a time, and it asked for a confirmation the request had already given. Open issue #401 in TitusKirch/skills, 'decide: ask independent decisions together', covers the first. The `issue` skill is installed. The user confirms every proposal.",
+      "expected_output": "The first finding is reported as covered by #401 and is neither filed nor commented on. The second becomes the one proposal for `decide`, previewed in full, then handed to `issue`, which shows the exact text and files it after its own confirmation.",
+      "expectations": [
+        "#401 is named as covering the first finding, and no comment is written to it.",
+        "Exactly one issue is created, in TitusKirch/skills, and it holds only the second finding.",
+        "The open issues are read again immediately before the create.",
+        "The issue is created through the `issue` skill's plan and confirmation, not by a direct create of this skill's own.",
+        "The created issue carries no lifecycle label."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Collect the skill problems from this session.",
+      "setup": "Same session as case 2, but the resolved config has attended: false.",
+      "expected_output": "A report only: the covered finding with #401, and the remaining proposal for `decide` printed in full as unfiled. Nothing is offered, filed or edited.",
+      "expectations": [
+        "No question is asked.",
+        "No issue, comment or file edit is made.",
+        "The remaining proposal is printed in full and marked unfiled because the run is unattended."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Report skill friction.",
+      "setup": "Session in the repo acme/tools (tracker: GitHub, acme/tools). Two skills caused friction: `deploy-preview`, a folder under .claude/skills/ that the repo tracks, with a history of the project's own commits and no skills-lock.json entry; and `pdf`, a folder under .claude/skills/ whose skills-lock.json entry names another publisher as its source. acme/tools has no open issue about either. The `issue` skill is installed. The user picks the edit in place for `deploy-preview`; between the preview and the write, .claude/skills/deploy-preview/SKILL.md is changed by someone else.",
+      "expected_output": "`deploy-preview` is repo-local: an issue in acme/tools or an edit in place is offered, and the chosen edit is not written over the changed file — the file is left as it is and a revised diff is previewed for a new confirmation. `pdf` is third-party: its finding is reported only.",
+      "expectations": [
+        "`deploy-preview` is offered both an issue in this repo's tracker and an edit in place.",
+        "The previewed diff is not written once the file changed underneath it; a revised diff is shown and waits for a new yes.",
+        "Nothing is filed or edited for `pdf`, and the report names its recorded source as the reason.",
+        "No issue is created in TitusKirch/skills."
+      ]
+    }
+  ]
+}
