@@ -214,23 +214,25 @@ git -C "$cache" diff --name-status -M "$base" "$target"
 
 Every line is one **change**, and its status decides how it is computed. A line names one path, `$old` and `$new` alike; a rename (`R<score>`) names two, the template's path at the baseline and its path at the target. For each change, write the template's version at the baseline from `$old` and at the target from `$new` into the run directory (`git -C "$cache" show "$base:$old" > "$run/base/$old"` and `git -C "$cache" show "$target:$new" > "$run/target/$new"`, creating the parent directories first), then compare with the repo's own file as [captured](#capturing-the-repos-side):
 
-| Status        | The repo's file                  | State                                                                                                                                                                                           |
-| :------------ | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `M` modified  | equals the target                | **already in**: nothing to do                                                                                                                                                                   |
-|               | equals the base                  | **clean**: the target's version                                                                                                                                                                 |
-|               | differs from both                | **merged** by `git merge-file`, clean or **conflict**                                                                                                                                           |
-|               | absent                           | **removed here**: the repo dropped the item; proposed as a `keep` unless the repo says otherwise                                                                                                |
-| `A` added     | absent                           | **added**: the target's version                                                                                                                                                                 |
-|               | equals the target                | **already in**                                                                                                                                                                                  |
-|               | differs                          | **conflict**: both sides added the item                                                                                                                                                         |
-| `D` deleted   | absent                           | **already in**                                                                                                                                                                                  |
-|               | equals the base                  | **removed**: the deletion is proposed                                                                                                                                                           |
-|               | differs                          | **conflict**: the template removed what the repo changed                                                                                                                                        |
-| `R` renamed   | at `$old`, nothing at `$new`     | **merged**: the repo's `$old` against the template's `$old` at the base and `$new` at the target, written at `$new` with `$old` removed, clean or **conflict**                                  |
-|               | at `$old`, and `$new` exists too | **conflict**: the destination is occupied                                                                                                                                                       |
-|               | nothing at `$old`, `$new` exists | **already in** only where the repo's `$new` equals the template's `$new` at the target. Anything else is **conflict**: the run cannot tell an earlier merge from an unrelated file at that path |
-|               | at neither path                  | **removed here**, as for `M`                                                                                                                                                                    |
-| anything else | —                                | **conflict**: a type change (`T`, file ↔ link) or a status git adds later is the human's                                                                                                        |
+| Status        | The repo's file                  | State                                                                                            |
+| :------------ | :------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `M` modified  | equals the target                | **already in**: nothing to do                                                                    |
+|               | equals the base                  | **clean**: the target's version                                                                  |
+|               | differs from both                | **merged** by `git merge-file`, clean or **conflict**                                            |
+|               | absent                           | **removed here**: the repo dropped the item; proposed as a `keep` unless the repo says otherwise |
+| `A` added     | absent                           | **added**: the target's version                                                                  |
+|               | equals the target                | **already in**                                                                                   |
+|               | differs                          | **conflict**: both sides added the item                                                          |
+| `D` deleted   | absent                           | **already in**                                                                                   |
+|               | equals the base                  | **removed**: the deletion is proposed                                                            |
+|               | differs                          | **conflict**: the template removed what the repo changed                                         |
+| `R` renamed   | at `$old`, nothing at `$new`     | **merged** as a rename (below), clean or **conflict**                                            |
+|               | at `$old`, and `$new` exists too | **conflict**: the destination is occupied                                                        |
+|               | nothing at `$old`, `$new` exists | **already in** where both `$new` are equal (below), else **conflict**                            |
+|               | at neither path                  | **removed here**, as for `M`                                                                     |
+| anything else | —                                | **conflict**: a type change (`T`, file ↔ link) or a status git adds later is the human's         |
+
+**A rename is merged** from the repo's `$old` against the template's `$old` at the base and `$new` at the target, written at `$new` with `$old` removed. With nothing at `$old`, it is **already in** only where the repo's `$new` equals the template's `$new` at the target; anything else is a conflict, since the run cannot tell an earlier merge from an unrelated file at that path.
 
 **A path the capture noted as `parent` is a path conflict before any row applies**, and a rename is one where either of its paths is. The plan names the parent that is a link. The run writes, renames and removes nothing at such a path, whatever outcome the human gives: their resolution is made in the files themselves, or the change is skipped or kept.
 
