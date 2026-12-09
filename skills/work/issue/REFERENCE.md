@@ -256,6 +256,7 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
+- **The hold** (`work.labels.hold`, default `ai: hold`) parks an issue: every work loop leaves it alone while it is on. Only an explicit request sets or removes it, on a plan line of its own that says so — `> ai: hold (asked for — no work loop touches this issue until it is removed)`.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 

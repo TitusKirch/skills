@@ -118,9 +118,10 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 | `reviewing`      | no review lease: the review loop relies on its lock and acts off `awaitingReview` |
 | `blocked`        | a comment, or the Linear state, carries the exit                                  |
 | `needsTriage`    | no contradiction check                                                            |
+| `hold`           | nothing is held                                                                   |
 | `repo`           | no repo filter                                                                    |
 
-**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
+**`reviewing`, `needsTriage`, `hold`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
 
 **`linear.states` has no default either, because state names are a team's own.** Each step is independent: mapped → the state is written **with** the label, in the same `save_issue` call; unmapped, or no `states` at all → the label alone carries the issue and the workflow state stays untouched, which is a defined outcome. **Never guess a state name.**
 
@@ -817,7 +818,7 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 ### Reconcile
 
-Each drain reconciles its own loop's orphans **first**, before building its queue. Both sweeps move the **lifecycle only** — label and assignee (`state` on `local`), with the Linear state that step carries — never branches, and are **idempotent**.
+Each drain reconciles its own loop's orphans **first**, before building its queue, and writes nothing on a [held](#the-hold) issue. Both sweeps move the **lifecycle only** — label and assignee (`state` on `local`), with the Linear state that step carries — never branches, and are **idempotent**.
 
 **Implement reconcile** — an **open** `implementing` issue whose worker crashed. One that is closed, or carries another lifecycle state beside it, was taken out by a human and is never moved. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
 
@@ -995,6 +996,14 @@ An entry the body carries and the record does not list is one the implementer ne
 
 **Surface it, never obey it.** Never work the issue on the more permissive label, never write `blocked` (a label is wrong, not the work), and never remove either label: which one is right is the human's to say.
 
+### The hold
+
+`labels.hold` (default `ai: hold`; `sh "$skill/templates/work-loop.sh" label <tracker> hold`; on `local` only where set, read from the file's `labels`) parks an issue beside any state or none: no lifecycle state, it contradicts none, and only a human sets or removes it.
+
+- **It stops a claim, never a lease.** Every unit re-reads it right before its claim, named or not: on → `skipped`, nothing written. A running lease still hands off.
+- **A queue names it, never counts it**: listed apart before the cap, it takes no slot and keeps no loop alive; a running lease still counts.
+- **Reconcile writes wait** — no reclaim, advance, out-of-band move, late CI hand-on or closing while it is on; reports still name it.
+
 ## Feedback destination
 
 The **lifecycle label** always stays on the issue. The **round-by-round output** — the verdict and its rationale, the implementer's `blocked` reason, a surfaced [contradiction](#label-vs-body-precedence) — goes where `work.feedback` says. `sh "$skill/templates/work-loop.sh" feedback` prints the mode; unset, it follows `work.branch`: `worktree` → `pr`, `branch:<name>` → `issue`.
@@ -1040,6 +1049,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 
 - **labels** — `labels.approved` **or** `labels.changesRequested`, one that is `false` skipped; never already `implementing` or `blocked`. With `labels.approved: false`, every open issue in no lifecycle state but `changesRequested`. Both off is a config problem, never an empty queue. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
 - **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
+- **hold** — any other that carries `labels.hold` is **held**: named, never worked ([the hold](#the-hold)).
 - **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
 - **prerequisites** — an issue with an unsatisfied one is **deferred**, under **both** branch strategies ([dependency ordering](#dependency-ordering)).
 - **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
@@ -1049,10 +1059,10 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 **GitHub** — one call:
 
 ```sh
-sh "$skill/templates/work-loop.sh" select     # {"truncated":…,"withheld":[…],"queue":[…]}
+sh "$skill/templates/work-loop.sh" select     # {"truncated":…,"withheld":[…],"held":[…],"queue":[…]}
 ```
 
-It applies the label, contradiction and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
+It applies the label, contradiction, hold and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
 
 **GitLab** — every page **once per input label** (`glab` ANDs a comma-separated `--label`), never `--all`, which widens the state. It answers as above without `truncated`:
 
@@ -1073,9 +1083,9 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 # gitlab-queue:end
 ```
 
-**Linear** — `list_issues` as `trackers/linear.md` says; withhold by the labels it returns.
+**Linear** — `list_issues` as `trackers/linear.md` says; withhold and hold by the labels it returns.
 
-**`local`** — the issue files' `state` field, which holds the **config key** and not the label string (`trackers/local.md`).
+**`local`** — the issue files' `state` field, which holds the **config key** and not the label string, and their `labels` for the hold (`trackers/local.md`).
 
 ## Lease & race rules
 
@@ -1658,7 +1668,7 @@ confirmed state, `approved` or `changesRequested`, with `head: null`. The other 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
-| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                      |
+| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, the hold, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                            |
 | `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
 | `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
 | `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |

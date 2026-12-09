@@ -117,7 +117,7 @@ The check is that `$store` **exists**. A missing directory under `tracker: local
 
 ## Eligible
 
-Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `approved` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.approved` says. A parser failure names the file and stops selection.
+Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `approved` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.approved` says. Where `labels.hold` is set, a file whose `labels` carry it is held ([the hold](../REFERENCE.md#the-hold)). A parser failure names the file and stops selection.
 
 Order the matches by `priority` (above), then by `number` — the file tracker's stand-in for creation order, and stable in a way a filesystem listing is not.
 

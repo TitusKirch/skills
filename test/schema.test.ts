@@ -244,7 +244,7 @@ describe('the renamed lifecycle label keys', () => {
     });
 });
 
-// The triage flag is the only `work.labels.*` key the loops never write. Absent has to keep
+// The triage flag is a `work.labels.*` key the loops never write. Absent has to keep
 // validating, since it means the default, and `false` has to remain expressible as "off".
 describe('the needsTriage label', () => {
   test('accepts a label string or false, like the other labels', () => {
@@ -275,6 +275,23 @@ describe('the needsTriage label', () => {
       { work: { labels: { needsTriage: true } } },
       'needsTriage set true'
     );
+  });
+});
+
+// The hold is a second marker the loops never write: it parks an issue beside any state.
+describe('the hold label', () => {
+  test('accepts a label string or false, and may be omitted', () => {
+    accepts(
+      { work: { labels: { hold: 'ai: hold' } } },
+      'hold as a label string'
+    );
+    accepts({ work: { labels: { hold: false } } }, 'hold switched off');
+    accepts({ work: { labels: {} } }, 'hold omitted entirely');
+  });
+
+  test('rejects a value that is neither a non-empty string nor false', () => {
+    rejects({ work: { labels: { hold: '' } } }, 'empty hold label');
+    rejects({ work: { labels: { hold: true } } }, 'hold set true');
   });
 });
 
@@ -313,7 +330,8 @@ describe('the labels a tracker may not have yet', () => {
     ['needsTriage', 'needs triage'],
     ['refining', 'ai: refining'],
     ['awaitingApproval', 'ai: awaiting approval'],
-    ['reviewing', 'ai: reviewing']
+    ['reviewing', 'ai: reviewing'],
+    ['hold', 'ai: hold']
   ] as const)
     test(`${key} defaults to "${label}"`, () => {
       assert.equal(labels[key]?.default, label);

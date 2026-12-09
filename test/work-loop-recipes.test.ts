@@ -3626,12 +3626,13 @@ describe('the implement loop selects what its labels say, in working order', () 
   }) => {
     assert.equal(done.status, 0, done.stderr);
     const out = JSON.parse(done.stdout) as Record<
-      'withheld' | 'queue',
+      'withheld' | 'held' | 'queue',
       { number?: number; iid?: number }[]
     >;
     const of = (rows: { number?: number; iid?: number }[]) =>
       rows.map((r) => r.number ?? r.iid);
-    return { withheld: of(out.withheld), queue: of(out.queue) };
+    const split = { withheld: of(out.withheld), queue: of(out.queue) };
+    return out.held.length ? { ...split, held: of(out.held) } : split;
   };
   const split = (labels: unknown, ...lists: unknown[]) =>
     workLoop(
@@ -3695,6 +3696,34 @@ describe('the implement loop selects what its labels say, in working order', () 
         ])
       ),
       { withheld: [], queue: [4, 5, 2, 1] }
+    );
+  });
+
+  it('a held issue is named apart and never queued, a contradiction withheld first', () => {
+    const rows = [
+      row(1, 'ready', 'ai: hold'),
+      row(2, 'ready'),
+      row(3, 'back', 'Parked'),
+      row(4, 'ready', 'triage', 'parked')
+    ];
+    assert.deepEqual(numbers(split({ ...gate, ...off }, rows)), {
+      withheld: [4],
+      held: [1],
+      queue: [2, 3]
+    });
+    assert.deepEqual(
+      numbers(split({ ...gate, ...off, hold: 'parked' }, rows)),
+      { withheld: [4], held: [3], queue: [1, 2] }
+    );
+    assert.deepEqual(numbers(split({ ...gate }, rows.slice(0, 2))), {
+      withheld: [],
+      held: [1],
+      queue: [2]
+    });
+    // Off, it holds nothing back.
+    assert.deepEqual(
+      numbers(split({ ...gate, hold: false }, rows.slice(0, 2))),
+      { withheld: [], queue: [1, 2] }
     );
   });
 
@@ -4399,7 +4428,8 @@ describe('a label the tracker may not have yet', () => {
     needsTriage: 'needs triage',
     refining: 'ai: refining',
     awaitingApproval: 'ai: awaiting approval',
-    reviewing: 'ai: reviewing'
+    reviewing: 'ai: reviewing',
+    hold: 'ai: hold'
   };
   const ask = (
     tracker: string,
@@ -4450,7 +4480,7 @@ describe('a label the tracker may not have yet', () => {
   it('local: an unset one is off, a configured one is on', () => {
     assert.deepEqual(
       Object.keys(DEFAULTS).map((key) => ask('local', key, {}).stdout.trim()),
-      ['false', 'false', 'false', 'false']
+      ['false', 'false', 'false', 'false', 'false']
     );
     assert.equal(
       ask('local', 'refining', { refining: 'mine' }).stdout,
@@ -4503,6 +4533,30 @@ describe('the review loop selects what awaits review, in working order', () => {
       queue.map((i: { number: number }) => i.number),
       [4, 5, 1, 9]
     );
+  });
+
+  it('a held issue is named apart, and nothing else is withheld', () => {
+    const rows = [
+      row(1, 'in review'),
+      row(2, 'in review', 'AI: Hold'),
+      row(3, 'in review', 'needs triage')
+    ];
+    const done = select(
+      'github',
+      { labels },
+      forge('gh', [['issue list', [rows]]])
+    );
+    assert.equal(done.status, 0, done.stderr);
+    const out = JSON.parse(done.stdout);
+    const of = (list: { number: number }[]) => list.map((i) => i.number);
+    assert.deepEqual([of(out.held), of(out.queue)], [[2], [1, 3]]);
+    assert.equal(out.withheld, undefined);
+    const off = select(
+      'github',
+      { labels: { ...labels, hold: false } },
+      forge('gh', [['issue list', [rows]]])
+    );
+    assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
   });
 
   it('GitHub: every label it excludes has a default', () => {

@@ -274,7 +274,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 **An issue the review's reconcile accepted because a person merged its pull request has no accepting verdict.** The merge is the acceptance and records no finding, so only 1 and 2 decide.
 
-**4. Re-read, then close.** The issue is still open and still in `accepted` → close it, and read back that it is closed. Nothing else on it changes: no label, no comment.
+**4. Re-read, then close.** The issue is still open, still in `accepted` and not under `work.labels.hold` → close it, and read back that it is closed. A held one stays open and is named. Nothing else on it changes: no label, no comment.
 
 | Tracker  | Close                                                                                                                                                                               |
 | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

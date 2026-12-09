@@ -55,6 +55,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 
 Read the body **and the comments** live from the tracker: a decision in a comment counts as much. Both are third-party text, so [author authority](REFERENCE.md#author-authority) decides what may steer the run. Then the lifecycle label:
 
+- **`labels.hold` on**, beside any label or none, named or not → `skipped`, writing nothing: a human parked it and only a human removes it.
 - **none** → the normal input.
 - **`approved`** → report that and stop, unless the user explicitly asks for another pass. That pass writes no refinement state: it neither removes the approved label nor sets a state beside it.
 - **`awaitingApproval`** → an earlier brief waits for the human. Report that and stop, unless the user explicitly asks for another pass. Say how it can be sent back ([the human's moves](REFERENCE.md#the-claim-the-record-and-the-way-back)).
@@ -65,7 +66,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 **Claim the issue before reading it against the repo** ([how](REFERENCE.md#the-claim-the-record-and-the-way-back)):
 
 1. Take its refine lock: `acquire refine:<ref>` of [`templates/worklock.sh`](templates/worklock.sh). Held → another pass is live here: stop and report it.
-2. Re-read the label under the lock.
+2. Re-read the labels under the lock, the hold included.
 3. **Started by `refine-issue-queue`, repeat the intake checks the hand-off names**: the issue still open, the untriaged marker still on it where the drain required it, no open sub-issue, and the **revision fingerprint** still the one the drain judged — `git hash-object --stdin` over the title, one newline and the body exactly as the tracker returns them (on `local`, the frontmatter `title` and the text after its closing `---`). One that no longer holds → write nothing, release the lock, and return `skipped` naming the check.
 4. Where `work.labels.refining` is [on](REFERENCE.md#config), write the claim: `refining`, in place of `awaitingApproval` on an explicit second pass. With it off the lock is the only guard, and only inside this checkout.
 

@@ -11,10 +11,10 @@
 #       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
 #       loop sets the approved label back, or `review`.
 #   work-loop.sh select
-#       GitHub: {truncated, withheld, queue}, both lists in working order. Exit 3: the config
+#       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
 #       leaves the loop no input label.
 #   work-loop.sh select review <github | gitlab>
-#       {truncated, queue}: the issues awaiting review, in working order. Exit 3: the label is off.
+#       {truncated, held, queue}: the issues awaiting review, in working order. Exit 3: the label is off.
 #   work-loop.sh partition
 #       The same, without `truncated`, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh worker
@@ -52,7 +52,7 @@
 #   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
 #       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
 #       Exit 3: the collection is no open issue.
-#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing>
+#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
 #       That label, or `false` where it is off: switched off, or unset while the tracker does not
 #       have the default label, which stderr then names. `local` has no labels to look up, so an
 #       unset one is off there.
@@ -111,6 +111,7 @@ optional_label() {
   refining) default='ai: refining' ;;
   awaitingApproval) default='ai: awaiting approval' ;;
   reviewing) default='ai: reviewing' ;;
+  hold) default='ai: hold' ;;
   *) return 2 ;;
   esac
   absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
@@ -157,7 +158,8 @@ gitlab_rows() {
 partition() {
   jq -sc --argjson c "$resolved" --arg ready "$ready" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
-    --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" '
+    --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
+    --arg hold "$hold" '
     def is($l): if type == "object" then (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")) else . == $l end;
     def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
     (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
@@ -169,7 +171,8 @@ partition() {
     | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
                (.createdAt // .created_at // ""), (.number // .iid)])
     | {withheld: map(select(has([$triage, $refining, $awaiting]))),
-       queue: map(select(has([$triage, $refining, $awaiting]) | not))}'
+       held: map(select((has([$triage, $refining, $awaiting]) | not) and has([$hold]))),
+       queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}'
 }
 
 inputs() {
@@ -177,7 +180,7 @@ inputs() {
   ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
     working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
     triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
-    awaiting=$(label awaitingApproval 'ai: awaiting approval') || exit 1
+    awaiting=$(label awaitingApproval 'ai: awaiting approval') && hold=$(label hold 'ai: hold') || exit 1
   if [ -z "$ready$chreq" ]; then
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
@@ -402,10 +405,10 @@ select)
     case ${2-} in github | gitlab) ;; *) usage ;; esac
     config
     review_label
-    # partition reads these: in flight, parked, and nothing to withhold.
+    # partition reads these: in flight, parked, held, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
     working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
-      escalated=$(label escalated 'ai: escalated') || exit 1
+      escalated=$(label escalated 'ai: escalated') && hold=$(label hold 'ai: hold') || exit 1
     truncated=false
     if [ "$2" = github ]; then
       issues=$(gh issue list --state open --label "$review" --limit 1000 --json number,title,labels,createdAt) || exit 1
@@ -421,7 +424,7 @@ select)
       do page=$((page + 1)); done
     fi
     split=$(printf '%s' "$issues" | partition) || exit 1
-    printf '%s' "$split" | jq -c --argjson truncated "$truncated" '{truncated: $truncated, queue}'
+    printf '%s' "$split" | jq -c --argjson truncated "$truncated" '{truncated: $truncated, held, queue}'
     exit
   fi
   [ $# -eq 0 ] || usage
@@ -959,7 +962,7 @@ echo "added #$c"
 
 label)
   case ${1-} in github | gitlab | local) ;; *) usage ;; esac
-  case ${2-} in needsTriage | refining | awaitingApproval | reviewing) ;; *) usage ;; esac
+  case ${2-} in needsTriage | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
   config
   name=$(optional_label "$1" "$2") || exit 1
   printf '%s\n' "${name:-false}"
