@@ -8,6 +8,7 @@
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
 #   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
 #   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
+#   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
 #
 # <lock> is one of the locks the spec names:
 #   implement | review | refine        a loop's drain lock
@@ -43,14 +44,18 @@
 # before it runs refuses the recipe's quoting and treats `.git/` as off limits, so an
 # unattended run could take a lock and never give it back.
 #
-# It never removes a lock it does not own. An orphaned lock is reported, with the command a
-# person would run; taking it over is three steps, not one, and two runs doing that at once
-# both end up inside.
+# `reap` is for the drain that started a worker and saw it end: it removes the issue lock, or the
+# gate: or push: record, that still names that worker's run on this host. Any other record is
+# `foreign` (12) and stays, a replacement holder's included. No drain, tree or store lock.
+#
+# Apart from that it never removes a lock it does not own. An orphaned lock is reported, with
+# the command a person would run; taking it over is three steps, not one, and two runs doing
+# that at once both end up inside.
 
 set -u
 
 usage() {
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -68,6 +73,10 @@ name=${2-}
 run=${3-}
 case $verb in
 acquire | heartbeat | release) [ -n "$name" ] && [ -n "$run" ] || usage ;;
+reap)
+  case $name in implement:* | review:* | refine:* | gate:* | push:*) ;; *) usage ;; esac
+  [ -n "$run" ] || usage
+  ;;
 judge) [ -n "$name" ] || usage ;;
 wait)
   case $name in gate:* | push:*) ;; *) usage ;; esac
@@ -221,6 +230,23 @@ $(printf '%s\n' "$one" | sed 1d)"
     if [ "$is" -eq 10 ]; then found=10; elif [ "$found" -eq 0 ]; then found=11; fi
   done
 }
+
+if [ "$verb" = reap ]; then
+  [ -d "$lock" ] || { echo free; exit 0; }
+  if [ "$(holder)" = "$run" ] && [ "$(field host)" = "$(uname -n)" ]; then
+    said=$(cat "$owner")
+    case $lock in
+    */tituskirch-skills/work/*.lock) rm -rf "$lock" || exit 2 ;;
+    *) exit 2 ;;
+    esac
+    printf 'reaped\npath=%s\n%s\n' "$lock" "$said"
+    exit 0
+  fi
+  echo foreign
+  echo "path=$lock"
+  [ -f "$owner" ] && cat "$owner"
+  exit 12
+fi
 
 case $verb:$name in
 judge:gate:* | judge:push:*)
