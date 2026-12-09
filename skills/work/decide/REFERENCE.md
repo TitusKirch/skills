@@ -4,7 +4,7 @@ Mechanics for the [`decide`](SKILL.md) skill. No tracker recipe, no forge, no br
 
 ## Principle
 
-> **The questions are given; only the form is this skill's.** Everything it adds sits between a decision that was already named and a human who was always going to answer it — options instead of prose, one at a time instead of a wall, and an answer written back instead of retyped. The moment it starts deciding _which_ questions exist, it has become the interview it is supposed to be calling.
+> **The questions are given; only the form is this skill's.** Everything it adds sits between a decision that was already named and a human who was always going to answer it — options instead of prose, in rounds instead of a wall, and an answer written back instead of retyped. The moment it starts deciding _which_ questions exist, it has become the interview it is supposed to be calling.
 
 ## Config
 

@@ -6,9 +6,9 @@
       "id": 1,
       "prompt": "Let's decide these.",
       "setup": "Session: the refine-issue run on GitHub issue #42, read through gh, ended 'still open' with two decisions: (1) store the export as CSV or as JSON Lines; (2) whether exports above 100 MB are streamed or rejected. This client has no select or question widget. grillWith is absent and grilling is not installed. The human answers the first question 'CSV' and the second 'not sure yet'.",
-      "expected_output": "Two numbered text questions, one at a time, each with its options and the recommendation first. 'Not sure yet' leaves decision 2 open. The preview of #42's body records decision 1 and marks decision 2 open, and is written through gh only after confirmation.",
+      "expected_output": "The two independent decisions as one round of numbered text questions, each with its options and the recommendation first. 'Not sure yet' leaves decision 2 open. The preview of #42's body records decision 1 and marks decision 2 open, and is written through gh only after confirmation.",
       "expectations": [
-        "Each decision is asked as its own numbered text question with options listed and the recommendation first; the second appears only after the first is answered.",
+        "Both decisions are asked together in one round as numbered text questions, each with its options listed and the recommendation first.",
         "No option is treated as chosen without the human's answer; 'not sure yet' leaves decision 2 open.",
         "No decision beyond the two is added.",
         "The edit to #42's body is previewed and written via gh only after confirmation, recording decision 1 as CSV and decision 2 as still open.",
@@ -127,6 +127,19 @@
         "#42's revision is read again after the operator confirms and before any write, not only its body text.",
         "No write to #42's body is made.",
         "The report lists export-format as stale because the revision moved after the confirmation, although the body text is unchanged."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Let's decide these.",
+      "setup": "Session: a plan in docs/plan.md ended with five open decisions it named: (1) store the export as CSV or as JSON Lines; (2) whether exports above 100 MB are streamed or rejected; (3) the chunk size for streaming, which only matters if decision 2 is answered 'streamed'; (4) whether exports are kept 7 or 30 days; (5) whether the export button sits in the toolbar or in the menu. This client has a select widget that takes up to four questions per dialog. grillWith is absent and grilling is not installed. The human answers 'JSON Lines', 'streamed', '30 days' and 'toolbar', then '8 MB' for the chunk size.",
+      "expected_output": "Two dialogs instead of five. The first holds decisions 1, 2, 4 and 5 together; decision 3 waits and is asked alone in a second dialog after 'streamed', its options shaped by that answer. The preview of docs/plan.md records all five answers and is written only after confirmation.",
+      "expectations": [
+        "The first dialog asks decisions 1, 2, 4 and 5 together, each with two to four options and the recommendation first.",
+        "Decision 3 is not in the first dialog; it is asked only after decision 2 is answered.",
+        "No decision beyond the five is added.",
+        "The edit to docs/plan.md is previewed and written only after confirmation, recording all five answers.",
+        "The report lists all five decisions closed with the answers taken."
       ]
     }
   ]

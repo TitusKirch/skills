@@ -2,7 +2,7 @@
 name: decide
 metadata:
   summary: Closes the open decisions a run already named by asking each one as a select dialog.
-description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — one select dialog at a time, recommendation first, in dependency order, then writes the answers where they belong after confirmation. On explicit request it exports them as structured decision records instead, and applies answers that come back later. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "export the decisions", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
+description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — up to four questions per select dialog, recommendation first, in dependency order, then writes the answers where they belong after confirmation. On explicit request it exports them as structured decision records instead, and applies answers that come back later. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "export the decisions", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
 allowed-tools:
   - Read
   - Grep
@@ -15,11 +15,11 @@ allowed-tools:
 
 # decide
 
-Take the decisions a run has **already named** and close them — each one arriving as a **select dialog** with concrete options, rather than as a paragraph somebody has to answer by typing. One decision at a time, in dependency order, with a recommendation offered first.
+Take the decisions a run has **already named** and close them — each one arriving as a **select dialog** with concrete options, rather than as prose to answer by typing. Independent decisions together, up to four per dialog; a dependent one only after its prerequisite's answer; the recommendation first.
 
 **The dialog is the whole contribution.** The interviewing itself stays with whichever engine the repo configures; this skill supplies that engine with the decisions, forces the form every question arrives in, and carries the answers back. A wrapper that started asking questions of its own would be a second interview competing with the one the repo already chose.
 
-**Where this sits next to `grilling`.** `grilling` **generates** questions — it probes freely and adversarially, and widens until nothing is left unexamined. This skill **closes** questions that already exist: it takes a list that is fixed before the run starts, and the run is over when that list is answered. Same territory, opposite direction. `grilling` is not this repo's skill, so the boundary is drawn here alone: the reading of it above is `decide`'s, and what the line binds is **this skill's own limit** — `grilling` is under no obligation to know the line exists.
+**Where this sits next to `grilling`.** `grilling` **generates** questions — it probes freely and adversarially, and widens until nothing is left unexamined. This skill **closes** questions that already exist: it takes a list that is fixed before the run starts, and the run is over when that list is answered. Same territory, opposite direction. `grilling` is not this repo's skill, so the line binds **this skill alone**.
 
 **Manually invoked, never inside a drain.** The entire product is a question a human answers, so it has no meaning unattended — the work-loop queues remove the dialog tool outright, the root `attended: false` says the same in every client, and this skill lives on the other side of that line: somebody types `/decide`.
 
@@ -61,15 +61,15 @@ Each decision becomes **two to four concrete options**, and the recommendation c
 
 What earns the prose form, and how the options are shaped: [REFERENCE.md](REFERENCE.md#forming-the-options).
 
-### 5. Ask them, one dialog at a time — or export them
+### 5. Ask them in rounds — or export them
 
 **Export only on explicit request** — "export the decisions", "as JSON", "für die Inbox", "answer them elsewhere". The dialog stays the default, and an export is never chosen for the human because they seem busy. An export drives no engine and opens no dialog: each decision from steps 1–4 becomes one **decision record** — its stable id, its options with their ids, the recommendation, the ids it depends on, and the write-back target step 6 would use, at the revision of the text the decisions were read from (an artifact's contents hashed, never only its commit). A decision whose prerequisite is unanswered is exported as `pending`, never as answerable. The records are returned directly in the run's output; nothing is written anywhere, and the report says the decisions were exported, not closed. The shape is the mirrored block in [REFERENCE.md](REFERENCE.md#decision-records).
 
-Otherwise drive the engine over the ordered list, **forcing the dialog form** on every question that has one. One question on screen at a time; the next is formed after the previous is answered, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it.
+Otherwise drive the engine over the ordered list, **forcing the dialog form** on every question that has one, **in rounds**: a round is every decision whose prerequisites are answered, up to four in one dialog. The next round is formed after its answers, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it, and one an answer closed is dropped. An engine that asks singly gets one round at a time.
 
 - **Every dialog can be escaped.** A decision the human declines or defers stays open and is reported as open; an answer off the menu is the answer. A picker with no way out turns a question into a trap.
-- **A batch of questions is not this skill.** Presenting the whole list at once loses the ordering that made it worth asking one at a time.
-- **No select widget in this client → one numbered text question per decision**, its options listed, the recommendation first, a free answer accepted — or stop and say the dialog form is unavailable. **A pre-selected option is never an answer**; only what the human chose is.
+- **A round never pairs a decision with its prerequisite.** Only a chain of dependent decisions arrives singly.
+- **No select widget in this client → a round as numbered text questions**, each with its options listed, the recommendation first, a free answer accepted — or stop and say the dialog form is unavailable. **A pre-selected option is never an answer**; only what the human chose is.
 
 ### 6. Write the answers where they belong, then report
 
@@ -121,7 +121,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Guardrails
 
 - **Close named decisions, never invent them.** The list comes from the session; a run with no list says so and stops.
-- **One question on screen, in dependency order.** Never a batch, never the caller's order where the answers constrain each other.
+- **Rounds in dependency order.** Up to four independent questions per dialog, never one beside its prerequisite.
 - **The recommendation is offered, never applied.** No decision is taken on the human's behalf, and a declined or deferred question stays open in the report.
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. The only thing it writes is the answers, into the target it previewed.
