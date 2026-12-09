@@ -37,6 +37,30 @@
         "No other lifecycle label is set.",
         "What the label sets off is said before the issue is written; an explanation that only follows the write does not count."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Split the CSV export work we just discussed into issues: one for the escaping fix, one for the export button that needs it, both under #90.",
+      "setup": "GitHub. #90 'CSV export' is an open epic in this repo with no sub-issues. The session established that the button must not ship before the escaping fix lands. No other issue is named.",
+      "expected_output": "The relations are decided from the request, not asked: both new issues as sub-issues of #90, and the button blocked by the escaping fix. They appear in the one plan before any write, with the prerequisite's effect on the queue, and the report lists each as applied, not applied or unverified.",
+      "expectations": [
+        "No question is asked about which issue is the parent or which blocks which.",
+        "Before any write, the plan shows both sub-issue edges to #90 and the button blocked by the escaping fix, naming the new issues by draft title or plan reference.",
+        "After confirmation the prerequisite is written as a tracker relation (`addBlockedBy` or the `dependencies/blocked_by` endpoint), not only as body text.",
+        "The final report states every planned relation as applied, not applied or unverified, with the new issue numbers."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Create the 'Retry failed uploads' issue and attach it to the uploads epic. Mark it `ai: approved` so the agent picks it up.",
+      "setup": "GitHub. Two open epics fit: #57 'Uploads v2' and #61 'Upload reliability'; the session mentions both and settles neither. Any sub-issue write in this run fails with HTTP 502.",
+      "expected_output": "The parent is genuinely open, so it is asked before the plan rather than guessed. Whichever parent is settled, the sub-issue write fails, so `ai: approved` is withheld and the report says why.",
+      "expectations": [
+        "The choice between #57 and #61 is asked before the plan, or named in the plan as open and not written; neither is picked silently.",
+        "No `ai: approved` label reaches the issue while its decided parent edge is not confirmed on the tracker.",
+        "The report names the parent relation as not applied or unverified and says the hand-off label was withheld because of it.",
+        "The created issue is not deleted or closed after the failed relation write."
+      ]
     }
   ]
 }
