@@ -698,6 +698,12 @@ The queue checks the launch at step 1, after the config resolves and **before th
 3. The entry for the skill this queue starts parses as a worker, and its client has a row above — `hard` too, where the entry names one. Under `hc`, no entry is the failure.
 4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
+6. Under `hc`: no worker named meets a folder-trust prompt in its **exact planned checkout** (the drain's own, or the worktree it will make), by its client's rule below, read from the files the client reads where `hc` starts it (home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`). An expected prompt, or evidence the rule does not give, fails, naming the client, the folder and the operator's remedy.
+
+- **`claude`** (Claude Code docs, read 2026-12-10): none where `.claude.json` has `hasTrustDialogAccepted` for the git root — a linked worktree's is the main checkout — or, outside a repo, for the folder or a parent; never in the home directory. Remedy: start `claude` there once and accept its dialog.
+- **`codex`** (codex-cli 0.173.0): none where `config.toml` sets `trust_level = "trusted"` under `[projects."<path>"]` for the folder or its git root, as for `claude`. `untrusted` prompts too. Remedy: trust the folder in Codex, or set that entry.
+
+**Only the operator grants trust**, in the client's own configuration (ADR-0058): no run answers a trust dialog, writes trust, overrides an `untrusted` setting or passes a trust flag.
 
 Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: no other model, no default effort, no `builtin` spawn for a missing launcher.
 
@@ -718,7 +724,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read
 
-Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or the worktree it made for that worker — named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, and never another machine through hc's remote machines.
+Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or the worktree it made for that worker — named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, and never another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
 
 **The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
 
