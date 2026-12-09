@@ -58,7 +58,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 In this order:
 
 1. **Find the tree.** Under `worktree`, look for the issue's existing branch **before any lock**. Where a worktree has it checked out, **that worktree is the tree this run edits**, locks and asserts clean ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
-2. **Lock the tree, then the issue**, each by one call of [`templates/worklock.sh`](templates/worklock.sh) (`acquire tree`, `acquire implement:<ref>`, with the run id from its `id`), never by hand and never the drain lock. A sequential drain already holds the tree lock of its own tree for you. [The locks](REFERENCE.md#the-single-flight-lock):
+2. **Lock the tree, then the issue**, each by one call of [`templates/worklock.sh`](templates/worklock.sh) (`acquire tree`, `acquire implement:<ref>`, with the worker run id a drain named, else `id`'s), never by hand, never the drain lock. A sequential drain holds its tree's lock for you. [The locks](REFERENCE.md#the-single-flight-lock):
    - **Issue lock held** → release the tree lock this run took. A named issue: **stop and report**. A self-selected one: take the next candidate.
    - **Tree lock held** → **stop before any tracker write**, name the issue the holder is on, and **offer to continue in a worktree of its own** (not where the issue's branch is checked out in the held tree). Unattended, stop and report.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.

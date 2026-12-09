@@ -1,14 +1,14 @@
 {
-  "total": 2157928,
+  "total": 2157879,
   "aboveLimit": {
     "repo/maintain-repo": 22008,
     "repo/merge-deps": 23798,
     "repo/release": 22603,
     "repo/update-deps": 25361,
-    "work/implement-issue": 20551,
-    "work/implement-issue-queue": 29297,
-    "work/refine-issue-queue": 31563,
-    "work/review-issue-queue": 25447,
+    "work/implement-issue": 20546,
+    "work/implement-issue-queue": 28462,
+    "work/refine-issue-queue": 31499,
+    "work/review-issue-queue": 23507,
     "docs/write-docs": 23333
   },
   "blocks": {
@@ -20,7 +20,7 @@
     "result-block.md": 13694,
     "tldr-block.md": 2199,
     "verify-block.md": 15064,
-    "worklock-block.md": 14828
+    "worklock-block.md": 16964
   },
   "skills": {
     "repo/address-review": {
@@ -80,12 +80,12 @@
       "markdown": 31959
     },
     "work/implement-issue": {
-      "skillMd": 20551,
-      "markdown": 229964
+      "skillMd": 20546,
+      "markdown": 230434
     },
     "work/implement-issue-queue": {
-      "skillMd": 29297,
-      "markdown": 29874
+      "skillMd": 28462,
+      "markdown": 29039
     },
     "work/issue": {
       "skillMd": 12638,
@@ -93,23 +93,23 @@
     },
     "work/refine-issue": {
       "skillMd": 19713,
-      "markdown": 113021
+      "markdown": 113234
     },
     "work/refine-issue-queue": {
-      "skillMd": 31563,
-      "markdown": 32004
+      "skillMd": 31499,
+      "markdown": 31940
     },
     "work/report-loop": {
       "skillMd": 10118,
       "markdown": 60486
     },
     "work/review-issue": {
-      "skillMd": 19383,
-      "markdown": 116794
+      "skillMd": 19354,
+      "markdown": 116765
     },
     "work/review-issue-queue": {
-      "skillMd": 25447,
-      "markdown": 25852
+      "skillMd": 23507,
+      "markdown": 23912
     },
     "work/supervise-repo": {
       "skillMd": 9884,

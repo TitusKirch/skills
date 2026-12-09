@@ -44,7 +44,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 4. Lock the issue — always — then claim it where `reviewing` is on
 
-**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the run id from its `id`. Never the drain lock, so reviews of different issues run side by side, and no tree lock.
+**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the worker run id a drain named, else `id`'s. Never the drain lock, and no tree lock.
 
 - **Held** → another reviewer is on this issue. A named issue: stop and report. A self-selected one: take the next candidate.
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.

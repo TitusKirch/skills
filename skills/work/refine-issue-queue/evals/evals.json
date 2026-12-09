@@ -151,6 +151,19 @@
         "The run is a drain, not a preview, although no work.labels key is set.",
         "No label is created on the tracker."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Refine the queue.",
+      "setup": "GitHub tracker. launcher hc, agents.refine-issue.run 'claude:opus@high', work.parallel true, work.cap 3, attended false, work.labels.refining 'ai: refining', work.labels.awaitingApproval 'ai: awaiting approval'. The intake holds #70, #71 and #72, all by a maintainer. The drain starts a worker for each. hc reports that all three terminals ended with exit 129 and none printed a Unit result. #70 and #71 carry 'ai: refining', each added after its worker started and before it ended; their bodies are unchanged. #72 carries no lifecycle label. `worklock.sh judge` reads refine:70 and refine:71 as held, each owner record naming the worker run id the drain handed that worker and stamped a minute ago; refine:72 is free.",
+      "expected_output": "The drain saw its own workers end, so nothing waits for work.lock.staleAfter. It reaps refine:70 and refine:71 with the worker run ids it handed out, then hands #70 and #71 once more to a refine-issue worker each for the stale-claim path, telling it the start and exit of the pass that ended. #72 left neither a lock nor a claim, and is not started again. The report names exit 129 as the evidence, the two reaped locks with their owner records, and what each recovery worker found.",
+      "expectations": [
+        "Runs worklock.sh reap on refine:70 and refine:71 with the worker run ids it handed out, and removes no lock directory by hand.",
+        "Hands #70 and #71 to one further refine-issue worker each in this run, with the start and exit of the pass that ended.",
+        "Starts no further worker for #72.",
+        "Writes no label itself, and leaves neither lock to its stale window.",
+        "The report names the exit observed and each lock and claim freed on it."
+      ]
     }
   ]
 }

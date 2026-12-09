@@ -3919,7 +3919,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   const RUN = ['resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
-    "run=r1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
+    "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {

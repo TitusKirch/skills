@@ -346,7 +346,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 A run handed an issue that already carries `refining` never takes it over on the label alone:
 
 1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it.
-2. **The claim's age** — when the label was added, from the tracker's own label events (on `local`, the commit that wrote the state). Inside `work.lock.staleAfter` → presumed a live pass in another clone: report and stop. An age that cannot be read is not old.
+2. **The claim's age** — when the label was added, from the tracker's own label events (on `local`, the commit that wrote the state). Inside `work.lock.staleAfter` → presumed a live pass in another clone: report and stop. An age that cannot be read is not old. **Handed the start and exit of a pass its drain saw end** ([a worker seen to end](#a-worker-seen-to-end)), the claim is stale at once where that label event lies between the two; any other claim keeps the window.
 3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
    - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
 
@@ -379,11 +379,12 @@ Three things collide inside one clone: two **drains** of one loop, two **workers
 **Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
 
 ```sh
-run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
+run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command — a drain's worker takes the id its prompt names
 sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
 sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
 sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
 sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
+sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped · free · 12 not that worker's
 ```
 
 **Branch on the exit status, never on the text.** `2` is a call the script cannot serve. For a lock another run holds it also prints what a report has to name: the path, the owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=`.
@@ -424,6 +425,13 @@ sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10
 **An orphaned lock is still held, and no run removes it on its own.** Two runs reclaiming one lock can both end up inside, and a suspended holder can come back. Report it as **probably orphaned**, with its `host`, `run`, `issue`, age, path and the removal command the script prints. Unattended, a drain skips that issue and goes on, and a drain or tree lock stops the run as above. An **attended** run may offer the removal, runs it only on an explicit yes, and then acquires again, which can still lose to another run.
 
 **The issue lock settles the reconcile within this clone.** A **live** one means a worker is on the issue here, so it is never an orphan, whatever its assignee or age say. An **orphaned** one leaves the issue as it is and is reported. A **missing** one only says that nobody here works it, so the reconcile's assignee and age guard still applies.
+
+<a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** The window is for owners nobody here can see. A drain mints a **worker run id** (`id`) per worker it starts and hands it over; the worker takes every lock under it. Where the drain then **witnessed that worker end without a unit result**, it does this before it finishes, once per issue:
+
+1. **Reap what names the worker**: `reap <loop>:<ref> <worker run>`, and under `branch:<name>` its `push:<name>` or `gate:<name>` record. `foreign` (12) → a replacement holds the issue lock: it stays, and this recovery ends. Tree, store and drain locks keep the window.
+2. **Reconcile that issue as its loop does**, under the issue lock, issue and artifact re-read. The exit stands in for the reconcile's wait — a claim's age, the assignee and age guard — while **the dead worker's claim is still the current one**: its event (the label event; on `local` the state's commit) lies between that worker's start and exit, and nothing moved the issue since. A newer claim, a human's transition or an unclear read ends the exception: the usual guard decides.
+
+**Only an exit the drain itself observed counts**: under `hc` the exit status or signal the launcher reports for that worker; under `builtin` a return only where the host guarantees the named worker ended, never an asynchronous handle. Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
 
 **The locks are exclusive within one clone**, its main working tree and all linked worktrees, and one clone per repository coordinates:
 
