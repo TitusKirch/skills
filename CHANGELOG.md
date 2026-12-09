@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.32.0](https://github.com/TitusKirch/skills/compare/v0.31.0...v0.32.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **skills:** a repo whose tracker has one of these labels gets its mechanic without setting the key. refine-issue-queue then takes only issues that carry "needs triage", the implement loop withholds an approved issue that also carries one of the first three, and the review loop leases with "ai: reviewing". Set the key under work.labels to false to keep it off.
+
+### Features
+
+* **configure-tituskirch-skills:** allow launcher and agents in the private config files ([a979d18](https://github.com/TitusKirch/skills/commit/a979d18836f81955eb71b18fb22ffcdda10a745f))
+* **maintain-repo:** accept true as the default upkeep schedule ([81f9250](https://github.com/TitusKirch/skills/commit/81f925029d46663439762d48f72666b2aecd4486))
+* **skills:** turn the triage, refinement and review lease labels on by default ([d5fb7bd](https://github.com/TitusKirch/skills/commit/d5fb7bdbdadb33bcffbf806309204906ffd5a5e3))
+
 ## [0.31.0](https://github.com/TitusKirch/skills/compare/v0.30.0...v0.31.0) (2026-12-08)
 
 
