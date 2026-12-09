@@ -322,7 +322,11 @@
       "work": {
         "type": "object",
         "required": ["tracker"],
-        "properties": { "tracker": { "const": "linear" } }
+        "properties": {
+          "tracker": {
+            "const": "linear"
+          }
+        }
       }
     }
   },
@@ -330,7 +334,13 @@
     "anyOf": [
       {
         "properties": {
-          "work": { "properties": { "linear": { "required": ["team"] } } }
+          "work": {
+            "properties": {
+              "linear": {
+                "required": ["team"]
+              }
+            }
+          }
         }
       },
       {
@@ -339,7 +349,11 @@
           "issue": {
             "type": "object",
             "required": ["linear"],
-            "properties": { "linear": { "required": ["team"] } }
+            "properties": {
+              "linear": {
+                "required": ["team"]
+              }
+            }
           }
         }
       }
@@ -350,7 +364,8 @@
       "type": "string",
       "enum": ["builtin", "hc"],
       "default": "builtin",
-      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table implement-issue's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config."
+      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table implement-issue's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config. A machine setting: the global and repo-local files may set it as well as the committed one.",
+      "x-privateLayer": true
     },
     "preview": {
       "type": ["object", "null"],
@@ -389,7 +404,7 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker.",
+      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker. A machine setting: the global and repo-local files may set it as well as the committed one. An entry is never mixed from two files: the last layer that sets a skill's entry supplies it whole.",
       "properties": {
         "implement-issue": {
           "$ref": "#/$defs/implementAgentEntry"
@@ -421,7 +436,8 @@
         "write-docs": {
           "$ref": "#/$defs/stepAgentEntry"
         }
-      }
+      },
+      "x-privateLayer": true
     },
     "agentEntry": {
       "type": "object",
@@ -505,7 +521,14 @@
       "type": "object",
       "additionalProperties": false,
       "description": "The worker a step of maintain-repo's pass runs as: one worker under run, or two under escalate — never both.",
-      "oneOf": [{ "required": ["run"] }, { "required": ["escalate"] }],
+      "oneOf": [
+        {
+          "required": ["run"]
+        },
+        {
+          "required": ["escalate"]
+        }
+      ],
       "properties": {
         "run": {
           "$ref": "#/$defs/worker",
@@ -515,7 +538,9 @@
           "type": "array",
           "minItems": 2,
           "maxItems": 2,
-          "items": { "$ref": "#/$defs/worker" },
+          "items": {
+            "$ref": "#/$defs/worker"
+          },
           "description": "One level of escalation, cheapest first. The first worker assesses the task, does routine work itself and hands hard work on at once; a red gate, a failed command or a run ending blocked hands on too. The second takes over with the same tree, the first attempt's diff and what failed; when it fails, the step goes to the human. A conflict is no trigger. Acted on for merge-deps and update-deps only."
         }
       }
