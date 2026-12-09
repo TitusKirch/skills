@@ -17,7 +17,6 @@
   ],
   "commit": {
     "language": "en",
-    "scopes": "auto",
     "scopeVocab": [
       "address-review",
       "atomic-commit",
@@ -63,28 +62,17 @@
     ]
   },
   "pr": {
-    "base": "dev",
-    "title": {
-      "convention": "conventional"
-    }
+    "base": "dev"
   },
   "release": {
     "promote": "auto",
-    "stages": ["dev", "main"],
-    "timeout": 600
+    "stages": ["dev", "main"]
   },
   "mergeDeps": {
     "merge": "grouped"
   },
-  "pruneBranches": {
-    "age": 90,
-    "protect": []
-  },
   "issue": {
     "tracker": "github",
-    "title": {
-      "convention": "plain"
-    },
     "labels": {
       "exclude": ["stack:*", "autorelease:*", "dependencies"]
     }
@@ -96,24 +84,12 @@
   },
   "work": {
     "tracker": "github",
-    "cap": 10,
-    "branch": "branch:dev",
     "parallel": true,
     "labels": {
-      "approved": "ai: ready",
-      "implementing": "ai: working",
-      "awaitingReview": "ai: review requested",
-      "reviewing": "ai: reviewing",
-      "changesRequested": "ai: changes requested",
-      "escalated": "ai: needs human",
-      "accepted": "ai: done",
-      "blocked": "ai: blocked",
-      "repo": false,
-      "needsTriage": "needs triage"
+      "repo": false
     },
     "review": {
-      "maxRounds": 6,
-      "timeout": 600
+      "maxRounds": 6
     },
     "priorityLabels": [
       "priority: urgent",
@@ -121,40 +97,11 @@
       "priority: medium",
       "priority: low"
     ],
-    "concurrency": 5
-  },
-  "profiles": {
-    "parallel": {
-      "work": {
-        "parallel": true,
-        "concurrency": 4
-      }
-    },
-    "parallel-worktree": {
-      "work": {
-        "concurrency": 8,
-        "branch": "worktree",
-        "parallel": true
-      }
-    },
-    "parallel-worktree-queue": {
-      "work": {
-        "concurrency": 8,
-        "branch": "worktree",
-        "parallel": true,
-        "queueBranch": true
-      }
-    },
-    "herdr": {
-      "launcher": "hc",
-      "agents": {
-        "implement-issue": {
-          "run": "claude:opus@high"
-        },
-        "review-issue": {
-          "run": "codex:gpt-6.2-astra@high"
-        }
-      }
+    "refine": {
+      "append": true
     }
+  },
+  "maintainRepo": {
+    "schedule": true
   }
 }
