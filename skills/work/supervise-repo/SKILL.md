@@ -28,7 +28,7 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | :---------- | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 review    | `review-issue-queue`    | `superviseRepo.review` is `false`, or `work` is                                                                                                      |
 | 2 implement | `implement-issue-queue` | `superviseRepo.implement` is `false`, or `work` is                                                                                                   |
-| 3 refine    | `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or the repo has not set it up: no `work.labels.awaitingApproval`                                    |
+| 3 refine    | `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label                   |
 | 4 upkeep    | `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no step in `maintainRepo.schedule`, so nothing is ever due |
 
 **Every call is optional.** A skill that is not installed makes its part **skipped — not installed**; its work is never done by hand instead. With no part left, say so and stop.

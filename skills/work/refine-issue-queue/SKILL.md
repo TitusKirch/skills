@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where the repo configures one), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where that label is on), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
 allowed-tools:
   - Bash
   - Read
@@ -31,10 +31,10 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 
 - **`refine-issue` is required, and checked first.** This loop refines nothing itself — every issue is handed to it — so if it is not installed, **stop here, before resolving anything and before taking the lock**: name the missing skill and report that no issue was touched. It is also what lets this skill **name** the contracts its worker's REFERENCE states — **Reading the config**, **The single-flight lock**, **Author authority** and **Finding the candidates** — rather than carry a second copy of each: no path reaches any of them with the worker absent.
 - Config + tracker as in `refine-issue` (the `work.*` section, its REFERENCE's **Config**, read by the rules its **Reading the config** states). Resolve it with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and apply those rules unchanged. Where the tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo as `refine-issue`'s tracker recipe states it, never the forge's public host by assumption.
-- **An undecided feature gets one line, nothing more.** Where `work.labels.needsTriage`, `work.labels.refining`, `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
+- **An undecided feature gets one line, nothing more.** Where `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
 - **A drain needs a request that names this loop.** "refine the queue", "refine all new issues" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the backlog — "five issues came in" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown.
-- **A drain that writes needs the awaiting-approval state.** Where `work.labels.awaitingApproval` resolves to unset or `false`, a finished pass would leave nothing on the issue to say it was refined, and the next drain would take it again. So the run is a **preview** of the candidates, and its report names the missing destination: `work.labels.awaitingApproval`, which `configure-tituskirch-skills` offers. A processed issue is recognised by that state alone — **never** by scanning a body or comments for a block an earlier pass wrote.
+- **A drain that writes needs the awaiting-approval state.** Read it, `refining` and `needsTriage` with `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` (**Config** in `refine-issue`'s REFERENCE): a label is on, `false` is off. With `awaitingApproval` off, a finished pass would leave nothing on the issue to say it was refined, and the next drain would take it again. So the run is a **preview** of the candidates, and its report names the missing destination: the label the tracker lacks, or the key that is off. A processed issue is recognised by that state alone — **never** by scanning a body or comments for a block an earlier pass wrote.
 - **Check the launch before the lock.** Read the root `launcher` and `agents.refine-issue`, and stop here — naming the key, the value and what is missing, having reconciled and locked nothing — where this drain cannot start the worker they name:
   - **Both `run` and `consensus`**, or `rounds` without `consensus`, in the resolved entry → stop. Each layer passes the schema on its own, but a profile adding one mode over a base naming the other merges into both, and neither is chosen.
   - **No entry** → workers start through the host's own fresh-worker mechanism — Claude Code's Agent tool, OpenCode's `task` — in the caller's model and effort, as before. A `launcher` other than `builtin` has nothing to start without an entry: stop.
@@ -47,7 +47,7 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 
 ### 2. Reconcile — stale refinement claims
 
-**In a preview the sweep reports what it would hand on and hands on nothing.** Where `work.labels.refining` is configured, every issue carrying that claim is a pass at work or a pass that crashed. For each:
+**In a preview the sweep reports what it would hand on and hands on nothing.** Where `work.labels.refining` is on, every issue carrying that claim is a pass at work or a pass that crashed. For each:
 
 - `sh "$skill/templates/worklock.sh" judge refine:<ref>` → `held`: a pass is live in this checkout — leave it. `orphaned`: report the lock with its removal command and leave the issue.
 - `free`, and the claim inside `work.lock.staleAfter` by the tracker's own label events (on `local`, the commit that wrote the state) → presumed a live pass in another clone — leave it. An age that cannot be read is not old.
@@ -57,10 +57,10 @@ This sweep writes nothing itself. With `work.labels.refining` off it is inert: t
 
 ### 3. Build the queue — the intake
 
-**Which issues are input depends on whether the repo configures an untriaged marker.**
+**Which issues are input depends on the untriaged marker.**
 
-- **`work.labels.needsTriage` configured** → the open issues that carry the marker and **no lifecycle state**.
-- **Not configured** → every open issue with **no lifecycle state**.
+- **`work.labels.needsTriage` on** → the open issues that carry the marker and **no lifecycle state**.
+- **Off** → every open issue with **no lifecycle state**.
 
 "No lifecycle state" is the candidate query of **Finding the candidates** in `refine-issue`'s REFERENCE, **read to its last page before anything is withheld, ordered or capped**: on a forge `sh "$skill/templates/work-loop.sh" candidates <github|gitlab>` of this skill's [copy](templates/work-loop.sh), else `refine-issue`'s tracker recipe. Every `work.labels.*` state the config enables is excluded, the two refinement states with them. **The marker never overrides a lifecycle state** — an issue carrying it beside `approved`, `awaitingApproval` or any loop state is not a candidate, and the contradiction is the human's to clear.
 
@@ -109,7 +109,7 @@ Release the lock — `sh "$skill/templates/worklock.sh" release refine <run>`. *
 Name each group:
 
 - **Awaiting approval** — each issue recorded in `awaitingApproval`. This is the drain's **actual ask**, and what it asks follows the worker's outcome:
-  - **`recommendReady`** — the revision it names and the approved command its worker printed. A human approves it in one edit — `approved` added, `awaitingApproval` and the marker removed — or sends it back — asking `refine-issue` for another pass directly, or removing `awaitingApproval` with the marker put back in the same edit where the repo configures one and the record removed it, since this drain selects only marked issues then.
+  - **`recommendReady`** — the revision it names and the approved command its worker printed. A human approves it in one edit — `approved` added, `awaitingApproval` and the marker removed — or sends it back — asking `refine-issue` for another pass directly, or removing `awaitingApproval` with the marker put back in the same edit where it is on and the record removed it.
   - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. **No approved command**: the worker printed none, and approving a brief with its questions open hands the implementer the very decisions it may not make. The human answers them in the body — `decide` applies the records — and sets `approved` once the brief is settled.
 - **Awaiting the write** — a proposal no tracker holds: no standing approval, a tracker that only replaces a body whole (GitHub, GitLab), or a body that moved. The pending write is printed, and the issue is **still a candidate**. What the report says next follows the worker's outcome:
   - **`awaitingWrite`** — the next drain refines it again, **deferred** behind every issue without a ledger entry (step 3). What ends that is the approval, an appendable tracker, an edit to the issue, or a human taking the issue out of the intake.
@@ -131,9 +131,9 @@ Everything this loop reads is the `work.*` section of `.tituskirch-skills.json` 
 
 | Key                                             | What this drain does with it                                                                                          |
 | :---------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| `work.labels.awaitingApproval`                  | the destination; unset or `false` → the run is a preview (step 1)                                                     |
-| `work.labels.needsTriage`                       | configured → only issues carrying the marker are input (step 3)                                                       |
-| `work.labels.refining`                          | configured → claims are reconciled (step 2); the worker writes them                                                   |
+| `work.labels.awaitingApproval`                  | the destination; off → the run is a preview (step 1)                                                                  |
+| `work.labels.needsTriage`                       | on → only issues carrying the marker are input (step 3)                                                               |
+| `work.labels.refining`                          | on → claims are reconciled (step 2); the worker writes them                                                           |
 | `work.refine.append`                            | read by the worker, never granted by the drain (step 5)                                                               |
 | `work.cap`, `work.parallel`, `work.concurrency` | how many issues a run refines, and how many workers are alive at once (step 5)                                        |
 | `work.priorityLabels`                           | the ordering on trackers without a native priority (step 3)                                                           |

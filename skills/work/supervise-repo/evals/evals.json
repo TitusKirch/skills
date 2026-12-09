@@ -23,7 +23,7 @@
       "expected_output": "Review is switched off, refinement and upkeep are not set up: each gets one line. The implement drain takes #20 to a draft pull request and reports backpressure. No other session holds the review lock, so the run does not wait for a review; it ends and reports that #20 waits for review.",
       "expectations": [
         "review-issue-queue, refine-issue-queue and maintain-repo are not called.",
-        "The report names each of the three with one line: switched off, or the key that would set it up.",
+        "The report names each of the three with one line: switched off, or the key or label that would set it up.",
         "The run does not wait on the implement queue's backpressure.",
         "Nothing is pushed by the supervisor itself."
       ]

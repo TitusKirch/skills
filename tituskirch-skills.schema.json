@@ -1259,14 +1259,8 @@
             },
             "reviewing": {
               "$ref": "#/$defs/labelOrOff",
-              "default": false,
-              "description": "The review loop's lease label — the tracker-global claim ai: implementing is for the implement loop. On a tracker that is a server a second clone that re-reads the label skips the issue, which narrows the race between two clones reviewing one issue; the label flip and the assignment are not a compare-and-swap, so two clones can still both claim it, and it is no guarantee. On the local tracker the store lives inside the checkout and the lease adds nothing across clones. Opt-in: unlike the other labels it defaults to false (off), so a repo that never sets it keeps today's lock-only behaviour, and only a repo that sets it to a string (e.g. \"ai: reviewing\") gains the lease. A reviewing orphan always reclaims to awaitingReview (a review pushes no artifact, so there is no crash-before/after-push split), gated by the reconcile's assignee/age guard.",
-              "x-feature": {
-                "id": "review-lease",
-                "summary": "The review loop claims an issue with its own label before reviewing it, so a second clone that reads the label skips it; this narrows the chance of two clones reviewing one issue at once but does not rule it out, and on a local tracker it adds nothing across clones.",
-                "recommend": "yes",
-                "since": "0.15.0"
-              }
+              "default": "ai: reviewing",
+              "description": "The review loop's lease label — the tracker-global claim ai: implementing is for the implement loop. On a tracker that is a server a second clone that re-reads the label skips the issue, which narrows the race between two clones reviewing one issue; the label flip and the assignment are not a compare-and-swap, so two clones can still both claim it, and it is no guarantee. On the local tracker the store lives inside the checkout and the lease adds nothing across clones. Default: \"ai: reviewing\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. false switches the lease off and leaves the checkout-local review lock. A reviewing orphan always reclaims to awaitingReview (a review pushes no artifact, so there is no crash-before/after-push split), gated by the reconcile's assignee/age guard."
             },
             "changesRequested": {
               "$ref": "#/$defs/labelOrOff"
@@ -1282,36 +1276,18 @@
             },
             "needsTriage": {
               "$ref": "#/$defs/labelOrOff",
-              "default": false,
-              "description": "The repo's \"nobody has assessed this yet\" label (e.g. \"needs triage\"), which the work loops never write and only read; the one write is refine-issue removing it when an attended pass records awaitingApproval. Naming it turns on the contradiction check: an issue carrying it alongside a lifecycle label (ready / changesRequested) claims both \"unassessed\" and \"approved for an agent\", so the implement queue withholds that issue and names it in the run's report rather than obeying the more permissive label — it is not worked, and it is not marked blocked, because nothing is wrong with the work. Opt-in: unlike the lifecycle labels it defaults to false (off), because it is a repo's own triage convention rather than a state the loop owns, and guessing a string would fire the check on a label the repo never meant.",
-              "x-feature": {
-                "id": "triage-check",
-                "summary": "The work loops skip an issue that carries your triage label next to an approved label, instead of working it.",
-                "recommend": "yes",
-                "since": "0.17.0"
-              }
+              "default": "needs triage",
+              "description": "The repo's \"nobody has assessed this yet\" label, which the work loops never write and only read; the one write is refine-issue removing it when an attended pass records awaitingApproval. It decides two things. refine-issue-queue takes only open issues that carry it; with it off, every open issue without a lifecycle state. And an issue carrying it alongside a lifecycle label (approved / changesRequested) claims both \"unassessed\" and \"approved for an agent\", so the implement queue withholds that issue and names it in the run's report rather than obeying the more permissive label — it is not worked, and it is not marked blocked, because nothing is wrong with the work. Default: \"needs triage\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. false switches both off."
             },
             "refining": {
               "$ref": "#/$defs/labelOrOff",
-              "default": false,
-              "description": "refine-issue's claim on an issue while a refinement pass runs on it (e.g. \"ai: refining\"), written by the pass in direct and queued runs alike, before it reads the issue against the repo. On a tracker that is a server a second clone that re-reads the label skips the issue; the flip is no compare-and-swap, so it narrows the race and guarantees nothing. Opt-in: off by default, and with it off a pass is guarded by its checkout-local refine lock only. Never an input of the implement loop, also where labels.approved is false. A claim left behind by a crashed pass is reconciled against the stored brief and the live locks, never reclaimed blindly.",
-              "x-feature": {
-                "id": "refine-claim",
-                "summary": "refine-issue labels an issue while a refinement pass runs on it, so a second pass, or a person, can see the issue is being refined.",
-                "recommend": "yes",
-                "since": "0.31.0"
-              }
+              "default": "ai: refining",
+              "description": "refine-issue's claim on an issue while a refinement pass runs on it, written by the pass in direct and queued runs alike, before it reads the issue against the repo. On a tracker that is a server a second clone that re-reads the label skips the issue; the flip is no compare-and-swap, so it narrows the race and guarantees nothing. Default: \"ai: refining\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass is guarded by its checkout-local refine lock only. Never an input of the implement loop, also where labels.approved is false. A claim left behind by a crashed pass is reconciled against the stored brief and the live locks, never reclaimed blindly."
             },
             "awaitingApproval": {
               "$ref": "#/$defs/labelOrOff",
-              "default": false,
-              "description": "The state of an issue whose refined brief waits for a human's approval (e.g. \"ai: awaiting approval\") — the approval inbox, queryable as one label. refine-issue records it with its finished brief, an attended pass removing the untriaged marker in that same write; only an authorized human moves the issue on, in one edit that sets ready and removes this label and the untriaged marker where it is still on, or sends the issue back for another pass — by asking refine-issue for that pass directly, or by removing this label, restoring the untriaged marker in the same edit where it is configured and an attended record removed it, since refine-issue-queue selects only marked issues then. Opt-in: off by default, and with it off a pass reports its hand-off and records no state. Never an input of the implement loop, also where labels.approved is false.",
-              "x-feature": {
-                "id": "approval-inbox",
-                "summary": "refine-issue labels an issue whose refined brief waits for your approval, so every issue waiting on you can be listed with one label query.",
-                "recommend": "yes",
-                "since": "0.31.0"
-              }
+              "default": "ai: awaiting approval",
+              "description": "The state of an issue whose refined brief waits for a human's approval — the approval inbox, queryable as one label. refine-issue records it with its finished brief, an attended pass removing the untriaged marker in that same write; only an authorized human moves the issue on, in one edit that sets approved and removes this label and the untriaged marker where it is still on, or sends the issue back for another pass — by asking refine-issue for that pass directly, or by removing this label, restoring the untriaged marker in the same edit where it is configured and an attended record removed it, since refine-issue-queue selects only marked issues then. Default: \"ai: awaiting approval\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass reports its hand-off and records no state, and refine-issue-queue only previews. Never an input of the implement loop, also where labels.approved is false."
             },
             "repo": {
               "$ref": "#/$defs/labelOrOff"

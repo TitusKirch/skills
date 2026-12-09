@@ -48,14 +48,14 @@ A section this table does not name is still binding when the run reaches what it
       "approved": "ai: approved",
       "implementing": "ai: implementing",
       "awaitingReview": "ai: awaiting review",
-      "reviewing": false,
+      "reviewing": "ai: reviewing",
       "changesRequested": "ai: changes requested",
       "escalated": "ai: escalated",
       "accepted": "ai: accepted",
       "blocked": "ai: blocked",
-      "needsTriage": false,
-      "refining": false,
-      "awaitingApproval": false,
+      "needsTriage": "needs triage",
+      "refining": "ai: refining",
+      "awaitingApproval": "ai: awaiting approval",
       "repo": false
     },
     "priorityLabels": ["urgent", "high", "medium", "low"],
@@ -90,9 +90,9 @@ A section this table does not name is still binding when the run reaches what it
 | `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
 | `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
 | `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                                                   |
-| `work.labels.reviewing`                   | the review loop's **lease** label; **defaults to off**                                                                                                                                             |
-| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; **defaults to off** — [contradictory labels](#contradictory-labels)                                                 |
-| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; **default off**; never an input here — [contradictory labels](#contradictory-labels)                                             |
+| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                                                         |
+| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                                              |
+| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                                              |
 | `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                                                          |
 | `work.review.maxRounds`                   | max **blocking** review rounds before the reviewer escalates to `escalated`; a round without progress escalates sooner; default 3 — **Round limits** in `review-issue`'s REFERENCE                 |
 | `work.review.hardCap`                     | the emergency brake: max entries into review, blocking or not; default the larger of 5 and `maxRounds`, and a value below `maxRounds` is rejected — **Round limits** in `review-issue`'s REFERENCE |
@@ -120,7 +120,7 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 | `needsTriage`    | no contradiction check                                                            |
 | `repo`           | no repo filter                                                                    |
 
-**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` default to off, not to a string.** A repo gains the mechanic only by naming its label. Never guess one.
+**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
 
 **`linear.states` has no default either, because state names are a team's own.** Each step is independent: mapped → the state is written **with** the label, in the same `save_issue` call; unmapped, or no `states` at all → the label alone carries the issue and the workflow state stays untouched, which is a defined outcome. **Never guess a state name.**
 
@@ -783,7 +783,7 @@ flowchart LR
 
 | Transition                                     | Loop / Who                                                                                                     |
 | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
-| `(none) \| awaitingApproval → refining`        | `refine-issue` — its claim, opt-in (`labels.refining`); the refine lock beside it                              |
+| `(none) \| awaitingApproval → refining`        | `refine-issue` — its claim, where `labels.refining` is on; the refine lock beside it                           |
 | `refining → awaitingApproval \| (none)`        | `refine-issue` — the record of a brief left for the human, or the claim given back                             |
 | `awaitingApproval → approved`                  | the human — one edit that adds `approved` and removes `awaitingApproval`, and the untriaged marker if still on |
 | `awaitingApproval → (none)`                    | the human — back for another pass; for the queue, with the marker restored where an attended record took it    |
@@ -794,7 +794,7 @@ flowchart LR
 | `implementing → approved \| changes-requested` | implement — **the brief changed**: a human's `Decided` block landed before the push; work kept, nothing pushed |
 | `approved \| changes-requested → escalated`    | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed    |
 | `implementing → escalated`                     | implement — the same stop where [setting `approved` back](#setting-approved-back) would approve uncovered text |
-| `awaitingReview → reviewing`                   | review — **lease** before reviewing, when `labels.reviewing` is set (opt-in)                                   |
+| `awaitingReview → reviewing`                   | review — **lease** before reviewing, where `labels.reviewing` is on                                            |
 | `reviewing → accepted`                         | review — AI approve (low-risk), **or** a human "looks good" via `escalated`                                    |
 | `reviewing → changes-requested`                | review — AI requests changes, no round limit reached (feedback posted)                                         |
 | `reviewing → escalated`                        | review — approve-but-risky, can't judge, or a blocking finding left at a round limit                           |
@@ -804,7 +804,7 @@ flowchart LR
 | `blocked → approved \| changes-requested`      | the human, once answered in the brief — `approved` if nothing was pushed, else `changes-requested`             |
 | `blocked → implementing`                       | implement — an **explicit re-run** a human asked for, once answered in the brief; fresh or re-work by artifact |
 
-The two states before `approved` exist only where a repo configures them. **With `labels.reviewing` off (the default)** there is no review lease and no reclaim: read `awaitingReview` in `reviewing`'s place.
+The two states before `approved` exist only where they are on ([Config](#config)). **With `labels.reviewing` off** there is no review lease and no reclaim: read `awaitingReview` in `reviewing`'s place.
 
 <a id="terminal-done"></a>
 
@@ -993,7 +993,7 @@ An entry the body carries and the record does not list is one the implementer ne
 | `needsTriage`, `refining` or `awaitingApproval` alone                               | nothing, and nothing to report. The two refinement states are never eligible here, also with `labels.approved: false` |
 | a lifecycle label alone                                                             | the normal path                                                                                                       |
 
-**Surface it, never obey it.** Never work the issue on the more permissive label, never write `blocked` (a label is wrong, not the work), and never remove either label: which one is right is the human's to say. The check runs only for the labels a repo names ([Config](#config)).
+**Surface it, never obey it.** Never work the issue on the more permissive label, never write `blocked` (a label is wrong, not the work), and never remove either label: which one is right is the human's to say.
 
 ## Feedback destination
 
@@ -1673,7 +1673,7 @@ head was judged, such as a pull request that could not be bound, has `head: null
 ### Recorded
 
 A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
-`awaitingApproval` where the repo configures that state. Once that write is confirmed, it stands in
+`awaitingApproval` where that state is on. Once that write is confirmed, it stands in
 `recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.

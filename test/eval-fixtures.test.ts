@@ -2326,7 +2326,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       assert.ok(flipped.left > 500 && flipped.left <= 600, `${flipped.left}`);
       for (const [first, again, call] of [
         [
-          /^created #\d+$/,
+          // The fixture's tracker has no `needs triage`, which stderr says.
+          /^created #\d+$/m,
           /^linked #\d+$/,
           `hint-issue h-1 52 ${sha} 'A hint'`
         ],

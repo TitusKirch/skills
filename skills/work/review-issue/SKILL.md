@@ -28,8 +28,6 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Start at [REFERENCE.md](REFERENCE.md)'s [reading map](REFERENCE.md#reading-this-file)** instead of loading the whole file, and open the one tracker recipe that applies: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md). The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh).
 
-**An undecided feature gets one line, nothing more.** Where `work.labels.reviewing` is **unset**, print once per run: _"`work.labels.reviewing` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default: write nothing, ask nothing; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by a queue, print none.**
-
 ### 2. Resolve the target issue
 
 - **A run needs a request to review**: "review issue 42", "check the work on it", "sign it off", or a caller handing this skill an issue. A remark that an issue is waiting ("#52 is in review") asks for nothing: say which issue a review would take and what it would do, and stop.
@@ -44,7 +42,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **`escalated`, handed over by the review queue as a late CI result** → issue lock and **no lease**, whatever `labels.reviewing` says. Check the four conditions under the lock, read CI once without waiting, and re-check all four immediately before the first write. One failing, at either read → write nothing ([a late CI result](REFERENCE.md#a-late-ci-result)).
 - **Anything else** (`approved`, `implementing`, `changes-requested`, `accepted`, `blocked`) → not ours; nothing to do. `accepted` is terminal: a red check on it is reported and changes no label.
 
-### 4. Lock the issue — always — then claim it when `reviewing` is configured
+### 4. Lock the issue — always — then claim it where `reviewing` is on
 
 **Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the run id from its `id`. Never the drain lock, so reviews of different issues run side by side, and no tree lock.
 
@@ -52,7 +50,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the label, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-**Then the lease, only where `work.labels.reviewing` is a label string and this is no late CI result**: flip `awaitingReview → reviewing` and assign the issue to the runner **before** reading the diff. With it off, the default, skip the flip and the assignment, never the lock. The verdict's label move then clears `reviewing`, or `awaitingReview` without a lease. What the lease is worth per tracker, and why it stays off on `local`: [the `reviewing` lease](REFERENCE.md#the-reviewing-lease).
+**Then the lease, only where [`labels.reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is no late CI result**: flip `awaitingReview → reviewing` and assign the issue to the runner **before** reading the diff. With it off, skip the flip and the assignment, never the lock. The verdict's label move then clears `reviewing`, or `awaitingReview` without a lease. What the lease is worth per tracker, and why it stays off on `local`: [the `reviewing` lease](REFERENCE.md#the-reviewing-lease).
 
 ### 5. Gather the work
 

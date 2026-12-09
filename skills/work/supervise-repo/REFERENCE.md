@@ -6,23 +6,23 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 `superviseRepo` in the repo-root `.tituskirch-skills.json`, plus keys the called skills own and this one only reads. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
-| Key                                       | Effect here                                                                                                              |
-| :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `superviseRepo`                           | `false` disables the skill for the repo; absent is not disabled                                                          |
-| `superviseRepo.review`                    | `false` → `review-issue-queue` is not run; default `true`                                                                |
-| `superviseRepo.implement`                 | `false` → `implement-issue-queue` is not run; default `true`                                                             |
-| `superviseRepo.refine`                    | `false` → `refine-issue-queue` is not run; default `true`                                                                |
-| `superviseRepo.maintain`                  | `false` → no upkeep; default `true`                                                                                      |
-| `superviseRepo.closeAccepted`             | `true`, **committed** → [accepted issues are closed](#closing-accepted-issues); default `false`                          |
-| `work`                                    | `false` → the three loops are off; the upkeep is not                                                                     |
-| `work.labels.awaitingApproval`            | unset or `false` → refinement is skipped with one line                                                                   |
-| `maintainRepo.schedule`                   | unset, empty or `false` → upkeep is skipped with one line; so is `maintainRepo: false`                                   |
-| `work.branch`, `pr.base`                  | the upkeep commits are pushed only where `work.branch` is `branch:<pr.base>` ([the push](#pushing-the-upkeep-commits))   |
-| `work.lock.staleAfter`                    | how long a silent worker, and a lock nobody re-stamps, still count as live                                               |
-| `work.loop.maxWait`                       | the longest single wait for a loop another session holds, in seconds; default 600                                        |
-| `work.tracker`, `work.linear.states.done` | how an issue is closed; the tracker falls back to `issue.tracker`                                                        |
-| `attended` (root)                         | `false` → the upkeep asks nothing and keeps `maintain-repo`'s unattended limits; otherwise it confirms as it always does |
-| `language` (root)                         | the language of the report; a reply follows the conversation                                                             |
+| Key                                       | Effect here                                                                                                                 |
+| :---------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `superviseRepo`                           | `false` disables the skill for the repo; absent is not disabled                                                             |
+| `superviseRepo.review`                    | `false` → `review-issue-queue` is not run; default `true`                                                                   |
+| `superviseRepo.implement`                 | `false` → `implement-issue-queue` is not run; default `true`                                                                |
+| `superviseRepo.refine`                    | `false` → `refine-issue-queue` is not run; default `true`                                                                   |
+| `superviseRepo.maintain`                  | `false` → no upkeep; default `true`                                                                                         |
+| `superviseRepo.closeAccepted`             | `true`, **committed** → [accepted issues are closed](#closing-accepted-issues); default `false`                             |
+| `work`                                    | `false` → the three loops are off; the upkeep is not                                                                        |
+| `work.labels.awaitingApproval`            | default `ai: awaiting approval`; `false`, missing on the tracker, or unset on `local` → refinement is skipped with one line |
+| `maintainRepo.schedule`                   | unset, empty or `false` → upkeep is skipped with one line; so is `maintainRepo: false`                                      |
+| `work.branch`, `pr.base`                  | the upkeep commits are pushed only where `work.branch` is `branch:<pr.base>` ([the push](#pushing-the-upkeep-commits))      |
+| `work.lock.staleAfter`                    | how long a silent worker, and a lock nobody re-stamps, still count as live                                                  |
+| `work.loop.maxWait`                       | the longest single wait for a loop another session holds, in seconds; default 600                                           |
+| `work.tracker`, `work.linear.states.done` | how an issue is closed; the tracker falls back to `issue.tracker`                                                           |
+| `attended` (root)                         | `false` → the upkeep asks nothing and keeps `maintain-repo`'s unattended limits; otherwise it confirms as it always does    |
+| `language` (root)                         | the language of the report; a reply follows the conversation                                                                |
 
 ```json
 {

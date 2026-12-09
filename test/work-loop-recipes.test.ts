@@ -3341,6 +3341,8 @@ function routeHint(
     afterComments?: unknown[];
     created?: number;
     commented?: number;
+    /** The tracker's labels, with work.labels.needsTriage left unset. */
+    labels?: string[];
   },
   collection = '95'
 ) {
@@ -3354,7 +3356,14 @@ function routeHint(
       body: forge.description ?? ''
     });
     spawnSync('git', ['init', '-q', dir]);
-    configured(dir, { work: { labels: { needsTriage: 'needs triage' } } });
+    configured(
+      dir,
+      forge.labels ? {} : { work: { labels: { needsTriage: 'needs triage' } } }
+    );
+    put(
+      'labels.json',
+      (forge.labels ?? []).map((name) => ({ name }))
+    );
     put('comments.json', forge.comments ?? []);
     if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
     if (forge.afterComments) put('after-comments.json', forge.afterComments);
@@ -3378,6 +3387,7 @@ for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j};
 for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -X ] && exit 0; done
 case "$2" in
   *"/issues?state=open"*) f=issues ;;
+  *"/labels?"*) f=labels ;;
   */comments*) f=comments ;;
   *) f=desc; ${forge.lookup ?? ':'} ;;
 esac
@@ -3445,6 +3455,19 @@ describe('a hint whose destination holds it more than once is routed, never held
     assert.equal(r.status, 0);
     assert.equal(r.said, 'duplicate #250 #300');
     assert.equal(r.tookBack, false);
+  });
+
+  it('a follow-up issue gets the default marker only where the tracker has it', () => {
+    const create = (labels: string[]) => {
+      const r = routeHint('hint-issue', {
+        labels,
+        afterIssues: [carrying(300)]
+      });
+      assert.equal(r.said, 'created #300');
+      return r.calls;
+    };
+    assert.match(create(['needs triage']), /--label needs triage/);
+    assert.doesNotMatch(create(['bug']), /--label/);
   });
 
   it('an entry in the description and another in a comment: both named with their state, exit 0', () => {
@@ -3645,15 +3668,17 @@ describe('the implement loop selects what its labels say, in working order', () 
     );
   });
 
-  it('the untriaged and refinement labels have no default: unset, nothing is withheld', () => {
+  it('the untriaged and refinement labels have defaults: unset, they withhold', () => {
     assert.deepEqual(
       numbers(
         split({}, [
           row(1, 'ai: approved', 'needs triage'),
-          row(2, 'ai: changes requested', 'ai: refining')
+          row(2, 'ai: changes requested', 'ai: refining'),
+          row(3, 'ai: approved', 'ai: awaiting approval'),
+          row(4, 'ai: approved')
         ])
       ),
-      { withheld: [], queue: [1, 2] }
+      { withheld: [1, 2, 3], queue: [4] }
     );
   });
 
@@ -3908,6 +3933,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<iid>': '7',
     '<kind>': 'style',
     '<key>': 'diagnoseWith',
+    '<label key>': 'needsTriage',
     '<n>': '7',
     '<name>': 'dev',
     '<path-safe ref>': '7',
@@ -4368,6 +4394,76 @@ describe('the two round limits', () => {
   });
 });
 
+describe('a label the tracker may not have yet', () => {
+  const DEFAULTS = {
+    needsTriage: 'needs triage',
+    refining: 'ai: refining',
+    awaitingApproval: 'ai: awaiting approval',
+    reviewing: 'ai: reviewing'
+  };
+  const ask = (
+    tracker: string,
+    key: string,
+    labels: Record<string, unknown>,
+    tools: Record<string, string> = {}
+  ) => workLoop({ work: { labels } }, ['label', tracker, key], '', tools);
+  const named = (...names: string[]) => [names.map((name) => ({ name }))];
+  const gh = (...names: string[]) =>
+    forge('gh', [['/labels?per_page=100', named(...names)]]);
+
+  for (const [key, label] of Object.entries(DEFAULTS)) {
+    it(`${key}: unset, it is "${label}" where GitHub has that label`, () => {
+      const done = ask('github', key, {}, gh('bug', label));
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout, `${label}\n`);
+      assert.equal(done.stderr, '');
+    });
+
+    it(`${key}: unset and missing on GitHub, it is off and named`, () => {
+      const done = ask('github', key, {}, gh('bug'));
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout, 'false\n');
+      assert.ok(done.stderr.includes(`"${label}"`), done.stderr);
+      assert.ok(done.stderr.includes(`work.labels.${key}`), done.stderr);
+    });
+
+    it(`${key}: a configured label or false is taken without a look`, () => {
+      assert.equal(ask('github', key, { [key]: 'mine' }).stdout, 'mine\n');
+      const off = ask('github', key, { [key]: false });
+      assert.equal(off.stdout, 'false\n');
+      assert.equal(off.stderr, '');
+    });
+  }
+
+  it('GitHub ignores the case of a label', () => {
+    const done = ask('github', 'needsTriage', {}, gh('Needs Triage'));
+    assert.equal(done.stdout, 'needs triage\n');
+  });
+
+  it('a list that cannot be read is an error, not a missing label', () => {
+    const done = ask('github', 'refining', {}, { gh: 'exit 1' });
+    assert.equal(done.status, 1);
+    assert.equal(done.stdout, '');
+    assert.match(done.stderr, /could not be read/);
+  });
+
+  it('local: an unset one is off, a configured one is on', () => {
+    assert.deepEqual(
+      Object.keys(DEFAULTS).map((key) => ask('local', key, {}).stdout.trim()),
+      ['false', 'false', 'false', 'false']
+    );
+    assert.equal(
+      ask('local', 'refining', { refining: 'mine' }).stdout,
+      'mine\n'
+    );
+  });
+
+  it('an unknown tracker or key is a usage error', () => {
+    assert.equal(ask('jira', 'refining', {}).status, 2);
+    assert.equal(ask('github', 'approved', {}).status, 2);
+  });
+});
+
 describe('the review loop selects what awaits review, in working order', () => {
   const labels = {
     awaitingReview: 'in review',
@@ -4409,7 +4505,7 @@ describe('the review loop selects what awaits review, in working order', () => {
     );
   });
 
-  it('GitHub: the reviewing label has no default, the others do', () => {
+  it('GitHub: every label it excludes has a default', () => {
     const done = select(
       'github',
       {},
@@ -4420,7 +4516,8 @@ describe('the review loop selects what awaits review, in working order', () => {
             [
               row(1, 'ai: reviewing'),
               row(2, 'ai: escalated'),
-              row(3, 'ai: blocked')
+              row(3, 'ai: blocked'),
+              row(4)
             ]
           ]
         ]
@@ -4429,7 +4526,7 @@ describe('the review loop selects what awaits review, in working order', () => {
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(
       JSON.parse(done.stdout).queue.map((i: { number: number }) => i.number),
-      [1]
+      [4]
     );
   });
 

@@ -222,10 +222,6 @@ describe("the real schema's marks", () => {
       'maintainRepo.schedule',
       'work.parallel',
       'work.queueBranch',
-      'work.labels.reviewing',
-      'work.labels.needsTriage',
-      'work.labels.refining',
-      'work.labels.awaitingApproval',
       'work.refine.append',
       'superviseRepo.closeAccepted',
       'triageInbox.comment'
@@ -233,10 +229,11 @@ describe("the real schema's marks", () => {
       assert.ok(keys.includes(key), `${key} is not offered`);
   });
 
-  test('no summary promises the review lease excludes two clones', () => {
-    const lease = features.find((f) => f.key === 'work.labels.reviewing');
-    assert.ok(lease);
-    assert.doesNotMatch(lease.summary, /never/);
+  test('no label is offered: every one is on by default', () => {
+    assert.deepEqual(
+      features.filter((f) => f.key.startsWith('work.labels.')),
+      []
+    );
   });
 
   test('every feature accepts false, the explicit decline', () => {

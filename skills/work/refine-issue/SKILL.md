@@ -29,7 +29,7 @@ allowed-tools:
 
 Take **one** filed issue and work out what stands between it and a human's approval to hand it to an agent, then close that gap **with** the human. One tracker, picked per repo by the config the `issue` skill uses. The question is not "is this issue well written" but: **which decisions are still open that the work loop must not make on its own?** An agent handed an under-decided issue does not stall, it decides quietly.
 
-**It never applies the approved label.** It reports that an issue has earned it; the human sets it, and no setting changes that. The only states it writes are the two **before** `approved`, where the repo configures them: `refining` while its pass runs, `awaitingApproval` once its brief waits for the human ([the refinement states](REFERENCE.md#the-refinement-states)).
+**It never applies the approved label.** It reports that an issue has earned it; the human sets it, and no setting changes that. The only states it writes are the two **before** `approved`, where they are on: `refining` while its pass runs, `awaitingApproval` once its brief waits for the human ([the refinement states](REFERENCE.md#the-refinement-states)).
 
 **Opted out?** Where the resolved config has `work: false`, stop immediately and say the work skills are turned off in `.tituskirch-skills.json`. Check that before any action and before indexing `.work.*`. An _absent_ `work` block is **not** disabled; it takes the defaults.
 
@@ -43,7 +43,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
 - **Check `agents.refine-issue` before anything else.** Where it exists it has to hold exactly one of `run` or `consensus`, with `rounds` only beside `consensus`; otherwise report the entry and end as `error`, choosing neither. A `consensus` makes this run the [consensus mode](#consensus-mode): check **now**, before the issue is read, locked or claimed, that the root `launcher` can start **both** workers — worker 2 alone where `refine-issue-queue` started this run to coordinate. One that cannot start is reported with the key, the value and what is missing, and the run ends as `error` with nothing touched. It never falls back to one worker or to this session ([starting the pair](REFERENCE.md#starting-the-pair)).
-- **An undecided feature gets one line, nothing more.** Where `work.labels.needsTriage`, `work.labels.refining` or `work.labels.awaitingApproval` is **unset** — in the [autonomous mode](#autonomous-mode) `work.refine.append` too — print once per key: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
@@ -67,7 +67,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 1. Take its refine lock: `acquire refine:<ref>` of [`templates/worklock.sh`](templates/worklock.sh). Held → another pass is live here: stop and report it.
 2. Re-read the label under the lock.
 3. **Started by `refine-issue-queue`, repeat the intake checks the hand-off names**: the issue still open, the untriaged marker still on it where the drain required it, no open sub-issue, and the **revision fingerprint** still the one the drain judged — `git hash-object --stdin` over the title, one newline and the body exactly as the tracker returns them (on `local`, the frontmatter `title` and the text after its closing `---`). One that no longer holds → write nothing, release the lock, and return `skipped` naming the check.
-4. Where `work.labels.refining` is configured, write the claim: `refining`, in place of `awaitingApproval` on an explicit second pass. With it off the lock is the only guard, and only inside this checkout.
+4. Where `work.labels.refining` is [on](REFERENCE.md#config), write the claim: `refining`, in place of `awaitingApproval` on an explicit second pass. With it off the lock is the only guard, and only inside this checkout.
 
 From here **every exit takes one way**: the record of step 8 where the pass leaves a brief for the human, otherwise the claim given back, then the lock released. A **plan-only** run takes neither lock nor claim and writes nothing to the tracker.
 
@@ -143,7 +143,7 @@ The names in brackets are the autonomous mode's. [Its report](REFERENCE.md#the-a
 
 **Then record the state the brief stands in** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)):
 
-- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is configured: a write of its own, after the body write and its read-back. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
+- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on: a write of its own, after the body write and its read-back. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 

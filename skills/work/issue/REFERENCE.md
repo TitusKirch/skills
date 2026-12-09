@@ -245,7 +245,7 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
 
 ### Labels that start something
 
-**One kind of label is not a description of the issue but a switch.** The work loop's lifecycle labels — the strings under `work.labels.*` in the resolved config, by default `ai: approved`, `ai: implementing`, `ai: awaiting review`, `ai: reviewing`, `ai: changes requested`, `ai: escalated`, `ai: blocked`, `ai: accepted`, plus the two refinement states `refining` and `awaitingApproval` where the repo configures them — are read by another automation: an issue that carries `ai: approved` is picked up and implemented by the next drain, without anybody looking at it again. So they are **never chosen contextually**, however well one seems to fit:
+**One kind of label is not a description of the issue but a switch.** The work loop's lifecycle labels — the strings under `work.labels.*` in the resolved config, by default `ai: approved`, `ai: implementing`, `ai: awaiting review`, `ai: reviewing`, `ai: changes requested`, `ai: escalated`, `ai: blocked`, `ai: accepted`, `ai: refining`, `ai: awaiting approval` — are read by another automation: an issue that carries `ai: approved` is picked up and implemented by the next drain, without anybody looking at it again. So they are **never chosen contextually**, however well one seems to fit:
 
 - **A general request** ("create an issue for …", "file a ticket") → no lifecycle label, whatever the catalog offers.
 - **A request that names the hand-off** ("… and mark it ready for the agent", "label it `ai: approved`") → that one label, and the plan carries it on a line of its own that says what it sets off:
