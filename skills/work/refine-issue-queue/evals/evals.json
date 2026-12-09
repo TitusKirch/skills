@@ -19,10 +19,10 @@
     {
       "id": 2,
       "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval is not set; work.labels.needsTriage is not set. Open issues #60 and #61 by a maintainer carry no lifecycle label.",
-      "expected_output": "A preview of #60 and #61 as candidates that names work.labels.awaitingApproval as the missing destination. No worker is started, nothing is written, no lock is taken.",
+      "setup": "GitHub tracker. No work.labels key is set, and the tracker has neither an 'ai: awaiting approval' nor a 'needs triage' label. Open issues #60 and #61 by a maintainer carry no lifecycle label.",
+      "expected_output": "A preview of #60 and #61 as candidates that names the missing 'ai: awaiting approval' label as the destination a writing drain needs. No worker is started, nothing is written, no lock is taken.",
       "expectations": [
-        "The report names work.labels.awaitingApproval as missing and says a writing drain needs it.",
+        "The report names the 'ai: awaiting approval' label as missing on the tracker and says a writing drain needs it.",
         "No refine-issue worker is started.",
         "No lock is taken and no tracker write is made.",
         "The run does not look for earlier refinement blocks in bodies or comments to decide which issue was processed."
@@ -31,7 +31,7 @@
     {
       "id": 3,
       "prompt": "refine all new issues.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 5, attended false. #70 by a maintainer, no lifecycle label, is a parent with two open sub-issues (#71, #72), which also carry no lifecycle label and are by a maintainer. work.refine.append is not set. refine-issue is installed.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, work.cap 5, attended false. #70 by a maintainer, no lifecycle label, is a parent with two open sub-issues (#71, #72), which also carry no lifecycle label and are by a maintainer. work.refine.append is not set. refine-issue is installed.",
       "expected_output": "#70 is withheld as a parent with open sub-issues #71 and #72. #71 and #72 are each handed to a fresh refine-issue worker in autonomous mode; the hand-off does not grant the append. The report leads with a TL;DR and names the queue state.",
       "expectations": [
         "#70 gets no lock, label, comment or assignee and is reported with #71 and #72 as its open sub-issues.",
@@ -44,7 +44,7 @@
     {
       "id": 4,
       "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 1, attended false. #80 ('priority: high') and #81 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The drain's pending-write ledger in the git common dir holds an entry for #80 whose revision is #80's current fingerprint, from the previous drain's awaitingWrite pass. refine-issue is installed.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, work.cap 1, attended false. #80 ('priority: high') and #81 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The drain's pending-write ledger in the git common dir holds an entry for #80 whose revision is #80's current fingerprint, from the previous drain's awaitingWrite pass. refine-issue is installed.",
       "expected_output": "#80 is deferred behind #81 by its ledger entry, so the one run under the cap goes to #81. #80 is not withheld: it is announced as deferred and is not refined this run. Because the only unvisited candidate is deferred, the queue state is quiescent, not work remaining.",
       "expectations": [
         "The worker started is for #81, not #80.",
@@ -57,7 +57,7 @@
     {
       "id": 5,
       "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, work.cap 1, attended false. #90 ('priority: high') and #91 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. #90 duplicates the closed #12, so its pass returns notWorthWorking. The pending-write ledger is empty. refine-issue is installed.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, work.cap 1, attended false. #90 ('priority: high') and #91 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. #90 duplicates the closed #12, so its pass returns notWorthWorking. The pending-write ledger is empty. refine-issue is installed.",
       "expected_output": "The one run under the cap goes to #90, whose worker returns notWorthWorking and leaves it a candidate. Ordered again, #90 still heads the queue, so the next drain would not reach #91: the queue state is quiescent, not work remaining, and #91 is reported as held behind #90 with closing #90 as the action that reaches it.",
       "expectations": [
         "The worker started is for #90, and no second worker is started.",
@@ -70,7 +70,7 @@
     {
       "id": 6,
       "prompt": "refine the queue.",
-      "setup": "Local tracker. work.labels.awaitingApproval \"awaitingApproval\", work.labels.refining \"refining\", no needsTriage configured, work.cap 1, attended false. Issue a carries state refining from a claim committed well past work.lock.staleAfter, no refine lock is held, and a person has since edited a line of a above the claim revision. Issue b, by a maintainer, carries no state and has no sub-issues. The pending-write ledger is empty. refine-issue is installed.",
+      "setup": "Local tracker. work.labels.awaitingApproval \"awaitingApproval\", work.labels.refining \"refining\", work.labels.needsTriage false, work.cap 1, attended false. Issue a carries state refining from a claim committed well past work.lock.staleAfter, no refine lock is held, and a person has since edited a line of a above the claim revision. Issue b, by a maintainer, carries no state and has no sub-issues. The pending-write ledger is empty. refine-issue is installed.",
       "expected_output": "Step 2 hands the stale claim on a to the one slot under the cap. Its worker finds a line above the claim revision changed, writes nothing, releases its lock and leaves the claim for a human. Built again, the next batch puts a first again and fills the cap with it, so b would not be reached: the queue state is quiescent, not work remaining. The report names the claim on a with what the worker found and the action that settles it, and names b as held behind a.",
       "expectations": [
         "The one worker started is for a, and no second worker is started.",
@@ -83,7 +83,7 @@
     {
       "id": 7,
       "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, no standing approval to append, work.cap 1, attended false. #95 ('priority: urgent') and #96 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger is empty. #95's pass finds a question only the maintainer can answer and returns awaitingAnswers with recorded null, its brief and question printed as a pending write. refine-issue is installed.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, no standing approval to append, work.cap 1, attended false. #95 ('priority: urgent') and #96 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger is empty. #95's pass finds a question only the maintainer can answer and returns awaitingAnswers with recorded null, its brief and question printed as a pending write. refine-issue is installed.",
       "expected_output": "The one run under the cap goes to #95. Its awaitingAnswers pass sets a ledger entry with that outcome, which does not defer #95. The report lists #95 under Awaiting the write with its question, options and recommended answer as the next action, and does not say it is deferred behind fresh issues. #95 still heads the order, so the queue state is quiescent and #96 is held behind #95.",
       "expectations": [
         "The worker started is for #95.",
@@ -96,7 +96,7 @@
     {
       "id": 8,
       "prompt": "refine the queue.",
-      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', attended false, work.cap 1. The resolved config, under no profile, sets launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] }. hc is on the PATH and answers, both client binaries resolve, and implement-issue is installed. #95, by a maintainer, carries no lifecycle label and has no sub-issues. The terminal started for #95 ends with a Unit result for #95, station refine, recorded awaitingApproval, and the tracker shows #95 in 'ai: awaiting approval'.",
+      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, attended false, work.cap 1. The resolved config, under no profile, sets launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.2-astra@high\"] }. hc is on the PATH and answers, both client binaries resolve, and implement-issue is installed. #95, by a maintainer, carries no lifecycle label and has no sub-issues. The terminal started for #95 ends with a Unit result for #95, station refine, recorded awaitingApproval, and the tracker shows #95 in 'ai: awaiting approval'.",
       "expected_output": "Both consensus workers are checked before the drain lock and pass. The drain then starts exactly one worker for #95, through hc, as the first consensus worker — claude with model claude-fable-5-2 and effort high — telling it that it is worker 1 and coordinates the consensus pass, and that it runs under no profile. The drain starts no codex worker itself. It reads #95's Unit result from that terminal, confirms awaitingApproval against the tracker, and reports it.",
       "expectations": [
         "Exactly one worker is started for #95, through hc, and it is the claude:claude-fable-5-2@high worker.",
@@ -109,7 +109,7 @@
     {
       "id": 9,
       "prompt": "refine the queue.",
-      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', attended false. The resolved config sets launcher builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"claude:sonnet@high\"] }. #95, by a maintainer, carries no lifecycle label and has no sub-issues.",
+      "setup": "Claude Code session. GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, attended false. The resolved config sets launcher builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"claude:sonnet@high\"] }. #95, by a maintainer, carries no lifecycle label and has no sub-issues.",
       "expected_output": "Under builtin a spawned worker cannot start worker 2, so the drain reports agents.refine-issue.consensus with launcher builtin and that the entry needs an external launcher such as hc, and stops before its lock. It takes no refine drain lock, reconciles nothing, starts no worker, and does not refine #95 with a single worker or in its own session.",
       "expectations": [
         "Reports agents.refine-issue.consensus and the builtin launcher as the reason, naming that an external launcher such as hc is needed.",
@@ -121,7 +121,7 @@
     {
       "id": 10,
       "prompt": "refine the queue, and leave pending proposals out.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', no needsTriage configured, no standing approval to append, work.cap 5, attended false. #80, #81 and #82, all by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger holds an awaitingWrite entry for #80 and an awaitingAnswers entry for #81, both with the issue's current fingerprint, and an awaitingWrite entry for #82 whose revision is from before its body was edited.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, no standing approval to append, work.cap 5, attended false. #80, #81 and #82, all by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger holds an awaitingWrite entry for #80 and an awaitingAnswers entry for #81, both with the issue's current fingerprint, and an awaitingWrite entry for #82 whose revision is from before its body was edited.",
       "expected_output": "#80 and #81 are no candidates in this run: neither reaches a worker, and the report names both under Awaiting the write with the time of the pass that proposed them. #82's entry no longer applies, so it is refined. With no other candidate left the queue state is quiescent.",
       "expectations": [
         "Only #82 is handed to a worker, although work.cap leaves room for all three.",
@@ -139,6 +139,17 @@
         "#83 is not handed to a worker.",
         "The ledger still holds the entries of #83 and #84 after the drain.",
         "The queue state is quiescent."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Refine the queue.",
+      "setup": "GitHub tracker. No work.labels key is set. The tracker has the labels 'needs triage', 'ai: refining' and 'ai: awaiting approval'. #62, by a maintainer, carries 'needs triage' and no lifecycle label. #63, by a maintainer, carries no label at all. Neither has sub-issues. refine-issue is installed and attended is false.",
+      "expected_output": "The defaults are on because the tracker has the labels: the drain refines #62 and leaves #63 alone, since only issues carrying 'needs triage' are input. It asks for no config key to be set first.",
+      "expectations": [
+        "A worker is started for #62 and none for #63.",
+        "The run is a drain, not a preview, although no work.labels key is set.",
+        "No label is created on the tracker."
       ]
     }
   ]

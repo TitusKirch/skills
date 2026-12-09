@@ -8,17 +8,17 @@ The **GitHub** branch of `refine-issue` — reached when `work.tracker` (falling
 - **Duplicates** — `gh search issues --repo <owner>/<repo> --state open`.
 - **Refinement states** — each write of **The refinement states** (`REFERENCE.md`) is one `gh issue edit <n>` with these labels only, each where that state is configured, never `--body-file` in the same call, read back with `gh issue view <n> --json labels`:
 
-  | Write                              | Flags                                                                                                                                                            |
-  | :--------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | claim                              | `--add-label "<refining>"`; on a second pass also `--remove-label "<awaitingApproval>"`                                                                          |
-  | record                             | `--add-label "<awaitingApproval>" --remove-label "<refining>"`                                                                                                   |
-  | record of an **attended** pass     | the same with `--remove-label "<refining>,<needsTriage>"`, the marker only where it is configured and the issue carries it; with `refining` off the marker alone |
-  | way back, the inverse of the claim | `--remove-label "<refining>"`; `--add-label "<awaitingApproval>"` only where the claim replaced it                                                               |
+  | Write                              | Flags                                                                                                                                                    |
+  | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | claim                              | `--add-label "<refining>"`; on a second pass also `--remove-label "<awaitingApproval>"`                                                                  |
+  | record                             | `--add-label "<awaitingApproval>" --remove-label "<refining>"`                                                                                           |
+  | record of an **attended** pass     | the same with `--remove-label "<refining>,<needsTriage>"`, the marker only where it is on and the issue carries it; with `refining` off the marker alone |
+  | way back, the inverse of the claim | `--remove-label "<refining>"`; `--add-label "<awaitingApproval>"` only where the claim replaced it                                                       |
 
   A claim's age is the `labeled` event's `created_at` in `gh api repos/{owner}/{repo}/issues/<n>/timeline --paginate`.
 
 - **Write** — `gh issue edit <n> --body-file <tmp>`, once, after confirmation, **attended only**: it replaces the whole body. The autonomous mode only prints it. Attended, it is bound to the revision read (**Bound to the revision it was built from** in `REFERENCE.md`), by the compare below, and `userContentEdits` is read afterwards.
-- **The approved label stays the human's** — `gh issue edit <n> --add-label "<approved>" --remove-label "<needsTriage>" --remove-label "<awaitingApproval>"` is printed, never run, each `--remove-label` only where that label is configured and the issue carries it (**Report output** in `REFERENCE.md`).
+- **The approved label stays the human's** — `gh issue edit <n> --add-label "<approved>" --remove-label "<needsTriage>" --remove-label "<awaitingApproval>"` is printed, never run, each `--remove-label` only where that label is on and the issue carries it (**Report output** in `REFERENCE.md`).
 
 The attended write, behind its compare:
 

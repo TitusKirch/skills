@@ -86,7 +86,7 @@ head was judged, such as a pull request that could not be bound, has `head: null
 ### Recorded
 
 A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
-`awaitingApproval` where the repo configures that state. Once that write is confirmed, it stands in
+`awaitingApproval` where that state is on. Once that write is confirmed, it stands in
 `recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.

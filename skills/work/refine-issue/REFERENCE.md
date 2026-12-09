@@ -33,9 +33,9 @@ A section this table does not name is still binding when the run reaches what it
 | `work.tracker`                 | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                     |
 | `work.labels.approved`         | the label the report says an issue has earned; default `ai: approved`, `false` = no approval gate                                                                                                          |
 | `work.labels.*` (the rest)     | the lifecycle strings that say an issue is already in the loop (step 3)                                                                                                                                    |
-| `work.labels.needsTriage`      | the "not ready to hand over" marker; **off by default** ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                         |
-| `work.labels.refining`         | this skill's claim while a pass runs; **off by default**, and off the refine lock is the only guard                                                                                                        |
-| `work.labels.awaitingApproval` | where a finished brief waits for the human; **off by default**, and off the pass records no state                                                                                                          |
+| `work.labels.needsTriage`      | the "not ready to hand over" marker; default `needs triage` ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                     |
+| `work.labels.refining`         | this skill's claim while a pass runs; default `ai: refining`; off, the refine lock is the only guard                                                                                                       |
+| `work.labels.awaitingApproval` | where a finished brief waits for the human; default `ai: awaiting approval`; off, the pass records no state                                                                                                |
 | `work.labels.repo`             | Linear repo-scope label, or `false`; the candidate and duplicate queries filter on it                                                                                                                      |
 | `work.lock.staleAfter`         | the stale window in seconds, for the refine lock and a `refining` claim alike; default 14400                                                                                                               |
 | `work.linear.team`             | Linear team name, key or id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                     |
@@ -48,12 +48,14 @@ A section this table does not name is still binding when the run reaches what it
 | `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
 | `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
 
-**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default, and the opt-in labels have none:
+**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default. Three defaults count only where the tracker has the label; on `local` those three are on only where set:
 
 ```sh
 approved=$(sh "$skill/templates/resolve-config.sh" --get work.labels.approved --default 'ai: approved') || exit
-refining=$(sh "$skill/templates/resolve-config.sh" --get work.labels.refining --default false) || exit # awaitingApproval and needsTriage alike
+refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval and needsTriage alike
 ```
+
+**On** means this prints a label, **off** that it prints `false`. A default the tracker lacks is named on stderr: put it in the report, and never create the label. On Linear, look an unset key's default up among the team's labels instead.
 
 ### Reading `grillWith` — three states, not two
 
@@ -309,7 +311,7 @@ Apply it: gh issue edit 108 --add-label "ai: approved" --remove-label "needs tri
 **The command is printed, never run**, and it is **one** command that leaves the issue without a contradiction:
 
 - it adds the approved label;
-- it removes `needsTriage` where that label is configured **and the issue still carries it**. `needsTriage` left beside `approved` makes the implement queue withhold the issue;
+- it removes `needsTriage` where that label is on **and the issue still carries it**. `needsTriage` left beside `approved` makes the implement queue withhold the issue;
 - it removes `awaitingApproval` where this run recorded it.
 
 Build it from the labels the record's read-back found, so after an attended record, which already took the marker off, it does not name the marker. On GitLab it is one `glab issue update`, on Linear one `save_issue`, on `local` one edit of two frontmatter lines.
@@ -318,9 +320,9 @@ Build it from the labels the record's read-back found, so after an attended reco
 
 ## The refinement states
 
-Two opt-in states sit **before** `approved`, and this skill alone writes them: **`refining`** while a pass runs on the issue, **`awaitingApproval`** once its brief waits for a human. Neither is ever an input of the implement loop, also where `labels.approved` is `false` (**Contradictory labels** in `implement-issue`'s REFERENCE). The configured key is the repo's standing approval for exactly the writes below on the issue a run works, attended or not; it covers no other label and no other issue.
+Two states sit **before** `approved`, and this skill alone writes them: **`refining`** while a pass runs on the issue, **`awaitingApproval`** once its brief waits for a human. Neither is ever an input of the implement loop, also where `labels.approved` is `false` (**Contradictory labels** in `implement-issue`'s REFERENCE). A state that is on ([Config](#config)) is the repo's standing approval for exactly the writes below on the issue a run works, attended or not; it covers no other label and no other issue.
 
-On a forge or Linear the states are **labels**, written as `trackers/<tracker>.md` says with the configured strings. On `local` they are the `state` keys `refining` and `awaitingApproval`. Linear's workflow state is left alone.
+On a forge or Linear the states are **labels**, written as `trackers/<tracker>.md` says. On `local` they are the `state` keys `refining` and `awaitingApproval`. Linear's workflow state is left alone.
 
 ### The claim, the record and the way back
 
@@ -337,7 +339,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 - **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
 - **The untriaged marker leaves with an attended record, in that same write.** A pass a human worked through — any pass not in the [autonomous mode](#autonomous-mode) — that records `awaitingApproval` removes `needsTriage` with it. Nothing else this skill does removes it: an autonomous pass leaves it on, and so do the claim, the way back, a plan-only run and a run with `awaitingApproval` off, whose marker waits for the human's approving edit. Unset, `false` or not on the issue, there is nothing to remove.
 - **Read the labels back after each write**, after an attended record the marker's removal too. A marker still on is reported, and the printed command removes it. A record or way back that **did not land** leaves the issue claimed: report an error naming the state the issue still carries, print **no** approved command, and release the lock all the same. The next run reconciles the claim.
-- **The human's moves.** Approving is one edit: add `approved`, remove `awaitingApproval` and the marker where it is still on. Sending the issue back is either **asking for another pass directly**, or **removing `awaitingApproval`** for `refine-issue-queue` to pick the issue up. Where the repo configures the marker and the issue no longer carries it, as after an attended record, that second edit puts it back too; otherwise the issue stays outside the queue's intake.
+- **The human's moves.** Approving is one edit: add `approved`, remove `awaitingApproval` and the marker where it is still on. Sending the issue back is either **asking for another pass directly**, or **removing `awaitingApproval`** for `refine-issue-queue` to pick the issue up. Where the marker is on and an attended record removed it, that second edit puts it back too; otherwise the issue stays outside the queue's intake.
 
 ### A stale `refining` claim
 
@@ -1009,7 +1011,7 @@ head was judged, such as a pull request that could not be bound, has `head: null
 ### Recorded
 
 A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
-`awaitingApproval` where the repo configures that state. Once that write is confirmed, it stands in
+`awaitingApproval` where that state is on. Once that write is confirmed, it stands in
 `recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.

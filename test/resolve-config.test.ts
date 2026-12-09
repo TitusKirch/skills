@@ -907,6 +907,16 @@ describe('private layers', () => {
       'work.concurrency.extra'
     ],
     ['global', { attended: { nested: true } }, 'attended.nested'],
+    ['global', { launcher: { command: 'x' } }, 'launcher.command'],
+    ['global', { agents: {} }, 'agents'],
+    ['local', { agents: 'claude:opus@high' }, 'agents'],
+    ['local', { agents: [{ run: 'x' }] }, 'agents.0.run'],
+    ['global', { agents: { 'review-issue': 'x' } }, 'agents.review-issue'],
+    [
+      'global',
+      { agents: { 'review-issue': { run: { command: 'x' } } } },
+      'agents.review-issue.run.command'
+    ],
     [
       'local',
       { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
@@ -947,6 +957,91 @@ describe('private layers', () => {
       );
       assert.ok(run.stderr.includes(path), `names the path: ${run.stderr}`);
     });
+
+  describe('the launcher and the agents of a private layer', () => {
+    const pair = ['claude:a@high', 'codex:b@high'];
+    const commit = (box: ReturnType<typeof open>, config: unknown) =>
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        JSON.stringify(config)
+      );
+
+    test('reach every repo that names none', () => {
+      const box = open('minimal.json');
+      const agents = {
+        'refine-issue': { consensus: pair },
+        'implement-issue': { run: 'claude:a@high', hard: 'claude:b@high' }
+      };
+      writeGlobal(box, { launcher: 'hc', agents });
+      const out = parse(resolve(box).stdout);
+      assert.equal(out.launcher, 'hc');
+      assert.deepEqual(out.agents, agents);
+    });
+
+    test('an entry comes whole from the last file that sets it', () => {
+      const box = open('minimal.json');
+      commit(box, {
+        agents: { 'refine-issue': { run: 'claude:repo@high' } }
+      });
+      writeGlobal(box, {
+        agents: {
+          'refine-issue': { consensus: pair },
+          'review-issue': { run: 'codex:b@high' }
+        }
+      });
+      assert.deepEqual(parse(resolve(box).stdout).agents, {
+        'refine-issue': { run: 'claude:repo@high' },
+        'review-issue': { run: 'codex:b@high' }
+      });
+
+      writeLocal(box, { agents: { 'refine-issue': { consensus: pair } } });
+      assert.deepEqual(parse(resolve(box).stdout).agents, {
+        'refine-issue': { consensus: pair },
+        'review-issue': { run: 'codex:b@high' }
+      });
+    });
+
+    test('a profile still overlays the entry of its own file, and is explained so', () => {
+      const box = open('minimal.json');
+      commit(box, {
+        agents: { 'implement-issue': { run: 'claude:repo@high' } },
+        profiles: {
+          p: { agents: { 'implement-issue': { hard: 'claude:hard@high' } } }
+        }
+      });
+      writeLocal(box, {
+        defaultProfile: 'p',
+        agents: { 'implement-issue': { run: 'claude:local@high' } }
+      });
+      assert.deepEqual(parse(resolve(box).stdout).agents, {
+        'implement-issue': { run: 'claude:repo@high', hard: 'claude:hard@high' }
+      });
+      const { keys } = JSON.parse(
+        resolve(box, {}, box.resolver, ['--explain']).stdout
+      ) as { keys: { path: string[]; layer: string }[] };
+      assert.deepEqual(
+        keys
+          .filter((k) => k.path[0] === 'agents')
+          .map((k) => [k.path.at(-1), k.layer]),
+        [
+          ['run', 'repo'],
+          ['hard', 'repo']
+        ]
+      );
+    });
+
+    test('a renamed skill is refused there too', () => {
+      const box = open('minimal.json');
+      writeGlobal(box, { agents: { 'work-review': { run: 'codex:b@high' } } });
+      const run = resolve(box);
+      assert.equal(run.status, 14, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(
+        run.stderr,
+        /config\.json: agents\.work-review .*review-issue/
+      );
+    });
+  });
 
   test('a private key never switches a committed work: false back on', () => {
     const box = open('minimal.json');

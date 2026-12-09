@@ -21,7 +21,7 @@ There is no comment stream: **one file, read once**, is all the third-party text
 
 ## The refinement states are `state` keys
 
-Where `work.labels.refining` or `work.labels.awaitingApproval` is configured, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval`. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
+Where `work.labels.refining` or `work.labels.awaitingApproval` is set, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval`. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
 
 | Configured              | claim                 | record — a brief left for the human                   | way back                      |
 | :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |

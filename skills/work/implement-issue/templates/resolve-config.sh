@@ -31,9 +31,11 @@
 # The two private layers (global, local) may set only the keys the schema marks
 # "x-privateLayer" — PRIVATE_KEYS below — plus $schema, and a profile fragment
 # they define is held to the same list. A designated key, and $schema, is a leaf:
-# nothing under it is accepted. A private value is dropped where the committed config,
-# under the selected profile, holds a non-object above it, so a committed `work: false`
-# stays off.
+# nothing under it is accepted, except under agents, which is designated with the
+# entries of its skills. An agents entry is never mixed from two files: the last layer
+# that sets one supplies it whole, its profile over its base. A private value is dropped
+# where the committed config, under the selected profile, holds a non-object above it, so
+# a committed `work: false` stays off.
 #
 # Profiles are defined in any layer and merge by name in layer order. The name
 # comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
@@ -57,7 +59,8 @@
 #      file is tracked by git
 #  14  the committed config sets a renamed work.labels key, or keys an agents or
 #      maintainRepo.schedule entry by a renamed skill, in its base or in any
-#      profile; the message names the new name
+#      profile; or a private layer keys an agents entry so; the message names
+#      the new name
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
@@ -69,7 +72,7 @@
 set -e
 
 # The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
-PRIVATE_KEYS='[["attended"],["defaultProfile"],["work","concurrency"]]'
+PRIVATE_KEYS='[["agents"],["attended"],["defaultProfile"],["launcher"],["work","concurrency"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
@@ -212,7 +215,10 @@ for pair in "global:$global" "local:$localfile"; do
   refused=$(jq -c --argjson keys "$PRIVATE_KEYS" '
     def leaves: if (type == "object" or type == "array") and length > 0
       then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
-    def designated($p): any($keys[]; . == $p);
+    # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
+    def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
+      and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
+    def designated($p): any($keys[]; if . == ["agents"] then $p[0] == "agents" and worker($p) else . == $p end);
     . as $c
     | [ leaves | select(length > 0) as $p
       | select(
@@ -234,14 +240,16 @@ done
 # No release accepts both names of a renamed lifecycle key. Resolved quietly, the old key
 # would be ignored and every skill would fall back to a default string the tracker may
 # not have. Only the committed file can hold one: a private layer setting any
-# work.labels key was refused above. A profile is checked whether or not it is selected.
-if [ -n "$config" ]; then
+# work.labels key was refused above. A skill's old name can stand in all three. A profile
+# is checked whether or not it is selected.
+for file in "$global" "$config" "$localfile"; do
+  [ -n "$file" ] || continue
   renamed=$(jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
       (objects | .profiles | objects | to_entries[]
         | {at: "profiles.\(.key).work.labels", v: (.value | objects | .work | objects | .labels | objects)}) ]
     | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
-    | "\($at).\(.) was renamed to \($at).\($m[.])"' "$config")
+    | "\($at).\(.) was renamed to \($at).\($m[.])"' "$file")
   # A skill-keyed entry under an old name is an unknown skill, never an alias of the new one.
   renamed_skills=$(jq -r --argjson m "$RENAMED_SKILLS" '
     def keyed($at): [ {at: "\($at)agents", v: (.agents | objects)},
@@ -250,17 +258,17 @@ if [ -n "$config" ]; then
       (objects | .profiles | objects | to_entries[] | .key as $p | .value | objects
         | keyed("profiles.\($p).")) ]
     | flatten | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
-    | "\($at).\(.) names an unknown skill — \(.) was renamed to \($m[.])"' "$config")
+    | "\($at).\(.) names an unknown skill — \(.) was renamed to \($m[.])"' "$file")
   if [ -n "$renamed" ] || [ -n "$renamed_skills" ]; then
     [ -z "$renamed" ] || printf '%s\n' "$renamed" | while IFS= read -r line; do
-      echo "resolve-config: $config: $line — rename the key, its value stays" >&2
+      echo "resolve-config: $file: $line — rename the key, its value stays" >&2
     done
     [ -z "$renamed_skills" ] || printf '%s\n' "$renamed_skills" | while IFS= read -r line; do
-      echo "resolve-config: $config: $line; key the entry by the new name" >&2
+      echo "resolve-config: $file: $line; key the entry by the new name" >&2
     done
     stop 14 "the config uses a name that no longer exists, and no old name is read as its new one."
   fi
-fi
+done
 
 # Every jq run below sees the three layers as $g, $r and $l; a missing one is null.
 # Options for jq follow the filter: layers FILTER [JQ OPTION...]
@@ -316,6 +324,11 @@ layers '
     if any(range(1; $k | length) as $i | $k[0:$i];
         . as $a | $committed | has_path($a) and (getpath($a) | type) != "object")
     then . else setpath($k; $v | getpath($k)) end);
+  # Two files naming different modes for one skill would merge into an entry neither wrote.
+  def whole_agents: . as $all
+    | reduce ([$all[].v.agents | objects | keys[]] | unique[]) as $skill ($all;
+      ($all | map(select(.v | has_path(["agents", $skill]))) | last.layer) as $from
+      | map(if .layer != $from and (.v | has_path(["agents", $skill])) then del(.v.agents[$skill]) else . end));
   (($r | body) * ($r | fragment)) as $committed
   | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
     {layer: "repo", profile: null, v: ($r | body)},
@@ -323,7 +336,7 @@ layers '
     {layer: "global", profile: $p, v: ($g | fragment | held($committed))},
     {layer: "repo", profile: $p, v: ($r | fragment)},
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
-  | map(.profile |= (if . == "" then null else . end)) as $sources
+  | map(.profile |= (if . == "" then null else . end)) | whole_agents as $sources
   | (reduce $sources[].v as $v ({}; . * $v)) as $out
   | if $mode == "config" then $out
     elif $mode == "attended" then $out.attended != false

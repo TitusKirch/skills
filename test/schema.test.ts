@@ -187,7 +187,7 @@ describe('the trustedBots allowlist', () => {
   });
 });
 
-describe('the reviewing lease label (opt-in review-loop lease)', () => {
+describe('the reviewing lease label', () => {
   test('accepts a label string or false, like the other lifecycle labels', () => {
     accepts(
       { work: { labels: { reviewing: 'ai: reviewing' } } },
@@ -244,12 +244,9 @@ describe('the renamed lifecycle label keys', () => {
     });
 });
 
-// The triage flag is the only `work.labels.*` key the loops never write — naming it
-// turns on the contradiction check (untriaged + a lifecycle label → withheld and
-// reported, never worked). It is a repo convention rather than a lifecycle state, so
-// it must stay opt-in: absent has to keep validating, and `false` has to remain
-// expressible, or "off" collapses into "use some guessed string".
-describe('the needsTriage label (opt-in contradiction check)', () => {
+// The triage flag is the only `work.labels.*` key the loops never write. Absent has to keep
+// validating, since it means the default, and `false` has to remain expressible as "off".
+describe('the needsTriage label', () => {
   test('accepts a label string or false, like the other labels', () => {
     accepts(
       { work: { labels: { needsTriage: 'needs triage' } } },
@@ -282,30 +279,15 @@ describe('the needsTriage label (opt-in contradiction check)', () => {
 });
 
 // The two states before `approved` are refine-issue's own: one while a pass runs, one while
-// its brief waits for a human. Both stay opt-in, so a repo that never names them keeps
-// today's lifecycle, which starts at `approved`.
-describe('the refinement states before ready (opt-in)', () => {
+// its brief waits for a human.
+describe('the refinement states before approved', () => {
   for (const key of ['refining', 'awaitingApproval']) {
-    test(`${key} accepts a label string or false, and is off by default`, () => {
+    test(`${key} accepts a label string or false`, () => {
       accepts(
         { work: { labels: { [key]: 'ai: some state' } } },
         `${key} as a label string`
       );
       accepts({ work: { labels: { [key]: false } } }, `${key} switched off`);
-      const labels = (
-        schema as {
-          $defs: {
-            workShape: {
-              properties: {
-                labels: {
-                  properties: Record<string, { default?: unknown }>;
-                };
-              };
-            };
-          };
-        }
-      ).$defs.workShape.properties.labels.properties;
-      assert.equal(labels[key]?.default, false);
     });
 
     test(`${key} rejects a value that is neither a non-empty string nor false`, () => {
@@ -313,6 +295,29 @@ describe('the refinement states before ready (opt-in)', () => {
       rejects({ work: { labels: { [key]: true } } }, `${key} set true`);
     });
   }
+});
+
+describe('the labels a tracker may not have yet', () => {
+  const labels = (
+    schema as {
+      $defs: {
+        workShape: {
+          properties: {
+            labels: { properties: Record<string, { default?: unknown }> };
+          };
+        };
+      };
+    }
+  ).$defs.workShape.properties.labels.properties;
+  for (const [key, label] of [
+    ['needsTriage', 'needs triage'],
+    ['refining', 'ai: refining'],
+    ['awaitingApproval', 'ai: awaiting approval'],
+    ['reviewing', 'ai: reviewing']
+  ] as const)
+    test(`${key} defaults to "${label}"`, () => {
+      assert.equal(labels[key]?.default, label);
+    });
 });
 
 // `cap` bounds the run, `concurrency` the moment. The pair only earns its keep if
@@ -358,13 +363,13 @@ describe('the concurrency bound beside the run cap', () => {
 // the last offer showed is recorded once, at the root, so the next run can tell an
 // update's new features from ones already offered.
 describe('recording feature decisions', () => {
-  test('a schedule can be declined with false, or given as a map', () => {
+  test('a schedule can be declined with false, taken as true, or given as a map', () => {
     accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
     accepts(
       { maintainRepo: { schedule: { 'update-deps': { days: 7 } } } },
       'the on-value'
     );
-    rejects({ maintainRepo: { schedule: true } }, 'true is not a schedule');
+    accepts({ maintainRepo: { schedule: true } }, 'the default schedule');
     rejects({ maintainRepo: { schedule: [] } }, 'an array is not a schedule');
   });
 

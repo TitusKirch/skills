@@ -4,7 +4,7 @@
     {
       "id": "maintenance-schedule",
       "key": "maintainRepo.schedule",
-      "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due, on intervals you set per step.",
+      "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due: weekly for the dependencies and every 30 days for the rest, or on intervals you set per step.",
       "recommend": "no",
       "since": "0.31.0"
     },
@@ -42,34 +42,6 @@
       "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
       "recommend": "no",
       "since": "0.31.0"
-    },
-    {
-      "id": "approval-inbox",
-      "key": "work.labels.awaitingApproval",
-      "summary": "refine-issue labels an issue whose refined brief waits for your approval, so every issue waiting on you can be listed with one label query.",
-      "recommend": "yes",
-      "since": "0.31.0"
-    },
-    {
-      "id": "triage-check",
-      "key": "work.labels.needsTriage",
-      "summary": "The work loops skip an issue that carries your triage label next to an approved label, instead of working it.",
-      "recommend": "yes",
-      "since": "0.17.0"
-    },
-    {
-      "id": "refine-claim",
-      "key": "work.labels.refining",
-      "summary": "refine-issue labels an issue while a refinement pass runs on it, so a second pass, or a person, can see the issue is being refined.",
-      "recommend": "yes",
-      "since": "0.31.0"
-    },
-    {
-      "id": "review-lease",
-      "key": "work.labels.reviewing",
-      "summary": "The review loop claims an issue with its own label before reviewing it, so a second clone that reads the label skips it; this narrows the chance of two clones reviewing one issue at once but does not rule it out, and on a local tracker it adds nothing across clones.",
-      "recommend": "yes",
-      "since": "0.15.0"
     },
     {
       "id": "parallel-workers",

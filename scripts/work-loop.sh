@@ -52,6 +52,10 @@
 #   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
 #       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
 #       Exit 3: the collection is no open issue.
+#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing>
+#       That label, or `false` where it is off: switched off, or unset while the tracker does not
+#       have the default label, which stderr then names. `local` has no labels to look up, so an
+#       unset one is off there.
 #   work-loop.sh candidates <github | gitlab>
 #       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
 #   work-loop.sh grant
@@ -95,6 +99,36 @@ label() {
   printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "${2-}" '
     (if (.work | type) == "object" then .work.labels[$k] else null end)
     | if . == false then "" else . // $d end'
+}
+
+# The label of a key a tracker may not have set up yet, $1 the tracker and $2 the key. A configured
+# one is taken as it is. The default counts only where the tracker has that label: `gh` refuses a
+# whole call over an unknown one, and a query for it finds nothing. A list that cannot be read
+# fails, it is not a missing label. Off prints nothing.
+optional_label() {
+  case $2 in
+  needsTriage) default='needs triage' ;;
+  refining) default='ai: refining' ;;
+  awaitingApproval) default='ai: awaiting approval' ;;
+  reviewing) default='ai: reviewing' ;;
+  *) return 2 ;;
+  esac
+  absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
+    (if (.work | type) == "object" then .work.labels[$k] else null end) == null') || return 1
+  [ "$absent" = true ] || { label "$2"; return; }
+  case $1 in
+  local) return ;;
+  github) names=$(gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[] | {name}') ;;
+  gitlab) names=$(gitlab_rows 'projects/:id/labels?per_page=100') && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  *) return 2 ;;
+  esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
+  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" '
+    any(.[].name; . == $d or ($tracker == "github" and ascii_downcase == $d))') || return 1
+  if [ "$found" = true ]; then
+    printf '%s\n' "$default"
+  else
+    echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
+  fi
 }
 
 # The forge, which picks the CLI.
@@ -142,7 +176,8 @@ inputs() {
   config
   ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
     working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
-    triage=$(label needsTriage) && refining=$(label refining) && awaiting=$(label awaitingApproval) || exit 1
+    triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
+    awaiting=$(label awaitingApproval 'ai: awaiting approval') || exit 1
   if [ -z "$ready$chreq" ]; then
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
@@ -152,7 +187,7 @@ inputs() {
   theirs=
   [ -n "$ready" ] || theirs=$(
     printf '%s\n' "$refining" "$awaiting" && label awaitingReview 'ai: awaiting review' &&
-      label reviewing && label escalated 'ai: escalated' && label accepted 'ai: accepted'
+      label reviewing 'ai: reviewing' && label escalated 'ai: escalated' && label accepted 'ai: accepted'
   ) || exit 1
 }
 
@@ -369,7 +404,7 @@ select)
     review_label
     # partition reads these: in flight, parked, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
-    working=$(label reviewing) && blocked=$(label blocked 'ai: blocked') &&
+    working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
       escalated=$(label escalated 'ai: escalated') || exit 1
     truncated=false
     if [ "$2" = github ]; then
@@ -805,7 +840,6 @@ hint-issue)
   [ -n "$title" ] || usage
   hint_input
   config
-  triage=$(label needsTriage) || exit 1
 # hint-followup-issue:begin
 # Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
 # object per line. The REST list pages through all of them (gh issue list stops at its --limit)
@@ -831,6 +865,7 @@ case $(printf '%s\n' "$found" | jq -s length) in
 1) echo "linked #$(printf '%s\n' "$found" | jq -r .number)"; exit 0 ;;
 *) duplicate ;;
 esac
+triage=$(optional_label github needsTriage) || exit 1
 url=$(gh issue create --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
@@ -922,6 +957,14 @@ echo "added #$c"
 # hint-followup-collect:end
   ;;
 
+label)
+  case ${1-} in github | gitlab | local) ;; *) usage ;; esac
+  case ${2-} in needsTriage | refining | awaitingApproval | reviewing) ;; *) usage ;; esac
+  config
+  name=$(optional_label "$1" "$2") || exit 1
+  printf '%s\n' "${name:-false}"
+  ;;
+
 candidates)
   case ${1-} in github | gitlab) ;; *) usage ;; esac
   config
@@ -929,8 +972,9 @@ candidates)
   lifecycle=$(printf '%s' "$resolved" | jq -c '
     ((if (.work | type) == "object" then .work.labels else null end) // {}) as $l
     | {approved: "ai: approved", implementing: "ai: implementing", awaitingReview: "ai: awaiting review",
-       reviewing: "", changesRequested: "ai: changes requested", escalated: "ai: escalated",
-       accepted: "ai: accepted", blocked: "ai: blocked", refining: "", awaitingApproval: ""}
+       reviewing: "ai: reviewing", changesRequested: "ai: changes requested", escalated: "ai: escalated",
+       accepted: "ai: accepted", blocked: "ai: blocked", refining: "ai: refining",
+       awaitingApproval: "ai: awaiting approval"}
     | to_entries | map(if $l[.key] == null then .value else $l[.key] end | select(. != false and . != ""))') || exit 1
   # A page that fails after the first has already printed the ones before it, so the status is
   # checked before any row is used.

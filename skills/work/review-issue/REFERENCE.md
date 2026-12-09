@@ -42,7 +42,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 | `work.review.timeout`          | seconds bounding the wait for CI after a draft was marked ready; on a pipeline that outlasts it, every issue escalates                                                                                                         | 600                             |
 | `work.feedback`                | where the verdict's comment is written, `pr` or `issue` ([feedback recipes](#feedback-recipes))                                                                                                                                | follows `work.branch`           |
 | `work.labels.awaitingReview`   | the review queue's **input**                                                                                                                                                                                                   | `ai: awaiting review`           |
-| `work.labels.reviewing`        | the review loop's **lease** label; best left off on `local` ([the `reviewing` lease](#the-reviewing-lease))                                                                                                                    | off                             |
+| `work.labels.reviewing`        | the review loop's **lease** label; off on `local` unless set ([the `reviewing` lease](#the-reviewing-lease))                                                                                                                   | `ai: reviewing`                 |
 | `work.labels.changesRequested` | hands back to the implement loop                                                                                                                                                                                               | `ai: changes requested`         |
 | `work.labels.escalated`        | escalated to a human                                                                                                                                                                                                           | `ai: escalated`                 |
 | `work.labels.accepted`         | terminal: the AI is finished with the issue, **not** "shipped" ([why](#accepted-is-not-shipped))                                                                                                                               | `ai: accepted`                  |
@@ -515,7 +515,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 
 ## The `reviewing` lease
 
-**Off by default, and the one `labels.*` key with no default string**: absent means no lease, never `ai: reviewing`. `sh "$skill/templates/resolve-config.sh" --get work.labels.reviewing --default false` prints the label, or `false`. Where it is off, skip the lease and the reclaim entirely.
+**On where the tracker has the label.** `sh "$skill/templates/work-loop.sh" label <tracker> reviewing` prints it, or `false` where it is switched off, or unset and missing on the tracker; on Linear, look the default `ai: reviewing` up among the team's labels. Name a missing one in the report, never create it. Where it is off, skip the lease and the reclaim entirely.
 
 Where it is a **string**: flip `awaitingReview → reviewing` **and assign** before reading the diff; the verdict moves the label off `reviewing`. An **orphan**, left by a reviewer that crashed, **always** returns to `awaitingReview`, since a review pushes no artifact. `review-issue-queue`'s reconcile reclaims it, behind the assignee/age guard, so that a live review in another clone is not cut off.
 
@@ -741,13 +741,13 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 
 Per kind, where its hints go beyond the verdict's list:
 
-| Value                    | Where the hint goes                                                                                                                                                                                                                                            |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                   | nowhere else — no tracker write                                                                                                                                                                                                                                |
-| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead. A new one is untriaged — `work.labels.needsTriage` where the repo names one — and has no lifecycle label, so no loop picks it up unapproved |
-| `{ "collect": <issue> }` | **one checkbox entry per hint in that collection issue**, deduplicated by hint id: an entry already there, checked or not, is linked and gets no second one                                                                                                    |
-| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                            |
-| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                            |
+| Value                    | Where the hint goes                                                                                                                                                                                                                                  |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`                   | nowhere else — no tracker write                                                                                                                                                                                                                      |
+| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead. A new one is untriaged — `work.labels.needsTriage` where it is on — and has no lifecycle label, so no loop picks it up unapproved |
+| `{ "collect": <issue> }` | **one checkbox entry per hint in that collection issue**, deduplicated by hint id: an entry already there, checked or not, is linked and gets no second one                                                                                          |
+| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                  |
+| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                  |
 
 **Each route is its own write, and a run performs only the one its kind's checked value names** ([below](#the-committed-value-is-the-approval)).
 
@@ -1059,9 +1059,9 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
 2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is configured, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
+4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is on, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
 
-**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is configured. The issue stays `escalated` with its marker until the verdict replaces it.
+**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is on. The issue stays `escalated` with its marker until the verdict replaces it.
 
 **Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
 
@@ -1118,7 +1118,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 ## What the review writes
 
-1. On claim, where `labels.reviewing` is configured: the **lease** label `reviewing` and the assignee. The review reconcile writes `awaitingReview` and drops the assignee when it reclaims an orphan.
+1. On claim, where `labels.reviewing` is on: the **lease** label `reviewing` and the assignee. The review reconcile writes `awaitingReview` and drops the assignee when it reclaims an orphan.
 2. Before an `accepted` label, only what [`work.review.hints`](#where-hints-go) names: the hint list in the bound pull request's body, follow-up issues, entries in the one configured collection, and — attended, on a yes — the collection itself.
 3. One **verdict**: the comment, and one of `accepted`, `changesRequested`, `escalated`, `blocked`.
 
@@ -1374,7 +1374,7 @@ head was judged, such as a pull request that could not be bound, has `head: null
 ### Recorded
 
 A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
-`awaitingApproval` where the repo configures that state. Once that write is confirmed, it stands in
+`awaitingApproval` where that state is on. Once that write is confirmed, it stands in
 `recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.

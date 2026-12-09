@@ -12,16 +12,16 @@ The **GitLab** branch of `refine-issue` — reached when `work.tracker` (falling
 - **Write** — `glab api --method PUT projects/:id/issues/<n> --field description=@<tmp>`, once, after confirmation, **attended only**: it replaces the whole description. `glab issue update --description "$(cat <tmp>)"` would drop the last newlines and send an unreadable file as no change. The autonomous mode only prints it. Attended, it is bound to the revision read (**Bound to the revision it was built from** in `REFERENCE.md`), by the compare below, and read back afterwards.
 - **Refinement states** — each write of **The refinement states** (`REFERENCE.md`) is one `glab issue update <n>` with `--label` / `--unlabel` for these labels only, each where that state is configured, read back with `glab issue view <n> --output json`:
 
-  | Write                              | Flags                                                                                                                                                       |
-  | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | claim                              | `--label "<refining>"`; on a second pass also `--unlabel "<awaitingApproval>"`                                                                              |
-  | record                             | `--label "<awaitingApproval>" --unlabel "<refining>"`                                                                                                       |
-  | record of an **attended** pass     | the same with `--unlabel "<refining>,<needsTriage>"`, the marker only where it is configured and the issue carries it; with `refining` off the marker alone |
-  | way back, the inverse of the claim | `--unlabel "<refining>"`; `--label "<awaitingApproval>"` only where the claim replaced it                                                                   |
+  | Write                              | Flags                                                                                                                                               |
+  | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | claim                              | `--label "<refining>"`; on a second pass also `--unlabel "<awaitingApproval>"`                                                                      |
+  | record                             | `--label "<awaitingApproval>" --unlabel "<refining>"`                                                                                               |
+  | record of an **attended** pass     | the same with `--unlabel "<refining>,<needsTriage>"`, the marker only where it is on and the issue carries it; with `refining` off the marker alone |
+  | way back, the inverse of the claim | `--unlabel "<refining>"`; `--label "<awaitingApproval>"` only where the claim replaced it                                                           |
 
   A claim's age is the `add` entry for the label in `glab api projects/:id/issues/<n>/resource_label_events --paginate`.
 
-- **The approved label stays the human's** — `glab issue update <n> --label "<approved>" --unlabel "<needsTriage>,<awaitingApproval>"` is printed, never run: each label in `--unlabel` only where it is configured and the issue carries it, the flag dropped where neither is (**Report output** in `REFERENCE.md`).
+- **The approved label stays the human's** — `glab issue update <n> --label "<approved>" --unlabel "<needsTriage>,<awaitingApproval>"` is printed, never run: each label in `--unlabel` only where it is on and the issue carries it, the flag dropped where neither is (**Report output** in `REFERENCE.md`).
 
 **The label shape is the config's.** The lifecycle names come from `work.labels.*` verbatim, scoped (`ai::ready`) or flat. A label may be the **project's** or the **group's** and applies by name either way, so resolve against both before reporting one as unresolvable.
 
