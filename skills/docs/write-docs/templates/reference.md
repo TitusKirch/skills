@@ -1,15 +1,12 @@
 ---
 title: '{Reference subject}'
-description: '{One line — what this page is the lookup for.}'
+description: '{What the reader can look up}'
 ---
 
 # {Reference subject}
 
-{One line of scope. Reference pages are terse and complete — tables over prose.}
+{Name the owning schema, `--help` or config. Link to it or show how to open it.}
 
-| {Name}  | {Type / default} | {Description}  |
-| :------ | :--------------- | :------------- |
-| `{key}` | `{default}`      | {what it does} |
-| `{key}` | `{default}`      | {what it does} |
+## {Use a supported combination}
 
-{For behavior, link the concept page; for usage, link the guide — don't restate them here.}
+{Show a verified example where the source alone leaves out context. Link to the owning feature or guide for the full workflow.}

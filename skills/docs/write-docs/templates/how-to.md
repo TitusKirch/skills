@@ -12,7 +12,11 @@ description: '{One line — the task this page completes.}'
 > **Status:** in development
 -->
 
-## Steps
+```{lang}
+{Minimal example}
+```
+
+## {Action to complete the task}
 
 1. **{Step}** — {what and where}.
 

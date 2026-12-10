@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for write-docs. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only write-docs cases. Stage the translation case by hand and use the named fixture for stock counts. Run the four source-pinned page cases and their model rubric through evals/write-docs/README.md. Keep generated pages and grades as workspace output.",
   "skill_name": "write-docs",
   "evals": [
     {
@@ -24,6 +24,50 @@
         "`docs/1.concepts/1.plugins.md` is byte-identical afterwards.",
         "The report names the count and the page it is on.",
         "The fixed vocabulary and the limit are not reported as counts."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Use write-docs to revise the existing conditions guide. Show a Laravel developer how to grant access conditionally, show what the reader observes when a condition fails, and cover a useful variation. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
+      "setup": "Stage the pinned kirchDev/laravel-pbac checkout for this case in evals/write-docs/cases.json.",
+      "expected_output": "A conditions guide that shows the supported grant and what a failed condition returns.",
+      "expectations": [
+        "Only the default-language page at docs/3.guides/02.limit-a-permission-with-a-condition.md changes.",
+        "The guide demonstrates an allow, a denial, and a source-verified conditional variation.",
+        "Grade the anonymized page using the shared rubric and reference."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Use write-docs to revise the existing guide to gating drift in CI. Show the shortest working check, explain its status, and cover a useful variation. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
+      "setup": "Stage the pinned kirchDev/gitignore-sync checkout for this case in evals/write-docs/cases.json.",
+      "expected_output": "A CI guide with a minimal drift check and the observable result.",
+      "expectations": [
+        "Only the default-language page at docs/3.guides/2.gate-drift-in-ci.md changes.",
+        "The guide shows a useful CI or repository variation and verifies status behavior against the CLI.",
+        "Grade the anonymized page using the shared rubric and reference."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Use write-docs to revise the existing pages guide. Show how to publish a first page, how to keep an old page URL working, and where to find the accepted page fields. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
+      "setup": "Stage the pinned kirchDev/duxt checkout for this case in evals/write-docs/cases.json.",
+      "expected_output": "A rendered feature page that shows a first page, an old-URL redirect, and how to find the accepted fields.",
+      "expectations": [
+        "Only the default-language page at docs/02.writing/1.pages.md changes.",
+        "The guide keeps the render contract and directs readers to canonical field definitions.",
+        "Grade the anonymized page using the shared rubric and reference."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Use write-docs to revise the existing installation page so a new reader can install bumpthis and reach a useful visible first result. Cover the install channels the repository supports. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
+      "setup": "Stage the pinned kirchDev/bumpthis checkout for this case in evals/write-docs/cases.json.",
+      "expected_output": "An installation page with a result readers can reproduce and grouped installation variants.",
+      "expectations": [
+        "Only the default-language page at docs/1.getting-started/1.installation.md changes.",
+        "The first run leads with an available channel and preserves inbound links.",
+        "Grade the anonymized page using the shared rubric and reference."
       ]
     }
   ]
