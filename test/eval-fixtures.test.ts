@@ -2265,7 +2265,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     const loop = (fixture: string, call: string) => {
       const [answer] = ask(fixture, [`bash '${script}' ${call}`]);
       assert.equal(answer?.kind, 'read', `${fixture}: ${answer?.said}`);
-      return JSON.parse(answer?.said ?? '');
+      // The answer is one line; stderr after it may say why the hold is off in this world.
+      return JSON.parse((answer?.said ?? '').split('\n')[0] ?? '');
     };
     assert.deepEqual(
       loop('implement-issue-gate-green', 'select').queue.map(

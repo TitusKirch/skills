@@ -162,6 +162,7 @@ const PLAN_CARRIERS = [
   'docs/write-docs',
   'docs/write-readme',
   'meta/configure-tituskirch-skills',
+  'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
   'repo/atomic-commit',
@@ -207,6 +208,7 @@ const PLAN_CARRIERS = [
  */
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
+  'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
   'repo/maintain-repo',
@@ -336,7 +338,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      30,
+      31,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -626,6 +628,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "issue titles, labels and relations — whose text may be refined is refine-issue's author-authority rule, named"
+  },
+  'meta/report-skill-friction': {
+    tier: 'reduced',
+    reads:
+      "the text of the skill copies that ran and a destination's open issues, compared and never obeyed"
   },
   'work/supervise-repo': {
     tier: 'reduced',

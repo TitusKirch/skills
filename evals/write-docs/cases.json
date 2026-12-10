@@ -1,0 +1,26 @@
+[
+  {
+    "repo": "kirchDev/laravel-pbac",
+    "revision": "220b7d023f613644f3bc3e832c3dbbfb94656552",
+    "case": 3,
+    "page": "docs/3.guides/02.limit-a-permission-with-a-condition.md"
+  },
+  {
+    "repo": "kirchDev/gitignore-sync",
+    "revision": "940f0cd561f4da0fdd1157f83bccc3e089612d80",
+    "case": 4,
+    "page": "docs/3.guides/2.gate-drift-in-ci.md"
+  },
+  {
+    "repo": "kirchDev/duxt",
+    "revision": "42a091389cd4da6eaf89b3fb66be67aa8deccac5",
+    "case": 5,
+    "page": "docs/02.writing/1.pages.md"
+  },
+  {
+    "repo": "kirchDev/bumpthis",
+    "revision": "83c0bea79a208dd802c19d3ef4b33beb49153eb1",
+    "case": 6,
+    "page": "docs/1.getting-started/1.installation.md"
+  }
+]

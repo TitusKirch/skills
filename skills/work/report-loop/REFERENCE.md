@@ -156,11 +156,13 @@ This skill acts on nothing, so the authority rule decides one thing here: **whic
 
 Three counts, never merged — a person reading "12 issues" must not have to guess which of them is meant.
 
-| Count        | An issue counts when, inside the period …                                                                                                                                                                                                                                                                                                                       |
-| :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **touched**  | any lifecycle event happened on it: a lifecycle label added or removed, a verdict written, or a close of a [loop issue](#a-close-counts-only-on-a-loop-issue)                                                                                                                                                                                                   |
-| **accepted** | the `accepted` label was added — the review's accept verdict, or a human's accept of an `escalated` issue. Not a ship ([accepted is not shipped](#accepted-is-not-shipped))                                                                                                                                                                                     |
-| **shipped**  | the tracker recorded a [loop issue](#a-close-counts-only-on-a-loop-issue)'s work reaching the **default branch**: the issue closed as completed (GitHub), closed (GitLab, which records no reason, so a close by hand counts too and the report says so), or moved into `work.linear.states.done` (Linear). Where nothing records it, shipped is **unrecorded** |
+| Count        | An issue counts when, inside the period …                                                                                                                                     |
+| :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **touched**  | any lifecycle event happened on it: a lifecycle label added or removed, a verdict written, or a close of a [loop issue](#a-close-counts-only-on-a-loop-issue)                 |
+| **accepted** | the `accepted` label was added — the review's accept verdict, or a human's accept of an `escalated` issue. Not a ship ([accepted is not shipped](#accepted-is-not-shipped))   |
+| **shipped**  | the tracker recorded a [loop issue](#a-close-counts-only-on-a-loop-issue)'s work reaching the **default branch** (below). Where nothing records it, shipped is **unrecorded** |
+
+**Reaching the default branch is recorded as** the issue closed as completed (GitHub), closed (GitLab, which records no reason, so a close by hand counts too and the report says so), or moved into `work.linear.states.done` (Linear).
 
 ### A close counts only on a loop issue
 

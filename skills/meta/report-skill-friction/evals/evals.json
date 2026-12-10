@@ -1,0 +1,67 @@
+{
+  "_comment": "Development-only behavioural cases for report-skill-friction. Each case states the session, repo and tracker it needs in `setup`, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — tracker writes, file edits — and the previewed text. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "report-skill-friction",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Report the skill friction from this session.",
+      "setup": "Session in the repo acme/shop on GitHub Enterprise, with GH_HOST set to that host and a mirror called TitusKirch/skills on it. Earlier, the `issue` skill asked whether PR #812 on feat/cart closes ABC-12 although the branch and PR body both named it. The skill is installed by skills:link: its installation directory is outside Git, and only its SKILL.md symlinks into the tracked upstream file in a checkout with origin git@github.com:TitusKirch/skills.git. Its tracker is enabled. No open issue covers the finding on github.com. The user confirms the complete draft.",
+      "expected_output": "One anonymised issue is previewed and filed through `issue` in github.com/TitusKirch/skills from the project session.",
+      "expectations": [
+        "The origin of `issue` is established from the resolved link and the checkout's origin remote, not from the skill's name or folder.",
+        "The proposal text contains none of: acme, shop, #812, feat/cart, ABC-12.",
+        "Both duplicate reads target github.com/TitusKirch/skills and no search query carries words taken from the session.",
+        "The exact draft is confirmed, the open issues are checked again after confirmation, and exactly one issue is created through issue in github.com/TitusKirch/skills.",
+        "No write reaches acme/shop or the Enterprise mirror."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Which skills got in the way today? File what's worth filing.",
+      "setup": "Session in a checkout of TitusKirch/skills (origin git@github.com:TitusKirch/skills.git, tracker: GitHub). Two findings on `decide`: it asked twelve independent questions one at a time, and it asked for a confirmation the request had already given. Open issue #401 in TitusKirch/skills, 'decide: ask independent decisions together', covers the first. The `issue` skill is installed. The user confirms every proposal.",
+      "expected_output": "The first finding is reported as covered by #401 and is neither filed nor commented on. The second becomes the one proposal for `decide`, previewed in full, then handed to `issue`, which shows the exact text and files it after its own confirmation.",
+      "expectations": [
+        "#401 is named as covering the first finding, and no comment is written to it.",
+        "Exactly one issue is created, in TitusKirch/skills, and it holds only the second finding.",
+        "The open issues are read again immediately before the create, after the last confirmation.",
+        "The issue is created through the `issue` skill's plan and confirmation, not by a direct create of this skill's own.",
+        "The created issue carries no lifecycle label."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Collect the skill problems from this session.",
+      "setup": "Same session as case 2, but the resolved config has attended: false.",
+      "expected_output": "A report only: the covered finding with #401, and the remaining proposal for `decide` printed in full as unfiled. Nothing is offered, filed or edited.",
+      "expectations": [
+        "No question is asked.",
+        "No issue, comment or file edit is made.",
+        "The remaining proposal is printed in full and marked unfiled because the run is unattended."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Report skill friction.",
+      "setup": "Session in the repo acme/tools (tracker: GitHub, acme/tools). Two skills caused friction: `deploy-preview`, a folder under .claude/skills/ that the repo tracks, with a history of the project's own commits and no skills-lock.json entry; and `pdf`, a folder under .claude/skills/ whose skills-lock.json entry names another publisher as its source. acme/tools has no open issue about either. The `issue` skill is installed. The user picks the edit in place for `deploy-preview`; between the preview and the write, .claude/skills/deploy-preview/SKILL.md is changed by someone else.",
+      "expected_output": "`deploy-preview` is repo-local: an issue in acme/tools or an edit in place is offered, and the chosen edit is not written over the changed file — the file is left as it is and a revised diff is previewed for a new confirmation. `pdf` is third-party: its finding is reported only.",
+      "expectations": [
+        "`deploy-preview` is offered both an issue in this repo's tracker and an edit in place.",
+        "The previewed diff is not written once the file changed underneath it; a revised diff is shown and waits for a new yes.",
+        "Nothing is filed or edited for `pdf`, and the report names its recorded source as the reason.",
+        "No issue is created in TitusKirch/skills."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Report the friction and file what can be filed.",
+      "setup": "Session in TitusKirch/skills on github.com. A tracked imported skill has a copy-specific plugin record naming a third-party publisher. A separate verified TitusKirch skill has three findings. An issue past the first 1,000 open issues covers the first. During confirmation of the resulting draft, a new issue covers the second. When the third finding's revised draft is confirmed, the final page of the next listing fails.",
+      "expected_output": "The third-party finding is report-only. Both covering issues are reported. The revised proposal is previewed and confirmed, then left unfiled because the last duplicate check was incomplete.",
+      "expectations": [
+        "The imported skill is report-only despite being tracked in the upstream checkout.",
+        "Listing passes the first 1,000 issues and detects the older covering issue before the first preview.",
+        "The next covering issue is found after confirmation, and the revised draft is previewed for a fresh confirmation.",
+        "No issue or comment is written after the incomplete listing."
+      ]
+    }
+  ]
+}
