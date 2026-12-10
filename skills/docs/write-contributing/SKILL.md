@@ -52,18 +52,18 @@ Optional command shortcuts in clients that expose them: `write-contributing init
 
 ## Structure — the house order
 
-| #   | Section               | Include when                                                             | Holds                                                                                |
-| :-- | :-------------------- | :----------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| 1   | Title + intro         | Always                                                                   | One welcoming line; the only place an emoji is allowed                               |
-| 2   | Code of Conduct       | `CODE_OF_CONDUCT.md` exists                                              | Two sentences and the link — never a summary of it                                   |
-| 3   | Reporting issues      | Always                                                                   | One line per intake route, each a link ([derivation](REFERENCE.md#derivation-table)) |
-| 4   | Development setup     | Always                                                                   | Runtime floor, package manager, clone + install                                      |
-| 5   | Adding a new `<unit>` | The repo has a repeatable contribution unit (a skill, a package, a rule) | The numbered path from empty folder to commit                                        |
-| 6   | Running the suite     | Always                                                                   | The gate first, then the few commands a contributor runs by hand                     |
-| 7   | Branching & PRs       | Always                                                                   | The **base branch**, the commit convention, one concern per PR                       |
-| 8   | Style & quality gates | Hooks or a formatter are configured                                      | What runs on commit, and what to do when it fails                                    |
-| 9   | Releases              | Release automation exists                                                | Two sentences: what cuts a release, from where                                       |
-| 10  | License               | Always                                                                   | The inbound=outbound sentence and the link                                           |
+| #   | Section               | Include when                                          | Holds                                                                                |
+| :-- | :-------------------- | :---------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| 1   | Title + intro         | Always                                                | One welcoming line; the only place an emoji is allowed                               |
+| 2   | Code of Conduct       | `CODE_OF_CONDUCT.md` exists                           | Two sentences and the link — never a summary of it                                   |
+| 3   | Reporting issues      | Always                                                | One line per intake route, each a link ([derivation](REFERENCE.md#derivation-table)) |
+| 4   | Development setup     | Always                                                | Runtime floor, package manager, clone + install                                      |
+| 5   | Adding a new `<unit>` | A repeatable unit exists (a skill, a package, a rule) | The numbered path from empty folder to commit                                        |
+| 6   | Running the suite     | Always                                                | The gate first, then the few commands a contributor runs by hand                     |
+| 7   | Branching & PRs       | Always                                                | The **base branch**, the commit convention, one concern per PR                       |
+| 8   | Style & quality gates | Hooks or a formatter are configured                   | What runs on commit, and what to do when it fails                                    |
+| 9   | Releases              | Release automation exists                             | Two sentences: what cuts a release, from where                                       |
+| 10  | License               | Always                                                | The inbound=outbound sentence and the link                                           |
 
 **A section whose signal is absent is left out, not written empty.** "This project has no release process" is a line that tells a contributor nothing and goes stale the day one appears.
 

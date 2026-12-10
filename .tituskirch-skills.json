@@ -41,6 +41,7 @@
       "update-deps",
       "validate-skills",
       "record-demo",
+      "report-skill-friction",
       "implement-issue",
       "implement-issue-queue",
       "review-issue",

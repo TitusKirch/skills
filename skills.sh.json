@@ -54,7 +54,11 @@
     {
       "title": "Meta",
       "description": "Configure the skills themselves, per repo.",
-      "skills": ["configure-tituskirch-skills", "validate-skills"]
+      "skills": [
+        "configure-tituskirch-skills",
+        "report-skill-friction",
+        "validate-skills"
+      ]
     }
   ],
   "notGrouped": "bottom"

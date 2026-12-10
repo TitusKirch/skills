@@ -117,6 +117,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `attended`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
+- [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `configure-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
