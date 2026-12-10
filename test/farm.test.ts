@@ -15,6 +15,7 @@ import { ROOT } from './helpers.ts';
  */
 function farmed(body: string, files = 1, flags: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'farm-'));
+  const mask = process.umask(0o022);
   try {
     const cases = Array.from({ length: files }, (_, at) => {
       const file = join(dir, `case-${at}.test.ts`);
@@ -37,7 +38,7 @@ function farmed(body: string, files = 1, flags: string[] = []) {
     const done = spawnSync(
       process.execPath,
       ['--test', '--test-reporter=tap', ...flags, ...cases],
-      { encoding: 'utf8', env }
+      { encoding: 'utf8', env: { ...env, TMPDIR: dir } }
     );
     const verdicts = [
       ...done.stdout.matchAll(/^ {4}(ok|not ok) \d+ - (.*)$/gm),
@@ -55,6 +56,7 @@ function farmed(body: string, files = 1, flags: string[] = []) {
     );
     return { ...done, verdicts, count, pids };
   } finally {
+    process.umask(mask);
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -136,6 +138,27 @@ describe('a file whose tests run on several processes', () => {
         1,
         `process ${pid} is still there`
       );
+  });
+
+  it('keeps the shared pool records private while a test runs', () => {
+    const run = farmed(`
+      import { readdirSync, statSync } from 'node:fs';
+      import { tmpdir } from 'node:os';
+      import { join } from 'node:path';
+      it('it has private pool records', () => {
+        const temp = tmpdir();
+        const directories = readdirSync(temp, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory());
+        assert.equal(directories.length, 1);
+        const records = join(temp, directories[0].name);
+        assert.equal(statSync(records).mode & 0o777, 0o700, 'pool directory mode');
+        const files = readdirSync(records);
+        assert.ok(files.length > 0);
+        for (const file of files)
+          assert.equal(statSync(join(records, file)).mode & 0o777, 0o600, 'pool record mode');
+      });
+    `);
+    assert.equal(run.status, 0, run.stdout);
   });
 
   it('a test in parts is one test, and fails with what its first failing part says', () => {

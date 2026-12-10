@@ -14,6 +14,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import {
   linkSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmdirSync,
@@ -170,9 +171,34 @@ function leave(place: string): void {
   rmSync(place, { force: true });
 }
 
+function register(): void {
+  for (;;) {
+    try {
+      mkdirSync(places, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    try {
+      const directory = lstatSync(places);
+      const uid = process.geteuid?.();
+      if (
+        !directory.isDirectory() ||
+        (uid !== undefined &&
+          (directory.uid !== uid || (directory.mode & 0o077) !== 0))
+      ) {
+        throw new Error(`The test pool directory is not private: ${places}`);
+      }
+      writeFileSync(mine, String(process.pid), { flag: 'wx', mode: 0o600 });
+      return;
+    } catch (error) {
+      // The last file can remove the directory while this file joins the pool.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+
 if (!working) {
-  mkdirSync(places, { recursive: true });
-  writeFileSync(mine, String(process.pid));
+  register();
   process.once('exit', () => {
     for (const place of held) rmSync(place, { force: true });
     rmSync(mine, { force: true });
