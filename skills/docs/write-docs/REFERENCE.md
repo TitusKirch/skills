@@ -2,7 +2,7 @@
 
 Mechanics for the [SKILL.md](SKILL.md) workflow: the section catalogue, the page contract, and the reconcile rules. The format is plain Markdown + frontmatter with numeric-prefixed paths — deliberately portable so any file-based docs generator can render and index it. Don't tie pages to a specific tool.
 
-**That is the default, not the only shape.** Most repos have no rendered site at all — their `docs/` is read on the forge, where a relative `.md` link is the only one that resolves and a component block shows as raw text — so portability is what the tree above is written for. A repo that _does_ publish its tree through a rendering theme opts into a [render mode](#render-mode), which flips five of the rules below and nothing else. The mode is **declared in the config**, never detected, and off wherever it is not written down.
+**That is the default, not the only shape.** Most repos have no rendered site; their `docs/` is read on the forge, where only relative `.md` links resolve. A repo that publishes its tree through a theme opts into a [render mode](#render-mode), which flips the rules marked below and nothing else. The mode is **declared in the config**, never detected, and off wherever it is not written down.
 
 ## Tree shape
 
@@ -22,7 +22,7 @@ docs/
 
 - **Root** is always `docs/` (fixed).
 - **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, and the index lists its pages with a component instead of by hand.)
+- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, the index lists its pages with a component, and a duxt tree whose sections carry `.navigation.yml` instead keeps that convention.)
 - **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
 - **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
 - **One topic per page; one how-to per topic** — others link, never duplicate steps.
@@ -60,7 +60,7 @@ A directory under `docs/` is not automatically a section. Those **named here** a
 
 ## Flat sections
 
-Pages sit directly in their section in every preset and render mode, including `conventions`. Group a subject's pages by giving siblings adjacent numbers, such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route an integration's explanation to a concept page such as `3.concepts/1.wordpress-integration.md`. `_assets/` and `_partials/` have their own layouts. Follow the [reconcile rules](#reconcile-rules) for existing subject folders.
+Pages sit directly in their section in every preset and render mode, including `conventions`. Under duxt each top-level folder is a sidebar group, so a long `guides` may split into flat feature-area sections such as `writing` or `sources`, each short enough to scan. Page type comes from the template, not the folder name. `getting-started`, `reference`, `operations` and `contributing` stay type sections. Subfolders and `navigationGroup` are no substitute: they render as folders or sort alphabetically. Group a subject's pages by giving siblings adjacent numbers, such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route an integration's explanation to a concept page such as `3.concepts/1.wordpress-integration.md`. `_assets/` and `_partials/` have their own layouts. Follow the [reconcile rules](#reconcile-rules) for existing subject folders.
 
 ## Locales
 
@@ -180,6 +180,8 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Follow the convention the tree already uses: where sections carry `.navigation.yml` without `index.md`, a new section gets one too, and the landing page lists sections with `::page-cards{path="/<section>"}`.
+
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
 ### duxt components
@@ -217,8 +219,8 @@ Desired-state and idempotent. Blast radius: **structure + frontmatter only, pros
 
 | Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
 | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
-| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                                                             | auto-fix                                       |
-| Decide        | unknown frontmatter key · existing subject folder · rename or renumbering that moves a URL                                                                                                                                                                                                                                                  | show the effect and require a yes to that item |
+| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` where the tree uses them · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                                    | auto-fix                                       |
+| Decide        | unknown frontmatter key · existing subject folder · rename or renumbering that moves a URL · conflict with an enforced docs rule                                                                                                                                                                                                            | show the effect and require a yes to that item |
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
 | Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
 
@@ -226,7 +228,7 @@ Desired-state and idempotent. Blast radius: **structure + frontmatter only, pros
 
 **Existing subject folders require a decision in every render mode.** List each folder, its pages, and the current and proposed URLs. Flatten only on a yes to that item. Any renumbering for adjacency that moves a URL also needs approval for that item. When the human chooses to keep the folder, [add new pages on its subject there](SKILL.md#add-or-edit-a-page).
 
-**Resolve the [render mode](#render-mode) before categorizing anything.** Two findings are written against the portable contract and wrong under the mode: _unknown frontmatter keys_ would offer up the theme's fields on exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
+**Resolve the [render mode](#render-mode) before categorizing anything.** Under the mode the theme's fields are known keys, an absolute doc path is the correct link form, and a missing body H1 is no deviation.
 
 **`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
 
@@ -265,6 +267,10 @@ The three categories above judge a tree against the convention. A [locale tree](
 `99.adr/` inside a locale tree is regenerated with the other pages, and that does **not** collide with `write-adr`'s append-only rule: the record is the source file, and its translation is a rendering of one. Ids, filenames and `status` are copied across untouched, and a decision is never superseded from inside a locale tree.
 
 Read the whole tree fresh every run — it is live state and is **never cached**.
+
+### Enforced docs rules
+
+Before a scaffold or reconcile, look for tests or checks that read `docs/`, and for docs rules in `AGENTS.md` and `CONTRIBUTING.md`, such as no `index.md`, a page limit per section, redirects for old URLs or flat sections. Show each conflict as a Decide item with the rule, its source and the effect. Never override one silently.
 
 ## Config
 
@@ -362,7 +368,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ A section `index.md` whose body only points elsewhere — a promise of pages with none behind it. Either it lists real pages, or the section should not exist yet.
 - ❌ Order in frontmatter instead of the filename prefix.
 - ❌ A `type:` (or `icon:`/`nav:`) frontmatter field — the contract is `title` + `description` only (an ADR adds `status` + `date`, and a repo running the [render mode](#render-mode) adds that mode's theme fields; nothing else does).
-- ❌ A new subject folder, at the top level or inside a type section. Group related pages as adjacent siblings in their type section.
+- ❌ A new subject folder, at the top level or inside a type section. Group related pages as adjacent siblings in their type section. A duxt feature-area section split from `guides` is no subject folder.
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Documenting a finished feature as an ADR instead of as pages.
@@ -372,15 +378,11 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
 - ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
 - ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
-- ❌ [Detecting](#declared-never-detected) the mode from a dependency, a lockfile or a config file instead of reading `docs.render` — the target is multi-repo, so the tree that most needs the mode is the one carrying no trace of it.
 - ❌ Copying frontmatter fields or a component inventory into this file. Link to the [render target's sources](#render-mode).
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, a subject folder, or an unknown directory to gap-report — it holds a whole tree, not a page's worth of one type.
-- ❌ A folder for the default locale (`docs/en-GB/` beside the root tree it already is), or the default locale listed in `docs.locales`.
 - ❌ Translating a filename or a numeric prefix — a path is how a renderer finds a translation, so it is copied from the source untouched.
 - ❌ Correcting a translation inside `docs/de-DE/` — a translated page is generated output, so the fix belongs in the source page or in `docs.instructions`.
-- ❌ Reporting a locale tree's numbering, missing page or section shape as drift — it is derived, so a gap is an unrun sweep, not a deviation.
 - ❌ A stub or placeholder page standing in for a missing translation — a renderer already falls back to the nearest language, so the stub only hides that the sweep has not run.
-- ❌ Rewriting prose in the default-locale tree during a reconcile because `docs.locales` is set — the exception is scoped to the locale trees.
 - ❌ Hand-taken screenshots without committed capture sources, or treating reproducibility as proof of freshness.
 - ❌ Giving `_assets/` a numeric prefix, `index.md`, navigation entry or catalogue gap.
 - ❌ Copying binaries into every locale tree, inventing localized captures, or calling Mermaid locale-neutral.
