@@ -506,16 +506,17 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 Eligible = the issues this loop reviews. Self-select (one) and drain (all, ordered) use the same query.
 
 - **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
+- **hold** — on GitHub and Linear, report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
 - **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
 
 **GitHub, GitLab** — one call:
 
 ```sh
-sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…,"queue":[…]}
+sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…, "queue":[…]}, plus "held" on GitHub
 ```
 
-- **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it.
+- The selector reads every page before splitting and ordering the list.
 - **Exit 3** → `labels.awaitingReview` is `false`, and the pull request's existence is the signal: select on that. Never run a label query with an empty value, which `gh` drops silently, returning every open issue.
 - **Any other failure** → an unread queue, never an empty one.
 
@@ -1071,9 +1072,10 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
 2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is on, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
+4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
+   On GitHub and Linear, disregard events for a **completed hold**. History must pair the effective hold's add and removal, and the hold must be absent now. The add may predate the marker. Check in order and count other changes in combined events. An active hold, unreadable history or unpaired event leaves the issue alone.
 
-**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is on. The issue stays `escalated` with its marker until the verdict replaces it.
+**The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
 **Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
 
@@ -1371,7 +1373,7 @@ confirmed state, `approved` or `changesRequested`, with `head: null`. The other 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
-| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                      |
+| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, the hold, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                            |
 | `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
 | `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
 | `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |
