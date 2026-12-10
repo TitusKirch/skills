@@ -453,7 +453,8 @@ GRAPHQL_WORLD='
       + (($ids[.login] // null) | if . then {databaseId: .} else {} end) end;
   def conn: {"$conn": .};
   def ref($kind): {"$ref": $kind, n: .};
-  def labels: [(.labels // [])[] | {__typename: "Label", name}] | conn;
+  def labels: [(.labels // [])[] | {__typename: "Label", name, id: ("LA_kwDOAAAA" + (.name | @base64)),
+    description: (.description // null), color: (.color // "ededed")}] | conn;
   def comments: . as $o | [(.comments // []) | to_entries[] | cid($o.number; .key) as $id | .value | {__typename: "IssueComment", id: "IC_kwDOAAAA\($id)", databaseId: $id,
     fullDatabaseId: ($id | tostring), url: "\($o.url)#issuecomment-\($id)", lastEditedAt: (.edited // null), editor: (if .edited then .author | person else null end), includesCreatedEdit: (.edited != null), isMinimized: false, minimizedReason: null, updatedAt: (.edited // .createdAt), body, createdAt, author: (.author | person), authorAssociation: (.authorAssociation // "NONE")}] | conn;
   def closes($n): (.body // "") | test("\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#\($n)\\b"; "i");
@@ -468,7 +469,7 @@ GRAPHQL_WORLD='
   | {viewer: ($user | person),
      repository: ({__typename: "Repository", name: $repo.name, nameWithOwner: $repo.nameWithOwner, url: $repo.url, isPrivate: $repo.isPrivate,
        isFork: $repo.isFork, owner: {__typename: "Organization", login: $repo.owner.login}, defaultBranchRef: {name: $repo.defaultBranchRef.name},
-       viewerPermission: $repo.viewerPermission}),
+       viewerPermission: $repo.viewerPermission, hasIssuesEnabled: ($repo | if has("hasIssuesEnabled") then .hasIssuesEnabled else true end)}),
      issue: ($issues | map(. as $i | ($histories[(.number | tostring)] // {}) as $h | {key: (.number | tostring), value: (base + {
        __typename: "Issue", stateReason: (if (.stateReason // "") == "" then null else .stateReason end), authorAssociation: (.authorAssociation // "NONE"),
        repository: ("" | ref("repository")),
@@ -677,9 +678,10 @@ if [ "${1-}" = api ]; then
         value=${value//'{owner}'/$owner}
         value=${value//'{repo}'/$name}
       fi
-      # `-F` turns a number, a boolean and null into what they are; `-f` keeps every value a string.
+      # `-F` parses scalars, `-f` keeps strings, and a key ending in [] appends to an array.
       vars=$(printf '%s' "$vars" | jq -c --arg k "${f%%=*}" --arg v "$value" --arg kind "$kind" \
-        '.[$k] = (if $kind == "typed" and ($v | test("^(-?[0-9]+|true|false|null)$")) then ($v | fromjson) else $v end)')
+        '(if $kind == "typed" and ($v | test("^(-?[0-9]+|true|false|null)$")) then ($v | fromjson) else $v end) as $value
+         | if $k | endswith("[]") then .[$k[:-2]] += [$value] else .[$k] = $value end')
     done
     # A GraphQL call always carries a field; it writes only when the document is a mutation.
     if printf '%s' "$vars" | jq -e '.query // "" | test("^(\\s|#[^\n]*\n)*mutation\\b")' >/dev/null; then writes=1; fi

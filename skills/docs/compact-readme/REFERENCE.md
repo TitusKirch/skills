@@ -39,12 +39,6 @@ GitHub renders `<details>` as a native disclosure widget. Keep the `<summary>` s
 </details>
 ```
 
-Rules:
-
-- The visible highlights are a **subset** chosen for impact; the `<details>` is the **superset**. Don't drop a bullet on the floor — if it's not a highlight, it goes in the details block.
-- Tables move **verbatim** — same columns, same defaults, same wording. Compacting never edits a value.
-- Keep it all in one `README.md`. Spinning out to `docs/` is opt-in only.
-
 ## Bold-density fix
 
 Before — everything shouted, nothing stands out:
@@ -92,22 +86,14 @@ What moved where:
 
 Left untouched: hero block, badges, demo GIF, links, license/author line, every table's contents.
 
+## Hosted docs links
+
+Link prominently to `docs.url`. Use repository files only to verify published coverage, including caveats inside a passage otherwise covered. Where helpful, link to the section using an existing published link or an absolute doc path established by the repo under its declared `docs.render`. Preserve any evidenced site path prefix. If the section target is unknown, use the main link alone and keep any detail whose publication the repo cannot establish.
+
 ## Config
 
-**This skill owns no config section.** It reads one key another section already owns, and only to decide whether `docs/` may be offered as a destination for cut detail:
-
-| Key    | Use                                                                                                    |
-| :----- | :----------------------------------------------------------------------------------------------------- |
-| `docs` | `false` → the repo has docs turned off; never offer "move to `docs/`". Absent or an object → offer it. |
-
-```bash
-# $resolved comes from the resolver — see "Reading the config" in this file.
-# `// empty` would collapse `false` into "absent" — the one value that matters here.
-docs=$(printf '%s' "$resolved" | jq -er '.docs | select(. != null) | tostring' 2>/dev/null) || docs=
-[ "$docs" = "false" ] && offer_docs=no || offer_docs=yes
-```
-
-Reading the **resolved** config is what makes this correct under a profile: a repo whose `ci` profile sets `docs: false` disables the destination only in that context, and the raw file would never show it.
+- Read `--get docs.url` with the [resolver](#reading-the-config). A URL enables hosted mode. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not.
+- With no URL, use ordinary compaction. Read `--get docs` with the same resolver. Offer to move detail to `docs/` only where that result is other than `false`.
 
 <skills-config>
 
