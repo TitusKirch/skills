@@ -210,7 +210,7 @@
       ]
     },
     "docs": {
-      "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
+      "description": "Settings for documentation and README skills, or false to opt the repo out of docs entirely.",
       "oneOf": [
         {
           "$ref": "#/$defs/docsShape"
@@ -1116,6 +1116,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
+          "description": "Absolute HTTP(S) URL of the project's published documentation. Setting it enables the minimal hosted-docs README in write-readme and compact-readme. Omit it for the ordinary README rules."
+        },
         "preset": {
           "type": "string",
           "enum": ["package", "cli", "app", "service", "infra"],
@@ -1670,7 +1675,7 @@
           ]
         },
         "docs": {
-          "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
+          "description": "Settings for documentation and README skills, or false to opt the repo out of docs entirely.",
           "oneOf": [
             {
               "$ref": "#/$defs/docsShape"

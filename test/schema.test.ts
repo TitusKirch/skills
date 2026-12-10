@@ -1217,6 +1217,32 @@ describe('the docs render mode', () => {
   });
 });
 
+describe('the hosted docs URL', () => {
+  test('accepts a published docs URL with a project path', () => {
+    accepts(
+      { docs: { url: 'https://docs.example.com/projects/cli/' } },
+      'the docs site may be hosted under a path'
+    );
+  });
+
+  test('accepts a docs URL in a profile beside a declared render mode', () => {
+    accepts(
+      {
+        profiles: {
+          ci: { docs: { render: 'duxt', url: 'https://docs.example.com/' } }
+        }
+      },
+      'a profile can declare its hosted docs'
+    );
+  });
+
+  test('requires a web URL when docs.url is present', () => {
+    for (const url of ['', '/docs', 'https://', 'file:///docs', true]) {
+      rejects({ docs: { url } }, `invalid hosted docs URL ${url}`);
+    }
+  });
+});
+
 // docs.locales names the *additional* locale trees. docs.language stays the
 // default locale — the tree at the source root with no folder of its own — so
 // the two keys answer different questions and a repo sets both. Listing a

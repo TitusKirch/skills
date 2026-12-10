@@ -163,13 +163,13 @@ description: Wire a new provider into the registry and expose it in the UI.
 
 Type is implied by **section + template** — never a frontmatter field. Skeletons in [`templates/`](templates/).
 
-| Type                   | Shape                                                 | Template       |
-| :--------------------- | :---------------------------------------------------- | :------------- |
-| guide / tutorial       | A learning path; goal → steps → result.               | `guide.md`     |
-| how-to                 | One task, start to finish; **ends with a checklist**. | `how-to.md`    |
-| concept / architecture | Explains the model — how it works and why.            | `concept.md`   |
-| reference              | A lookup entry — terse, tabular, complete.            | `reference.md` |
-| ADR                    | One decision + its reasoning; append-only.            | `adr.md`       |
+| Type                   | Shape                                      | Template       |
+| :--------------------- | :----------------------------------------- | :------------- |
+| guide / tutorial       | A learning path; goal → steps → result.    | `guide.md`     |
+| how-to                 | One task, start to finish.                 | `how-to.md`    |
+| concept / architecture | Explains the model — how it works and why. | `concept.md`   |
+| reference              | A lookup entry — terse, tabular, complete. | `reference.md` |
+| ADR                    | One decision + its reasoning; append-only. | `adr.md`       |
 
 **The skeletons are written for the portable default.** Under the [render mode](#render-mode) they are still the right starting point — the frontmatter, the section order and the prose shape are unchanged — but the mode's flips apply as the template is copied, so the page that lands drops the body H1 and writes the mode's own form of a section index and a status marker. Apply them on copy; there is no second set of templates, and a copied skeleton is never the reason a rule was missed.
 
@@ -252,12 +252,12 @@ Everything else — whether a decision earns a record, its sections, its size, s
 
 Desired-state and idempotent. Blast radius: **structure + frontmatter only, prose untouched, inside `docs/` only, plan + diff first** (see SKILL.md) — with one configured exception, the [locale trees](#locale-trees-are-regenerated-not-categorized) below. Categorize each deviation:
 
-| Category      | Examples                                                                                                                                                                                                                                  | Action                                                                          |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                           | auto-fix                                                                        |
-| Decide        | a frontmatter key this format does not know (`slug`, `sidebar_position`, `permalink`, …) · an `N.kebab.md` rename in a tree a generator builds URLs from · a renumbering that moves such a URL                                            | list what it does, propose to keep, remove or rename only on a yes to that item |
-| Value-needing | missing required `title`/`description`                                                                                                                                                                                                    | propose + ask                                                                   |
-| Report only   | a count of what the repo holds, in prose · how-to without a checklist · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                                                 |
+| Category      | Examples                                                                                                                                                                                                                                                       | Action                                                                          |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                | auto-fix                                                                        |
+| Decide        | a frontmatter key this format does not know (`slug`, `sidebar_position`, `permalink`, …) · an `N.kebab.md` rename in a tree a generator builds URLs from · a renumbering that moves such a URL                                                                 | list what it does, propose to keep, remove or rename only on a yes to that item |
+| Value-needing | missing required `title`/`description`                                                                                                                                                                                                                         | propose + ask                                                                   |
+| Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist` section, as removable · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                                                 |
 
 **An unknown key is somebody else's instruction, not noise.** `slug` and `permalink` are a page's address, `sidebar_position` its place in a navigation, `aliases` its redirects — written for a generator this format does not know about, and load-bearing for it. Stripping one is a change to a published site that no diff of the Markdown shows. So a key the format does not know is never mechanical: the plan names it, says what it does where that can be read off the repo (a `docusaurus.config.*`, a `mkdocs.yml`, a `_config.yml`), and keeps it unless the human says yes to **that** removal. The same holds for a rename where file names are URLs.
 
@@ -379,7 +379,6 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Documenting a finished feature as an ADR instead of as pages.
-- ❌ A how-to without a closing checklist.
 - ❌ Restating upstream/framework behavior instead of linking it.
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
