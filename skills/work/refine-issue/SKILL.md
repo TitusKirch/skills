@@ -68,7 +68,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 1. Take its refine lock: `acquire refine:<ref>` of [`templates/worklock.sh`](templates/worklock.sh). Held → another pass is live here: stop and report it.
 2. Re-read the labels under the lock, the hold included.
 3. **Started by `refine-issue-queue`, repeat the intake checks the hand-off names**: the issue still open, the untriaged marker still on it where the drain required it, no open sub-issue, and the **revision fingerprint** still the one the drain judged — `git hash-object --stdin` over the title, one newline and the body exactly as the tracker returns them (on `local`, the frontmatter `title` and the text after its closing `---`). One that no longer holds → write nothing, release the lock, and return `skipped` naming the check.
-4. Where `work.labels.refining` is [on](REFERENCE.md#config), write the claim: `refining`, in place of `awaitingApproval` on an explicit second pass. With it off the lock is the only guard, and only inside this checkout.
+4. With `refining` on, [claim it](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. With it off, the lock guards this checkout.
 
 From here **every exit takes one way**: the record of step 8 where the pass leaves a brief for the human, otherwise the claim given back, then the lock released. A **plan-only** run takes neither lock nor claim and writes nothing to the tracker.
 
