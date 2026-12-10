@@ -63,7 +63,7 @@ else
 fi
 ```
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh search issues`, `gh label list`, `gh project list` and `gh repo view`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the sub-issue recipes drive them with `--method POST` and `--method DELETE`, and a prefix rule cannot tell those from a read.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh search issues`, `gh label list`, `gh project list` and `gh repo view`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
 
@@ -279,16 +279,16 @@ Triggered when the config is missing/incomplete or the user runs `/issue setup`.
 
 ## Sharpening the request (grilling)
 
-Step 4 drafts from the free-text description plus session context. When that input is **thin or ambiguous**, drafting means guessing — the skill infers a scope, fills sections from assumption, or defers the clarification entirely by filing a `needs triage` rough draft the human corrects after the fact. The confirmation gate ([Plan output](#plan-output)) catches a _wrong_ draft; it never produces the missing requirements. An interview skill closes that gap — `grilling` by default, or whichever engine [`grillWith`](#which-engine--the-root-grillwith-key) names: a relentless interview that walks the decision tree, resolves dependent decisions in order, and offers a recommended answer per question — run **before** the draft hardens, so the clarification happens up front instead of after the gate. Its answers **feed the draft**; the pass does **not** replace the single plan preview — the confirm gate is unchanged, grilling only feeds it better input.
+Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. So an interview engine — `grilling` by default, or whichever [`grillWith`](#which-engine--the-root-grillwith-key) names — resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
 
 **Auto-engaged, proportional.** The skill decides for itself, per request, rather than waiting for a flag:
 
-- **Thin / ambiguous → engage.** Signals: the scope is a guess; a decision the body would have to state is unresolved; a default-structure section (`## Wanted`, `## Open questions`) would be filled by inference rather than by what the human said; a one-line request whose subject clearly has several open choices. Offer the pass, run it on assent, then draft from the sharpened input.
+- **Thin / ambiguous → engage.** Signals: the scope is a guess; a decision the body would have to state is unresolved; a default-structure section (`## Wanted`, `## Open questions`) would be filled by inference rather than by what the human said; a one-line request whose subject clearly has several open choices; a [relation left open](#relations), which engages it on an otherwise complete request. Offer the pass, run it on assent, then draft from the sharpened input.
 - **Clear / complete → skip.** A request that already carries its scope and decisions drafts exactly as before — no interrogation. Grilling is the exception for under-specified input, not a gate every issue passes through.
 
 **Overrides.**
 
-- **`--grill` / "grill me first" forces it** even on a request that looks complete — the manual override for when the human knows there is more to pull out than the request shows.
+- **`--grill` / "grill me first" forces it** even on a request that looks complete.
 - **Always skippable.** The human may decline the offered pass or cut it short and let the skill draft from what it has. Grilling never blocks a draft.
 
 ### Which engine — the root `grillWith` key
@@ -299,15 +299,15 @@ Step 4 drafts from the free-text description plus session context. When that inp
 "grillWith": "grilling" // a model-invocable interview skill, or null to never grill
 ```
 
-| Value                | The pass drives                                                                                            |
-| :------------------- | :--------------------------------------------------------------------------------------------------------- |
-| **absent**           | `grilling` — the behaviour every repo had before this key existed                                          |
-| **a skill name**     | that skill, as the interview engine                                                                        |
-| **`null` / `false`** | nothing — never grill, draft directly. Today's missing-engine path, made deliberate rather than accidental |
+| Value                | The pass drives                       |
+| :------------------- | :------------------------------------ |
+| **absent**           | `grilling`                            |
+| **a skill name**     | that skill, as the interview engine   |
+| **`null` / `false`** | nothing — never grill, draft directly |
 
-**The key names a _skill_, not a _mode_.** That is what makes it dockable: when a round-based interview graduates as an engine a skill may drive, it arrives by having its name typed into this key — no schema change, no new enum value, no release. A mode enum would need extending per engine, and could name a mode nothing implements.
+**The key names a _skill_, not a _mode_**, so a new interview engine arrives by having its name typed in — no schema change, and no enum value that names a mode nothing implements.
 
-**It lives at the root, not under `issue.*`.** The engine has **two** callers here — this skill and the `refine-issue` skill, which drives it at its step 6 — and an interview style is a property of the **repo**, not of one skill. A per-skill key would duplicate the same value and let the two drift apart.
+**It lives at the root, not under `issue.*`**: `refine-issue` drives the same engine at its step 6, and an interview style belongs to the repo — two per-skill keys would drift apart.
 
 **Three values means three states, so ask whether the key is there before reading it.** The `labelOrOff` recipe used for `work.labels.*` — `select(. != null)` and fall through to a default — is the wrong shape here: it filters an explicit `null` exactly as it filters an absent key, so `"grillWith": null` reads as absent and the run drives `grilling`. A configured **never grill** would silently become **grill with the default engine** — the same failure the table below refuses one row lower, arrived at through the read rather than through a substitution. (`false` survives that recipe; only `null` inverts.) So presence first, value second:
 
@@ -319,7 +319,7 @@ if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
   [ "$engine" = 'false' ] && engine=   # false → never grill
   # present-and-null leaves $engine empty → never grill
 else
-  engine='grilling'                    # absent → the behaviour before the key existed
+  engine='grilling'                    # absent → the default engine
 fi
 ```
 
@@ -341,8 +341,6 @@ fi
 
 That third row is the one worth stating outright: silently falling back to `grilling` for a mis-configured value would run **a different interview than the one configured** and report success. A wrong value is a config error a human fixes in one edit; guessing past it hides the edit forever.
 
-**Graceful when absent, with or without the key.** The engine is a separate skill, not shipped by this repo, so it may not be installed. Treat it as **optional**: drive it when it is available, and when it is not, **skip the pass and draft as today**. A missing engine degrades to the status-quo behaviour — draft from free-text plus session context and let the confirm gate catch a wrong draft — it never fails the `issue` run.
-
 ## Drafting — the full rules
 
 `SKILL.md` step 4 states the order and the decisions; this is what each one rests on. The
@@ -350,15 +348,40 @@ hard rules — never file a blank issue where the repo forbids one, never send a
 tracker cannot resolve, body states intent rather than implementation — are guardrails and
 live in `SKILL.md`, not here.
 
-**Sharpen a thin request first (grilling).** Before drafting, weigh how complete the request is. When the free-text description plus session context is **thin or ambiguous** — the scope is a guess, a decision the body would have to state is unresolved, a default-structure section would be filled by inference rather than by what the human said — engage a **grilling** pass _on the skill's own initiative_: drive the repo's interview engine to interview the human one question at a time, dependency-ordered with a recommended answer each, and resolve those open decisions **before** they harden into a draft. A **clear, complete request skips it** and drafts exactly as today — no interrogation. The pass is **always skippable** (the human may decline or cut it short and let the skill draft from what it has), and an explicit **`--grill`** / "grill me first" **forces** it even on a request that looks complete. Its answers **feed the draft below**; they do **not** replace the single plan-preview-then-confirm gate (step 6), which is unchanged — grilling only feeds it better input. **Which engine is the root `grillWith`** — absent means `grilling`, a name means that skill, `null` / `false` means never grill. **If the named engine is not installed, skip this pass and draft as today** — a missing engine degrades to the status-quo behaviour, it never fails the run — and if it declares `disable-model-invocation: true` (as `grill-me` and `batch-grill-me` do), **report the config error and skip**, never substituting another engine. Mechanics — the thin/ambiguous signals, the override, the key and its three fallbacks: [the key](#which-engine--the-root-grillwith-key) and [what is a valid value](#what-is-a-valid-value).
+**A thin request is sharpened first** — [Sharpening the request](#sharpening-the-request-grilling) has the signals, the override and the engine.
 
-The **template is chosen first** — it settles part of the body _and_ part of the labels before either is drafted.
-
-- **Template** (**both trackers**) — the repo's `.github/ISSUE_TEMPLATE/` files state how _this project_ writes issues, which is true whichever tracker receives them, so they are read on **Linear as well as GitHub**: the tracker decides where an issue is filed, never what shape its body has. `issue.template` forces one; unset, **read the repo's templates and pick by their own `description` (`.yml`) / `about` (`.md`)**, the same way labels are picked from the catalog — that text already states when a template applies, so nothing is mapped in the config. **`blank_issues_enabled: false` in `.github/ISSUE_TEMPLATE/config.yml` makes a template mandatory** — the web UI enforces it, no API does, so the skill must: none fits → surface that in the plan instead of filing a blank issue. Mechanics, the `.md`/`.yml` filling rules and what Linear's own server-side templates do (and don't) change: [REFERENCE.md](#issue-templates).
+- **Template** (**both trackers**) — the repo's `.github/ISSUE_TEMPLATE/` files state how _this project_ writes issues, so they are read on Linear as well as GitHub. `issue.template` forces one; unset, pick by the templates' own `description` / `about`. `blank_issues_enabled: false` makes one mandatory. All of it: [Issue templates](#issue-templates).
 - **Title** — short, clear, scannable: the essence in a few words (aim ≤ ~60 chars), **not** a full sentence with trailing clauses or parentheticals; that detail belongs in the body. **A template's `title:` is a prefix, and it is already decided** — keep it verbatim and draft after it. Apply the title style (`issue.title.convention`, default **plain**). **When the title language differs from the discussion, translate** domain terms into the title language instead of carrying them through verbatim (title `en`, discussion in German → `Add CV / resume page`, not `Add Lebenslauf page`); keep a term untranslated only when it is a genuine proper noun or the literal on-disk name — and **confirm when that is ambiguous**.
-- **Body** — a chosen template is the body's **skeleton**: fill its sections, never replace them with a shape of your own. **No template — none fits, or the repo ships none — and the skill's own [default structure](#default-body-structure) applies on both trackers: `## Problem`, `## Wanted`, `## Open questions`, dropping what is empty** — a starting point to adapt per subject, not a form to fill, and never `pull-request`'s PR fallback, whose `## Changes` describes work already done and has no referent in an issue. Content is drafted from the free-text description **plus the session context** (what was just discussed/done), in the configured language (`issue.language`, falling back to the root `language`); apply any `issue.instructions` wording guidance, which never overrides the rules here. **Altitude — what, not how:** the body states the desired **outcome**, its **context**, and any **open questions** — **not** a prescriptive implementation plan (routes, files, layers, commands) reverse-engineered from the repo's conventions. Description + session context is enough; a feature request needs no codebase spelunking to enrich it. Read the code only for a cheap, specific need (a duplicate check, naming an existing file to reference), never to author build steps — **unless the user explicitly asks** for an implementation proposal. **Content only — no field state in the body:** never write lines like `No milestone`, `Labels: none`, or assignee/status notes. Labels, priority, milestone, project, assignee and state are issue **fields** (set via the create call) and are simply omitted when unset — the plan preview lists them, the body never mentions them.
-- **Labels / state / team** — **a template's `labels:` and `assignees:` are already decided**: take them as the repo's own declaration and only **add** what they don't cover — with a template the labels flow out of it, they are not picked and then written. **Resolve every declared name against the catalog before it reaches the write**, though: a template names labels, it does not create them, and `gh` aborts the whole create on one it cannot resolve. Apply what resolves, list what doesn't in the plan, never create a label to satisfy a template. Everything on top comes **from the cached catalog**, contextually for this issue, not from static defaults. **Skip any label matching `issue.labels.exclude`** (glob patterns, `*` wildcard) — there is no built-in denylist; what to exclude is entirely the repo's config. It filters the additions, not what a template declares. Linear needs a `team`: resolve `issue.linear.team` (a human name/key) to its id via the cache. On Linear, also **pin the repo-scope label** `work.labels.repo` (when set to a string) on **every** create — a fixed per-repo tag the `implement-issue-queue` skill filters on. It is the one deliberate static default; every other label stays contextual.
+- **Body** — a chosen template is the body's **skeleton**: fill its sections, never replace them. No template → the [default structure](#default-body-structure), on both trackers. Drafted from the description **plus the session context**, in `issue.language` (else the root `language`), with any `issue.instructions` wording guidance, which never overrides these rules. **What, not how:** outcome, context and open questions, never an implementation plan reverse-engineered from the repo; read code only for a cheap, specific need (a duplicate check, naming a file), unless the user asks for a proposal. **No field state in the body** (`No milestone`, `Labels: none`): fields go on the create call, and the plan lists them.
+- **Labels / state / team** — **a template's `labels:` and `assignees:` are already decided**: take them as the repo's own declaration and only **add** what they don't cover. **Resolve every declared name against the catalog before it reaches the write**, though: a template names labels, it does not create them, and `gh` aborts the whole create on one it cannot resolve. Apply what resolves, list what doesn't in the plan, never create a label to satisfy a template. Everything on top comes **from the cached catalog**, contextually for this issue, not from static defaults. **Skip any label matching `issue.labels.exclude`** (glob patterns, `*` wildcard), the repo's own denylist. It filters the additions, not what a template declares. Linear needs a `team`: resolve `issue.linear.team` (a human name/key) to its id via the cache. On Linear, also **pin the repo-scope label** `work.labels.repo` (when set to a string) on **every** create — a fixed per-repo tag the `implement-issue-queue` skill filters on.
 - **Priority** — **each tracker expresses it its own way, and neither way crosses over.** On **Linear** it is a native field on the create call: seed it from `issue.linear.priority` and map the word to the number Linear actually takes (`trackers/linear.md`); move off that seed only when the request itself asks for a different urgency, never on your own reading of how important the issue looks. On **GitHub** there is no such field — a `priority: …` label is how a repo says it, so it comes from the catalog like any other label. **A `priority:` label group is therefore a GitHub convention** — the ladder `work.priorityLabels` orders the work loop by — and it is **not** reproduced on Linear: don't look for one there, don't create one, and never report its absence among the plan's unresolved items. A tracker's own field is not a missing label.
+
+## Relations
+
+**Three relations, decided from the request and the session context**: the **parent/sub-issue** edge, the **prerequisite** edge (A must land before B: B is blocked by A) and the **work order** — the edges the work loop reads (Dependency ordering in `implement-issue`'s REFERENCE). A mutex label or a related link is not decided here.
+
+- **Order has no field of its own.** A must-land-before is a prerequisite. A preferred sequence between otherwise independent issues writes no edge and changes no priority: the issues are created in that sequence, which the implement queue's oldest-first tiebreak follows among equal priorities. A prerequisite would defer the dependent, too strong for a preference.
+- **Open only where the context supports two or more readings that write different edges** — another parent, the opposite direction, an edge versus none — **or implies edges that conflict**, such as a cycle. One supported reading is decided and never asked.
+- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, `grillWith`'s three states unchanged. Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
+- **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
+- **A prerequisite goes into the tracker's own relation**, never into body text alone — the write each tracker recipe names. A relation a tracker cannot take is reported as not applied.
+
+**The plan and the report show the relation the tracker stores, and its effect on the queue**; where it differs from the asked one they say so (GitLab stores a sub-issue as a `blocks` link, a prerequisite to the queue). Before ids exist both ends are named by plan reference or draft title, and nothing is created early to get an id; the report uses the real ids.
+
+```text
+relations
+  #2 blocked by #1                   (prerequisite — the queue defers #2 until #1 lands)
+  #3 sub-issue of 42 (existing)      (42 gains a child)
+  order: #1, #2, #3                  (creation order; no edge)
+  ? #4 parent: 42 or 57              (open — not written)
+```
+
+**Applied after the confirmation, against the tracker's state at the time**, with no lock or marker:
+
+- **An identical edge already there counts as applied.** Where a change since the preview would replace a parent or otherwise depart from the confirmed plan, the current relation stays, the report names the conflict, and replacing it needs a new confirmation.
+- **A failed write undoes nothing**: created issues stay, and writes that do not depend on it go on. An unclear write is read back before it is retried or reported, as a create is. A resumed run reads the relations before writing one again.
+- **Each planned relation is reported as applied** (confirmed on the tracker), **not applied** (confirmed missing, with the command that adds it where the tracker supports the write) **or unverified** (the read failed too, with both ends and the read needed before a retry).
+- **A [hand-off label](#labels-that-start-something) the request asked for is added only once that issue's decided edges are confirmed**: create it without the label, then add it. An edge failed or unverified → the label is withheld and the report says why, or a drain could select the issue before its prerequisite is visible.
 
 ## Issue templates
 
@@ -422,7 +445,7 @@ The rest of the body rules apply unchanged: the configured language, `issue.inst
 
 **Not a way around a mandatory template.** Where `blank_issues_enabled: false` binds, this structure is not the escape hatch — a template is still required, and "none fits" goes in the plan for a human to settle.
 
-**It is not `pull-request`'s fallback, and never borrows it.** That skill's `## Summary` / `## Changes` / `## Related issues` describes work already done; an issue describes work wanted, so `## Changes` has no referent yet and reads as a plan the issue is not allowed to contain. Two skills, two documents, two defaults — this one is stated here in full so nothing has to be fetched from the other.
+**It is not `pull-request`'s fallback, and never borrows it.** That skill's `## Summary` / `## Changes` / `## Related issues` describes work already done; an issue describes work wanted, so `## Changes` has no referent yet and reads as a plan the issue is not allowed to contain.
 
 ## Plan output
 
@@ -452,11 +475,11 @@ Run: gh issue create --title "Login fails on expired session" --label bug,area:a
 
 **Show the template line on both trackers** — the path plus how it was chosen (`forced by config` / `matched: "<description>"` / `none — no template fits`). It is the one drafting decision a human can only correct if they see it, and the repo's templates are read on Linear too, so the line is never tracker-conditional. Omit it only where the repo ships no templates at all.
 
-For bulk, list each drafted issue (and parent/child links) under one plan. For plan-only mode, follow the plan with the exact command(s) / MCP call(s) and stop.
+For bulk, list each drafted issue under one plan, its relations as [Relations](#relations) shows them. For plan-only mode, follow the plan with the exact command(s) / MCP call(s) and stop.
 
 ## Worked examples
 
 - **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create …`; report the URL.
 - **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Tracker `linear`; resolve `team` `ENG` → id; **choose a template per issue from `.github/ISSUE_TEMPLATE/` just as on GitHub** — the repo's templates are read on Linear too, so each of the four bodies takes a template's shape (or the [default structure](#default-body-structure) where none fits), and each template's `labels:`/`title:`/`assignees:` are resolved against the **team's** catalog first; draft parent + 3 children; one bundled preview naming every chosen template; on confirm create the parent, then each child with `parentId`; report the ids.
 - **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
-- **Sharpen a thin request (grilling)** — "open an issue to add caching." One line, scope and decisions wide open. Before drafting, `issue` engages a [`grilling`](#sharpening-the-request-grilling) pass — what to cache, invalidation, where it lives — one question at a time, each with a recommended answer; the human answers or skips. The sharpened answers feed the draft, then the usual single plan preview and confirm. A complete request would have skipped straight to the preview; `--grill` would have forced the pass even so.
+- **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.
