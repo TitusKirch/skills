@@ -2,32 +2,27 @@
 name: compact-readme
 metadata:
   summary: Slims down an existing overstuffed README without losing information.
-description: Compacts an existing, overstuffed README so the landing view reaches the install/run command in ~30 seconds without losing any information — detail moves into <details> blocks, sections merge, duplication is deduped, and the kirchDev house style is preserved. The complement to write-readme (which scaffolds a new README from scratch). Use when a README is too long/dense/repetitive and the user wants it tightened, condensed, decluttered, or made scannable. Do not use to create a new README.
+description: Compacts an existing README so the install/run command is easy to find. Preserves facts by merging sections, folding details or linking to published docs, and keeps the kirchDev house style. Use to tighten, condense or declutter a README. Do not use to create one.
 allowed-tools:
   - Read
   - Write
   - Edit
   - Glob
   - Grep
-  - Bash(jq:*)
   - Bash(wc:*)
 ---
 
 # compact-readme
 
-Take an existing README that has grown into a wall of text and tables, and tighten the landing view so a reader reaches the install/run command in ~30 seconds — while preserving every fact by relocating (never deleting) detail into `<details>` blocks and merged paragraphs.
+Resolve [config](REFERENCE.md#config) before planning cuts. Read the whole README, measure it and preserve every fact. If there is no README, use `write-readme`.
 
-> [!IMPORTANT]
-> **This is the complement to `write-readme`.** `write-readme` = scaffold a new README from scratch in the kirchDev house style. `compact-readme` = slim down an _existing_ one. If there is no README yet, stop and use `write-readme` instead.
+## Hosted docs
 
-> [!IMPORTANT]
-> **Never delete content.** Everything you cut from the visible view must land somewhere — folded into a `<details>` block or merged into an existing paragraph. The goal is fewer _visible_ lines, not less information.
+With `docs.url` set, keep the hero, tagline, applicable badges, one short runnable hook, install essentials and a prominent Documentation link near the top. Keep a one-line link to the contribution guide where the project accepts contributions and has a guide, plus the usual Versioning and License footer.
 
-## Goal & rule of thumb
+Omit separate Quick start and Features sections, option tables, configuration reference, guides and FAQ, including collapsed copies. Replace covered detail with published links. Keep facts without published coverage in their shortest usable form, including facts found only in an unpublished draft. Name those facts in the planned cuts and final report. Write only the README. See [hosted link rules](REFERENCE.md#hosted-docs-links) for publication evidence.
 
-- The un-collapsed (visible, outside `<details>`) line count should roughly **halve**, with zero information loss.
-- Reference detail stays in the file, just collapsed or consolidated.
-- Reference: the envprism README went from ~194 → ~98 visible lines by folding the feature list + config tables into `<details>`, merging Install+Quickstart, and deduping the tagline / runtime note / "round-trip preserving" claim. See [REFERENCE.md](REFERENCE.md) for the worked before/after.
+Use the diagnosis and confirmation below in both modes. The ordinary transforms, target structure and optional destination question apply only without hosted docs.
 
 ## Step 1 — Diagnose (measure before you cut)
 
@@ -42,9 +37,9 @@ Take an existing README that has grown into a wall of text and tables, and tight
 
 Present the diagnosis (line count, biggest sections, redundancies found) and the planned cuts **before** editing — see [Interaction](#interaction).
 
-## Step 2 — Transform
+## Step 2 — Transform without hosted docs
 
-Apply these, in roughly this priority:
+Aim to halve visible lines while preserving every fact:
 
 1. **Feature list → ~8–10 real highlights + a `<details>` superset.** Trim the visible list to genuine highlights. Move implementation detail (regexes, internal parser rules, full theme/color-key lists, every single keybinding) out of the highlights. Put the **complete, categorized** list into `<details><summary>Full feature list</summary>…</details>` as a superset — nothing is lost.
 2. **Configuration/options → teaser + minimal example + `<details>`.** Keep a short teaser sentence and one minimal config example visible; collapse all option tables and theme/color keys into `<details><summary>All configuration options</summary>…</details>`. Keep everything in **one file** — do not spin out to `docs/` unless the user explicitly asks.
@@ -54,7 +49,7 @@ Apply these, in roughly this priority:
 6. **Reduce bold density.** If every bullet is fully `**bold**`, nothing stands out. Bold only ~the first phrase of each bullet.
 7. **Tighten prose** — e.g. a Why/Problem section from 3 paragraphs to 2 — but keep the author's voice; do not flatten it into generic AI slop.
 
-## Step 3 — Target structure (order)
+## Step 3 — Target structure without hosted docs
 
 ```text
 Hero (logo, tagline, badges, optional demo GIF)
@@ -91,16 +86,15 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Never delete content** — relocate into `<details>`, merge into a paragraph, or (only for a block copied out of a file the repo ships) replace it with a link to that file. Content leaves the README only when something else in the repo already holds it.
+- **Preserve every fact.** Without hosted docs, fold or merge detail, or link to a repo file that already holds the copied facts.
 - **Preserve the house style strictly** — centered hero in `<div align="center">`, section emojis, Versioning/License at the end. For kirchDev repos, treat `write-readme` as the style source of truth.
-- **Leave these untouched**: badges, links, the demo GIF, and the license/author line.
+- **Preserve** badges, the demo GIF and the license/author line. Preserve existing links except where hosted links replace covered detail.
 - **Factual accuracy** — never rewrite or invent defaults, flags, or option values. Copy tables **verbatim**; only move them.
 - **Formatter check** — read whether the repo's formatter covers `README.md`, never assume it does not: oxfmt and Prettier both format Markdown unless a path is excluded (the formatter's own ignore file or config, or the staged-files task). **Covered** → run the formatter on `README.md` after editing and keep what it produces, so the commit hook and CI see no diff; a centered hero or a `<details>` block the formatter would break is a reason to restructure that markup, or to ask for an exclusion — not to skip the formatter. **Excluded** → leave it unformatted, as the repo decided.
 - **Report visible-line delta** after the rebuild: before vs after (outside `<details>`), plus a short "what moved where" list.
 
 ## When not to / when to ease off
 
-- **Don't create new READMEs** — that's `write-readme`.
 - **If the README is already lean**, don't force structural surgery. Just smooth redundancy and bold density, and say so in the report.
 
 ## Interaction
@@ -108,7 +102,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 Before writing, show the **diagnosis + planned cuts**, then ask:
 
 1. **Aggressiveness** — light / medium / aggressive.
-2. **Full feature list** — collapse into `<details>` _(recommended default)_ / move to `docs/` (only offer `docs/` when the repo isn't docs-disabled — skip it when the **resolved** config sets `docs: false`; [REFERENCE.md](REFERENCE.md#config) states how to resolve it).
+2. **Full feature list without hosted docs** — collapse into `<details>` _(recommended default)_ or move to `docs/` where the [resolved config](REFERENCE.md#config) allows it.
 
 Then apply, and end with the before/after visible-line count and the "what moved where" summary.
 

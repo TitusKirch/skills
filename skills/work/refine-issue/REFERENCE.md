@@ -32,7 +32,7 @@ A section this table does not name is still binding when the run reaches what it
 | `work`                         | `false` turns off the work skills, this one included                                                                                                                                                       |
 | `work.tracker`                 | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                     |
 | `work.labels.approved`         | the label the report says an issue has earned; default `ai: approved`, `false` = no approval gate                                                                                                          |
-| `work.labels.*` (the rest)     | the lifecycle strings that say an issue is already in the loop (step 3)                                                                                                                                    |
+| `work.labels.*` (the rest)     | lifecycle labels, plus `hold` to park an issue on GitHub or Linear (step 3)                                                                                                                                |
 | `work.labels.needsTriage`      | the "not ready to hand over" marker; default `needs triage` ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                     |
 | `work.labels.refining`         | this skill's claim while a pass runs; default `ai: refining`; off, the refine lock is the only guard                                                                                                       |
 | `work.labels.awaitingApproval` | where a finished brief waits for the human; default `ai: awaiting approval`; off, the pass records no state                                                                                                |
@@ -48,14 +48,16 @@ A section this table does not name is still binding when the run reaches what it
 | `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
 | `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
 
-**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default. Three defaults count only where the tracker has the label; on `local` those three are on only where set:
+**Resolve labels before querying.** `false` switches a label off. Unset, `refining`, `awaitingApproval` and `needsTriage` default to their tracker labels if present. On `local`, these three need an explicit name.
 
 ```sh
 approved=$(sh "$skill/templates/resolve-config.sh" --get work.labels.approved --default 'ai: approved') || exit
 refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval and needsTriage alike
 ```
 
-**On** means this prints a label, **off** that it prints `false`. A default the tracker lacks is named on stderr: put it in the report, and never create the label. On Linear, look an unset key's default up among the team's labels instead.
+`label` prints the name or `false`. On Linear, look up defaults in the team's labels. Report missing defaults and leave them off.
+
+**`hold` applies only on GitHub and Linear.** Resolve it the same way, with default `ai: hold`. A failed catalog lookup stops the read.
 
 ### Reading `grillWith` — three states, not two
 
@@ -63,9 +65,9 @@ refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit 
 engine=$(sh "$skill/templates/work-loop.sh" skill grillWith) || exit # the skill to drive; empty: never grill
 ```
 
-Absent means `grilling`, a name means that skill, and an explicit `null` or `false` means **never grill**: list the open decisions and stop, as with an engine that is not installed. `--get` cannot tell `null` from absent, so never read this key with it.
+Absent means `grilling`, a name selects that skill. With `null`, `false` or a missing skill, list the open decisions and stop. `--get` conflates `null` and absent.
 
-**`attended: false` is read first, and wins**: the run drives no engine whatever `grillWith` names and runs the [autonomous mode](#autonomous-mode). `grillWith: null` or `false` alone never selects that mode, so a profile for an unattended runner sets `attended: false`.
+**`attended: false` takes precedence** and runs [autonomously](#autonomous-mode), skipping `grillWith`. A profile needs `attended: false` to select this mode.
 
 <skills-config>
 
@@ -223,7 +225,7 @@ An **open** one joins the other decisions of step 5, in the same interview or li
 
 ### A `Decided` block on an issue in the loop
 
-This skill refuses an issue that is already in the loop and moves no label there. A human who has to settle something on it appends a dated `Decided` block to the body themselves. Before the push the implementer then stops and gives the issue back; after it the review returns the issue as `changes-requested` (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). An agent-decided entry never has that effect. A human who wants the work **stopped** withdraws the approval through the label, not with a block.
+This skill refuses an issue already in the loop and moves no label there. A human who has to settle something on it appends a dated `Decided` block to the body themselves. Before the push the implementer then stops and gives the issue back; after it the review returns the issue as `changes-requested` (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). An agent-decided entry never has that effect. A human who wants the work **stopped** withdraws the approval through the label, not with a block.
 
 ## Already solved / duplicate
 
@@ -337,7 +339,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
 - **The record needs a brief in the body.** A pass that ends **ready for the label / ready for approval** or **still open / awaiting answers** records `awaitingApproval` where **nothing it proposed is left out of the body**: every proposed block was written and read back, or it proposed nothing, as when it only names questions the body already asks. A pass with a block or question that exists only in its report takes the way back, whatever its verdict. So do `awaiting the write`, `not worth working` and an error.
 - **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
-- **The untriaged marker leaves with an attended record, in that same write.** A pass a human worked through — any pass not in the [autonomous mode](#autonomous-mode) — that records `awaitingApproval` removes `needsTriage` with it. Nothing else this skill does removes it: an autonomous pass leaves it on, and so do the claim, the way back, a plan-only run and a run with `awaitingApproval` off, whose marker waits for the human's approving edit. Unset, `false` or not on the issue, there is nothing to remove.
+- **The untriaged marker leaves with an attended record, in that same write.** A pass a human worked through — any pass not in the [autonomous mode](#autonomous-mode) — that records `awaitingApproval` removes `needsTriage` with it. Nothing else this skill does removes it: an autonomous pass leaves it on, and so do the claim, the way back, a plan-only run and a run with `awaitingApproval` off, whose marker waits for the human's approving edit.
 - **Read the labels back after each write**, after an attended record the marker's removal too. A marker still on is reported, and the printed command removes it. A record or way back that **did not land** leaves the issue claimed: report an error naming the state the issue still carries, print **no** approved command, and release the lock all the same. The next run reconciles the claim.
 - **The human's moves.** Approving is one edit: add `approved`, remove `awaitingApproval` and the marker where it is still on. Sending the issue back is either **asking for another pass directly**, or **removing `awaitingApproval`** for `refine-issue-queue` to pick the issue up. Where the marker is on and an attended record removed it, that second edit puts it back too; otherwise the issue stays outside the queue's intake.
 
@@ -345,7 +347,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 
 A run handed an issue that already carries `refining` never takes it over on the label alone:
 
-1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it.
+1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it. Under it, the hold on → `skipped`, nothing written.
 2. **The claim's age** — when the label was added, from the tracker's own label events (on `local`, the commit that wrote the state). Inside `work.lock.staleAfter` → presumed a live pass in another clone: report and stop. An age that cannot be read is not old.
 3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
    - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
@@ -996,7 +998,7 @@ confirmed state, `approved` or `changesRequested`, with `head: null`. The other 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
-| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                      |
+| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, the hold, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                            |
 | `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
 | `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
 | `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |
