@@ -8,7 +8,6 @@
 // an unlink that clears the path it was written for. These tests run the real scripts
 // against a throwaway HOME and assert the pair stays symmetric.
 
-import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -24,6 +23,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { after, describe, test } from './farm.ts';
 import { ROOT } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 

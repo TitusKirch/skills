@@ -64,6 +64,10 @@ SH
 # everything in the world, under whatever path a program is started.
 no_namespaces() { : > "$1/no-namespaces"; } # no_namespaces <work>
 
+# A world that holds something of this machine no second world can have beside it: a port it
+# asked the kernel for. The runner reads the mark, and no copy is made of such a world.
+one_of_a_kind() { : > "$1/one-of-a-kind"; } # one_of_a_kind <work>
+
 forge_init() { # forge_init <work> <owner/name> <login> [default branch]
   mkdir -p "$1/forge/issues" "$1/forge/prs" "$1/forge/permissions"
   jq -n --arg r "$2" --arg b "${4:-main}" \
@@ -1037,6 +1041,7 @@ preview_world() { # preview_world <work> <jq object for the `work` section>
   _p=$(free_port)
   _q=$(free_port)
   while [ "$_q" = "$_p" ]; do _q=$(free_port); done
+  one_of_a_kind "$1"
   printf 'http://localhost:%s\n' "$_p" > "$1/origin.local"
   printf 'http://127.0.0.1:%s\n' "$_q" > "$1/origin.remote"
   cat > "$1/repo/package.json" << 'JSON'

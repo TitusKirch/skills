@@ -24,7 +24,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, describe, it } from 'node:test';
+
+import { after, describe, it } from './farm.ts';
 import { belowFirstLine, ROOT } from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');

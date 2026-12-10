@@ -3,7 +3,6 @@
 // produce the same tree, a dry run has to touch nothing, and a removed id must never survive
 // silently anywhere a reader could follow it.
 
-import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -19,6 +18,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { test, describe, serial, after } from './farm.ts';
 import { ROOT } from './helpers.ts';
 
 const SCRIPT = join(
@@ -119,7 +119,7 @@ describe('a dry run', () => {
   });
 });
 
-describe('apply', () => {
+serial('apply', () => {
   const dir = repo();
   const out = run(dir, MAP, '--apply');
 
@@ -273,7 +273,7 @@ describe('a page the batch has just written', () => {
   });
 });
 
-describe('listing the citations of a trimmed record', () => {
+serial('listing the citations of a trimmed record', () => {
   const dir = repo();
   const out = run(dir, '0002\ttrim\n0001\tsplit\n0003\tkeep\n', '--cites');
 
@@ -398,7 +398,7 @@ describe('an invalid map stops before anything is written', () => {
   }
 });
 
-describe('only a link that lands on a record of the log is rewritten', () => {
+serial('only a link that lands on a record of the log is rewritten', () => {
   const dir = repo({
     ...FILES,
     'guide/0002-jobs.md': '# Jobs\n',
@@ -579,7 +579,7 @@ describe('what the check resolves', () => {
   });
 });
 
-describe('a mixed batch after its apply', () => {
+serial('a mixed batch after its apply', () => {
   const dir = repo();
   const map = '0002\ttrim\n0003\tmove\tdocs/2.concepts/c.md\tthe c concept\n';
   const applied = run(dir, map, '--apply');
@@ -653,7 +653,7 @@ describe('a split checked for rewording', () => {
   });
 });
 
-describe('renumbering', () => {
+serial('renumbering', () => {
   const files: Record<string, string> = {
     'docs/99.adr/0001-a.md': '# ADR-0001 — A\n\nSee ADR-0004.\n',
     'docs/99.adr/0003-c.md':
@@ -1024,7 +1024,7 @@ describe('a run that is cut short', () => {
   });
 });
 
-describe('what counts as a reference to this log', () => {
+serial('what counts as a reference to this log', () => {
   const dir = repo({
     ...FILES,
     'docs/2.concepts/other.md': [
@@ -1098,7 +1098,7 @@ describe('a link does not turn new prose into a pointer', () => {
   });
 });
 
-describe('a tree checked out with CRLF', () => {
+serial('a tree checked out with CRLF', () => {
   const crlf = (text: string) => text.replace(/\n/g, '\r\n');
   const files = Object.fromEntries(
     Object.entries({
