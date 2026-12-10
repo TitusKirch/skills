@@ -5,7 +5,7 @@ The **local files** branch of `issue` — reached when `issue.tracker` resolves 
 The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`, `<dir>` being `issue.local.dir` (default `.agents/issues`), a sibling of `.agents/handoffs/` and committed for the same reason: an issue nobody can review or share is not worth filing. No service, no auth, no network. The layout, the frontmatter fields and how the work loop transitions them: `implement-issue`'s `trackers/local.md`; this is the create/update/search half.
 
 - **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. Resolve it to the absolute `$store` below before touching it.
-- **Catalogs** — none to cache or resolve against, so `issue.labels.exclude` has nothing to exclude and a plan never lists unresolved catalog items. Labels are free text in the file's `labels` field and carry no lifecycle meaning.
+- **Catalogs** — none to cache. The frontmatter `labels` field holds free text, including the configured hold when set. Lifecycle keys live in `state`.
 - **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature: the body is composed from the chosen template exactly as for a forge.
 - **Update** — resolve `$store` as the create does, its branch check included, then rewrite the file. Frontmatter fields are one line each; the body is prose. Never touch `state` or `assignee` here: those are the work loop's, and writing them from this skill hands an issue to a queue behind the queue's back.
 - **Close** — there is no close. `state: 'accepted'` (or `'blocked'`) is the terminal marker and the file stays where it is; deleting or moving it is never this skill's.
@@ -77,3 +77,16 @@ mv "$claim" "$f"   # one rename: the claim becomes the issue file and nothing is
 `$draft` is the drafted issue as a file — its frontmatter and its body, exactly as it is to be filed.
 
 **A `NNNN.claim` left behind is a create that was cut short** between the claim and the rename: it is empty or holds a draft nobody published, its number stays unused, and it is safe to delete.
+
+## Set or clear a hold
+
+Resolve the hold from the main tree's config. The target must belong to the local work store (`work.local.dir`, then `issue.local.dir`, then `.agents/issues`). Plan the requested change on its own line as a commit of that issue file in the main tree. Wait for explicit confirmation.
+
+Set `$lock` and `$loop` to the absolute paths of `worklock.sh` and `work-loop.sh` from the optional `implement-issue` install. Report missing helpers and stop the hold change. After confirmation:
+
+1. In the main tree, take `sh "$lock" acquire store <run>` with a run id from `sh "$lock" id`. Retry a live holder for about a minute. Check the tracker branch (`pr.base`, then the remote default), the confirmed hold configuration and `sh "$loop" unedited "$main" "$f"`. A failed check stops before editing.
+2. Read a snapshot under the lock. With `sh "$loop" local-hold "$main" "$snapshot"`, 0 means clear and 3 held. Report other results as read errors, including malformed frontmatter or labels, duplicate fields or hold entries. If the hold already matches the request, report it and stop.
+3. Add or remove only the exact configured value in the opening `labels` flow array. Write an added entry in single quotes and double any apostrophe in it. If the field is absent, insert it in the opening frontmatter. Preserve the other entries' values and order and every byte outside the field. Validate the result with the same parser and replace the file only if it still matches the snapshot.
+4. Commit with `git -C "$main" commit -m '<message>' -- "$f"` while holding the lock. Keep this commit separate from any other edit. If the commit fails, restore the snapshot only if the file still contains this operation's edit and the commit did not land. Release the lock on every exit. Report the local commit SHA on success.
+
+The loops read the hold under the same store lock before a claim, reclaim or advance. A lease owner finishes and hands off with the hold still in place.
