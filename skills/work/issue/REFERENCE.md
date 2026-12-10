@@ -256,8 +256,8 @@ Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. The hold applies only to GitHub and Linear. `work: false` or `work.labels.hold: false` disables it. Use a configured name as set. When unset, use `ai: hold` only if the work tracker's catalog contains it. Report a failed catalog lookup as a read error.
-  An effective hold defers new work while existing leases finish. Removing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit request to edit an inactive label follows ordinary label confirmation, with the plan stating that loop eligibility stays the same.
+- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or, when unset, `ai: hold` if their catalog contains it. A failed catalog lookup is a read error. The local tracker uses only a configured name in frontmatter `labels`. Name the hold-only local commit in the plan and follow the local recipe. GitLab ignores the hold.
+  An effective hold defers new work while existing leases finish. Clearing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit edit to an inactive label follows ordinary label confirmation. State its effect on eligibility in the plan.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
@@ -389,10 +389,7 @@ relations
 
 `issue.template` is a **repo-relative path** to the file (`.github/ISSUE_TEMPLATE/bug_report.yml`), not a template name. A path stays a single identifier across both formats and both trackers, which a name cannot be.
 
-**Why a path and not a name — the GitHub mechanics.** The skill reads the file and composes the body itself, then writes it with `--body-file`; **`gh issue create --template` is never used**, so gh's name-based lookup does not constrain the value. Two independent reasons, both verified against `gh` 2.92:
-
-- `--template` is refused outright alongside a body — it errors with "`--template` is not supported when using `--body` or `--body-file`" before doing anything — and this skill always sends the body it drafted.
-- `--template` matches only the `name:` of a template that GitHub's GraphQL `repository.issueTemplates` returns, and that field lists **`.md` templates only**. A repo whose templates are all `.yml` forms reports an empty list, so no value of any shape reaches them. This repo is exactly that case.
+**GitHub writes the drafted body with `--body-file`.** In `gh` 2.92, `--template` is incompatible with `--body` and `--body-file`. Its name lookup uses GraphQL `repository.issueTemplates`, which returns only `.md` templates. A repo with only `.yml` forms gets an empty list.
 
 The two formats are different kinds of file and are filled differently — the same way on either tracker, since the body is composed before it is sent:
 
@@ -417,15 +414,9 @@ A `"bug" → "🐛 Bug report"` table in the config would be a **second copy** o
 - `blank_issues_enabled: true`, or the file absent — a template-less body is fine when nothing fits.
 - `contact_links` are external destinations, not templates — never select one.
 
-**With a template, labels reverse direction.** Without one the skill picks labels from the catalog and then writes a body. With one, the template's `labels:` are **already decided** — the repo's own declaration, taken as-is — and the skill only **adds** what they don't already cover. `issue.labels.exclude` governs those additions; it does not strip what the template itself declares. They stay fields on the create call either way, never body text.
+**Template labels are already decided.** Add only labels the template leaves uncovered. `issue.labels.exclude` filters those additions. Before writing, resolve declared labels and assignees against the cached catalog for the GitHub repo or configured Linear team. Apply matches and list unresolved names in the plan. GitHub rejects the whole call on an unknown label or assignee. Use tracker fields for these values. Keep the template's `title:` prefix verbatim and apply `issue.title.convention` to the drafted part.
 
-**Resolve a template's labels against the catalog before the write — on both trackers.** A template _names_ labels; it does not create them, and a name it declares may not exist in the repo at all. Match every declared name against the cached catalog first, apply the ones that resolve, **name the ones that don't in the plan**, and never create a label to satisfy a template.
-
-This is not a nicety on GitHub — it is the difference between filing the issue and losing it. `gh` resolves each `--label` to a label id before the write and **aborts the entire call** on an unknown name, after the human has already approved the plan: `gh issue edit <n> --add-label zzz` answers `'zzz' not found` and changes nothing (verified against `gh` 2.92; `--label` on create goes through the same metadata resolution). This repo is the live example — its three templates declare `triage` and `enhancement`, neither of which is in its label catalog. On Linear labels are additionally **team-scoped**, so resolve against the team's catalog rather than the repo's — which is exactly the catalog the [cache](#catalog-cache) holds, fetched for the configured team.
-
-**`title:` and `assignees:` are settled the same way as `labels:`.** The rule is that what a template declares is already decided, and it does not stop at labels — both formats can declare all three. A `title:` is a **prefix** the tracker pre-fills the field with (`"[Bug]: "`), never a whole title: keep it verbatim and write the drafted title after it, with `issue.title.convention` governing only the part that is the skill's. `assignees:` are applied as declared and resolved exactly like labels — an account `gh` cannot resolve aborts the same call, so an unresolvable one is named in the plan and dropped, never invented. Both appear in the plan as fields, like any other.
-
-**The preview is the safety net.** Name the chosen template in the [plan](#plan-output) beside title, body and labels, with how it was chosen (forced by config / matched on its description). The match need not be perfect automatically — it needs to be **visible before the write**, so a human can redirect it.
+Name the chosen template and why it was chosen in the [plan](#plan-output) beside the title, body and labels so the human can redirect the choice.
 
 ## Default body structure
 
