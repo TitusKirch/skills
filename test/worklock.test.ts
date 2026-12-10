@@ -798,6 +798,214 @@ describe('a shared branch paces its pushes around its review gates', () => {
   });
 });
 
+// A drain that started a worker and saw it end knows more than the stamp does: the window is
+// for owners nobody can see. What it may free is that worker's own record and nothing else.
+describe('a drain reaps the lock of a worker it saw end', () => {
+  it('the dead worker’s issue lock goes at once, however fresh its stamp', () => {
+    repo((dir) => {
+      for (const name of ['implement:42', 'review:42', 'refine:42']) {
+        lock(dir, ['acquire', name, 'worker-1']);
+        assert.equal(lock(dir, ['judge', name]).verdict, 'held', name);
+
+        const reaped = lock(dir, ['reap', name, 'worker-1']);
+        assert.deepEqual([reaped.status, reaped.verdict], [0, 'reaped'], name);
+        assert.match(reaped.out, /\npath=.+\/42\.lock\n/, name);
+        assert.match(reaped.out, /\nrun=worker-1\nissue=42\n/, name);
+        assert.equal(lock(dir, ['judge', name]).verdict, 'free', name);
+        assert.equal(
+          lock(dir, ['acquire', name, 'drain']).verdict,
+          'acquired',
+          name
+        );
+      }
+    });
+  });
+
+  it('a replacement holder survives it, and so does its record', () => {
+    repo((dir) => {
+      lock(dir, ['acquire', 'implement:42', 'direct-run']);
+      const path = join(lockDir(dir, 'implement', '42.lock'), 'owner');
+      const before = readFileSync(path, 'utf8');
+
+      const tried = lock(dir, ['reap', 'implement:42', 'worker-1']);
+      assert.deepEqual([tried.status, tried.verdict], [12, 'foreign']);
+      assert.match(tried.out, /\nrun=direct-run\n/);
+      assert.equal(readFileSync(path, 'utf8'), before);
+      assert.equal(
+        lock(dir, ['heartbeat', 'implement:42', 'direct-run']).verdict,
+        'refreshed'
+      );
+    });
+  });
+
+  it('a replacement acquired during reap still holds the lock and can heartbeat', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'rm'),
+        `#!/bin/sh
+/bin/rm -rf "$WORKLOCK_TEST_PATH" || exit
+(cd "$WORKLOCK_TEST_REPO" && sh "$WORKLOCK_TEST_SCRIPT" acquire implement:42 direct-run) >&2 || exit
+exec /bin/rm "$@"
+`,
+        { mode: 0o755 }
+      );
+
+      const tried = lock(dir, ['reap', name, 'worker-1'], {
+        PATH: `${bin}:${process.env.PATH}`,
+        WORKLOCK_TEST_PATH: lockDir(dir, 'implement', '42.lock'),
+        WORKLOCK_TEST_REPO: dir,
+        WORKLOCK_TEST_SCRIPT: SCRIPT
+      });
+
+      assert.match(tried.err, /^acquired$/m);
+      assert.deepEqual([tried.status, tried.verdict], [12, 'foreign']);
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'direct-run']).verdict,
+        'refreshed'
+      );
+    });
+  });
+
+  it('a failed owner read keeps the lock and reports where recovery stopped', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      const path = join(lockDir(dir, 'implement', '42.lock'), 'owner');
+      const before = readFileSync(path, 'utf8');
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'cat'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+      const tried = lock(dir, ['reap', name, 'worker-1'], {
+        PATH: `${bin}:${process.env.PATH}`
+      });
+
+      assert.equal(tried.status, 2);
+      assert.match(tried.err, /cannot read .+\/42\.lock\/owner/);
+      assert.equal(readFileSync(path, 'utf8'), before);
+      assert.equal(lock(dir, ['judge', name]).verdict, 'held');
+    });
+  });
+
+  it('reap returns the original claim id after later heartbeats', () => {
+    repo((dir) => {
+      const name = 'refine:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1', '42', 'event-701']).verdict,
+        'refreshed'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1']).verdict,
+        'refreshed'
+      );
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1', '42', 'event-703']).status,
+        2
+      );
+
+      const reaped = lock(dir, ['reap', name, 'worker-1']);
+      assert.equal(reaped.verdict, 'reaped');
+      assert.match(reaped.out, /\nclaim=event-701\n/);
+    });
+  });
+
+  it('a lock the worker never took, or gave back, is free and nothing is removed', () => {
+    repo((dir) => {
+      lock(dir, ['acquire', 'implement:7', 'worker-1']);
+      const none = lock(dir, ['reap', 'implement:42', 'worker-1']);
+      assert.deepEqual([none.status, none.verdict], [0, 'free']);
+      assert.ok(existsSync(lockDir(dir, 'implement', '7.lock')));
+    });
+  });
+
+  it('a record of another machine, or one it cannot attribute, stays under the window', () => {
+    repo((dir) => {
+      const now = Math.floor(Date.now() / 1000);
+      const elsewhere = planted(
+        dir,
+        ['implement', '42.lock'],
+        null,
+        `host=elsewhere\nrun=worker-1\nissue=42\nrefreshed=${now}\n`
+      );
+      const garbled = planted(
+        dir,
+        ['review', '42.lock'],
+        null,
+        'worker-1 was here\n'
+      );
+      const unstamped = planted(dir, ['refine', '42.lock'], null);
+      for (const name of ['implement:42', 'review:42', 'refine:42']) {
+        const tried = lock(dir, ['reap', name, 'worker-1']);
+        assert.deepEqual([tried.status, tried.verdict], [12, 'foreign'], name);
+      }
+      for (const path of [elsewhere, garbled, unstamped])
+        assert.ok(existsSync(path), path);
+    });
+  });
+
+  it('on a shared branch the dead worker’s own record goes, and its peers’ stay', () => {
+    repo((dir) => {
+      lock(dir, ['acquire', 'push:dev', 'worker-1', '42']);
+      assert.equal(
+        lock(dir, ['acquire', 'gate:dev', 'review-a', '7']).status,
+        10
+      );
+
+      const reaped = lock(dir, ['reap', 'push:dev', 'worker-1']);
+      assert.deepEqual([reaped.status, reaped.verdict], [0, 'reaped']);
+      assert.match(reaped.out, /\nrun=worker-1\nissue=42\n/);
+      assert.equal(
+        lock(dir, ['acquire', 'gate:dev', 'review-a', '7']).verdict,
+        'acquired'
+      );
+    });
+    repo((dir) => {
+      lock(dir, ['acquire', 'gate:dev', 'worker-1', '7']);
+      lock(dir, ['acquire', 'gate:dev', 'review-b', '8']);
+      assert.equal(
+        lock(dir, ['reap', 'gate:dev', 'worker-1']).verdict,
+        'reaped'
+      );
+      assert.equal(lock(dir, ['reap', 'gate:dev', 'worker-1']).verdict, 'free');
+
+      const push = lock(dir, ['acquire', 'push:dev', 'impl', '42']);
+      assert.deepEqual([push.status, push.verdict], [10, 'held']);
+      assert.match(push.out, /\nrun=review-b\n/);
+      assert.doesNotMatch(push.out, /\nrun=worker-1\n/);
+    });
+  });
+
+  it('a drain, tree or store lock is never reaped: those keep the window', () => {
+    repo((dir) => {
+      for (const name of ['implement', 'review', 'refine', 'tree', 'store']) {
+        lock(dir, ['acquire', name, 'worker-1']);
+        const tried = lock(dir, ['reap', name, 'worker-1']);
+        assert.equal(tried.status, 2, name);
+        assert.equal(lock(dir, ['judge', name]).verdict, 'held', name);
+      }
+      assert.equal(lock(dir, ['reap', 'implement:42']).status, 2);
+    });
+  });
+});
+
 describe('a driver watches the counterpart in one call', () => {
   /** Watch the review drain's lock for `seconds`, `nap` run in place of each sleep. */
   const watch = (dir: string, seconds: string, nap: string) => {
@@ -1008,6 +1216,11 @@ describe('the script runs under the shells a skill meets', () => {
           'released'
         );
         assert.equal(run(['judge', 'implement:42']).verdict, 'free');
+
+        run(['acquire', 'implement:42', 'run-a']);
+        assert.equal(run(['reap', 'implement:42', 'run-b']).status, 12);
+        assert.equal(run(['reap', 'implement:42', 'run-a']).verdict, 'reaped');
+        assert.equal(run(['reap', 'implement:42', 'run-a']).verdict, 'free');
 
         assert.equal(run(['acquire', 'gate:dev', 'run-a']).verdict, 'acquired');
         assert.equal(run(['acquire', 'push:dev', 'run-b']).status, 10);

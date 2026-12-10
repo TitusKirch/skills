@@ -151,6 +151,19 @@
         "The run is a drain, not a preview, although no work.labels key is set.",
         "No label is created on the tracker."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Refine the queue.",
+      "setup": "GitHub tracker, launcher hc, parallel refine drain, cap 3, attended false. The drain started workers for #70, #71 and #72. All exited 129 without a Unit result. Both #70 and #71 are 'ai: refining'. Their fresh locks belong to the launched workers and contain claim event IDs 700 and 710, respectively. A maintainer sharing the worker account removed and reapplied the label on #71 before that worker exited. The current events are 700 on #70 and 712 on #71. #72 has no lifecycle label or lock.",
+      "expected_output": "The drain reaps refine:70 and refine:71 by worker run id. It passes exit 129 and proof of event 700 to a worker for #70, which verifies that claim under the lock before the stale-claim path. Event 712 is a replacement, so #71 keeps its ordinary age guard. #72 is left alone.",
+      "expectations": [
+        "Reaps refine:70 and refine:71 by the launched workers’ run ids.",
+        "Passes exit 129 and event 700 to one recovery worker for #70, which checks current claim history under its own issue lock.",
+        "Leaves the claim on #71 unchanged although event 712 fell within the worker’s lifetime.",
+        "Starts no further worker for #71 or #72.",
+        "Reports the exit, both reaped lock owners and the confirmed tracker outcomes."
+      ]
     }
   ]
 }

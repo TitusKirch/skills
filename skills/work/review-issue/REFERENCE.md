@@ -207,7 +207,7 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## The single-flight lock
 
-Three things collide inside one clone: two **drains** of one loop, two **workers on one issue**, and two **runs editing one working tree**. Each has its own lock, which excludes that collision and nothing wider.
+Separate locks serialize drains of one loop, workers on one issue and edits in one tree.
 
 | Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
 | :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
@@ -222,28 +222,29 @@ Three things collide inside one clone: two **drains** of one loop, two **workers
 **Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
 
 ```sh
-run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
+run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command — a drain's worker takes the id its prompt names
 sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
 sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
 sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
 sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
+sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped · free · 12 not that worker's
 ```
 
-**Branch on the exit status, never on the text.** `2` is a call the script cannot serve. For a lock another run holds it also prints what a report has to name: the path, the owner record (`host=`, `run=`, `issue=`, `refreshed=`), its `age=` and the `window=`.
+**Branch on exit status.** `2` means the call failed. A held or orphaned lock's report names the path, owner (`host=`, `run=`, `issue=`, `refreshed=`), `age=` and `window=`.
 
 **Which locks a run takes:**
 
-- **A direct `implement-issue`**: the **tree** lock, then the **issue** lock. Never the drain lock, and a held drain lock never stops it.
-- **A direct `review-issue`**: the **issue** lock only. It never edits the working tree; its gate runs in a tree of its own, derived from the issue's ref, which the issue lock covers.
-- **`refine-issue`**: the **refine issue** lock only, before its `refining` claim and also where that label is off. A pass edits no tree, and the loops never select an issue in a refinement state.
-- **A queue**: its **drain** lock, and each of its workers the **issue** lock. A **sequential** `implement-issue-queue` also takes the **tree** lock for the batch, and its workers run under it without re-taking it. **Parallel**, each worker takes the tree lock of its own worktree.
-- **A reconcile that writes** a label, an assignee or a `local` state: that issue's **issue** lock, for the write. Held → leave the issue alone. Under the lock, **re-read** the state and the artifact, then write and release.
-- **Under `branch:<name>`**, in addition: every review gate and every implement push its side of the **gate** lock.
-- **Under `tracker: local`**, in addition: the **store** lock around each transition — assert the branch, re-read the state, write the issue file, commit exactly that file — and never across verify or the implementation.
+- **Implement**: the tree lock, then the issue lock. Direct workers run independently of the drain lock.
+- **Review**: the issue lock, which also covers the isolated gate's tree.
+- **Refine**: the issue lock, including where `refining` is off. The work loops skip refinement states.
+- **Queues**: the drain lock. A sequential implement queue holds the tree lock for its batch. Parallel implement workers lock their own trees.
+- **Reconcile writes** (labels, assignees or local state): take the issue lock, re-read the state and artifact, write, release. Held → leave the issue alone.
+- **`branch:<name>`**: take the gate or push lock around each review gate or implement push.
+- **`tracker: local`**: take the store lock for each transition. Assert the branch, re-read the state, write and commit only the issue file, then release.
 
-**One order: drain, tree, issue, the tracker lease (`implementing`, `reviewing`), the gate lock, the store lock innermost.** Release in reverse. The issue lock comes before the lease because the label flip is no compare-and-swap, and it is released only **after** the hand-off, `blocked` or verdict label is written.
+**Order: drain, tree, issue, tracker lease, gate, store.** Release in reverse, keeping the issue lock through the hand-off, block or verdict write. The lease flip has no compare-and-swap.
 
-**Every exit releases what this run took, and only that** — on success and at every stop, such as a worker that won the tree lock and finds the issue lock held. A sequential drain's tree lock stays with the drain. Release explicitly: each command is its own shell, so a trap would drop the lock at once.
+**Every exit explicitly releases this run's locks.** A sequential drain keeps its tree lock across workers. A command's trap would release its lock at once.
 
 **A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 
@@ -267,6 +268,17 @@ sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10
 **An orphaned lock is still held, and no run removes it on its own.** Two runs reclaiming one lock can both end up inside, and a suspended holder can come back. Report it as **probably orphaned**, with its `host`, `run`, `issue`, age, path and the removal command the script prints. Unattended, a drain skips that issue and goes on, and a drain or tree lock stops the run as above. An **attended** run may offer the removal, runs it only on an explicit yes, and then acquires again, which can still lose to another run.
 
 **The issue lock settles the reconcile within this clone.** A **live** one means a worker is on the issue here, so it is never an orphan, whatever its assignee or age say. An **orphaned** one leaves the issue as it is and is reported. A **missing** one only says that nobody here works it, so the reconcile's assignee and age guard still applies.
+
+<a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
+
+**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+
+After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
+
+1. **Reap what names the worker**: `reap <loop>:<ref> <worker run>` and, on a shared branch, its `push:` or `gate:` record. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read that leaves the lock in place. Tree, store and drain locks keep the window.
+2. **Reconcile under the issue lock.** Re-read the issue, claim history and artifact. Bypass the age and assignee guards only if the reaped `claim=` identifies the same current claim and there is no later lifecycle transition. A replacement during the worker's lifetime also invalidates the proof. With no proof or a mismatch, use the ordinary guard.
+
+**Only an exit the drain itself observed counts**: under `hc` the exit status or signal the launcher reports for that worker; under `builtin` a return only where the host guarantees the named worker ended, never an asynchronous handle. Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
 
 **The locks are exclusive within one clone**, its main working tree and all linked worktrees, and one clone per repository coordinates:
 
@@ -494,16 +506,17 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 Eligible = the issues this loop reviews. Self-select (one) and drain (all, ordered) use the same query.
 
 - **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
+- **hold** — on GitHub and Linear, report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
 - **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
 
 **GitHub, GitLab** — one call:
 
 ```sh
-sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…,"queue":[…]}
+sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…, "queue":[…]}, plus "held" on GitHub
 ```
 
-- **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it.
+- The selector reads every page before splitting and ordering the list.
 - **Exit 3** → `labels.awaitingReview` is `false`, and the pull request's existence is the signal: select on that. Never run a label query with an empty value, which `gh` drops silently, returning every open issue.
 - **Any other failure** → an unread queue, never an empty one.
 
@@ -1059,9 +1072,10 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
 2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is on, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
+4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
+   On GitHub and Linear, disregard events for a **completed hold**. History must pair the effective hold's add and removal, and the hold must be absent now. The add may predate the marker. Check in order and count other changes in combined events. An active hold, unreadable history or unpaired event leaves the issue alone.
 
-**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is on. The issue stays `escalated` with its marker until the verdict replaces it.
+**The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
 **Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
 
@@ -1359,7 +1373,7 @@ confirmed state, `approved` or `changesRequested`, with `head: null`. The other 
 | `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
 | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
-| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                                      |
+| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, the hold, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                            |
 | `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
 | `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
 | `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |

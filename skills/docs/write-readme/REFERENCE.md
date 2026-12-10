@@ -183,17 +183,20 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-The `## 🛣️ Versioning` and `## 📄 License` blocks live at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand. The Versioning line has one variant per release setup, all spelled out in the template's comment: release-please named, release-me named, the changelog linked alone where no release tool is detected — and no block where there is neither a tool nor a `CHANGELOG.md`.
+Copy the Versioning and License blocks from [the template](templates/README.template.md). Its comments cover release-please, release-me, linking a changelog alone and omitting Versioning. Use the template's licence and holder only where the repo's licence file names them.
+
+## Hosted docs links
+
+Use the declared `docs.url` as the Documentation link. Inspect repository files only. Add a section link where it helps and the repo establishes the published target through an existing site link or an absolute doc path under its declared `docs.render`. Preserve the site's published path prefix where the repo establishes one. With no proven section target, use the main link alone.
+
+Read the current README and candidate docs pages before replacing existing detail. Check that the fact appears on a published page, including any caveats. A local file or unpublished draft alone gives readers no published destination.
 
 ## Config
 
-**This skill owns no config section.** It reads one root key, and only to know whether anybody will answer its two questions — the editorial choices at Quick start step 1 and the confirmation at Workflow step 3:
+- `docs.url` alone enables hosted mode. Read it with `--get docs.url` after [resolving config](#reading-the-config). An empty result, including under `docs: false`, uses the ordinary structure. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not enable this mode.
+- Read `--attended` for editorial questions and draft confirmation. Absent or `true` follows Quick start. With `false`, use the rules below.
 
-| Key        | Use                                                                                                                            |
-| :--------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| `attended` | `false` → nobody is at the terminal; the two questions resolve as below. Absent or `true` → ask, exactly as the workflow says. |
-
-Read it with the resolver's `--attended`, under **Reading the config** below. Unattended, the questions resolve one way each:
+Unattended behavior:
 
 - **An editorial choice left open** — a tagline no manifest description fits, a hero emoji, which of several hooks leads, an optional section the request does not settle — is **reported** as open. The run ends at the draft and writes nothing; a guessed choice is the drift this skill exists to prevent.
 - **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, neither the working tree nor the index differs from `HEAD`, and a checkout of `HEAD` gives back the working file **byte for byte**. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.

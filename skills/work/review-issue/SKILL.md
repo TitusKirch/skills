@@ -36,6 +36,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 3. Read the state → pick the action
 
+- **Held** — `labels.hold` on, named or not → `skipped`, nothing written (**The hold** in `implement-issue`'s REFERENCE). Step 4's re-read checks it again.
 - **`awaitingReview`** → claim it (step 4), then review (steps 5–7).
 - **`reviewing` assigned to this runner** → a review that crashed; **resume**: take the issue lock as step 4 says, since only the label and the assignment are still this runner's, and re-run steps 5–7. Held by a **different** runner → not ours.
 - **`escalated` + a human verdict this session** → apply the human's call: "looks good" → `accepted`; feedback → `changes-requested`, with the feedback recorded. Nowhere else does a human's word resolve an escalation.
@@ -44,13 +45,13 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 4. Lock the issue — always — then claim it where `reviewing` is on
 
-**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the run id from its `id`. Never the drain lock, so reviews of different issues run side by side, and no tree lock.
+**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the worker run id a drain named, else `id`'s. Never the drain lock, and no tree lock.
 
 - **Held** → another reviewer is on this issue. A named issue: stop and report. A self-selected one: take the next candidate.
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
-- **Acquired** → re-read the label, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
+- **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-**Then the lease, only where [`labels.reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is no late CI result**: flip `awaitingReview → reviewing` and assign the issue to the runner **before** reading the diff. With it off, skip the flip and the assignment, never the lock. The verdict's label move then clears `reviewing`, or `awaitingReview` without a lease. What the lease is worth per tracker, and why it stays off on `local`: [the `reviewing` lease](REFERENCE.md#the-reviewing-lease).
+**Lease before reading the diff**, where [`reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is a regular review. Flip `awaitingReview → reviewing`, assign the runner and [bind a launched worker's claim](REFERENCE.md#a-worker-seen-to-end). The verdict clears `reviewing`, or `awaitingReview` when running with the issue lock alone.
 
 ### 5. Gather the work
 
