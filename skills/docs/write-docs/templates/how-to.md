@@ -23,9 +23,3 @@ description: '{One line — the task this page completes.}'
 2. **{Step}** — {…}.
 
 3. **{Step}** — {…}.
-
-## Checklist
-
-- [ ] {Verifiable outcome 1}
-- [ ] {Verifiable outcome 2}
-- [ ] {Verifiable outcome 3}

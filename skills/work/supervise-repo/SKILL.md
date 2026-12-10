@@ -55,7 +55,7 @@ The run ends when everything is quiet. It does not watch for new issues; a drive
 
 ### 4. Close accepted issues — only where the repo says so
 
-With `superviseRepo.closeAccepted: true` committed, close each issue **this run** accepted whose work is on the base branch, except where the accepting verdict records a finding of severity `high`. Every other accepted issue stays open. Checks, order and the call per tracker: [closing accepted issues](REFERENCE.md#closing-accepted-issues).
+With `superviseRepo.closeAccepted: true` committed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues).
 
 ### 5. Run the upkeep that is due
 
@@ -128,7 +128,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **No state of its own.** No file, no label, no lock for the run itself. After a restart, read the tracker and the locks again.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
 - **Push the upkeep commits and nothing else.** After a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
-- **Closing is opt-in and narrow.** Committed switch, accepted in this run, work on the base, no `high` finding. What cannot be shown leaves the issue open.
+- **Closing is opt-in.** Apply every closing check to this run's acceptances.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 
 ## Reference
