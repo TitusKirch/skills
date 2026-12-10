@@ -1291,6 +1291,11 @@
               "default": "ai: awaiting approval",
               "description": "The state of an issue whose refined brief waits for a human's approval — the approval inbox, queryable as one label. refine-issue records it with its finished brief, an attended pass removing the untriaged marker in that same write; only an authorized human moves the issue on, in one edit that sets approved and removes this label and the untriaged marker where it is still on, or sends the issue back for another pass — by asking refine-issue for that pass directly, or by removing this label, restoring the untriaged marker in the same edit where it is configured and an attended record removed it, since refine-issue-queue selects only marked issues then. Default: \"ai: awaiting approval\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass reports its hand-off and records no state, and refine-issue-queue only previews. Never an input of the implement loop, also where labels.approved is false."
             },
+            "hold": {
+              "$ref": "#/$defs/labelOrOff",
+              "default": "ai: hold",
+              "description": "Parks an issue on GitHub or Linear. The issue keeps needs triage and any lifecycle label. A held issue takes no queue slot and is skipped even when named. A claim rechecks the hold, while an existing lease can finish. Reconcile waits for release. Only a human sets or removes the hold, directly or through an explicit, confirmed issue-skill request. Default: \"ai: hold\" when the label exists in the tracker catalog. A string replaces the default, and false disables the hold. On GitLab and local this key has no effect."
+            },
             "repo": {
               "$ref": "#/$defs/labelOrOff"
             },
