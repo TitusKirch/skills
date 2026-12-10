@@ -733,9 +733,9 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 **The run that started a terminal closes it once its result is confirmed** — under the refine, implement and review queues and `refine-issue`'s consensus coordinator; no key turns it off, and `builtin` starts none. Not `maintain-repo`'s step workers, whose results that skill accepts its own way.
 
-- **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report takes from that terminal: a pending write, questions with their decision records, why the gate could not run. A consensus phase closes on its own valid result (Starting the pair in `refine-issue`'s REFERENCE).
-- **Kept**: `error`, a worker waiting for input, an indeterminate or unconfirmed result, `gateUnavailable` included, and a phase that left the consensus incomplete, whose pass ends `error`, keeping its coordinator's terminal.
-- **How**: `hc kill`, then `hc rm`, by the address this run's own `hc run` returned; an exited worker is just removed. Never by name or label, never a terminal another run or the operator started.
+- **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report takes from that terminal: a pending write, questions with their decision records, why the gate could not run. A consensus phase closes on its own valid result, even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
+- **Kept**: `error`, an incomplete pass's coordinator too, a worker waiting for input, an indeterminate or unconfirmed result, `gateUnavailable` included, and a phase whose worker gave no valid result.
+- **How**: `hc kill`, then `hc rm`, by the address this run's own `hc run` returned; an exited worker is just removed. Never by name or label, never one another run or the operator started.
 - **A failed close changes no outcome**: no retry, no restart, no transition taken back.
 - **The report**, in prose, names each terminal the run started — address, name, issue or phase — with what it observed and why: closed, kept, already gone, a removal it could not verify, a failed step. The drain takes the coordinator's entries for worker 2's terminals into its report before closing the coordinator's.
 
