@@ -3,11 +3,12 @@
 #
 #   worklock.sh id                               print a new run id
 #   worklock.sh acquire   <lock> <run> [issue]   0 acquired · 10 held · 11 orphaned
-#   worklock.sh heartbeat <lock> <run> [issue]   0 refreshed · 12 not this run's
+#   worklock.sh heartbeat <lock> <run> [issue [claim]]   0 refreshed · 12 not this run's
 #   worklock.sh release   <lock> <run>           0 released · 12 not this run's
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
 #   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
 #   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
+#   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
 #
 # <lock> is one of the locks the spec names:
 #   implement | review | refine        a loop's drain lock
@@ -43,14 +44,18 @@
 # before it runs refuses the recipe's quoting and treats `.git/` as off limits, so an
 # unattended run could take a lock and never give it back.
 #
-# It never removes a lock it does not own. An orphaned lock is reported, with the command a
-# person would run; taking it over is three steps, not one, and two runs doing that at once
-# both end up inside.
+# `reap` is for the drain that started a worker and saw it end: it removes the issue lock, or the
+# gate: or push: record, that still names that worker's run on this host. Any other record is
+# `foreign` (12) and stays, a replacement holder's included. No drain, tree or store lock.
+#
+# Apart from that it never removes a lock it does not own. An orphaned lock is reported, with
+# the command a person would run; taking it over is three steps, not one, and two runs doing
+# that at once both end up inside.
 
 set -u
 
 usage() {
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -68,6 +73,10 @@ name=${2-}
 run=${3-}
 case $verb in
 acquire | heartbeat | release) [ -n "$name" ] && [ -n "$run" ] || usage ;;
+reap)
+  case $name in implement:* | review:* | refine:* | gate:* | push:*) ;; *) usage ;; esac
+  [ -n "$run" ] || usage
+  ;;
 judge) [ -n "$name" ] || usage ;;
 wait)
   case $name in gate:* | push:*) ;; *) usage ;; esac
@@ -99,6 +108,12 @@ watch)
   ;;
 *) usage ;;
 esac
+
+if [ "$verb" = heartbeat ] && [ $# -gt 4 ]; then
+  case $name in implement:* | review:* | refine:*) ;; *) usage ;; esac
+  case $5 in '' | *[!A-Za-z0-9._:-]*) usage ;; esac
+  [ $# -eq 5 ] && [ "$4" = "${name#*:}" ] || usage
+fi
 
 common=$(git rev-parse --git-common-dir 2>/dev/null) || {
   echo "worklock: not inside a git repository" >&2
@@ -158,9 +173,6 @@ esac
 [ $# -ge 4 ] && issue=$4
 owner="$lock/owner"
 field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
-# When a push began to wait, kept through every re-stamp: its wait is bounded, its heartbeat
-# is not. No other lock records one.
-since=$(field since)
 
 # The window: WORKLOCK_STALE_AFTER, else `work.lock.staleAfter` of the resolved config (the
 # resolver ships beside this script), else four hours. Seconds.
@@ -176,6 +188,7 @@ stamp() {
   {
     printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run" "$issue" "$(date +%s)"
     [ -z "$since" ] || printf 'since=%s\n' "$since"
+    [ -z "${1-}" ] || printf 'claim=%s\n' "$1"
   } >"$owner.tmp" && mv "$owner.tmp" "$owner"
 }
 
@@ -221,6 +234,36 @@ $(printf '%s\n' "$one" | sed 1d)"
     if [ "$is" -eq 10 ]; then found=10; elif [ "$found" -eq 0 ]; then found=11; fi
   done
 }
+
+if [ "$verb" = reap ]; then
+  case $lock in /*) ;; *) lock="$(pwd -P)/$lock" ;; esac
+  [ -d "$lock" ] || { echo free; exit 0; }
+  cd -P "$lock" || exit 2
+  foreign() {
+    printf 'foreign\npath=%s\n' "$lock"
+    [ -z "${1-}" ] || printf '%s\n' "$1"
+    exit 12
+  }
+  [ -f owner ] || foreign
+  said=$(cat owner) || { echo "worklock: cannot read $lock/owner" >&2; exit 2; }
+  [ "$lock" -ef . ] || foreign
+  recorded_run=$(printf '%s\n' "$said" | sed -n 's/^run=//p')
+  recorded_host=$(printf '%s\n' "$said" | sed -n 's/^host=//p')
+  [ "$recorded_run" = "$run" ] && [ "$recorded_host" = "$(uname -n)" ] || foreign "$said"
+  # A replacement at the same path has its own stamp, outside this directory.
+  rm -f owner.tmp owner || exit 2
+  [ "$lock" -ef . ] || foreign
+  if ! rmdir "$lock" 2>/dev/null; then
+    [ "$lock" -ef . ] || foreign
+    echo "worklock: cannot remove $lock" >&2
+    exit 2
+  fi
+  printf 'reaped\npath=%s\n%s\n' "$lock" "$said"
+  exit 0
+fi
+
+# Preserve when a push began to wait across re-stamps.
+since=$(field since)
 
 case $verb:$name in
 judge:gate:* | judge:push:*)
@@ -320,7 +363,7 @@ acquire)
     echo acquired
   elif [ "$(holder)" = "$run" ]; then
     # This run already holds it — a step repeated, not a second run.
-    stamp || exit 2
+    stamp "$(field claim)" || exit 2
     echo acquired
   elif [ -d "$lock" ]; then
     judge
@@ -335,7 +378,12 @@ heartbeat)
   if [ -d "$lock" ] && [ "$(holder)" = "$run" ]; then
     # Keep the issue the record names unless this call names one.
     [ $# -ge 4 ] || issue=$(sed -n 's/^issue=//p' "$owner" 2>/dev/null | head -n 1)
-    stamp || exit 2
+    claim=$(field claim)
+    if [ -n "${5-}" ] && [ -n "$claim" ] && [ "$5" != "$claim" ]; then
+      echo "worklock: claim already recorded for $name" >&2
+      exit 2
+    fi
+    stamp "${5-$claim}" || exit 2
     echo refreshed
   else
     # A foreign id means the lock was removed and retaken behind this run's back: stop

@@ -103,7 +103,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`tldr`](work/tldr/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
-- [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs` (owns no section of its own)
+- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
+- [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
@@ -116,6 +117,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `attended`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
+- [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `configure-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 

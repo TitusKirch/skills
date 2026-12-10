@@ -546,6 +546,7 @@ const writesWith = (skill: string) =>
 
 /** Skills that grant no way to write, by name, so a change of class is a visible diff. */
 const READ_ONLY = [
+  'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',

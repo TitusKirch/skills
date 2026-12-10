@@ -498,12 +498,16 @@ printf '%s' "$merged" |
 gh pr view "$n" --json files --jq '.files[].path'
 ```
 
-| It must be                         | Read from                                                                                                                                                                                                                                                                                                                   |
-| :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **in this repository**             | `isCrossRepository` is false                                                                                                                                                                                                                                                                                                |
-| **the release tool's**             | the tool's head branch and pending label — [release tools](#release-tools)                                                                                                                                                                                                                                                  |
-| **opened by the release identity** | its `user.id` is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing                                                                                                                                    |
-| **nothing but a release**          | every changed path is one the tool writes here — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component's changelog or a `files` entry of `release-me.yaml`. Any other path → stop and name it |
+| It must be                         | Read from                                                                                 |
+| :--------------------------------- | :---------------------------------------------------------------------------------------- |
+| **in this repository**             | `isCrossRepository` is false                                                              |
+| **the release tool's**             | the tool's head branch and pending label — [release tools](#release-tools)                |
+| **opened by the release identity** | its `user.id` is a trusted one (below)                                                    |
+| **nothing but a release**          | every changed path is one the tool writes here (below). Any other path → stop and name it |
+
+**A trusted `user.id`** is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing.
+
+**What the tool writes here** — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component's changelog or a `files` entry of `release-me.yaml`.
 
 **Why is there no release PR?** Before reporting a timeout, look at what has landed — an all-`chore`/`refactor`/`docs` window is the benign, expected answer. The recipe below is release-please's; release-me's window starts at a tag, not a manifest ([recipe](#release-me-and-the-promotion)):
 
@@ -617,12 +621,12 @@ done
 
 The skill **gathers**; the human **decides**. Every box is a fact to show in the plan, not a gate to auto-clear:
 
-| Check     | Fact to show                                                                                                                                                                                                                                                                                                           |
-| :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity  | this repository, the tool's head branch and pending label ([release tools](#release-tools)), opened by the release identity (matched on `user.id`), exactly one such PR                                                                                                                                                |
-| Scope     | every changed path is one the tool writes — [release tools](#release-tools); any other path is named and stops the run                                                                                                                                                                                                 |
-| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count                                                                                                                        |
-| Bump      | the new version vs. the version it is bumped from ([release tools](#release-tools)) — for release-me by `versioning`, the family's highest under `linked`/`locked`, `initial-version` where there is none — and the commit types since the component's own release that justify it, or the forced version that applies |
-| Changelog | where the tool writes one, its diff non-empty and its entries matching those commits; a release-me component under `skip-changelog` has none, and its version and notes are read from the PR's title and body                                                                                                          |
+| Check     | Fact to show                                                                                                                                                                                                  |
+| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Identity  | this repository, the tool's head branch and pending label ([release tools](#release-tools)), opened by the release identity (matched on `user.id`), exactly one such PR                                       |
+| Scope     | every changed path is one the tool writes — [release tools](#release-tools); any other path is named and stops the run                                                                                        |
+| Checks    | every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count               |
+| Bump      | the new version vs. the version it is bumped from ([release tools](#release-tools)), and the commit types since the component's own release that justify it, or the forced version that applies               |
+| Changelog | where the tool writes one, its diff non-empty and its entries matching those commits; a release-me component under `skip-changelog` has none, and its version and notes are read from the PR's title and body |
 
 Any mismatch — a bump the commits don't justify, an empty changelog where one is written, a red or missing check — is **reported, never merged around**.

@@ -155,17 +155,19 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 
 **Applicable** means the skill that reads the key can run here and the key does something in this repo's setup, as its schema description states. No section may be disabled, and per feature:
 
-| Feature                       | Applicable only where                                                                                                                                                                                                                                                                                                                                                               |
-| :---------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release.promote`             | `release` detects a release tool it drives (release-please or release-me) and **its own resolved chain has an edge** — `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has one, no `stages` needed |
-| `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                                                                                                                                                                                                                                                     |
-| `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges                                                                                                                                                                                                                          |
-| `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                                                                                                                                                                                                                                                       |
-| `work.*`                      | the repo runs the work loop                                                                                                                                                                                                                                                                                                                                                         |
-| `work.queueBranch`            | `work.branch: worktree`                                                                                                                                                                                                                                                                                                                                                             |
-| `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run                                                                                                                                                                                                                              |
-| `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                                                                                                                                                                                                                                                   |
-| `superviseRepo.closeAccepted` | A tracker that has a close — `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped — and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                                                                                                                                                    |
+| Feature                       | Applicable only where                                                                                                                                      |
+| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release.promote`             | `release` detects a release tool it drives (release-please or release-me) and **its own resolved chain has an edge** (below)                               |
+| `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                            |
+| `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
+| `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
+| `work.*`                      | the repo runs the work loop                                                                                                                                |
+| `work.queueBranch`            | `work.branch: worktree`                                                                                                                                    |
+| `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run     |
+| `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
+| `superviseRepo.closeAccepted` | A tracker that has a close (below), and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                              |
+
+**`release`'s resolved chain** is `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has an edge, no `stages` needed. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
 Resolve a rule the way the skill that reads the key resolves it, never by a shortcut of this skill's own — a stricter test here drops a setup that skill supports. An inapplicable feature is not offered and nothing is written for it.
 
@@ -187,26 +189,30 @@ Two consecutive runs on one installed version, as the rule has to read them:
 
 **Each feature gets its own answer**, shown with its sentence and its recommendation — the catalogue's, adjusted where the repo's signals say otherwise, with the signal named (a `dev` branch and a promotion workflow make `release.promote` a yes):
 
-| Answer      | Writes                                                                                                                                                                  |
-| :---------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **yes**     | the key's on-value: `true` for a boolean; for an enum, the value the section's setup bullet proposes, asked when more than one fits; for a label, the repo's own string |
-| **no**      | `false`, on the feature key itself — `schedule: false`, never the section                                                                                               |
-| **not now** | nothing — the feature stays unset and is offered again next run                                                                                                         |
+| Answer      | Writes                                                                    |
+| :---------- | :------------------------------------------------------------------------ |
+| **yes**     | the key's on-value (below)                                                |
+| **no**      | `false`, on the feature key itself — `schedule: false`, never the section |
+| **not now** | nothing — the feature stays unset and is offered again next run           |
+
+**The on-value** is `true` for a boolean; for an enum, the value the section's setup bullet proposes, asked when more than one fits; for a label, the repo's own string.
 
 Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
 
 **Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes no feature key and no `featuresOffered`. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
 
-| Field         | For a feature                                                                                                                                                     |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | the catalogue's `id` — stable across exports and across a key's rename                                                                                            |
-| `question`    | whether to switch on the key, with the catalogue's `summary`                                                                                                      |
-| `options`     | `yes` and `no`, each stated as the decision taken — switch the key on, write `false` to it. _Not now_ is the record's own `{ "deferred": true }`, never an option |
-| `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals                                                           |
-| `dependsOn`   | empty — an applicable feature never waits on another's answer                                                                                                     |
-| `status`      | `answerable`                                                                                                                                                      |
-| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` hashed as [for any artifact](#decision-records)                                                          |
-| `answer`      | `null`                                                                                                                                                            |
+| Field         | For a feature                                                                                            |
+| :------------ | :------------------------------------------------------------------------------------------------------- |
+| `id`          | the catalogue's `id` — stable across exports and across a key's rename                                   |
+| `question`    | whether to switch on the key, with the catalogue's `summary`                                             |
+| `options`     | `yes` and `no`, each stated as the decision taken — switch the key on, write `false` to it               |
+| `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals  |
+| `dependsOn`   | empty — an applicable feature never waits on another's answer                                            |
+| `status`      | `answerable`                                                                                             |
+| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` hashed as [for any artifact](#decision-records) |
+| `answer`      | `null`                                                                                                   |
+
+_Not now_ is the record's own `{ "deferred": true }`, never an option.
 
 ```json
 {

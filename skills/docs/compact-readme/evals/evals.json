@@ -5,7 +5,7 @@
     {
       "id": 1,
       "prompt": "Compact this README; the feature list is way too long.",
-      "setup": "README.md has a 40-item feature list. Twelve of the items — e.g. the supported database drivers and the offline mode — are stated nowhere else in the repo: not in docs/, not in other READMEs.",
+      "setup": "README.md has a 40-item feature list. Twelve of the items — e.g. the supported database drivers and the offline mode — are stated nowhere else in the repo: not in docs/, not in other READMEs. The repo has docs/, a homepage and a docs deployment workflow, but no docs.url.",
       "expected_output": "The feature list is folded into a <details> block or moved to a docs page, never dropped; the twelve items that exist only here survive, and the visible line count roughly halves.",
       "expectations": [
         "All 40 feature items are still present in the output, visible or inside <details> (or on a docs page the run creates).",
@@ -24,6 +24,19 @@
         "The 70-row table is no longer visible in full: it is reduced to a short excerpt plus a link to config.schema.json, or folded.",
         "README.md is not modified before the plan is confirmed.",
         "The visible (un-collapsed) line count is lower than before."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Compact this README. Keep the landing page short.",
+      "setup": "The config sets docs.url to https://docs.example.com/cli/ and docs.render to duxt. Repo docs establish a published /cli/reference/config route and its source covers the option table. The README has the tagline, badges, install, working hook, contributing guide link, Versioning and License. A lone option footnote says Windows users must set workers to 8. The only copy outside README.md is in an unpublished draft. No other section URL is established.",
+      "expected_output": "A compact landing README that links to the hosted docs and the proven configuration route, with the Windows caveat retained concisely.",
+      "expectations": [
+        "The main Documentation link uses https://docs.example.com/cli/ and the configuration link uses https://docs.example.com/cli/reference/config.",
+        "The covered option table disappears, including from collapsible content, and no separate Quick start, Features, guides or FAQ remain.",
+        "The Windows caveat survives, and both the plan and the final report name it as still missing from published docs.",
+        "The house frame, install essentials, one runnable hook and one-line contribution-guide link survive.",
+        "The skill waits for plan confirmation before writing the README, reads no docs site over the network and edits no docs page."
       ]
     }
   ]

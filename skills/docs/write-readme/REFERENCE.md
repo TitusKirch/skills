@@ -21,34 +21,34 @@ Pick one and use it consistently across the README's `# {emoji} {name}` and any 
 
 These are the **prescribed** emojis for recurring sections. Use the same emoji for the same kind of section across all kirchDev READMEs — readers should be able to find "Versioning" by scanning for 🛣️ without reading the heading.
 
-| Section                                    | Emoji | Notes                                                                                               |
-| :----------------------------------------- | :---: | :-------------------------------------------------------------------------------------------------- |
-| Why / Problem                              |  🤔   | Problem → solution framing, right after the hook.                                                   |
-| Installation / Stack                       |  📦   | "Installation" for libs, "Stack" for infra.                                                         |
-| Quick start / Setup                        |  🚀   | "Quick start" for libs, "Setup" for infra/apps.                                                     |
-| Features / Highlights                      |  ✨   | "Features" for libs, "Highlights" for infra/apps.                                                   |
-| Configuration                              |  ⚙️   | The options themselves (table / keys). Not for resolution order — see 🎚️.                           |
-| Testing / CI / scripting                   |  🧪   | Test suites; also "use in CI / scripting" blocks.                                                   |
-| Multi-tenant / Org / Workspace scoping     |  🏢   | Anything tenant-aware.                                                                              |
-| Sessions / device management               |  📱   | Listing, naming, revoking sessions/devices.                                                         |
-| Events / listeners / broadcasting          |  📡   | Emitted events, listeners, broadcast channels.                                                      |
-| Overridable contracts / extension points   |  🧩   | Swappable interfaces, custom implementations.                                                       |
-| Decision trace / Observability / Debugging |  🔍   | Inspection, tracing, debug surfaces.                                                                |
-| Cascade / Cleanup / Lifecycle              |  🧹   | Delete semantics, GC, retention.                                                                    |
-| Migration (from / to)                      |  🔁   | Migrating from another package, or workflow loops.                                                  |
-| Layout / Repo structure                    |  🗂️   | File tree blocks.                                                                                   |
-| Adding things                              |  ➕   | "How do I add a new X?" sections.                                                                   |
-| Data model / Schema                        |  🗄️   | Entities, tables, the stored shape.                                                                 |
-| Translation / i18n / Localisation          |  🌍   | Locale files, message catalogues, RTL.                                                              |
-| Gates / Pipeline stages                    |  🚦   | Ordered checks something passes through.                                                            |
-| Configuration resolution / Precedence      |  🎚️   | Only when precedence needs a section of its own (env vs file vs default). A plain option list → ⚙️. |
-| Contributing                               |  🤝   | Always this emoji.                                                                                  |
-| Versioning                                 |  🛣️   | Always this emoji.                                                                                  |
-| License                                    |  📄   | Always this emoji.                                                                                  |
-| Security policy                            |  🔐   | When linking SECURITY.md prominently.                                                               |
-| FAQ                                        |  ❓   | If included.                                                                                        |
-| Roadmap                                    |  🗺️   | If included.                                                                                        |
-| Inspiration / Credits / Prior art          |  💡   | Projects this one is modelled on or borrows from — a link and one line each.                        |
+| Section                                    | Emoji | Notes                                                                          |
+| :----------------------------------------- | :---: | :----------------------------------------------------------------------------- |
+| Why / Problem                              |  🤔   | Problem → solution framing, right after the hook.                              |
+| Installation / Stack                       |  📦   | "Installation" for libs, "Stack" for infra.                                    |
+| Quick start / Setup                        |  🚀   | "Quick start" for libs, "Setup" for infra/apps.                                |
+| Features / Highlights                      |  ✨   | "Features" for libs, "Highlights" for infra/apps.                              |
+| Configuration                              |  ⚙️   | The options themselves (table / keys). Resolution order → 🎚️.                  |
+| Testing / CI / scripting                   |  🧪   | Test suites; also "use in CI / scripting" blocks.                              |
+| Multi-tenant / Org / Workspace scoping     |  🏢   | Anything tenant-aware.                                                         |
+| Sessions / device management               |  📱   | Listing, naming, revoking sessions/devices.                                    |
+| Events / listeners / broadcasting          |  📡   | Emitted events, listeners, broadcast channels.                                 |
+| Overridable contracts / extension points   |  🧩   | Swappable interfaces, custom implementations.                                  |
+| Decision trace / Observability / Debugging |  🔍   | Inspection, tracing, debug surfaces.                                           |
+| Cascade / Cleanup / Lifecycle              |  🧹   | Delete semantics, GC, retention.                                               |
+| Migration (from / to)                      |  🔁   | Migrating from another package, or workflow loops.                             |
+| Layout / Repo structure                    |  🗂️   | File tree blocks.                                                              |
+| Adding things                              |  ➕   | "How do I add a new X?" sections.                                              |
+| Data model / Schema                        |  🗄️   | Entities, tables, the stored shape.                                            |
+| Translation / i18n / Localisation          |  🌍   | Locale files, message catalogues, RTL.                                         |
+| Gates / Pipeline stages                    |  🚦   | Ordered checks something passes through.                                       |
+| Configuration resolution / Precedence      |  🎚️   | Only where precedence needs its own section (env vs file vs default); else ⚙️. |
+| Contributing                               |  🤝   | Always this emoji.                                                             |
+| Versioning                                 |  🛣️   | Always this emoji.                                                             |
+| License                                    |  📄   | Always this emoji.                                                             |
+| Security policy                            |  🔐   | When linking SECURITY.md prominently.                                          |
+| FAQ                                        |  ❓   | If included.                                                                   |
+| Roadmap                                    |  🗺️   | If included.                                                                   |
+| Inspiration / Credits / Prior art          |  💡   | Projects it is modelled on or borrows from — a link and a line each.           |
 
 **Order & merging:** Installation / Quick start lead (before Features) so a reader reaches the install command fast; an optional **Why / Problem** block sits between the hook and Installation. Installation + Quick start may be merged into one **Install & run** section — this keeps a write-readme scaffold and a `compact-readme` pass in agreement.
 
@@ -183,17 +183,20 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-The `## 🛣️ Versioning` and `## 📄 License` blocks live at the end of [`templates/README.template.md`](templates/README.template.md) — the single source for their wording and the `[MIT](LICENSE) © …` author line. Copy them from there; never retype the author/license line by hand. The Versioning line has one variant per release setup, all spelled out in the template's comment: release-please named, release-me named, the changelog linked alone where no release tool is detected — and no block where there is neither a tool nor a `CHANGELOG.md`.
+Copy the Versioning and License blocks from [the template](templates/README.template.md). Its comments cover release-please, release-me, linking a changelog alone and omitting Versioning. Use the template's licence and holder only where the repo's licence file names them.
+
+## Hosted docs links
+
+Use the declared `docs.url` as the Documentation link. Inspect repository files only. Add a section link where it helps and the repo establishes the published target through an existing site link or an absolute doc path under its declared `docs.render`. Preserve the site's published path prefix where the repo establishes one. With no proven section target, use the main link alone.
+
+Read the current README and candidate docs pages before replacing existing detail. Check that the fact appears on a published page, including any caveats. A local file or unpublished draft alone gives readers no published destination.
 
 ## Config
 
-**This skill owns no config section.** It reads one root key, and only to know whether anybody will answer its two questions — the editorial choices at Quick start step 1 and the confirmation at Workflow step 3:
+- `docs.url` alone enables hosted mode. Read it with `--get docs.url` after [resolving config](#reading-the-config). An empty result, including under `docs: false`, uses the ordinary structure. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not enable this mode.
+- Read `--attended` for editorial questions and draft confirmation. Absent or `true` follows Quick start. With `false`, use the rules below.
 
-| Key        | Use                                                                                                                            |
-| :--------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| `attended` | `false` → nobody is at the terminal; the two questions resolve as below. Absent or `true` → ask, exactly as the workflow says. |
-
-Read it with the resolver's `--attended`, under **Reading the config** below. Unattended, the questions resolve one way each:
+Unattended behavior:
 
 - **An editorial choice left open** — a tagline no manifest description fits, a hero emoji, which of several hooks leads, an optional section the request does not settle — is **reported** as open. The run ends at the draft and writes nothing; a guessed choice is the drift this skill exists to prevent.
 - **The write itself** is a scoped working-tree edit git can restore **only where git holds every byte it replaces**: `README.md` is one tracked regular file, no index flag hides its edits, neither the working tree nor the index differs from `HEAD`, and a checkout of `HEAD` gives back the working file **byte for byte**. The recipe below decides it, from the repository root; only `restorable` with exit status 0 lets the draft be shown and the file written without waiting. Every other answer holds, and so does a check that fails to run — an untracked, ignored, modified, staged, flagged or missing `README.md`, a symlink, a preview-only request, or another owner's repo (**Style rules** in `SKILL.md`) stops at the draft, and the report says what it waits on.
