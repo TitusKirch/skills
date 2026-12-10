@@ -38,9 +38,9 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 
-**In a preview, every sweep reports what it would do and writes nothing** — no `accepted`, no `blocked`, no comment, no reclaimed lease, no late result handed on. Before building the queue, four idempotent sweeps, none of which writes on or hands on a held issue (**The hold** in `implement-issue`'s REFERENCE).
+After taking the drain lock, sweep leftover review worktrees by **Cleaning up worktrees** in `implement-issue`'s REFERENCE. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **The hold** in `implement-issue`'s REFERENCE.
 
-**Each write of either sweep happens under that issue's review issue lock.** Take it the way `review-issue` does before a verdict — `sh "$skill/templates/worklock.sh" acquire review:<ref> <run>`, and **held → leave the issue alone**: a direct review is on it, and its verdict is the one that counts. Under the lock, **re-read** the issue's label and the pull request's state, write only if both still say what the sweep saw, then release. "Assigned to this runner" proves nothing here: under a shared bot identity a paused direct review looks exactly like a crashed one.
+**For a tracker sweep write, acquire `review:<ref>`.** A held lock leaves the issue alone. Re-read the issue label and PR state under the lock, then write if both still agree with the sweep and release. A shared assignee proves no lease is abandoned.
 
 **(a) Out-of-band human actions on the PR** — for every issue in `awaitingReview`, check whether a human acted on **its** PR out-of-band. "Its" is settled first: the pull request **bound** to the issue — this repository, the issue's branch, an allowed base, exactly one (**Binding the pushed artifact** in `implement-issue`'s REFERENCE) — looked up in every state, on GitLab with `--all`. A fork's pull request that says `Fixes #<n>` is not it and moves no label; two candidates are an ambiguity to report, not a choice.
 

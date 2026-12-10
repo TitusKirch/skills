@@ -834,24 +834,9 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 ### Reconcile
 
-Each drain reconciles its own loop's orphans **first**, before building its queue, and writes nothing on a [held](#the-hold) issue. Both sweeps move the **lifecycle only** — label and assignee (`state` on `local`), with the Linear state that step carries — never branches, and are **idempotent**.
+Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](#the-hold).
 
-**Implement reconcile** — an **open** `implementing` issue whose worker crashed. One that is closed, or carries another lifecycle state beside it, was taken out by a human and is never moved. Its [issue lock](#the-single-flight-lock) comes first: **live** → not an orphan, leave it; **orphaned** → leave it and report the lock. Where there is none, look for a pushed artifact [bound to this issue and new since the claim](#binding-the-pushed-artifact):
-
-| Pushed artifact? | Action                                                                                                                                                            |
-| :--------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **present**      | crashed after the push: advance to `awaitingReview`. Don't redo the work                                                                                          |
-| **none**         | crashed before the push, **if the guard below says so**: back to the label it was claimed from, the claim's assignee dropped; `blocked` on an unrecoverable state |
-
-**The guard, for the `none` row only**, protects the live work of a second clone, whose locks are invisible here:
-
-| Assignee           | Action                                                                                                                      |
-| :----------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| nobody             | **reclaim**                                                                                                                 |
-| a different runner | **leave it**, unless the lease is older than any legitimate run                                                             |
-| this runner        | **distinct per-runner identities**: its own crashed lease → **reclaim**. One **shared** identity: as for a different runner |
-
-**Default to shared**: without positive evidence that runners have distinct identities, take the age-gated path. A reclaim to `approved` takes [the check](#setting-approved-back) first.
+**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, read the artifact [bound to the issue and new since the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than any legitimate lease. Assume a shared identity without evidence otherwise. Drop the claim's assignee and restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#a-worker-seen-to-end).
 
@@ -868,14 +853,12 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 
 "The issue's pull request" and "the issue's commits" are **what the loop itself pushed for this issue in this round**, never what a pull request says about itself. `Closes #<n>` is text anyone can write, and GitHub records no closing link for a non-default `pr.base`.
 
-**A pull request is this issue's when all four hold**, checked before anything is read off it or written to it:
+**Before using a pull request, bind it:**
 
-| It must be                  | Meaning                                                                                               |
-| :-------------------------- | :---------------------------------------------------------------------------------------------------- |
-| **in this repository**      | its head repository is the base repository, never a fork                                              |
-| **on the issue's branch**   | its head is `ai/<ref>-…` or `ai/queue/<ref>-…`, the ref **delimited** — `ai/30-` is not `ai/304-`     |
-| **against an allowed base** | `pr.base`, or the head of the one open `ai/queue-*` pull request under [`queueBranch`](#queue-branch) |
-| **the only one**            | none → no artifact. Two or more → **ambiguous**: stop this issue and report them all, never pick one  |
+- Its head and base are in this repository.
+- Its head starts with `ai/<ref>-` or `ai/queue/<ref>-`, including the delimiter.
+- Its base is `pr.base` or the head of the single open `ai/queue-*` PR under [`queueBranch`](#queue-branch).
+- Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
 # linked-prs:begin
@@ -1168,10 +1151,9 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **A busy tree is a reason to move.** A direct `implement-issue` names the issue in the holder's record and **asks whether to continue in a worktree of its own**. Unattended, it stops and reports instead: a tree costs a full install, and that is the human's call. On a **yes**:
 
-1. Make the tree with the client's own worktree mechanism where it has one, else `git worktree add` at `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement-<ref>`, cut as the branch strategy cuts this issue's branch.
-2. Take **that** tree's lock **before anything is installed or written into it**.
-3. Install from the lockfile and carry on from the issue lock, as a parallel worker does. The report names the tree's path.
-4. As the last step, after releasing that tree's lock, **remove the tree** from the tree the run started in: only when it is clean and its work is on the remote, never with `--force`. Otherwise it stays, and the report names it.
+1. Use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy.
+2. Lock that tree before installing or editing, then take the issue lock.
+3. After the confirmed hand-off, clean up from the original checkout under both locks. See **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
 
 **Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
 
@@ -1309,12 +1291,27 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`worktree`**        | own branch + PR per issue, one tree, hops | own branch + PR per issue, **each in its own git worktree** |
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
-- **`worktree`** fetches `origin/<pr.base>` and cuts `ai/<ref>-<slug>` from it, `--no-track`. Under `tracker: local`, whose store may be unpushed, or without that remote, it cuts from the local `pr.base`.
-- **`worktree` + `parallel: true` leaves collision avoidance to the human.** No worker sees another's tree, so two that rewrite one file both come out green and conflict at merge. Keep a concurrent batch **free of shared files**: put colliding issues in different runs, approve the second once the first has landed, or declare a [mutex](#parallel-batch-mutex).
-- **Serialized integration** — under `branch:<name>` + `parallel`, work is produced in isolated worktrees and landed one commit at a time (push → rebase → retry), each push waiting its turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)).
-- **A worktree starts with nothing installed**, so step 7 installs from the lockfile there **first** ([the checks](#running-the-repos-checks)). A run in the working tree needs no install. Every extra tree pays a full one, which is what `work.concurrency` bounds. Sharing or linking dependency directories is the repo's own call, never a worker's.
-- **A worktree the drain itself added is removed once its work is on the remote**, when the worker returns: after the PR is opened, or after the push landed on `<name>`. Prove it first: a clean tree, and `git merge-base --is-ancestor HEAD <remote ref>` against the fetched PR head or `origin/<name>`. Then `git worktree remove <path>`, **never `--force`**. That deletes gitignored files too, so any other tree **stays**, like one that fails either test, and the report names its path.
-- **Dependencies** — [dependency ordering](#dependency-ordering). Stacked branches are not supported.
+- **`worktree`** cuts `ai/<ref>-<slug>` from fetched `origin/<pr.base>` with `--no-track`. Under `tracker: local` or without that remote, use local `pr.base`.
+- **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
+- **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](#the-shared-branch-gate-lock).
+- **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). `work.concurrency` bounds simultaneous installs. Sharing dependencies is the repo's decision.
+- [Dependency ordering](#dependency-ordering) applies without stacked branches.
+
+### Cleaning up worktrees
+
+Every checkout the loops create, including runner, scratch or recovery trees, uses `git worktree add` at `tituskirch-skills/work/implement-<ref>` or `tituskirch-skills/work/review-<ref>` under the absolute `git rev-parse --git-common-dir`. Use the path-safe tracker ref. Other checkouts may be reused, but are outside cleanup.
+
+**At startup**, each drain compares its derived paths with `git worktree list --porcelain -z`, even if the queue is empty. Report unregistered directories and keep them. Previews skip cleanup.
+
+**Under lock**, re-read the registration, full `HEAD` and evidence below. Implement takes the candidate's `tree`, then `implement:<ref>`. Review takes only `review:<ref>`. A held or probably orphaned lock keeps the tree. Report the path and lock details. A drain acquires after worker release. A direct worker keeps its locks.
+
+- **Implement worker return:** The worker ended and a bound request or shared-branch push confirms its work is published. Remove only the tree this run added.
+- **Implement startup:** The unique [bound request](#binding-the-pushed-artifact) is merged or closed, even for an `accepted` or `blocked` issue.
+- **Review worker finish or startup:** Confirm the verdict for that checkout by **Cleaning up a runner checkout** in `review-issue`'s REFERENCE.
+
+From the coordinating checkout, run `sh "$skill/templates/work-loop.sh" worktree-remove <loop> <ref> <run> <head sha> <remote ref>` with the checked `HEAD` and full ref. Fetches from `origin`. Try the request's branch, forge head, target branch or shared `refs/heads/<name>`.
+
+Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove` without force removes ignored files and preserves the branch. Release the issue lock, then any remaining tree lock. On success Git removes the tree lock with the checkout metadata. Report paths and reasons separately from the hand-off or verdict.
 
 ### Queue branch
 

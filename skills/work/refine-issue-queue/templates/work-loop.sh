@@ -28,6 +28,9 @@
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
 #       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
 #       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
+#   work-loop.sh worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
+#       After the caller confirms eligibility under the loop's locks, remove its derived tree.
+#       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
 #   work-loop.sh rounds <github | gitlab> <issue>
 #       How often the issue entered review. Exit 3: the label is off.
 #   work-loop.sh notes <issue>
@@ -453,6 +456,43 @@ feedback)
   printf '%s' "$resolved" | jq -r '
     (if (.work | type) == "object" then .work else {} end)
     | .feedback // (if (.branch // "worktree") == "worktree" then "pr" else "issue" end)'
+  ;;
+
+worktree-remove)
+  [ "$#" -eq 5 ] || usage
+  loop=$1 ref=$2 run=$3 expected=$4 remote_ref=$5
+  case $loop in implement | review) ;; *) usage ;; esac
+  case $ref in '' | . | .. | *[!A-Za-z0-9._-]*) usage ;; esac
+  case $remote_ref in refs/*) git check-ref-format "$remote_ref" || usage ;; *) usage ;; esac
+
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  tree="$common/tituskirch-skills/work/$loop-$ref"
+  keep() { printf 'kept %s (%s)\n' "$tree" "$1"; exit 1; }
+  # A sentinel distinguishes a failed Git read from a path absent from the registry.
+  registered=$({ git worktree list --porcelain -z && printf read-ok; } |
+    jq -Rrs --arg entry "worktree $tree" 'split("\u0000") | select(last == "read-ok") | index($entry) != null')
+  case $registered in true) ;; false) keep 'not a registered worktree' ;; *) keep 'cannot read the worktree registry' ;; esac
+  [ -d "$tree" ] && [ ! -L "$tree" ] || keep 'worktree directory missing or replaced'
+  actual_common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || keep 'cannot open worktree'
+  [ "$actual_common" = "$common" ] || keep 'worktree directory belongs to another clone'
+  script_dir=$(cd "$(dirname "$0")" && pwd) || keep 'cannot locate worklock.sh'
+  if [ "$loop" = implement ]; then
+    (cd "$tree" && sh "$script_dir/worklock.sh" heartbeat tree "$run" "$ref") >&2 || keep 'tree lock not owned'
+  fi
+  sh "$script_dir/worklock.sh" heartbeat "$loop:$ref" "$run" "$ref" >&2 || keep 'issue lock not owned'
+
+  entries=$(git -C "$tree" ls-files -v) || keep 'cannot read the index'
+  if printf '%s\n' "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
+  changes=$(git -C "$tree" status --porcelain --untracked-files=all --ignore-submodules=none) || keep 'cannot read worktree status'
+  [ -z "$changes" ] || keep 'worktree has uncommitted changes'
+  # FETCH_HEAD belongs to this worktree. Avoid updating any shared remote-tracking ref.
+  git -C "$tree" fetch --no-tags --no-recurse-submodules --refmap= origin "$remote_ref" >&2 || keep "cannot fetch origin $remote_ref"
+  tip=$(git -C "$tree" rev-parse --verify 'FETCH_HEAD^{commit}') || keep "cannot read fetched origin $remote_ref"
+  head=$(git -C "$tree" rev-parse --verify HEAD) || keep 'cannot read HEAD'
+  [ "$head" = "$expected" ] || keep 'HEAD changed since eligibility was checked'
+  git -C "$tree" merge-base --is-ancestor "$head" "$tip" || keep "HEAD not confirmed on origin $remote_ref"
+  git worktree remove "$tree" >&2 || keep 'git worktree remove refused'
+  printf 'removed %s\n' "$tree"
   ;;
 
 approved)
