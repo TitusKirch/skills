@@ -50,7 +50,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the label, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-**Then the lease, only where [`labels.reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is no late CI result**: flip `awaitingReview → reviewing` and assign the issue to the runner **before** reading the diff. With it off, skip the flip and the assignment, never the lock. The verdict's label move then clears `reviewing`, or `awaitingReview` without a lease. What the lease is worth per tracker, and why it stays off on `local`: [the `reviewing` lease](REFERENCE.md#the-reviewing-lease).
+**Lease before reading the diff**, where [`reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is a regular review. Flip `awaitingReview → reviewing`, assign the runner and [bind a launched worker's claim](REFERENCE.md#a-worker-seen-to-end). The verdict clears `reviewing`, or `awaitingReview` when running with the issue lock alone.
 
 ### 5. Gather the work
 

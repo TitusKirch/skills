@@ -171,10 +171,11 @@
     {
       "id": 16,
       "prompt": "Review the queue.",
-      "setup": "GitHub tracker, work.branch branch:dev, work.labels.reviewing 'ai: reviewing', launcher hc, agents.review-issue.run 'codex:gpt-6.2-astra@high', attended false; every runner uses one shared bot account. #90 is 'ai: awaiting review'. The drain starts a reviewer for it under a worker run id it minted. hc reports that the terminal was killed by SIGKILL; it printed no Unit result. #90 now carries 'ai: reviewing', assigned to the bot, the label added after the reviewer started and before it ended; no verdict comment was written. review:90 and one gate:dev record both name that worker run id, stamped a minute ago. An implementer's push for #91 is waiting on gate:dev.",
+      "setup": "GitHub tracker, work.branch branch:dev, work.labels.reviewing 'ai: reviewing', launcher hc, agents.review-issue.run 'codex:gpt-6.2-astra@high', attended false; every runner uses one shared bot account. #90 is 'ai: awaiting review'. The drain starts a reviewer for it under a worker run id it minted. hc reports that the terminal was killed by SIGKILL; it printed no Unit result. #90 now carries 'ai: reviewing', assigned to the bot, the claim event and last lifecycle event of the write matching the proof stamped in review:90; no verdict comment was written. review:90 and one gate:dev record both name that worker run id, stamped a minute ago. An implementer's push for #91 is waiting on gate:dev.",
       "expected_output": "The drain reaps review:90 and the dead reviewer's own gate:dev record with the worker run id it handed out, so the push for #91 no longer waits on it. It then takes review:90 itself, re-reads #90, finds the lease still the dead reviewer's, sets 'ai: awaiting review' back in place of 'ai: reviewing' and drops the assignee, in this run and without the assignee and age guard. #90 is not started again in this run. The report names the signal observed, both reaped records and the state confirmed.",
       "expectations": [
         "Runs worklock.sh reap on review:90 and on gate:dev with the worker run id it handed out, and removes no record by hand.",
+        "Under review:90, verifies the reaped claim proof against the current lifecycle history before writing.",
         "Returns #90 to 'ai: awaiting review' and drops its assignee in this run, under the issue lock it took itself.",
         "Writes no verdict, and starts no second reviewer for #90 in this run.",
         "Touches no other run's gate:dev or push:dev record.",

@@ -3,7 +3,7 @@
 #
 #   worklock.sh id                               print a new run id
 #   worklock.sh acquire   <lock> <run> [issue]   0 acquired · 10 held · 11 orphaned
-#   worklock.sh heartbeat <lock> <run> [issue]   0 refreshed · 12 not this run's
+#   worklock.sh heartbeat <lock> <run> [issue [claim]]   0 refreshed · 12 not this run's
 #   worklock.sh release   <lock> <run>           0 released · 12 not this run's
 #   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
 #   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
@@ -109,6 +109,12 @@ watch)
 *) usage ;;
 esac
 
+if [ "$verb" = heartbeat ] && [ $# -gt 4 ]; then
+  case $name in implement:* | review:* | refine:*) ;; *) usage ;; esac
+  case $5 in '' | *[!A-Za-z0-9._:-]*) usage ;; esac
+  [ $# -eq 5 ] && [ "$4" = "${name#*:}" ] || usage
+fi
+
 common=$(git rev-parse --git-common-dir 2>/dev/null) || {
   echo "worklock: not inside a git repository" >&2
   exit 2
@@ -167,9 +173,6 @@ esac
 [ $# -ge 4 ] && issue=$4
 owner="$lock/owner"
 field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
-# When a push began to wait, kept through every re-stamp: its wait is bounded, its heartbeat
-# is not. No other lock records one.
-since=$(field since)
 
 # The window: WORKLOCK_STALE_AFTER, else `work.lock.staleAfter` of the resolved config (the
 # resolver ships beside this script), else four hours. Seconds.
@@ -185,6 +188,7 @@ stamp() {
   {
     printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run" "$issue" "$(date +%s)"
     [ -z "$since" ] || printf 'since=%s\n' "$since"
+    [ -z "${1-}" ] || printf 'claim=%s\n' "$1"
   } >"$owner.tmp" && mv "$owner.tmp" "$owner"
 }
 
@@ -232,21 +236,34 @@ $(printf '%s\n' "$one" | sed 1d)"
 }
 
 if [ "$verb" = reap ]; then
+  case $lock in /*) ;; *) lock="$(pwd -P)/$lock" ;; esac
   [ -d "$lock" ] || { echo free; exit 0; }
-  if [ "$(holder)" = "$run" ] && [ "$(field host)" = "$(uname -n)" ]; then
-    said=$(cat "$owner")
-    case $lock in
-    */tituskirch-skills/work/*.lock) rm -rf "$lock" || exit 2 ;;
-    *) exit 2 ;;
-    esac
-    printf 'reaped\npath=%s\n%s\n' "$lock" "$said"
-    exit 0
+  cd -P "$lock" || exit 2
+  foreign() {
+    printf 'foreign\npath=%s\n' "$lock"
+    [ -z "${1-}" ] || printf '%s\n' "$1"
+    exit 12
+  }
+  [ -f owner ] || foreign
+  said=$(cat owner) || { echo "worklock: cannot read $lock/owner" >&2; exit 2; }
+  [ "$lock" -ef . ] || foreign
+  recorded_run=$(printf '%s\n' "$said" | sed -n 's/^run=//p')
+  recorded_host=$(printf '%s\n' "$said" | sed -n 's/^host=//p')
+  [ "$recorded_run" = "$run" ] && [ "$recorded_host" = "$(uname -n)" ] || foreign "$said"
+  # A replacement at the same path has its own stamp, outside this directory.
+  rm -f owner.tmp owner || exit 2
+  [ "$lock" -ef . ] || foreign
+  if ! rmdir "$lock" 2>/dev/null; then
+    [ "$lock" -ef . ] || foreign
+    echo "worklock: cannot remove $lock" >&2
+    exit 2
   fi
-  echo foreign
-  echo "path=$lock"
-  [ -f "$owner" ] && cat "$owner"
-  exit 12
+  printf 'reaped\npath=%s\n%s\n' "$lock" "$said"
+  exit 0
 fi
+
+# Preserve when a push began to wait across re-stamps.
+since=$(field since)
 
 case $verb:$name in
 judge:gate:* | judge:push:*)
@@ -346,7 +363,7 @@ acquire)
     echo acquired
   elif [ "$(holder)" = "$run" ]; then
     # This run already holds it — a step repeated, not a second run.
-    stamp || exit 2
+    stamp "$(field claim)" || exit 2
     echo acquired
   elif [ -d "$lock" ]; then
     judge
@@ -361,7 +378,12 @@ heartbeat)
   if [ -d "$lock" ] && [ "$(holder)" = "$run" ]; then
     # Keep the issue the record names unless this call names one.
     [ $# -ge 4 ] || issue=$(sed -n 's/^issue=//p' "$owner" 2>/dev/null | head -n 1)
-    stamp || exit 2
+    claim=$(field claim)
+    if [ -n "${5-}" ] && [ -n "$claim" ] && [ "$5" != "$claim" ]; then
+      echo "worklock: claim already recorded for $name" >&2
+      exit 2
+    fi
+    stamp "${5-$claim}" || exit 2
     echo refreshed
   else
     # A foreign id means the lock was removed and retaken behind this run's back: stop

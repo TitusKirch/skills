@@ -64,13 +64,13 @@ In this order:
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Re-read the label**, now that the issue lock is held: an issue that has moved on is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip the label to `implementing` and assign the issue to the runner.
+5. **Lease**: set `implementing`, assign the runner and [bind the worker's claim](REFERENCE.md#a-worker-seen-to-end).
 
 **Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**: over an edit since the approval that nobody with authority made or adopted, or an unreadable approval, it is step 3's stop for a human.
 
 **A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
 
-Re-stamp both locks at each step boundary. Release them only **after** the hand-off flip or the `blocked` exit, issue lock first.
+Heartbeat both locks at each step. After hand-off or blocking, release the issue lock first.
 
 ### 5. Prepare the branch
 

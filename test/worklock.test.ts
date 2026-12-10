@@ -838,6 +838,95 @@ describe('a drain reaps the lock of a worker it saw end', () => {
     });
   });
 
+  it('a replacement acquired during reap still holds the lock and can heartbeat', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'rm'),
+        `#!/bin/sh
+/bin/rm -rf "$WORKLOCK_TEST_PATH" || exit
+(cd "$WORKLOCK_TEST_REPO" && sh "$WORKLOCK_TEST_SCRIPT" acquire implement:42 direct-run) >&2 || exit
+exec /bin/rm "$@"
+`,
+        { mode: 0o755 }
+      );
+
+      const tried = lock(dir, ['reap', name, 'worker-1'], {
+        PATH: `${bin}:${process.env.PATH}`,
+        WORKLOCK_TEST_PATH: lockDir(dir, 'implement', '42.lock'),
+        WORKLOCK_TEST_REPO: dir,
+        WORKLOCK_TEST_SCRIPT: SCRIPT
+      });
+
+      assert.match(tried.err, /^acquired$/m);
+      assert.deepEqual([tried.status, tried.verdict], [12, 'foreign']);
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'direct-run']).verdict,
+        'refreshed'
+      );
+    });
+  });
+
+  it('a failed owner read keeps the lock and reports where recovery stopped', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      const path = join(lockDir(dir, 'implement', '42.lock'), 'owner');
+      const before = readFileSync(path, 'utf8');
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'cat'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+      const tried = lock(dir, ['reap', name, 'worker-1'], {
+        PATH: `${bin}:${process.env.PATH}`
+      });
+
+      assert.equal(tried.status, 2);
+      assert.match(tried.err, /cannot read .+\/42\.lock\/owner/);
+      assert.equal(readFileSync(path, 'utf8'), before);
+      assert.equal(lock(dir, ['judge', name]).verdict, 'held');
+    });
+  });
+
+  it('reap returns the original claim id after later heartbeats', () => {
+    repo((dir) => {
+      const name = 'refine:42';
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1', '42', 'event-701']).verdict,
+        'refreshed'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1']).verdict,
+        'refreshed'
+      );
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-1']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-1', '42', 'event-703']).status,
+        2
+      );
+
+      const reaped = lock(dir, ['reap', name, 'worker-1']);
+      assert.equal(reaped.verdict, 'reaped');
+      assert.match(reaped.out, /\nclaim=event-701\n/);
+    });
+  });
+
   it('a lock the worker never took, or gave back, is free and nothing is removed', () => {
     repo((dir) => {
       lock(dir, ['acquire', 'implement:7', 'worker-1']);
