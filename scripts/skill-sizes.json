@@ -1,5 +1,5 @@
 {
-  "total": 2157805,
+  "total": 2155312,
   "aboveLimit": {
     "repo/maintain-repo": 22008,
     "repo/merge-deps": 23798,
@@ -124,8 +124,8 @@
       "markdown": 74661
     },
     "docs/compact-readme": {
-      "skillMd": 8392,
-      "markdown": 13938
+      "skillMd": 7800,
+      "markdown": 12734
     },
     "docs/prune-adrs": {
       "skillMd": 9828,
@@ -152,8 +152,8 @@
       "markdown": 70322
     },
     "docs/write-readme": {
-      "skillMd": 10253,
-      "markdown": 32743
+      "skillMd": 8821,
+      "markdown": 31454
     },
     "meta/configure-tituskirch-skills": {
       "skillMd": 13131,
