@@ -17,7 +17,7 @@ There is no comment stream: **one file, read once**, is all the third-party text
 - **No lifecycle state** — no `state:` line, as on a newly filed issue, or one holding an empty value or `null`.
 - **In the lifecycle** — a value that is one of the config **keys**.
 
-`work.labels.needsTriage` names a **label**, and labels live in the `labels` array, another field than `state`.
+`work.labels.needsTriage` and `work.labels.hold` name a **label**, and labels live in the `labels` array, another field than `state`.
 
 ## The refinement states are `state` keys
 

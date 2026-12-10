@@ -1223,7 +1223,7 @@ Each queue's final step names its state as exactly one of these, so that a repea
 | implement | `approved`, `changesRequested` | `awaitingReview`, `reviewing`                  |
 | review    | `awaitingReview`               | `approved`, `changesRequested`, `implementing` |
 
-`accepted`, `blocked` and `escalated` are **terminal for both loops** and, a late CI result aside, keep none alive.
+`accepted`, `blocked` and `escalated` are **terminal for both loops** and, a late CI result aside, keep none alive. A [held](#the-hold) lease counts only while [reconcile](#reconcile) would not reclaim it.
 
 ### The bound is the counterpart's heartbeat, not a round count
 

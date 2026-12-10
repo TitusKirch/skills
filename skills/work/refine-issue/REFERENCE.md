@@ -48,11 +48,11 @@ A section this table does not name is still binding when the run reaches what it
 | `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
 | `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
 
-**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default. Three defaults count only where the tracker has the label; on `local` those three are on only where set:
+**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default. Four defaults count only where the tracker has the label; on `local` they are on only where set:
 
 ```sh
 approved=$(sh "$skill/templates/resolve-config.sh" --get work.labels.approved --default 'ai: approved') || exit
-refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval and needsTriage alike
+refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval, needsTriage and hold alike
 ```
 
 **On** means this prints a label, **off** that it prints `false`. A default the tracker lacks is named on stderr: put it in the report, and never create the label. On Linear, look an unset key's default up among the team's labels instead.
@@ -223,7 +223,7 @@ An **open** one joins the other decisions of step 5, in the same interview or li
 
 ### A `Decided` block on an issue in the loop
 
-This skill refuses an issue that is already in the loop and moves no label there. A human who has to settle something on it appends a dated `Decided` block to the body themselves. Before the push the implementer then stops and gives the issue back; after it the review returns the issue as `changes-requested` (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). An agent-decided entry never has that effect. A human who wants the work **stopped** withdraws the approval through the label, not with a block.
+This skill refuses an issue already in the loop and moves no label there. A human who has to settle something on it appends a dated `Decided` block to the body themselves. Before the push the implementer then stops and gives the issue back; after it the review returns the issue as `changes-requested` (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). An agent-decided entry never has that effect. A human who wants the work **stopped** withdraws the approval through the label, not with a block.
 
 ## Already solved / duplicate
 
@@ -337,7 +337,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
 - **The record needs a brief in the body.** A pass that ends **ready for the label / ready for approval** or **still open / awaiting answers** records `awaitingApproval` where **nothing it proposed is left out of the body**: every proposed block was written and read back, or it proposed nothing, as when it only names questions the body already asks. A pass with a block or question that exists only in its report takes the way back, whatever its verdict. So do `awaiting the write`, `not worth working` and an error.
 - **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
-- **The untriaged marker leaves with an attended record, in that same write.** A pass a human worked through — any pass not in the [autonomous mode](#autonomous-mode) — that records `awaitingApproval` removes `needsTriage` with it. Nothing else this skill does removes it: an autonomous pass leaves it on, and so do the claim, the way back, a plan-only run and a run with `awaitingApproval` off, whose marker waits for the human's approving edit. Unset, `false` or not on the issue, there is nothing to remove.
+- **The untriaged marker leaves with an attended record, in that same write.** A pass a human worked through — any pass not in the [autonomous mode](#autonomous-mode) — that records `awaitingApproval` removes `needsTriage` with it. Nothing else this skill does removes it: an autonomous pass leaves it on, and so do the claim, the way back, a plan-only run and a run with `awaitingApproval` off, whose marker waits for the human's approving edit.
 - **Read the labels back after each write**, after an attended record the marker's removal too. A marker still on is reported, and the printed command removes it. A record or way back that **did not land** leaves the issue claimed: report an error naming the state the issue still carries, print **no** approved command, and release the lock all the same. The next run reconciles the claim.
 - **The human's moves.** Approving is one edit: add `approved`, remove `awaitingApproval` and the marker where it is still on. Sending the issue back is either **asking for another pass directly**, or **removing `awaitingApproval`** for `refine-issue-queue` to pick the issue up. Where the marker is on and an attended record removed it, that second edit puts it back too; otherwise the issue stays outside the queue's intake.
 
@@ -345,7 +345,7 @@ On a forge or Linear the states are **labels**, written as `trackers/<tracker>.m
 
 A run handed an issue that already carries `refining` never takes it over on the label alone:
 
-1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it.
+1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it. Under it, the hold on → `skipped`, nothing written.
 2. **The claim's age** — when the label was added, from the tracker's own label events (on `local`, the commit that wrote the state). Inside `work.lock.staleAfter` → presumed a live pass in another clone: report and stop. An age that cannot be read is not old.
 3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
    - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
