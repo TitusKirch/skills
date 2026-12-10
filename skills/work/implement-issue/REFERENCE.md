@@ -636,7 +636,7 @@ The loops run in separate sessions, so set the client's own control before each 
 
 ## Launching a worker
 
-Two root keys say how a **drain** starts each fresh worker and what that worker runs. Only the queues read them, and `maintain-repo` for the steps of its pass that run as workers; a direct run already is the worker.
+Two root keys say how a **drain** starts each fresh worker and what it runs. Only the queues read them, and `maintain-repo` for its step workers; a direct run already is the worker.
 
 ```json
 {
@@ -660,11 +660,11 @@ Two root keys say how a **drain** starts each fresh worker and what that worker 
 
 **A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a short selector (`opus`) is allowed; an OpenCode model carries its provider. Without `@effort` the client's own default applies.
 
-**No entry, no change.** Under `builtin` a skill without an entry is spawned with the caller's model and effort ([worker effort](#worker-effort)). `hc` needs an entry for the skill the queue starts.
+**No entry, no change.** Under `builtin` a skill without an entry is spawned with the caller's model and effort ([worker effort](#worker-effort)).
 
 ### The launch table
 
-The queue builds every start from this table and nothing else. Each row names the client version it was checked against; when a client changes, re-check its row.
+The queue builds every start from this table alone. Each row names the client version it was checked on; re-check it when the client changes.
 
 | `client`   | Start, as argv                                                               | Model                     | Effort                                                                                                           | Checked on          |
 | :--------- | :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
@@ -725,7 +725,9 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read
 
-Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout the queue assigned** — its own, or the worktree it made for that worker — named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, and never another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
+Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout it assigned** (its own, or the worktree it made for that worker), named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, nor another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
+
+**Every start is a child of the starting run's terminal**, hc's default, so herdr shows it there and its `blocked` and `exited` notes reach that run: a drain's workers, a consensus coordinator's worker 2, both workers of a direct consensus run, `maintain-repo`'s step workers. Never pass `--no-parent`; a worktree changes only `--cwd`. A worker carries no `--outlive-parent`; a queue or repeating driver started as an hc terminal adds it where it must survive the session that starts it. A run in no hc terminal starts a top-level worker, passing neither `--no-parent` nor a parent, and reports that it has none; the launch check gains no failure. **Name each worker's terminal**, its hc address and name, once the start succeeds and in the report.
 
 **The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
 
