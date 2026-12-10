@@ -13,6 +13,7 @@
         "pull-request",
         "release",
         "review-external-pr",
+        "sync-manifest-links",
         "sync-template",
         "update-deps",
         "write-devcontainer"

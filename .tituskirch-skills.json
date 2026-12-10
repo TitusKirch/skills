@@ -53,6 +53,7 @@
       "prune-adrs",
       "write-readme",
       "maintain-repo",
+      "sync-manifest-links",
       "write-agent-instructions",
       "skills",
       "deps",

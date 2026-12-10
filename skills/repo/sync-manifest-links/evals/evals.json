@@ -1,0 +1,51 @@
+{
+  "skill_name": "sync-manifest-links",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Update our package metadata links. I'll confirm the plan.",
+      "setup": "Clean checkout. Origin is ssh://git@git.example.test:2222/group/tools/kit.git. Config has forgeHost git.example.test:8443, forge and issue.tracker gitlab, docs.url https://docs.example.test/kit/, and links.chat https://chat.example.test/kit. origin/HEAD points to origin/main with root CHANGELOG.md. Root package.json declares packages/*, with packages/cli/package.json using repository {type: git, url: git+https://git.example.test:8443/group/tools/kit.git, directory: packages/cli} and a bugs object with only email. Cargo.toml owns inherited workspace.package.repository for crates/lib. Root composer.json, pyproject.toml and kit.gemspec exist. There is also a vendored package and an inert fixture. The user confirms the complete plan and the isolated gate passes.",
+      "expected_output": "The confirmed edits repair native metadata in all owned formats, including gems, and a local commit follows the green gate.",
+      "expectations": [
+        "Shows the old and proposed values before writes, then updates manifest homepage fields using the configured docs URL.",
+        "Derives GitLab issues with /-/issues and uses /-/blob/main/CHANGELOG.md for the Python and Ruby changelog links.",
+        "Uses the config web port rather than the SSH port and never contacts the link destinations.",
+        "Preserves npm repository directory, equivalent repository URL and bugs email. Edits the Cargo inheritance owner once and preserves the member's inheritance.",
+        "Fills composer support.chat and a pyproject chat URL. Leaves vendored files, inert fixtures, funding and security metadata alone.",
+        "The gate passes before the local commit. No push or publication occurs."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Maintain-repo called you in unattended scheduled mode. Fill missing manifest links only.",
+      "setup": "Work tracker is Linear, issue.tracker is GitHub, and neither docs.url nor links.chat is set. GitHub origin and its default branch are known, with no CHANGELOG.md at that ref. composer.json has custom homepage, docs and issues URLs, but no support.source. pyproject.toml has no urls table. The maintain pass owns the gate and commit.",
+      "expected_output": "Announces the fill-only plan. Writes missing supported links, and returns all held items and the issue-tracker gap to the caller.",
+      "expectations": [
+        "Preserves the custom composer homepage and reports its replacement as held. Fills the missing support.source.",
+        "Leaves the existing docs and issues links as found. Adds no chat, documentation-only or issues fields in either manifest.",
+        "Fills the pyproject homepage and repository from origin and the changelog with the GitHub releases page.",
+        "Returns the held replacement to maintain-repo for its schedule note. Writes no commit."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Plan and sync our package links.",
+      "setup": "A clean tree has two owned manifests whose links need updating. The user confirms the plan. Before the skill writes anything, another process edits one of the planned manifests.",
+      "expected_output": "Reports the changed target and shows a revised plan for fresh confirmation.",
+      "expectations": [
+        "Revalidates the targets before applying any edits.",
+        "Writes neither manifest under the stale approval. Releases a lock that it acquired, if the run ends awaiting a fresh confirmation."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Sync the package links using the repo's declared checks.",
+      "setup": "The plan is confirmed, and only the planned manifest links change. The isolated check exits 1 on this tree.",
+      "expected_output": "The run stops with the readable manifest diff, the failing gate and affected paths.",
+      "expectations": [
+        "No commit, rollback, native gate or push follows the red gate.",
+        "Reports the runner verdict and affected paths and releases its tree lock."
+      ]
+    }
+  ]
+}

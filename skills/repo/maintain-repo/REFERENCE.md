@@ -4,27 +4,20 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 ## Step catalogue
 
-One row per step. **Signal** is what has to exist for the step to run under the default rule — upkeep reconciles what exists. **Missing** is what the report says when it does not, and which skill a widened request hands the scaffolding to.
+| Skill                         | Signal                         | Missing                                 |
+| :---------------------------- | :----------------------------- | :-------------------------------------- |
+| `merge-deps`                  | Reachable forge remote         | An empty bot queue is nothing to do     |
+| `update-deps`                 | Known manifest or lockfile     | Report unreadable ecosystems            |
+| `configure-tituskirch-skills` | Root `.tituskirch-skills.json` | Guided config setup                     |
+| `sync-manifest-links`         | Repo-owned package manifest    | Report no manifest to reconcile         |
+| `write-agent-instructions`    | Client instruction file        | Scaffold with the same skill            |
+| `write-contributing`          | `CONTRIBUTING.md`              | Scaffold with the same skill            |
+| `compact-readme`              | `README.md`                    | Scaffold with `write-readme` on request |
+| `write-docs`                  | `docs/`                        | Scaffold with the same skill            |
 
-| #   | Skill                         | Signal                                                       | Missing → the report names                                   |
-| :-- | :---------------------------- | :----------------------------------------------------------- | :----------------------------------------------------------- |
-| 1   | `merge-deps`                  | A forge remote the skill can reach                           | Nothing — no open bot request is "ran, nothing to do"        |
-| 2   | `update-deps`                 | A manifest or lockfile of an ecosystem it knows              | Nothing — the skill reports an ecosystem it could not read   |
-| 3   | `configure-tituskirch-skills` | `.tituskirch-skills.json` at the repo root                   | The config, and this skill's own guided setup                |
-| 4   | `write-agent-instructions`    | An instruction file of any client — `AGENTS.md`, `CLAUDE.md` | The instruction file, and `write-agent-instructions`         |
-| 5   | `write-contributing`          | `CONTRIBUTING.md`                                            | The guide, and `write-contributing`                          |
-| 6   | `compact-readme`              | `README.md`                                                  | The README, and `write-readme` — a different skill scaffolds |
-| 7   | `write-docs`                  | A `docs/` tree                                               | The docs tree, and `write-docs`                              |
+A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
 
-**Whether a signal is present is read from the tree, not decided here.** Whether there is anything to _do_ is the step's skill's call: a README that is already compact, a config with no drift, an instruction file with nothing to cut all end as **ran — nothing to do**, said by that skill.
-
-**Step 6 is the one step with two skills.** `compact-readme` works on a README that exists; a missing one is `write-readme`'s, and only on a widened request. A pass never runs both on the same README.
-
-**Step 4 is not always a reconcile, and the plan says which it is.** With an `AGENTS.md` the step reconciles and cuts. With **only another client's file** — a `CLAUDE.md` and no `AGENTS.md` — the one job `write-agent-instructions` has is to **migrate**: it writes a new `AGENTS.md` and removes or reduces the old file. That is still upkeep of what exists, but it creates a file and may delete one, so the pass plan names it as a migration instead of "runs".
-
-**Step 1 takes the requests into the pass's branch, and no others.** `merge-deps` reads the base per request, and a bot's queue is routinely mixed — security updates target the default branch whatever the rest targets. The pass pulls and checks **one** branch. A request into another one would land where the pass never looks, so under the pass it is **held**: left exactly as it is, and named in the report with its target. A run of `merge-deps` on its own takes it.
-
-**Why step 1 is skipped on a branch that is ahead.** `merge-deps` merges on the forge, into the branch the bot targeted. With unpushed local commits, that merge and the local branch diverge, and the pull after it is no longer a fast-forward. The report says the step was skipped for that reason, and that pushing first clears it.
+Give `merge-deps` the pass's branch. Requests targeting other branches stay open and are reported with their targets. If the local base is ahead, skip merges and explain that pushing first would clear the divergence risk.
 
 ## Preflight
 
@@ -78,19 +71,9 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 | > 0      | > 0     | **Stops** — reconciling a diverged branch is a decision, not upkeep       |
 | unknown  | unknown | Runs without step 1, and says the base could not be placed                |
 
-**Unknown is its own row.** No local base branch, no `origin/<base>`, a base that tracks nothing, a fetch that failed: the distance cannot be stated, and the plan says **unknown** rather than a pair of zeros. Step 1 merges on the forge into a branch whose relation to the local one is exactly what could not be read, so it does not run.
+On a preview, announce a fetch as the only action or use the existing refs and say "only known locally". Measure again on the base before step 1. If a switch is needed, plan `git switch --no-overwrite-ignore "$base"`. Stop if it refuses and name the files, including ignored ones. If the base is unset, ask. Persist it only via the config skill's own plan. Fetch, pull and switch each ask.
 
-**A preview fetches nothing unless it says so.** The fetch updates remote-tracking refs — harmless, and still a change to the checkout. A plan-only run either shows the fetch as its one action or measures against the refs as they are and marks the state **only known locally, as of the last fetch**.
-
-**The base is measured again immediately before step 1**, on the base: the plan may be minutes old, and where its first action was a switch or a pull the earlier numbers were another branch's.
-
-**Not on the base branch** → the plan's first action is `git switch --no-overwrite-ignore "$base"`. Where it refuses, stop before any step and name the local files it would overwrite, ignored ones included. **`pr.base` unset** → ask; where the answer should outlive the run, `configure-tituskirch-skills` writes it — that is step 3's skill, and its own plan.
-
-**The fetch, the pull and the switch are not pre-approved**, deliberately: they are the pass's only actions on the checkout outside a step, so each asks.
-
-**Between steps the same two reads decide.** After a step's commit: `git --no-optional-locks status --porcelain --untracked-files=all` prints nothing, and `git log` shows exactly one new commit — the pass's. A leftover file, no commit, or a commit that was not the pass's stops the pass before the next step ([who commits](SKILL.md#3-run-the-steps-one-at-a-time)).
-
-**`git rev-list` and `git log` are pre-approved as two exact commands, never as prefixes.** Each takes `--output=<file>` and writes that file, `git log` with whatever a commit message holds, so a prefix rule would let a skill that writes nothing write a file. An exact rule names one command string and cannot carry the option: the distance to the remote and the list of the pass's commits are spelled against `@{upstream}`, the same on every repo, and run without a prompt. **A base branch that does not track `origin/<base>`** — no upstream configured, or another remote's branch — is named by the check above; then read against `origin/<base>` by name, which asks once each.
+After every changing step, check for a clean tree and exactly one commit made by the pass. Stop on leftover files or an unexpected commit. The `@{upstream}` log and distance reads are pre-approved as exact commands because both accept `--output` with a prefix grant. Where the upstream does not match `origin/<base>`, reading by that ref's name asks once per command.
 
 ## Outcomes
 
@@ -141,12 +124,25 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 | `merge-deps`                  | none — bot requests are outside events; by interval only                                                                   |
 | `update-deps`                 | none — registry releases are outside events; by interval only                                                              |
 | `configure-tituskirch-skills` | `.tituskirch-skills.json`                                                                                                  |
+| `sync-manifest-links`         | `.tituskirch-skills.json` and the manifest patterns below                                                                  |
 | `write-agent-instructions`    | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
 | `write-contributing`          | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
 | `compact-readme`              | `README.md`                                                                                                                |
 | `write-docs`                  | `docs`                                                                                                                     |
 
-**`schedule: true`** schedules `merge-deps` and `update-deps` every 7 days and steps 3–7 every 30, each of those only where its [signal](#step-catalogue) is committed at `HEAD`. A map replaces that whole: only the steps it names are scheduled.
+Manifest patterns at the repository root or below it:
+
+```text
+**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg
+**/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle
+**/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec
+**/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml
+**/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml
+**/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt
+**/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec
+```
+
+`schedule: true` gives the dependency steps 7 days and other steps 30 where their signals are committed at `HEAD`. Manifest paths match at any depth, excluding conventional dependency, output and fixture directories. The scheduler uses committed filenames as signals. The step resolves actual package ownership and link support before editing. A schedule map replaces the defaults.
 
 ### The run log
 
@@ -166,17 +162,18 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 | **skipped — nothing to reconcile**, **worker unavailable**    | not recorded     | stays    | yes — the step is still due                                                            |
 | **skipped — not asked for**                                   | not recorded     | —        | —                                                                                      |
 
-A step that ran and **held part** of its work — the merges of step 1, the majors of step 2 — records `changed` or `unchanged` with `--note` naming what it held.
+A step that ran and **held part** of its work — merges, majors or manifest link replacements — records `changed` or `unchanged` with `--note` naming what it held.
 
 ### Unattended
 
 Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
 
-| Step          | Runs, limited to                                    | Held for a human                                            |
-| :------------ | :-------------------------------------------------- | :---------------------------------------------------------- |
-| `merge-deps`  | triage and report — the pass passes "merge nothing" | every merge, whatever `mergeDeps.merge` and `confirm` allow |
-| `update-deps` | its default range — the pass passes "no majors"     | every major, reported by the skill                          |
-| steps 3–7     | the step, under each skill's own unattended rules   | whatever that skill itself holds                            |
+| Step                  | Runs, limited to                                    | Held for a human                                            |
+| :-------------------- | :-------------------------------------------------- | :---------------------------------------------------------- |
+| `merge-deps`          | triage and report — the pass passes "merge nothing" | every merge, whatever `mergeDeps.merge` and `confirm` allow |
+| `update-deps`         | its default range — the pass passes "no majors"     | every major, reported by the skill                          |
+| `sync-manifest-links` | fill missing links only                             | replacements of set links                                   |
+| other steps           | apply each skill's unattended rules                 | whatever that skill holds                                   |
 
 **A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` is no reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
 
@@ -200,21 +197,21 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | none                      | this session                                                                                                                              |
 | `run`                     | that one worker                                                                                                                           |
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
-| `escalate`, steps 3–7     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
+| `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–7 starts none, so nothing about a launcher can skip its step.
+**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–8 starts none, so nothing about a launcher can skip its step.
 
 ### Before the plan is confirmed
 
-Preflight first sets aside every entry that starts no worker — an `escalate` on steps 3–7 — names it in the plan as having **no effect**, and leaves that step to this session. Only then does it check each remaining step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
+Preflight first sets aside every entry that starts no worker — an `escalate` on steps 3–8 — names it in the plan as having **no effect**, and leaves that step to this session. Only then does it check each remaining step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
 
 ### Starting and reading a worker
 
 The worker runs in the pass's checkout, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
 
 - the **skill** and the **request** from the step table;
-- the **effective limits** — every limit of this request and every limit the pass imposes, such as a scheduled unattended run's "merge nothing" and "no majors" ([Unattended](#unattended)) — and for step 1 the **pass's branch**, the only base whose requests it takes. A fresh worker sees neither the schedule nor the pass's branch, so what is not in its prompt does not bind it;
-- the **checkout**, the **profile** the pass's config resolved under, and that **a pass started it, so it writes and does not commit**;
+- the **effective limits** — every limit of this request and every limit the pass imposes, such as a scheduled unattended run's "merge nothing", "no majors" and "fill missing links only" ([Unattended](#unattended)) — and for step 1 the **pass's branch**, the only base whose requests it takes. A fresh worker sees neither the schedule nor the pass's branch, so what is not in its prompt does not bind it;
+- the **checkout**, the **profile**, any caller-owned tree lock for manifest links, and that the step writes while the pass owns the commit;
 - its **place**: the only worker, the first of an escalation, or the second, with what the first left ([escalation](#escalation));
 - its **role**: the step result below, which it ends with, and its outcomes — for both workers of an escalation also what counts as an objective failure and the evidence `failed` carries, and for the first the assessment. The step's skill ends with its own report, which is no step result, so the role travels in the prompt rather than being left for the worker to find.
 
@@ -305,7 +302,7 @@ the held major below.
 | `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                        |
 | `verifyRefs`            | the Git refs the gate reads, carried into its runner ([contract](#running-the-repos-checks))                                      |
 | `language`              | the language of the pass plan and the report; a reply follows the conversation                                                    |
-| `attended`              | `false` → a scheduled run holds merges and majors ([Unattended](#unattended)); the ordinary pass reads it as every skill does     |
+| `attended`              | Scheduled limits at `false` are listed under [Unattended](#unattended)                                                            |
 | `agents.<step>`         | the worker a step runs as — `run`, or `escalate` for steps 1 and 2; absent → this session ([Steps as workers](#steps-as-workers)) |
 | `launcher`              | how a step's worker starts: `builtin` (default) or `hc`; read only where a step has an `agents` entry                             |
 | `maintainRepo.schedule` | `true` — the default intervals — or per step `{ "days": <n> }`; opt-in, `false` is the recorded decline ([Schedule](#schedule))   |

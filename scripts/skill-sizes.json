@@ -1,7 +1,6 @@
 {
-  "total": 2134242,
+  "total": 2130770,
   "aboveLimit": {
-    "repo/maintain-repo": 22008,
     "repo/merge-deps": 23798,
     "repo/release": 22603,
     "repo/update-deps": 25361,
@@ -31,8 +30,8 @@
       "markdown": 35216
     },
     "repo/maintain-repo": {
-      "skillMd": 22008,
-      "markdown": 56698
+      "skillMd": 14901,
+      "markdown": 47129
     },
     "repo/merge-deps": {
       "skillMd": 23798,
@@ -57,6 +56,10 @@
     "repo/review-external-pr": {
       "skillMd": 16931,
       "markdown": 61459
+    },
+    "repo/sync-manifest-links": {
+      "skillMd": 3042,
+      "markdown": 6261
     },
     "repo/sync-template": {
       "skillMd": 13634,
@@ -112,7 +115,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 9616,
-      "markdown": 30294
+      "markdown": 30228
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -155,8 +158,8 @@
       "markdown": 30864
     },
     "meta/configure-tituskirch-skills": {
-      "skillMd": 13131,
-      "markdown": 58112
+      "skillMd": 13106,
+      "markdown": 58014
     },
     "meta/report-skill-friction": {
       "skillMd": 5248,
