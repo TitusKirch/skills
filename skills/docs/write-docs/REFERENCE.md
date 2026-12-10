@@ -174,56 +174,31 @@ A lightweight lifecycle signal in the page body (not frontmatter, never required
 > **Status:** in development
 ```
 
-Values: `in development` · `planned` · `deprecated` — a shipped page omits the marker. The reconciler doesn't enforce it but can check it when present. An ADR does not use this marker — its lifecycle lives in the `status` frontmatter field. ([Flipped by the render mode](#render-mode), and as a correctness fix rather than a matter of taste: the blockquote form has no transform there and renders as an ordinary quote with the literal `[!NOTE]` in it.)
+Values: `in development` · `planned` · `deprecated`. Omit the marker for a shipped page. The reconciler can check an existing marker. ADRs use the `status` field. In duxt, follow the [component rules](#duxt-components).
 
 ## Render mode
 
-The tree above is written to be read **as files** — on the forge, in an editor, by an LLM. A repo that also **publishes** it through a rendering theme needs a different page on four counts, and the site's requirement wins on each: a theme that renders `title` as the `<h1>` makes the body's own heading a second one, a rendered site resolves absolute doc paths and not relative `.md` ones, a self-maintaining page list beats a hand-written bullet per page, and the theme's own frontmatter fields have to survive the reconciler. A fifth is a plain rendering bug rather than a preference. `docs.render` names the target and flips exactly those five.
+Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-**Portability stays the default, and this is why.** Most repos here publish nothing — their `docs/` is read on the forge, where a relative `.md` link is the only form that resolves and a component block shows as raw text. Flipping the rules globally would break the common case to serve the rarer one, so the mode is opt-in and everything not listed below is unchanged by it.
+The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
-### What flips
+### duxt components
 
-| Rule                                              | Portable (default)                     | Under the mode                                                                      |
-| :------------------------------------------------ | :------------------------------------- | :---------------------------------------------------------------------------------- |
-| The [body H1](#tree-shape)                        | a plain-text H1 under the frontmatter  | **no body H1** — the theme renders `title` as the `<h1>`                            |
-| [Links](#tree-shape)                              | relative `.md` links to verified paths | **absolute doc paths** — the only form that resolves, and the form the build checks |
-| A [section index](#tree-shape)'s page list        | a hand-written bullet per page         | the theme's **page-cards** component — self-maintaining, which is why it exists     |
-| The [frontmatter contract](#frontmatter-contract) | `title` + `description`, nothing else  | plus the **theme's own fields**, which the reconciler then leaves alone             |
-| The [status marker](#status-marker)               | a `> [!NOTE]` blockquote               | the theme's **callout** component                                                   |
+Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfile or deployment when known. Otherwise use the latest published **duxt package** [release](https://github.com/kirchDev/duxt/releases). Work from its revision because unreleased components can render as raw text.
 
-Apply the [section catalogue](#section-catalogue), [presets](#presets) and [routing rules](SKILL.md#route-a-topic) in either mode. `write-adr` owns the separate [ADR contract](#architecture-decision-records).
+At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
-### The target, and why its contract is linked rather than copied
+Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Apply the existing content rules to comparisons and their indicators.
 
-The one target implemented is **`duxt`** (`@kirchdev/duxt`), and it already publishes what a page must look like:
+Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 
-| For                    | Read                                                                                 |
-| :--------------------- | :----------------------------------------------------------------------------------- |
-| The frontmatter fields | duxt's `pageSchema` (`sources.ts`) and [Pages guide](https://duxt.app/writing/pages) |
-| The components         | duxt's `app/components/content/` — one file per block                                |
-
-**This skill states only what it owns — the five flips above — and points at duxt for the rest.** A field list or a component table copied into this file would be correct until duxt's next release and then quietly wrong, with nothing to catch it; the same reasoning that keeps the [source checks](SKILL.md#write-and-verify-a-page) from transcribing a schema into a page. So: resolve the fields from duxt when writing frontmatter under the mode, and never enumerate them here.
-
-**A generic `site` mode was rejected.** Naming no target would oblige this skill to invent a contract it can validate against nothing — and "a rendered site" is not one shape: the five flips above are duxt's answers, not universal ones. A second target docks by being named in the config key and getting its own row here, not by generalising this one.
-
-### The status marker under the mode
-
-The blockquote form carries **no transform** in duxt — there is no blockquote-alert handling in the layer — so it renders as an ordinary quote with the literal `[!NOTE]` still in it. That is a rendering bug, which is why this flip is a correctness fix rather than a matter of style.
-
-The marker becomes a **callout** (`Callout.vue`). Its types are `info` · `tip` · `warning` · `danger` — there is **no `note`**, and `info` is the default, so an untyped callout is the nearest thing to what `[!NOTE]` meant. The marker's own values are unchanged (`in development` · `planned` · `deprecated`), and a shipped page still omits it. Don't map each value to a type: which types exist is duxt's to change, and a mapping written here is the copied contract this section just refused.
-
-### Group a step's variants
-
-Use the render target's own tabs or code group when the same step has equivalent commands. Resolve the component and syntax from the target. For other components, use the ones that help explain the page and verify their syntax in the target.
+During reconcile, component choice is outside the structure and frontmatter pass. Leave default-locale stand-ins in place without findings and regenerate locales from the source page.
 
 ### Declared, never detected
 
 The mode is `docs.render` in `.tituskirch-skills.json` (see [Config](#config)) — written down, or absent.
 
-**Detection was ruled out by the target's own design.** duxt is multi-repo: a repo whose `docs/` is pulled into someone else's site carries no dependency to detect. Sniffing for one would read that tree as portable and write the **portable** contract into precisely the tree that needs the other — the failure mode with no signal at all, since portable pages render on a site, just wrongly.
-
-The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys, each [up for a decision](#reconcile-rules) on exactly the pages that need them.
+duxt can publish pages from a repository with no duxt dependency. Authoring and [reconcile](#reconcile-rules) both read the declared mode.
 
 ## Architecture decision records
 
@@ -396,9 +371,9 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
 - ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
-- ❌ Keeping the portable form under the mode — a body H1 the theme renders a second time, a hand-written bullet list where the page-cards component belongs, a `> [!NOTE]` that renders with its marker showing.
+- ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
 - ❌ [Detecting](#declared-never-detected) the mode from a dependency, a lockfile or a config file instead of reading `docs.render` — the target is multi-repo, so the tree that most needs the mode is the one carrying no trace of it.
-- ❌ Copying the target's frontmatter field list or component set into this file instead of [pointing at it](#the-target-and-why-its-contract-is-linked-rather-than-copied) — a copy is correct until the next release, and nothing catches it afterwards.
+- ❌ Copying frontmatter fields or a component inventory into this file. Link to the [render target's sources](#render-mode).
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, a subject folder, or an unknown directory to gap-report — it holds a whole tree, not a page's worth of one type.
 - ❌ A folder for the default locale (`docs/en-GB/` beside the root tree it already is), or the default locale listed in `docs.locales`.
 - ❌ Translating a filename or a numeric prefix — a path is how a renderer finds a translation, so it is copied from the source untouched.

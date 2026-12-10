@@ -23,6 +23,7 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Engage add or edit proactively after a feature reaches final approval. The page follows the same plan → confirm → apply workflow as a direct request. Honor previews and dry runs.
 - Read the live tree fresh each time. Resolve the preset, language, additional locales and explicit `docs.render` through [config](REFERENCE.md#config). Apply the [render rules](REFERENCE.md#render-mode) on copy. Portable is the default.
+- Before scaffolding, adding or editing under `docs.render: duxt`, resolve and use the [release's components](REFERENCE.md#duxt-components) wherever they fit, in every preset.
 
 ## Route a topic
 
@@ -42,8 +43,8 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 - Start with a short introduction and code in its opening paragraph, then put the minimal runnable example before the first task heading. Use headings that tell the reader what to do. Carry one realistic example and consistent names through the page and its neighboring pages.
 - Check every default, flag, command and configuration key against current code, the shipped schema, help or config before writing it. Leave an unverifiable claim out and name it in the plan and final report. Link each fact's canonical owner from other pages. Generated option tables belong with their generator. Link to the schema, `--help` or config and show options by example on the page.
-- Group equivalent steps that differ by package manager, OS, shell, framework version or install channel. Give the instruction once and label the code blocks by variant. Under render mode use the target's verified tabs or code group. Use separate sections or pages for materially different workflows.
-- Follow the [Google developer documentation style guide](https://developers.google.com/style/) for direct, active, present-tense wording. Follow the glossary, product spelling and `docs.instructions`. Use the target's syntax for Note and Warning, the only callouts. Omit internal symbols, release history, checklists, counts of what the repo holds, and comparison pages that copy other tools' versions.
+- Group equivalent commands by variant under one instruction. Give materially different workflows their own sections or pages.
+- Follow the [Google developer documentation style guide](https://developers.google.com/style/), glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown. In duxt, use the verified callout type that fits the message. Omit internal symbols, release history, checklists, counts of what the repo holds, and comparison pages that copy other tools' versions.
 - Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Keep generated pages emoji-free and attribution-free.
 
 ## Scaffold
@@ -55,7 +56,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors or update affected links in the plan. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. Give a new page a free `N.kebab.md` path beside related pages. If the human chose to keep the subject's folder, add the page there and list the folder as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) before renumbering that moves a URL. Fill the frontmatter and link from the index. In render mode, omit the body H1, use absolute doc paths and let page cards list it. Add the [status marker](REFERENCE.md#status-marker) for an unshipped feature.
+2. New page: choose the next free `N.kebab.md` beside related pages and fill its frontmatter. If the human chose to keep the subject's folder, add the page there and list the folder as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) before renumbering that moves a URL. Follow the [render rules](REFERENCE.md#render-mode) for the H1, links and index. Add the [status marker](REFERENCE.md#status-marker) for an unshipped feature.
 3. On confirmation, write the page and matched locale changes at identical paths, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
