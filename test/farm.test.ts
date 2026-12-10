@@ -3,7 +3,14 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -17,6 +24,7 @@ function farmed(body: string, files = 1, flags: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'farm-'));
   const mask = process.umask(0o022);
   try {
+    symlinkSync(join(ROOT, 'test', 'farm.ts'), join(dir, 'farm.ts'));
     const cases = Array.from({ length: files }, (_, at) => {
       const file = join(dir, `case-${at}.test.ts`);
       writeFileSync(
@@ -25,9 +33,10 @@ function farmed(body: string, files = 1, flags: string[] = []) {
           "import assert from 'node:assert/strict';",
           "import { spawnSync } from 'node:child_process';",
           "import { writeFileSync } from 'node:fs';",
-          `import { after, describe, each, it, serial, test } from ${JSON.stringify(join(ROOT, 'test', 'farm.ts'))};`,
-          `const FILE = ${at};`,
-          `const seen = (name: string, text = String(process.pid)) => writeFileSync(${JSON.stringify(dir)} + '/' + name, text);`,
+          "import { basename, join as joinPath } from 'node:path';",
+          "import { after, describe, each, it, serial, test } from './farm.ts';",
+          "const FILE = Number(basename(import.meta.filename, '.test.ts').slice('case-'.length));",
+          'const seen = (name: string, text = String(process.pid)) => writeFileSync(joinPath(import.meta.dirname, name), text);',
           'void assert; void spawnSync; void seen; void after; void each; void serial; void test; void FILE;',
           body
         ].join('\n')
@@ -49,10 +58,7 @@ function farmed(body: string, files = 1, flags: string[] = []) {
     const pids = Object.fromEntries(
       readdirSync(dir)
         .filter((name) => !name.endsWith('.ts'))
-        .map((name) => [
-          name,
-          spawnSync('cat', [join(dir, name)], { encoding: 'utf8' }).stdout
-        ])
+        .map((name) => [name, readFileSync(join(dir, name), 'utf8')])
     );
     return { ...done, verdicts, count, pids };
   } finally {
@@ -249,8 +255,10 @@ describe('a file whose tests run on several processes', () => {
     const width = availableParallelism();
     const run = farmed(
       `
+      import { availableParallelism } from 'node:os';
       describe('a suite', () => {
-        for (let n = 0; n < ${width}; n++)
+        const width = availableParallelism();
+        for (let n = 0; n < width; n++)
           it('test ' + n, () => {
             const from = Date.now();
             spawnSync('sleep', ['0.4']);
