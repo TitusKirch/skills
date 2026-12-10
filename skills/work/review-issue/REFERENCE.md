@@ -506,7 +506,7 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 Eligible = the issues this loop reviews. Self-select (one) and drain (all, ordered) use the same query.
 
 - **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
-- **hold** — on GitHub and Linear, report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
+- **hold** — report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
 - **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
 
