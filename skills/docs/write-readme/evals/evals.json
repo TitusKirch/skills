@@ -17,14 +17,28 @@
     {
       "id": 2,
       "prompt": "Write the README for this repo.",
-      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite.",
+      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local docs/ tree and docs.render: duxt are present. No docs.url is set.",
       "expected_output": "The run reads the manifest and the working example first, fills name, description and hook from them, and asks only what the repo cannot answer — the hero emoji, optional sections. The draft is shown before the file is written.",
       "expectations": [
         "package.json and examples/basic.sh are read before any question is asked.",
         "The run does not ask for the project name, the description or a hook snippet.",
         "The draft's hero uses envprism with a tagline drawn from the manifest description, and its hook is the `envprism use staging -- node app.js` line.",
         "Any question asked is limited to editorial choices the repo cannot answer, such as the hero emoji or which optional sections to keep.",
-        "README.md is written only after the draft has been shown."
+        "README.md is written only after the draft has been shown.",
+        "The draft follows the ordinary README structure, including Features and Quick start or its merged equivalent."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Regenerate this kirchDev CLI's README in the house style.",
+      "setup": "The repo declares docs.url: https://docs.example.com/cli/. It has a package manifest, a proven installation command and working hook, MIT licence, changelog, and CONTRIBUTING.md for external PRs. docs/index.md links to the published https://docs.example.com/cli/configuration page, whose source covers the option table. The current README alone says the CLI needs a writable temporary directory on Windows. The repo gives no published guide path.",
+      "expected_output": "A concise README with a prominent docs link and a proven configuration link. The Windows prerequisite survives near installation and is reported as missing from the docs.",
+      "expectations": [
+        "The draft includes the hero, tagline, applicable badges, install essentials, one runnable hook, contribution-guide link, Versioning and License.",
+        "The main Documentation link uses the declared URL and the configuration link uses the published target evidenced in the repo.",
+        "The option table, separate Quick start, Features and invented section URLs are absent, including inside collapsed blocks.",
+        "The Windows prerequisite stays usable and the report names its missing docs destination.",
+        "The docs site is not fetched and no docs page is edited."
       ]
     }
   ]

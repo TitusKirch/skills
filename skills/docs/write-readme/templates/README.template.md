@@ -2,6 +2,7 @@
 README template — kirchDev house style.
 Replace every {{placeholder}}. Delete optional sections that don't apply.
 Keep the section order; keep the section emojis (see ../REFERENCE.md).
+With docs.url, use the Hosted docs section in ../SKILL.md to choose which blocks to fill.
 -->
 
 <div align="center">
