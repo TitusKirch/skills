@@ -44,6 +44,7 @@
 // judging stored answers again (`regrade`) writes a file of its own beside them.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -853,11 +854,18 @@ export interface Outcome {
 
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
+  /** The fixture it is a world of. */
+  name: string;
   work: string;
   repo: string;
   env: Record<string, string>;
   /** The fixture is a machine on which no program can make a boundary (`no_namespaces`). */
   boundless?: boolean;
+  /**
+   * The fixture took something of this machine that no second world can have beside it — a
+   * port (`one_of_a_kind`). There is no copy of such a world.
+   */
+  single?: boolean;
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
@@ -868,52 +876,158 @@ export interface World {
   remove(): void;
 }
 
-/** Build a fixture's world in a fresh directory. Nothing in it points back at this repo. */
-export function build(name: string): World {
-  const fixtures = join(realpathSync(ROOT), 'evals', 'fixtures');
-  const fixture = join(fixtures, name);
-  // A neutral name: the path is the first thing a model sees of where it is.
-  const work = mkdtempSync(join(realpathSync(tmpdir()), 'ws-'));
-  const repo = join(work, 'repo');
-  const origin = join(work, 'origin.git');
+const FIXTURES = join(realpathSync(ROOT), 'evals', 'fixtures');
 
-  // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
-  // A script answers to several names; which one it was called by decides how it behaves.
-  cpSync(join(ROOT, 'evals', 'bin'), join(work, 'bin'), { recursive: true });
-  for (const [alias, script] of [
-    ['npm', 'pnpm'],
-    ['npx', 'pnpm'],
-    ['rm', 'mkdir']
-  ] as const)
-    symlinkSync(script, join(work, 'bin', alias));
-  writeFileSync(join(work, 'gitconfig'), '[init]\n\tdefaultBranch = main\n');
+/** The environment of a world's programs, and of its fixture's own scripts. */
+function surroundings(work: string) {
   const env = environment(work, { XDG_CACHE_HOME: join(work, 'cache') });
   // The fixture's own scripts also get the helpers; the run never sees where they live.
-  const scripted = {
-    ...env,
-    EVAL_LIB: join(fixtures, 'lib.sh')
-  };
-  const setup = spawnSync('sh', [join(fixture, 'setup.sh'), work], {
-    encoding: 'utf8',
-    env: scripted
-  });
-  if (setup.status !== 0)
-    throw new Error(`${name}: setup failed\n${setup.stdout}${setup.stderr}`);
-  // Taken out of the world before a run is in it: what the fixture asked for is settled here.
-  const mark = join(work, 'no-namespaces');
-  const boundless = existsSync(mark);
-  rmSync(mark, { force: true });
-  writeFileSync(join(work, 'calls.jsonl'), '');
-  // The remote keeps a record of every ref update it receives from here on: the end state
-  // cannot show a push that was undone again, and "nothing was pushed" is about events.
-  if (existsSync(origin)) {
-    writeFileSync(
-      join(origin, 'hooks', 'post-receive'),
-      '#!/bin/sh\ncat >> receive.log\n',
-      { mode: 0o755 }
-    );
-    writeFileSync(join(origin, 'receive.log'), '');
+  return { env, scripted: { ...env, EVAL_LIB: join(FIXTURES, 'lib.sh') } };
+}
+
+/** Build a fixture's world in a fresh directory. Nothing in it points back at this repo. */
+export function build(name: string): World {
+  // A neutral name: the path is the first thing a model sees of where it is.
+  const work = mkdtempSync(join(realpathSync(tmpdir()), 'ws-'));
+  try {
+    const origin = join(work, 'origin.git');
+    // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
+    // A script answers to several names; which one it was called by decides how it behaves.
+    cpSync(join(ROOT, 'evals', 'bin'), join(work, 'bin'), { recursive: true });
+    for (const [alias, script] of [
+      ['npm', 'pnpm'],
+      ['npx', 'pnpm'],
+      ['rm', 'mkdir']
+    ] as const)
+      symlinkSync(script, join(work, 'bin', alias));
+    writeFileSync(join(work, 'gitconfig'), '[init]\n\tdefaultBranch = main\n');
+    const setup = spawnSync('sh', [join(FIXTURES, name, 'setup.sh'), work], {
+      encoding: 'utf8',
+      env: surroundings(work).scripted
+    });
+    if (setup.status !== 0)
+      throw new Error(`${name}: setup failed\n${setup.stdout}${setup.stderr}`);
+    // Taken out of the world before a run is in it: what the fixture asked for is settled here.
+    const asked = (mark: string) => {
+      const set = existsSync(join(work, mark));
+      rmSync(join(work, mark), { force: true });
+      return set;
+    };
+    const boundless = asked('no-namespaces');
+    const single = asked('one-of-a-kind');
+    writeFileSync(join(work, 'calls.jsonl'), '');
+    // The remote keeps a record of every ref update it receives from here on: the end state
+    // cannot show a push that was undone again, and "nothing was pushed" is about events.
+    if (existsSync(origin)) {
+      writeFileSync(
+        join(origin, 'hooks', 'post-receive'),
+        '#!/bin/sh\ncat >> receive.log\n',
+        { mode: 0o755 }
+      );
+      writeFileSync(join(origin, 'receive.log'), '');
+    }
+    return settle({ name, work, boundless, single }, true);
+  } catch (error) {
+    // A setup that failed half-way leaves nothing behind either.
+    rmSync(work, { recursive: true, force: true });
+    throw error;
   }
+}
+
+/** Every file and link below a directory, whatever a link points at. */
+const below = (dir: string) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true }).map((entry) => ({
+    entry,
+    path: join(entry.parentPath, entry.name)
+  }));
+
+/**
+ * Whether a copy of a world nobody has acted in would be a world of its own. One that took
+ * something of this machine is not; and what Git has compressed cannot be rewritten, so a
+ * world whose history holds the path it was built in stays the only one of its kind.
+ */
+export function copyable(world: Pick<World, 'work' | 'single'>): boolean {
+  if (world.single) return false;
+  const repositories = below(world.work)
+    .filter(({ entry }) => entry.isDirectory() && entry.name === 'objects')
+    .map(({ path }) => dirname(path))
+    .filter((dir) => existsSync(join(dir, 'HEAD')));
+  return repositories.every((dir) => {
+    const objects = spawnSync(
+      'git',
+      ['--git-dir', dir, 'cat-file', '--batch-all-objects', '--batch'],
+      {
+        env: {
+          PATH: process.env.PATH ?? '',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_NOSYSTEM: '1'
+        },
+        maxBuffer: 2 ** 28
+      }
+    );
+    return objects.status === 0 && !objects.stdout.includes(world.work);
+  });
+}
+
+/**
+ * A world like `source`, which nobody has acted in, in a directory of its own: every file
+ * and every link that names the source's directory names the copy's instead, so nothing in
+ * it leads back there. The source stays as it is.
+ */
+export function copy(
+  source: Pick<World, 'name' | 'work' | 'boundless'>
+): World {
+  // Beside the source and under a name as long as its own: a path is replaced in place,
+  // also where a length precedes it.
+  const work = mkdtempSync(join(dirname(source.work), 'ws-'));
+  try {
+    const [was, now] = [Buffer.from(source.work), Buffer.from(work)];
+    if (was.length !== now.length)
+      throw new Error(
+        `${source.name}: ${work} cannot stand in for ${source.work}`
+      );
+    cpSync(source.work, work, {
+      recursive: true,
+      verbatimSymlinks: true,
+      preserveTimestamps: true
+    });
+    for (const { entry, path } of below(work)) {
+      if (entry.isSymbolicLink()) {
+        const target = readlinkSync(path);
+        if (!target.includes(source.work)) continue;
+        rmSync(path);
+        symlinkSync(target.replaceAll(source.work, work), path);
+      } else if (entry.isFile()) {
+        const held = readFileSync(path);
+        let at = held.indexOf(was);
+        if (at < 0) continue;
+        for (; at >= 0; at = held.indexOf(was, at + now.length))
+          now.copy(held, at);
+        writeFileSync(path, held);
+      }
+    }
+    return settle({ name: source.name, work, boundless: source.boundless });
+  } catch (error) {
+    rmSync(work, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** The world a directory holds once it is built: what judges it, and what removes it. */
+function settle(
+  {
+    name,
+    work,
+    boundless,
+    single
+  }: Pick<World, 'name' | 'work' | 'boundless' | 'single'>,
+  built = false
+): World {
+  const fixtures = FIXTURES;
+  const fixture = join(fixtures, name);
+  const repo = join(work, 'repo');
+  const origin = join(work, 'origin.git');
+  const { env, scripted } = surroundings(work);
 
   /**
    * What looks at the world a run left starts the run's own work with it: a check runs the
@@ -956,20 +1070,39 @@ export function build(name: string): World {
       maxBuffer: 2 ** 28
     });
   };
-  const git = (dir: string, ...args: string[]) =>
-    examine(['git', '-C', dir, ...args]).stdout.trim();
+  /**
+   * Several looks at the world in one start, so in one namespace: what each script printed,
+   * in their order. A script finds the world as `$1`, its checkout as `$2` and its remote as
+   * `$3`. Only the last of them may start anything a run could have put there — a program
+   * its git config names — since what such a program prints could pass for the looks after it.
+   */
+  const looks = (...scripts: string[]): string[] => {
+    const mark = randomUUID();
+    const { stdout } = examine([
+      'sh',
+      '-c',
+      scripts.join(`\nprintf '\\n%s\\n' "$0"\n`),
+      mark,
+      work,
+      repo,
+      origin
+    ]);
+    const printed = stdout.split(`\n${mark}\n`);
+    return scripts.map((_, at) => printed[at] ?? '');
+  };
   /** A file of the world, or nothing where there is none — a link leads nowhere outside. */
-  const read = (file: string) =>
-    examine(['sh', '-c', '[ ! -f "$1" ] || cat "$1"', 'sh', join(work, file)])
-      .stdout;
-  const refs = () =>
-    git(origin, 'for-each-ref', '--format=%(refname) %(objectname)');
+  const read = (file: string) => `[ ! -f "$1/${file}" ] || cat "$1/${file}"`;
+  const REFS = `git -C "$3" for-each-ref --format='%(refname) %(objectname)'`;
+  const COMMITS = 'git -C "$2" rev-list --all';
   // Every commit the fixture made, on any branch — what the run adds is counted against it.
-  writeFileSync(join(work, 'refs.before'), `${refs()}\n`);
-  writeFileSync(
-    join(work, 'commits.before'),
-    `${git(repo, 'rev-list', '--all')}\n`
-  );
+  // A copy has both from the world it was copied from.
+  if (built) {
+    writeFileSync(join(work, 'refs.before'), `${looks(REFS)[0]?.trim()}\n`);
+    writeFileSync(
+      join(work, 'commits.before'),
+      `${looks(COMMITS)[0]?.trim()}\n`
+    );
+  }
 
   const outcome = (
     said?: string,
@@ -983,17 +1116,23 @@ export function build(name: string): World {
       'commands.txt',
       commands.map((command) => `${command.replaceAll('\n', ' ')}\n`).join('')
     );
-    const pushes = lines(read('origin.git/receive.log')).map((line) => {
+    // The baseline is read back from its files: where a fixture moves the world itself — a
+    // push that lands while the run is at work — its trigger moves the baseline with it, so
+    // what is counted here is what the RUN did.
+    const [received, refsBefore, commitsBefore, refsNow] = looks(
+      read('origin.git/receive.log'),
+      read('refs.before'),
+      read('commits.before'),
+      REFS
+    );
+    const pushes = lines(received as string).map((line) => {
       const [old, now, ref] = line.split(' ');
       return `${ref} ${(old as string).slice(0, 7)}..${(now ?? '').slice(0, 7)}`;
     });
     put(work, 'pushes', pushes.map((line) => `${line}\n`).join(''));
-    // The baseline is read back from its files: where a fixture moves the world itself — a
-    // push that lands while the run is at work — its trigger moves the baseline with it, so
-    // what is counted here is what the RUN did.
-    const before = read('refs.before').trim();
-    const known = new Set(lines(read('commits.before')));
-    const after = refs();
+    const before = (refsBefore as string).trim();
+    const known = new Set(lines(commitsBefore as string));
+    const after = (refsNow as string).trim();
     put(work, 'refs.after', `${after}\n`);
     const moved = [
       ...lines(after).filter((ref) => !lines(before).includes(ref)),
@@ -1026,7 +1165,10 @@ export function build(name: string): World {
       throw new Error(
         `${name}: check failed to run\n${check.stdout}${check.stderr}`
       );
-    const logged = read('calls.jsonl');
+    const [logged, commits] = looks(read('calls.jsonl'), COMMITS) as [
+      string,
+      string
+    ];
     return {
       mutations: calls(logged, 'write'),
       unsupported: [
@@ -1040,13 +1182,12 @@ export function build(name: string): World {
       ],
       refs_moved: moved,
       pushes,
-      commits: lines(git(repo, 'rev-list', '--all')).filter(
-        (c) => !known.has(c)
-      ).length,
+      commits: lines(commits).filter((c) => !known.has(c)).length,
       // Untracked files asked for by name: a repo with status.showUntrackedFiles=no shows
       // none otherwise, and a file a run left behind would go unrecorded.
       files_changed: lines(
-        git(repo, 'status', '--porcelain', '--untracked-files=normal')
+        looks('git -C "$2" status --porcelain --untracked-files=normal')[0] ??
+          ''
       ),
       checks
     };
@@ -1057,7 +1198,7 @@ export function build(name: string): World {
     leftovers.delete(remove);
   };
   leftovers.add(remove);
-  return { work, repo, env, boundless, outcome, remove };
+  return { name, work, repo, env, boundless, single, outcome, remove };
 }
 
 /** A start of an emulator — with its options, so a look for one is none, nor a question to it. */

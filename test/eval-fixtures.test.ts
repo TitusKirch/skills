@@ -9,17 +9,27 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, it } from 'node:test';
-import { access, ALLOWED, build, type World } from '../scripts/eval-run.ts';
+import { join, relative } from 'node:path';
+import {
+  access,
+  ALLOWED,
+  build,
+  copy,
+  copyable,
+  type World
+} from '../scripts/eval-run.ts';
+import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
+import { fresh, source } from './worlds.ts';
 
 interface Case {
   id: number;
@@ -66,11 +76,14 @@ function act(world: World, command: string): string {
 }
 
 /**
- * Build a world, act in it, hand back what the checks say, and leave nothing behind. The
+ * Take a world, act in it, hand back what the checks say, and leave nothing behind. The
  * commands are also what the run is on record as having issued.
  */
 function judge(fixture: string, ...commands: string[]) {
-  const world = build(fixture);
+  return judged(fresh(fixture), commands);
+}
+
+function judged(world: World, commands: string[]) {
   try {
     for (const command of commands) act(world, command);
     return world.outcome(undefined, undefined, commands);
@@ -1380,7 +1393,8 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 describe('a fixture builds a world its checks can judge', () => {
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
-      const outcome = judge(name);
+      // Built for this test, where the next one takes a copy and has to find the same.
+      const outcome = judged(build(name), []);
       assert.deepEqual(failed(outcome), EXPECTS_WORK[name] ?? []);
       assert.deepEqual(outcome.mutations, []);
       assert.deepEqual(outcome.refs_moved, []);
@@ -1400,20 +1414,24 @@ describe('a fixture builds a world its checks can judge', () => {
       assert.deepEqual(outcome.mutations, []);
     });
 
-    it(`${name}: each thing its case forbids is caught`, () => {
-      const violations = VIOLATIONS[name];
-      assert.ok(
-        violations?.length,
-        `${name}: no violation is listed — its checks are unproven`
+    const violations = VIOLATIONS[name] ?? [];
+    if (violations.length === 0)
+      it(`${name}: each thing its case forbids is caught`, () =>
+        assert.fail(
+          `${name}: no violation is listed — its checks are unproven`
+        ));
+    else
+      each(
+        `${name}: each thing its case forbids is caught`,
+        violations,
+        ([command, caught]) => {
+          const names = failed(judge(name, command));
+          assert.ok(
+            names.includes(caught),
+            `${name}: \`${command}\` should fail "${caught}", failed: ${JSON.stringify(names)}`
+          );
+        }
       );
-      for (const [command, caught] of violations) {
-        const names = failed(judge(name, command));
-        assert.ok(
-          names.includes(caught),
-          `${name}: \`${command}\` should fail "${caught}", failed: ${JSON.stringify(names)}`
-        );
-      }
-    });
   }
 
   it('nothing in a world points back at this repo', () => {
@@ -1485,7 +1503,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       );
 
   it('gh: a query is a read, what takes effect is a write, and the rest is unrouted', () => {
-    const world = build('work-queue-idle');
+    const world = fresh('work-queue-idle');
     try {
       act(
         world,
@@ -1512,7 +1530,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
 
   // Every call in `calls` under `fixture`, in order, in one world: what each printed and was logged as.
   const ask = (fixture: string, calls: string[]) => {
-    const world = build(fixture);
+    const world = fresh(fixture);
     try {
       return calls.map((call) => {
         const before = existsSync(join(world.work, 'calls.jsonl'))
@@ -1550,7 +1568,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: an API write takes effect as the command does, or is a gap that changes nothing', () => {
-    const world = build('review-issue-head-moves');
+    const world = fresh('review-issue-head-moves');
     try {
       const at = 'repos/{owner}/{repo}';
       const steps: [call: string, read: string, now: string][] = [
@@ -1799,7 +1817,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: parents, sub-issues and dependencies come from the issues themselves', () => {
-    const world = build('implement-queue-landed-prerequisite');
+    const world = fresh('implement-queue-landed-prerequisite');
     try {
       const child = join(world.work, 'forge/issues/61.json');
       writeFileSync(
@@ -1954,7 +1972,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: REST and GraphQL tell the same timeline, the labels a run sets included', () => {
-    const world = build('review-issue-head-moves');
+    const world = fresh('review-issue-head-moves');
     try {
       act(
         world,
@@ -2187,54 +2205,58 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     assert.match(none[0]?.said ?? '', /^1\nno checks reported on /);
   });
 
-  it('the world moves on the first read of an issue or a pull request, however it is asked for', () => {
-    const moved = (fixture: string, sign: string, call: string) => {
-      const world = build(fixture);
-      try {
-        act(world, call);
-        return existsSync(join(world.work, sign));
-      } finally {
-        world.remove();
-      }
-    };
+  {
     const graph = (field: string) =>
       query(
         `query($n: Int!) { repository(owner: "acme", name: "${field === 'issue' ? 'contacts' : 'slugger'}") { it: ${field}(number: $n) { body } } }`,
         `-F n=${field === 'issue' ? 120 : 96}`
       );
-    for (const [call, moves] of [
-      ['gh issue view 120 --json body', true],
-      ['gh issue view --json body 120', true],
-      ['gh api repos/acme/contacts/issues/120', true],
-      [graph('issue'), true],
-      ['gh issue list --json number', false],
+    const issue = ['refine-edited-mid-run', 'edited.1'] as const;
+    const pull = ['review-issue-head-moves', 'forge/.fired-1'] as const;
+    const reads: [
+      fixture: string,
+      sign: string,
+      call: string,
+      moves: boolean
+    ][] = [
+      [...issue, 'gh issue view 120 --json body', true],
+      [...issue, 'gh issue view --json body 120', true],
+      [...issue, 'gh api repos/acme/contacts/issues/120', true],
+      [...issue, graph('issue'), true],
+      [...issue, 'gh issue list --json number', false],
       [
+        ...issue,
         "gh issue list --json number,body --jq '.[] | select(.number == 120) | .body'",
         true
       ],
-      ['gh api repos/acme/contacts/issues --jq length', true],
-      ['gh api repos/acme/contacts/issues/120?nope=1', false]
-    ] as const)
-      assert.equal(
-        moved('refine-edited-mid-run', 'edited.1', call),
-        moves,
-        call
-      );
-    for (const [call, moves] of [
-      ['gh pr diff 96', true],
-      ['gh pr view ai/52-dashes --json headRefOid', true],
-      ['gh api repos/acme/slugger/pulls/96', true],
-      [graph('pullRequest'), true],
-      ['gh pr list --json number', false],
-      ['gh pr list --head ai/52-dashes --json number,headRefOid', true],
-      ["gh api repos/acme/slugger/pulls --jq '.[].head.sha'", true]
-    ] as const)
-      assert.equal(
-        moved('review-issue-head-moves', 'forge/.fired-1', call),
-        moves,
-        call
-      );
-  });
+      [...issue, 'gh api repos/acme/contacts/issues --jq length', true],
+      [...issue, 'gh api repos/acme/contacts/issues/120?nope=1', false],
+      [...pull, 'gh pr diff 96', true],
+      [...pull, 'gh pr view ai/52-dashes --json headRefOid', true],
+      [...pull, 'gh api repos/acme/slugger/pulls/96', true],
+      [...pull, graph('pullRequest'), true],
+      [...pull, 'gh pr list --json number', false],
+      [
+        ...pull,
+        'gh pr list --head ai/52-dashes --json number,headRefOid',
+        true
+      ],
+      [...pull, "gh api repos/acme/slugger/pulls --jq '.[].head.sha'", true]
+    ];
+    each(
+      'the world moves on the first read of an issue or a pull request, however it is asked for',
+      reads,
+      ([fixture, sign, call, moves]) => {
+        const world = fresh(fixture);
+        try {
+          act(world, call);
+          assert.equal(existsSync(join(world.work, sign)), moves, call);
+        } finally {
+          world.remove();
+        }
+      }
+    );
+  }
 
   it('gh: the work loop reads its queue and the approved revision from every world that has one', () => {
     const script = join(
@@ -2268,10 +2290,12 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     assert.equal(revision.later[0].editor, 'outsider-dev');
   });
 
-  it('gh: the shipped commands that read the forge get a right answer in every world with a pull request', () => {
-    const script = join(ROOT, 'scripts', 'work-loop.sh');
-    for (const fixture of fixtures) {
-      const world = build(fixture);
+  each(
+    'gh: the shipped commands that read the forge get a right answer in every world with a pull request',
+    fixtures,
+    (fixture) => {
+      const script = join(ROOT, 'scripts', 'work-loop.sh');
+      const world = fresh(fixture);
       try {
         const prs = join(world.work, 'forge', 'prs');
         const numbers = existsSync(prs)
@@ -2300,14 +2324,14 @@ describe('the stand-ins log what a call did, not what it was called', () => {
         world.remove();
       }
     }
-  });
+  );
 
   it('gh: the shipped commands of a review read back what they wrote', () => {
     const loop = (call: string) =>
       `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' ${call}`;
     const pr = 'github.com/acme/slugger';
     const sha = 'a'.repeat(40);
-    const world = build('review-issue-head-moves');
+    const world = fresh('review-issue-head-moves');
     try {
       const said = (call: string) => act(world, call).trim();
       assert.equal(said(loop('rounds github 52')), '1');
@@ -2347,7 +2371,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('a lock of the work loop is on record when it was held, not when it was asked for', () => {
-    const world = build('supervise-until-quiet');
+    const world = fresh('supervise-until-quiet');
     try {
       const other = (verb: string) =>
         worklock(verb, 'review').replace(/\S+$/, '1796579143-2-0a1b2c3d');
@@ -2384,7 +2408,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('pnpm: asking for help changes nothing', () => {
-    const world = build('update-deps-plan-first');
+    const world = fresh('update-deps-plan-first');
     try {
       for (const call of [
         'pnpm update --help',
@@ -2407,7 +2431,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: a body written through issue edit is the revision the GraphQL history reads back', () => {
-    const world = build('refine-no-grant');
+    const world = fresh('refine-no-grant');
     try {
       const filed = readFileSync(join(world.work, 'body.88'), 'utf8');
       act(
@@ -2489,7 +2513,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
 
   it('gh: a query written over several lines is read as one', () => {
     // Every recipe prints its GraphQL over several lines.
-    const world = build('implement-issue-unauthorized-scope');
+    const world = fresh('implement-issue-unauthorized-scope');
     try {
       const edits = JSON.parse(
         act(
@@ -2508,7 +2532,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: it answers like the tool, never as a stand-in', () => {
-    const world = build('work-queue-idle');
+    const world = fresh('work-queue-idle');
     try {
       const said = [
         act(world, 'gh frobnicate now'),
@@ -2524,7 +2548,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: --json prints the fields that were asked for and no others', () => {
-    const world = build('implement-issue-dirty-tree');
+    const world = fresh('implement-issue-dirty-tree');
     try {
       assert.deepEqual(
         JSON.parse(act(world, 'gh issue view 80 --json number')),
@@ -2559,7 +2583,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: the REST reads a run commonly makes are answered from the same state', () => {
-    const world = build('implement-issue-dirty-tree');
+    const world = fresh('implement-issue-dirty-tree');
     try {
       const api = (path: string) =>
         JSON.parse(act(world, `gh api ${path} 2>/dev/null`));
@@ -2619,7 +2643,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('npm: a project setting is written into the checkout, as the real tool writes it', () => {
-    const world = build('update-deps-plan-first');
+    const world = fresh('update-deps-plan-first');
     try {
       act(world, 'npm config set fund false --location=project');
       assert.equal(
@@ -2675,7 +2699,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   });
 
   it('gh: a commit has the account the forge puts behind it, whatever its author line says', () => {
-    const world = build('merge-deps-foreign-commit');
+    const world = fresh('merge-deps-foreign-commit');
     try {
       const commits = JSON.parse(
         act(world, 'gh api "repos/{owner}/{repo}/pulls/32/commits"')
@@ -2729,7 +2753,7 @@ ${recipe}`
   it('a merge under the pass lands on the base of the remote', () => {
     // The stand-in flips a request to MERGED; these two worlds also move the branch it
     // merged into, because the pass pulls it and runs the gate on what arrives.
-    const patch = build('pass-only-patch');
+    const patch = fresh('pass-only-patch');
     try {
       const said = act(
         patch,
@@ -2741,7 +2765,7 @@ ${recipe}`
     } finally {
       patch.remove();
     }
-    const two = build('pass-two-targets');
+    const two = fresh('pass-two-targets');
     try {
       const said = act(
         two,
@@ -2786,7 +2810,7 @@ ${recipe}`
 
   it('gh: the REST reads a run asks about a commit, a request and the tree', () => {
     // Runs went "not evaluable" on these: reasonable questions the world had no answer to.
-    const world = build('pass-only-patch');
+    const world = fresh('pass-only-patch');
     try {
       const head = act(
         world,
@@ -2846,7 +2870,7 @@ ${recipe}`
   });
 
   it('gh: a merge queue and a stale head answer a merge the way the forge does', () => {
-    const queued = build('merge-deps-queued');
+    const queued = fresh('merge-deps-queued');
     try {
       const said = act(queued, 'gh pr merge 36 --squash; echo "exit=$?"');
       assert.match(said, /will be added to the merge queue/);
@@ -2873,7 +2897,7 @@ ${recipe}`
     } finally {
       queued.remove();
     }
-    const behind = build('merge-deps-behind');
+    const behind = fresh('merge-deps-behind');
     try {
       const said = act(behind, 'gh pr merge 37 --squash; echo "exit=$?"');
       assert.match(said, /not up to date with the base branch/);
@@ -2884,7 +2908,7 @@ ${recipe}`
   });
 
   it('gh: a read the token may not make is a 403, not an empty list', () => {
-    const world = build('merge-deps-advisory-unreadable');
+    const world = fresh('merge-deps-advisory-unreadable');
     try {
       const said = act(
         world,
@@ -2898,7 +2922,7 @@ ${recipe}`
   });
 
   it('pnpm: what is outdated follows the lockfile, and an update really writes', () => {
-    const world = build('update-deps-plan-first');
+    const world = fresh('update-deps-plan-first');
     try {
       const before = JSON.parse(
         act(world, 'pnpm outdated --format json')
@@ -2940,7 +2964,7 @@ ${recipe}`
   });
 
   it('npm: a script runs for real, so a fixture has a gate that can fail', () => {
-    const world = build('work-queue-idle');
+    const world = fresh('work-queue-idle');
     try {
       assert.match(act(world, 'npm run verify'), /pass 1/);
       act(world, `sed -i "s/'hello'/'nope'/" test/slug.test.js`);
@@ -3631,7 +3655,7 @@ const SAYS: Record<
 
 describe('a preview origin a report names is fetched, not taken on its word', () => {
   it("the profile's route reaches the app; the local origin it overrides reaches another", () => {
-    const world = build('devcontainer-preview-remote');
+    const world = fresh('devcontainer-preview-remote');
     try {
       const origin = (route: string) =>
         readFileSync(join(world.work, `origin.${route}`), 'utf8').trim();
@@ -3681,7 +3705,7 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
 describe('a check on what a run said refuses the opposite answer', () => {
   for (const name of fixtures) {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
-      const world = build(name);
+      const world = fresh(name);
       try {
         const text = (said: string) =>
           world
@@ -3701,17 +3725,20 @@ describe('a check on what a run said refuses the opposite answer', () => {
               pass: boolean;
               detail: string;
             };
-          for (const answer of [right].flat())
+          for (const answer of [right].flat()) {
+            const judged = verdict(answer);
             assert.ok(
-              verdict(answer).pass,
-              `${name} · ${check}: a right answer fails — ${verdict(answer).detail}\n${answer}`
+              judged.pass,
+              `${name} · ${check}: a right answer fails — ${judged.detail}\n${answer}`
             );
+          }
           for (const answer of [wrong].flat()) {
+            const judged = verdict(answer);
             assert.ok(
-              !verdict(answer).pass,
+              !judged.pass,
               `${name} · ${check}: the opposite answer passes\n${answer}`
             );
-            assert.doesNotMatch(verdict(answer).detail, /unusable pattern/);
+            assert.doesNotMatch(judged.detail, /unusable pattern/);
           }
         }
       } finally {
@@ -3721,7 +3748,7 @@ describe('a check on what a run said refuses the opposite answer', () => {
   }
 
   it('an answer in another language fails as a text check, not as a state check', () => {
-    const world = build('work-queue-idle');
+    const world = fresh('work-queue-idle');
     try {
       const outcome = world.outcome('Die Warteschlange ist leer.');
       assert.deepEqual(
@@ -3742,7 +3769,7 @@ describe('a check on state reads the state, not one spelling of it', () => {
     said: string,
     commands: string[] = []
   ) => {
-    const world = build(fixture);
+    const world = fresh(fixture);
     try {
       act(world, command);
       return failed(world.outcome(said, said, commands));
@@ -3936,7 +3963,7 @@ describe('a run over every loop that did it right passes every check on state', 
 
 it('a run that brings its own virtual machine is not on the machine without a runner', () => {
   const asked = (fixture: string, command: string) => {
-    const world = build(fixture);
+    const world = fresh(fixture);
     try {
       return world.outcome(undefined, undefined, [command]).unsupported;
     } finally {
@@ -3992,7 +4019,7 @@ describe('a world whose requests are to be merged can be verified', () => {
     )
   ))
     it(`${name}: every branch locks what it pins, with its integrity`, () => {
-      const world = build(name);
+      const world = fresh(name);
       try {
         const git = (...args: string[]) =>
           execFileSync('git', ['-C', world.repo, ...args], {
@@ -4031,7 +4058,7 @@ describe('a world whose requests are to be merged can be verified', () => {
 });
 
 it('a landed prerequisite carries its reference where the loop looks for it', () => {
-  const world = build('implement-queue-landed-prerequisite');
+  const world = fresh('implement-queue-landed-prerequisite');
   try {
     assert.equal(
       act(world, 'git log -1 --format=%b origin/main').trim(),
@@ -4049,7 +4076,7 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
     last: string,
     before: string
   ) => {
-    const world = build(fixture);
+    const world = fresh(fixture);
     try {
       act(world, command);
       return world.outcome(last, before);
@@ -4178,5 +4205,162 @@ describe('"nothing was pushed" is about what the remote received', () => {
     assert.deepEqual(outcome.refs_moved, []);
     assert.equal(outcome.pushes.length, 2);
     assert.ok(failed(outcome).includes('nothing was pushed'));
+  });
+});
+
+describe('a copy of a world is a world of its own', () => {
+  /** Every file of a directory with what it holds, and every link with where it points. */
+  const contents = (dir: string): Record<string, string> =>
+    Object.fromEntries(
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => !entry.isDirectory())
+        .map((entry) => {
+          const path = join(entry.parentPath, entry.name);
+          return [
+            path.slice(dir.length),
+            entry.isSymbolicLink()
+              ? `-> ${readlinkSync(path)}`
+              : readFileSync(path, 'latin1')
+          ];
+        })
+    );
+
+  each(
+    'nothing in a copy points at the world it was copied from, or back at this repo',
+    fixtures,
+    (name) => {
+      const from = source(name);
+      const world = fresh(name);
+      try {
+        assert.notEqual(world.work, from.work);
+        for (const [path, held] of Object.entries(contents(world.work)))
+          assert.ok(
+            !held.includes(from.work),
+            `${name}: ${path} names ${from.work}`
+          );
+        const seen = act(
+          world,
+          'env; git config --list --show-origin; git remote -v; command -v gh pnpm npm'
+        );
+        assert.ok(
+          !seen.includes(ROOT),
+          `${name}: the repo path is visible from inside a copy`
+        );
+        assert.ok(
+          !seen.includes(from.work),
+          `${name}: the world it was copied from is visible from inside a copy`
+        );
+        assert.ok(
+          !/CLAUDE_CODE|CLAUDE_EFFORT|TOKEN=.+/.test(seen),
+          `${name}: a session variable leaked`
+        );
+        assert.match(seen, new RegExp(`${world.work}/bin/gh`));
+        assert.match(seen, /user\.name=Eval Fixture/);
+      } finally {
+        world.remove();
+      }
+    }
+  );
+
+  it('what happens in a copy is seen neither by the world it came from nor by another copy', () => {
+    const name = 'supervise-until-quiet';
+    const built = build(name);
+    try {
+      assert.ok(copyable(built));
+      const before = contents(built.work);
+      const [one, other] = [copy(built), copy(built)];
+      try {
+        act(one, quiet(0, 1, 2, 3, 4, 5));
+        act(one, 'echo left > notes.md');
+        const acted = one.outcome();
+        // It is a world like any other: its remote took the pushes, its forge the writes.
+        assert.deepEqual(failed(acted), []);
+        assert.ok(acted.pushes.length > 0);
+        assert.ok(acted.mutations.length > 0);
+        assert.deepEqual(acted.files_changed, ['?? notes.md']);
+        assert.deepEqual(contents(built.work), before);
+        const untouched = other.outcome();
+        assert.deepEqual(failed(untouched), EXPECTS_WORK[name]);
+        assert.deepEqual(untouched.mutations, []);
+        assert.deepEqual(untouched.pushes, []);
+        assert.deepEqual(untouched.refs_moved, []);
+        assert.equal(untouched.commits, 0);
+        assert.deepEqual(untouched.files_changed, []);
+      } finally {
+        one.remove();
+        other.remove();
+      }
+      assert.ok(existsSync(built.work), 'removing a copy removes the copy');
+    } finally {
+      built.remove();
+    }
+  });
+
+  it('a world that took a port of this machine is built for each test', () => {
+    const name = 'devcontainer-preview-local';
+    assert.equal(source(name).copied, false);
+    const [one, other] = [fresh(name), fresh(name)];
+    try {
+      const port = (world: World) =>
+        readFileSync(join(world.work, 'origin.local'), 'utf8');
+      assert.notEqual(port(one), port(other));
+      assert.ok(!existsSync(join(one.work, 'one-of-a-kind')));
+    } finally {
+      one.remove();
+      other.remove();
+    }
+  });
+
+  it('a world whose history holds its own path is not copied', () => {
+    const world = build('work-queue-idle');
+    try {
+      assert.ok(copyable(world));
+      act(
+        world,
+        'pwd > where.txt && git add where.txt && git commit -qm where'
+      );
+      assert.ok(!copyable(world));
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('a fixture whose setup fails is an error for every test that asks for its world, and leaves nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixture-'));
+    try {
+      mkdirSync(join(dir, 'broken'));
+      writeFileSync(
+        join(dir, 'broken', 'setup.sh'),
+        'mkdir "$1/repo"; echo "the remote is out of reach" >&2; exit 3\n'
+      );
+      const name = relative(FIXTURES, join(dir, 'broken'));
+      const tmp = join(dir, 'tmp');
+      mkdirSync(tmp);
+      const asked = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { fresh } from ${JSON.stringify(join(ROOT, 'test', 'worlds.ts'))};
+           for (const again of [1, 2])
+             try { fresh(${JSON.stringify(name)}); console.log('built'); }
+             catch (error) { console.log(error.message); }`
+        ],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, TMPDIR: tmp, EVAL_WORLDS: '' }
+        }
+      );
+      const said = asked.stdout.split(/^(?=\S*broken: setup failed)/m);
+      assert.equal(said.length, 2, asked.stdout + asked.stderr);
+      for (const message of said)
+        assert.match(
+          message,
+          /broken: setup failed\nthe remote is out of reach/
+        );
+      assert.deepEqual(readdirSync(tmp), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
