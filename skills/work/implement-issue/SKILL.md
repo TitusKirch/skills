@@ -58,14 +58,14 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 
 In this order:
 
-1. **Find the tree.** Under `worktree`, look for the issue's existing branch **before any lock**. Where a worktree has it checked out, **that worktree is the tree this run edits**, locks and asserts clean ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
+1. **Find the tree.** Under `worktree`, find the existing issue branch before locking. If checked out, use that tree for the lock, clean check and edits ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
 2. **Lock the tree, then the issue**, each by one call of [`templates/worklock.sh`](templates/worklock.sh) (`acquire tree`, `acquire implement:<ref>`, with the run id from its `id`), never by hand and never the drain lock. A sequential drain already holds the tree lock of its own tree for you. [The locks](REFERENCE.md#the-single-flight-lock):
-   - **Issue lock held** → release the tree lock this run took. A named issue: **stop and report**. A self-selected one: take the next candidate.
-   - **Tree lock held** → **stop before any tracker write**, name the issue the holder is on, and **offer to continue in a worktree of its own** (not where the issue's branch is checked out in the held tree). Unattended, stop and report.
+   - **Issue lock held** → release this run's tree lock. For a named issue, **stop and report**. Otherwise take the next candidate.
+   - **Tree lock held** → stop before any tracker write and name the holder's issue. If attended and the issue branch is elsewhere, offer a separate worktree.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Re-read the labels**, now that the issue lock is held: an issue that has moved on or is held is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip the label to `implementing` and assign the issue to the runner.
+5. **Lease**: flip to `implementing` and assign the runner. On `local`, [check the hold under the store lock](trackers/local.md#writing-a-transition).
 
 **Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**: over an edit since the approval that nobody with authority made or adopted, or an unreadable approval, it is step 3's stop for a human.
 

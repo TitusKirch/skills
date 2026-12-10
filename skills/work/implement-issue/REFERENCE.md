@@ -841,7 +841,7 @@ Each drain reconciles its own loop's orphans **first**, before building its queu
 
 - **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted`; closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
 - **(b)** With `labels.reviewing` on, a `reviewing` orphan. A live review issue lock → leave it. Otherwise the same guard as above, and the reclaim **always** goes back to `awaitingReview`, assignee dropped: a review pushes nothing that could show how far it got.
-- **(c)** For an `escalated` whose escalation was a CI timeout and nothing else, hand a CI result that arrived since to a `review-issue` worker — the same open PR and head only, and only while nobody has touched the issue or the PR since the escalation's comment. The sweep writes nothing itself; its worker takes no `reviewing` lease and re-reads those conditions just before its first write.
+- **(c)** Hand a late result on the same open PR and head to a `review-issue` worker after a CI-only escalation. Apply its activity guard, which permits a completed hold. The sweep writes nothing. The worker takes no lease and checks again before writing.
 - **(d)** For `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label.
 
 (c) and (d) in full: **A late CI result** in `review-issue`'s REFERENCE.

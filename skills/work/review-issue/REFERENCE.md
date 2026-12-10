@@ -1060,9 +1060,10 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
 2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No person has disposed of the issue since** — nothing happened on the issue or the PR after the **marker comment**: no comment, label or assignee change, body edit, review, push, close or draft change, whoever made it. Check runs reporting are not activity. The one exception is the escalation's own transition: the first one after the marker comment, and the state the issue still carries. It is the `escalated` label added, together with the removal of the review label it replaced — `reviewing` where that is on, else `awaitingReview` where that is — or the addition alone where both are `false`. An extra label move counts as activity.
+4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
+   Ignore only label events for a **completed hold**. History must pair the add and removal of the effective `work.labels.hold`, which must be absent now. The add may predate the marker if the hold was on then. Check events in order and count other changes in combined events. An active hold, unreadable history or an unpaired event leaves the issue alone.
 
-**The issue lock is the only claim**: no `reviewing` lease, no label flip, no assignee, even where that label is on. The issue stays `escalated` with its marker until the verdict replaces it.
+**The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
 **Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
 

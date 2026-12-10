@@ -245,7 +245,7 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
 
 ### Labels that start something
 
-**One kind of label is not a description of the issue but a switch.** The work loop's lifecycle labels — the strings under `work.labels.*` in the resolved config, by default `ai: approved`, `ai: implementing`, `ai: awaiting review`, `ai: reviewing`, `ai: changes requested`, `ai: escalated`, `ai: blocked`, `ai: accepted`, `ai: refining`, `ai: awaiting approval` — are read by another automation: an issue that carries `ai: approved` is picked up and implemented by the next drain, without anybody looking at it again. So they are **never chosen contextually**, however well one seems to fit:
+Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`, `refining` and `awaitingApproval` under `work.labels.*`. Their default labels are `ai: ` followed by the key in lowercase words. `ai: approved` lets the next implement drain pick up the issue without further approval.
 
 - **A general request** ("create an issue for …", "file a ticket") → no lifecycle label, whatever the catalog offers.
 - **A request that names the hand-off** ("… and mark it ready for the agent", "label it `ai: approved`") → that one label, and the plan carries it on a line of its own that says what it sets off:
@@ -256,7 +256,8 @@ Purpose: **read the catalog and choose contextually** — labels are deliberatel
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** (`work.labels.hold`, default `ai: hold`) parks an issue: every work loop leaves it alone while it is on. Only an explicit request sets or removes it, on a plan line of its own that says so — `> ai: hold (asked for — no work loop touches this issue until it is removed)`.
+- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. `work: false` or `work.labels.hold: false` disables the hold. Use a configured name as set. When unset, use `ai: hold` only if the work tracker's catalog contains it. On `local` it is off when unset. Report a failed catalog lookup as a read error.
+  An effective hold defers new work while existing leases finish. Removing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit request to edit an inactive label follows ordinary label confirmation, with the plan stating that loop eligibility stays the same.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
