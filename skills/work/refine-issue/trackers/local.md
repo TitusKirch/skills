@@ -17,11 +17,11 @@ There is no comment stream: **one file, read once**, is all the third-party text
 - **No lifecycle state** — no `state:` line, as on a newly filed issue, or one holding an empty value or `null`.
 - **In the lifecycle** — a value that is one of the config **keys**.
 
-`work.labels.needsTriage` and `work.labels.hold` name a **label**, and labels live in the `labels` array, another field than `state`.
+`work.labels.needsTriage` names a **label**, and labels live in the `labels` array, another field than `state`.
 
 ## The refinement states are `state` keys
 
-`refining` and `awaitingApproval` are `state` keys (**The refinement states** in `REFERENCE.md`). Follow **Writing a transition** in `implement-issue`'s `trackers/local.md`: one parsed snapshot under the store lock on `pr.base`, one commit of the issue file, body and assignee preserved. Apply its hold check to a fresh claim or a record without this run's own lease, including stale-claim recovery.
+Where `work.labels.refining` or `work.labels.awaitingApproval` is set, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval`. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
 
 | Configured              | claim                 | record — a brief left for the human                   | way back                      |
 | :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |

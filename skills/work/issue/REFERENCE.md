@@ -256,7 +256,7 @@ Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. `work: false` or `work.labels.hold: false` disables the hold. Use a configured name as set. When unset, use `ai: hold` only if the work tracker's catalog contains it. On `local` it is off when unset. Report a failed catalog lookup as a read error.
+- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. The hold applies only to GitHub and Linear. `work: false` or `work.labels.hold: false` disables it. Use a configured name as set. When unset, use `ai: hold` only if the work tracker's catalog contains it. Report a failed catalog lookup as a read error.
   An effective hold defers new work while existing leases finish. Removing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit request to edit an inactive label follows ordinary label confirmation, with the plan stating that loop eligibility stays the same.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.

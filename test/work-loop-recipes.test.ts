@@ -3632,21 +3632,19 @@ describe('the implement loop selects what its labels say, in working order', () 
   }) => {
     assert.equal(done.status, 0, done.stderr);
     const out = JSON.parse(done.stdout) as Record<
-      'withheld' | 'held' | 'queue',
+      'withheld' | 'queue',
       { number?: number; iid?: number }[]
-    >;
+    > & { held?: { number?: number; iid?: number }[] };
     const of = (rows: { number?: number; iid?: number }[]) =>
       rows.map((r) => r.number ?? r.iid);
     const split = { withheld: of(out.withheld), queue: of(out.queue) };
-    return out.held.length ? { ...split, held: of(out.held) } : split;
+    return out.held?.length ? { ...split, held: of(out.held) } : split;
   };
-  /** `partition`, the GitLab queue's split, against a catalog that holds `ai: hold`. */
   const split = (labels: unknown, ...lists: unknown[]) =>
     workLoop(
       { work: { labels } },
       ['partition'],
-      lists.map((list) => JSON.stringify(list)).join('\n'),
-      forge('glab', [catalog('ai: hold')])
+      lists.map((list) => JSON.stringify(list)).join('\n')
     );
 
   it('GitHub: label objects, the contradictory rows withheld', () => {
@@ -3714,23 +3712,22 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(3, 'back', 'Parked'),
       row(4, 'ready', 'triage', 'parked')
     ];
-    assert.deepEqual(numbers(split({ ...gate, ...off }, rows)), {
+    assert.deepEqual(numbers(select({ ...gate, ...off }, rows)), {
       withheld: [4],
       held: [1],
       queue: [2, 3]
     });
     assert.deepEqual(
-      numbers(split({ ...gate, ...off, hold: 'parked' }, rows)),
+      numbers(select({ ...gate, ...off, hold: 'parked' }, rows)),
       { withheld: [4], held: [3], queue: [1, 2] }
     );
-    assert.deepEqual(numbers(split({ ...gate }, rows.slice(0, 2))), {
+    assert.deepEqual(numbers(select(gate, rows.slice(0, 2))), {
       withheld: [],
       held: [1],
       queue: [2]
     });
-    // Off, it holds nothing back.
     assert.deepEqual(
-      numbers(split({ ...gate, hold: false }, rows.slice(0, 2))),
+      numbers(select({ ...gate, hold: false }, rows.slice(0, 2))),
       { withheld: [], queue: [1, 2] }
     );
   });
@@ -3766,23 +3763,18 @@ describe('the implement loop selects what its labels say, in working order', () 
     const unread = select(gate, rows, null);
     assert.notEqual(unread.status, 0);
     assert.equal(unread.stdout, '');
-    // GitLab's split looks the label up in its own catalog.
-    const gitlab = (answer: unknown[] | null) =>
-      workLoop(
-        { work: { labels: gate } },
-        ['partition'],
-        JSON.stringify([
-          { iid: 1, labels: ['ready', 'ai: hold'] },
-          { iid: 2, labels: ['ready'] }
-        ]),
-        forge('glab', [['/labels?per_page=100', answer]])
-      );
-    const absent = gitlab([[{ name: 'bug' }]]);
-    assert.deepEqual(numbers(absent), { withheld: [], queue: [1, 2] });
-    assert.match(absent.stderr, /work\.labels\.hold/);
-    const down = gitlab(null);
-    assert.notEqual(down.status, 0);
-    assert.equal(down.stdout, '');
+  });
+
+  it('GitLab implementation ignores both the default and a configured hold', () => {
+    const rows = [
+      { iid: 1, labels: ['ready', 'ai: hold'] },
+      { iid: 2, labels: ['ready', 'parked'] }
+    ];
+    for (const labels of [gate, { ...gate, hold: 'parked' }]) {
+      const done = split(labels, rows);
+      assert.equal(done.status, 0, done.stderr);
+      assert.deepEqual(JSON.parse(done.stdout), { withheld: [], queue: rows });
+    }
   });
 
   it('either input label opens an issue, and one that is off leaves the other', () => {
@@ -3922,7 +3914,6 @@ describe('GitLab: the queue is read to the end before it is split', () => {
       writeFileSync(
         join(dir, 'bin/glab'),
         `#!/bin/sh
-[ "$1" != api ] || { echo '[]'; exit; } # an empty label catalog
 label= page=1
 while [ $# -gt 0 ]; do
   case $1 in --label=*) label=\${1#*=} ;; --page) page=$2 ;; esac
@@ -4532,6 +4523,14 @@ describe('a label the tracker may not have yet', () => {
     );
   });
 
+  it('the hold is off on local and GitLab even when configured', () => {
+    for (const tracker of ['local', 'gitlab']) {
+      const done = ask(tracker, 'hold', { hold: 'parked' });
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout, 'false\n');
+    }
+  });
+
   it('an unknown tracker or key is a usage error', () => {
     assert.equal(ask('jira', 'refining', {}).status, 2);
     assert.equal(ask('github', 'approved', {}).status, 2);
@@ -4604,34 +4603,46 @@ describe('the review loop selects what awaits review, in working order', () => {
     assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
   });
 
-  it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
-    for (const [tracker, tool, labelled] of [
-      ['github', 'gh', 'In Review'],
-      ['gitlab', 'glab', 'in review']
-    ] as const) {
-      const rows = [
-        { number: 1, iid: 1, labels: [labelled, 'ai: hold'] },
-        { number: 2, iid: 2, labels: [labelled] }
-      ].map((r) =>
-        tool === 'gh' ? { ...r, labels: r.labels.map((name) => ({ name })) } : r
+  it('GitHub: an unset hold uses the catalog and a failed lookup stops selection', () => {
+    const rows = [row(1, 'in review', 'ai: hold'), row(2, 'in review')];
+    const run = (answer: unknown[] | null) =>
+      select(
+        'github',
+        { labels },
+        forge('gh', [
+          ['/labels?per_page=100', answer],
+          ['issue list', [rows]]
+        ])
       );
-      const run = (answer: unknown[] | null) =>
-        select(
-          tracker,
-          { labels },
-          forge(tool, [
-            ['/labels?per_page=100', answer],
-            ['list', [rows]]
-          ])
-        );
-      const missing = run([[{ name: 'bug' }]]);
-      assert.equal(missing.status, 0, missing.stderr);
-      const out = JSON.parse(missing.stdout);
-      assert.deepEqual([out.held.length, out.queue.length], [0, 2], tracker);
-      assert.match(missing.stderr, /work\.labels\.hold/, tracker);
-      const down = run(null);
-      assert.notEqual(down.status, 0, tracker);
-      assert.equal(down.stdout, '', tracker);
+    const missing = run([[{ name: 'bug' }]]);
+    assert.equal(missing.status, 0, missing.stderr);
+    assert.deepEqual(JSON.parse(missing.stdout), {
+      truncated: false,
+      held: [],
+      queue: rows
+    });
+    assert.match(missing.stderr, /work\.labels\.hold/);
+    const down = run(null);
+    assert.notEqual(down.status, 0);
+    assert.equal(down.stdout, '');
+  });
+
+  it('GitLab review ignores both the default and a configured hold', () => {
+    const rows = [
+      { iid: 1, labels: ['in review', 'ai: hold'] },
+      { iid: 2, labels: ['in review', 'parked'] }
+    ];
+    for (const configured of [labels, { ...labels, hold: 'parked' }]) {
+      const done = select(
+        'gitlab',
+        { labels: configured },
+        forge('glab', [['list', [rows]]])
+      );
+      assert.equal(done.status, 0, done.stderr);
+      assert.deepEqual(JSON.parse(done.stdout), {
+        truncated: false,
+        queue: rows
+      });
     }
   });
 
@@ -4682,7 +4693,6 @@ describe('the review loop selects what awaits review, in working order', () => {
       }));
     const glab = (second: unknown[] | null) =>
       forge('glab', [
-        catalog('ai: hold'),
         ['--label=in review --per-page 100 --page 1 ', [page(1, 100)]],
         ['--label=in review --per-page 100 --page 2 ', second]
       ]);
@@ -4710,8 +4720,8 @@ describe('the review loop selects what awaits review, in working order', () => {
       assert.equal(off.stdout, '');
       const down = select(
         tracker,
-        {},
-        forge(tool, [catalog('ai: hold'), ['list', null]])
+        { labels: { hold: false } },
+        forge(tool, [['list', null]])
       );
       assert.notEqual(down.status, 0);
       assert.equal(down.stdout, '');
@@ -5039,10 +5049,6 @@ esac
 `,
         { mode: 0o755 }
       );
-      // An empty label catalog: no page holds a label.
-      writeFileSync(join(dir, 'bin', 'glab'), `#!/bin/sh\necho '[]'\n`, {
-        mode: 0o755
-      });
       const done = spawnSync(which('sh'), [join(ROOT, WORK_LOOP), ...args], {
         cwd: dir,
         input,

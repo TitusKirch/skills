@@ -103,7 +103,7 @@ One **round** runs the loops that take part, in the order review, implement, ref
 
 **Refinement runs in the first round, and again only while it reports `work remaining` itself.** Neither other loop feeds it.
 
-**The states are read, not stored.** Remember this run's workers, acceptances and upkeep commits. After restart, read the tracker and locks again. The tracker history identifies acceptances released from hold.
+**The states are read, not stored.** This run remembers only which issues reached a worker, which were accepted and which commits the upkeep made. After a restart the tracker and the locks are read again, and an issue accepted before it is an older accepted issue.
 
 ### A loop another session holds
 
@@ -205,7 +205,7 @@ echo "pushed $head"
 
 ## Closing accepted issues
 
-Off by default. After the loops are quiet, and only with the approval below, consider this run's acceptances and earlier ones released from hold. Page through open issues in the resolved `accepted` state and repo scope to find the latter. The tracker history must show removal of the effective hold after the start of the **current** acceptance, paired with an add that can precede acceptance. A removal from a prior acceptance does not qualify. Unreadable history leaves the issue open and is reported. Use the same closing checks for both groups.
+Off by default. With closing approved, look at **the issues this run's review drains accepted**, after the loops are quiet, and close each one that passes all of it.
 
 **1. The approval is the committed switch**, not the file on disk: the config as committed at `HEAD`, under the profile this run selected, for the same tracker, host and base, on Linear the same workspace. An uncommitted edit can take it away and never give it.
 
@@ -274,7 +274,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 **An issue the review's reconcile accepted because a person merged its pull request has no accepting verdict.** The merge is the acceptance and records no finding, so only 1 and 2 decide.
 
-**4. Re-read, then close.** Confirm the issue is open, still in the acceptance checked above, with the same accepted head and no effective hold. Close it and read back the result. Name held issues in the report. Leave their state alone so the hold removal makes the acceptance discoverable next run.
+**4. Re-read, then close.** The issue is still open and still in `accepted` → close it, and read back that it is closed. Nothing else on it changes: no label, no comment.
 
 | Tracker  | Close                                                                                                                                                                               |
 | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

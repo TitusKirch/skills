@@ -121,7 +121,7 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 | `hold`           | nothing is held                                                                   |
 | `repo`           | no repo filter                                                                    |
 
-**`reviewing`, `needsTriage`, `hold`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
+**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
 
 **`linear.states` has no default either, because state names are a team's own.** Each step is independent: mapped → the state is written **with** the label, in the same `save_issue` call; unmapped, or no `states` at all → the label alone carries the issue and the workflow state stays untouched, which is a defined outcome. **Never guess a state name.**
 
@@ -998,11 +998,13 @@ An entry the body carries and the record does not list is one the implementer ne
 
 ### The hold
 
-`labels.hold` (default `ai: hold`; `sh "$skill/templates/work-loop.sh" label <tracker> hold`; on `local` only where set, read from the file's `labels`) parks an issue beside any state or none: no lifecycle state, it contradicts none, and only a human sets or removes it.
+On **GitHub and Linear**, `labels.hold` parks an issue beside any lifecycle state or none. Only a human sets or removes it. On GitLab and `local` the check is off, even with a configured label.
+
+Use the configured name or `false`. When unset, use `ai: hold` if the catalog contains it: `sh "$skill/templates/work-loop.sh" label github hold` on GitHub, the team's label catalog on Linear. A missing default switches the check off for the run and is reported. A failed catalog lookup is a read error.
 
 - **It stops a claim, never a lease.** Every unit re-reads it right before its claim, named or not: on → `skipped`, nothing written. A running lease still hands off.
 - **A queue names it, never counts it**: listed apart before the cap, it takes no slot and keeps no loop alive; a running lease still counts.
-- **Reconcile writes wait** — no reclaim, advance, out-of-band move, late CI hand-on or closing while it is on; reports still name it.
+- **Reconcile waits** before reclaiming, advancing, recording an out-of-band review transition or handing off a late CI result. `supervise-repo` follows its usual closing rules.
 
 ## Feedback destination
 
@@ -1064,7 +1066,7 @@ sh "$skill/templates/work-loop.sh" select     # {"truncated":…,"withheld":[…
 
 It applies the label, contradiction, hold and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
 
-**GitLab** — every page **once per input label** (`glab` ANDs a comma-separated `--label`), never `--all`, which widens the state. It answers as above without `truncated`:
+**GitLab** — every page **once per input label** (`glab` ANDs a comma-separated `--label`), never `--all`, which widens the state. It returns `withheld` and `queue`:
 
 ```sh
 # gitlab-queue:begin
@@ -1085,7 +1087,7 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 **Linear** — `list_issues` as `trackers/linear.md` says; withhold and hold by the labels it returns.
 
-**`local`** — the issue files' `state` field, which holds the **config key** and not the label string, and their `labels` for the hold (`trackers/local.md`).
+**`local`** — the issue files' `state` field, which holds the **config key** and not the label string (`trackers/local.md`).
 
 ## Lease & race rules
 

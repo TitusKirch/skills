@@ -32,7 +32,7 @@ A section this table does not name is still binding when the run reaches what it
 | `work`                         | `false` turns off the work skills, this one included                                                                                                                                                       |
 | `work.tracker`                 | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                     |
 | `work.labels.approved`         | the label the report says an issue has earned; default `ai: approved`, `false` = no approval gate                                                                                                          |
-| `work.labels.*` (the rest)     | the lifecycle strings that say an issue is already in the loop, and `hold`, which parks one (step 3)                                                                                                       |
+| `work.labels.*` (the rest)     | lifecycle labels, plus `hold` to park an issue on GitHub or Linear (step 3)                                                                                                                                |
 | `work.labels.needsTriage`      | the "not ready to hand over" marker; default `needs triage` ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                     |
 | `work.labels.refining`         | this skill's claim while a pass runs; default `ai: refining`; off, the refine lock is the only guard                                                                                                       |
 | `work.labels.awaitingApproval` | where a finished brief waits for the human; default `ai: awaiting approval`; off, the pass records no state                                                                                                |
@@ -48,14 +48,16 @@ A section this table does not name is still binding when the run reaches what it
 | `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
 | `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
 
-**Read every label with its default before it reaches a query or a command.** `false` means the mechanic is off, an absent key means its default. Four defaults count only where the tracker has the label; on `local` they are on only where set:
+**Resolve labels before querying.** `false` switches a label off. Unset, `refining`, `awaitingApproval` and `needsTriage` default to their tracker labels if present. On `local`, these three need an explicit name.
 
 ```sh
 approved=$(sh "$skill/templates/resolve-config.sh" --get work.labels.approved --default 'ai: approved') || exit
-refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval, needsTriage and hold alike
+refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit # awaitingApproval and needsTriage alike
 ```
 
-**On** means this prints a label, **off** that it prints `false`. A default the tracker lacks is named on stderr: put it in the report, and never create the label. On Linear, look an unset key's default up among the team's labels instead.
+`label` prints the name or `false`. On Linear, look up defaults in the team's labels. Report missing defaults and leave them off.
+
+**`hold` applies only on GitHub and Linear.** Resolve it the same way, with default `ai: hold`. A failed catalog lookup stops the read.
 
 ### Reading `grillWith` — three states, not two
 
@@ -63,9 +65,9 @@ refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit 
 engine=$(sh "$skill/templates/work-loop.sh" skill grillWith) || exit # the skill to drive; empty: never grill
 ```
 
-Absent means `grilling`, a name means that skill, and an explicit `null` or `false` means **never grill**: list the open decisions and stop, as with an engine that is not installed. `--get` cannot tell `null` from absent, so never read this key with it.
+Absent means `grilling`, a name selects that skill. With `null`, `false` or a missing skill, list the open decisions and stop. `--get` conflates `null` and absent.
 
-**`attended: false` is read first, and wins**: the run drives no engine whatever `grillWith` names and runs the [autonomous mode](#autonomous-mode). `grillWith: null` or `false` alone never selects that mode, so a profile for an unattended runner sets `attended: false`.
+**`attended: false` takes precedence** and runs [autonomously](#autonomous-mode), skipping `grillWith`. A profile needs `attended: false` to select this mode.
 
 <skills-config>
 

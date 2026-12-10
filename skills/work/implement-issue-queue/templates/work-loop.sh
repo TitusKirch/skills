@@ -14,9 +14,9 @@
 #       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
 #       leaves the loop no input label.
 #   work-loop.sh select review <github | gitlab>
-#       {truncated, held, queue}: the issues awaiting review, in working order. Exit 3: the label is off.
+#       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
 #   work-loop.sh partition
-#       GitLab: the same, without `truncated`, from the issue lists (JSON arrays) on stdin.
+#       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
@@ -55,7 +55,7 @@
 #   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
 #       That label, or `false` where it is off: switched off, or unset while the tracker does not
 #       have the default label, which stderr then names. `local` has no labels to look up, so an
-#       unset one is off there.
+#       unset one is off there. For hold, this command resolves GitHub only.
 #   work-loop.sh candidates <github | gitlab>
 #       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
 #   work-loop.sh grant
@@ -111,7 +111,7 @@ optional_label() {
   refining) default='ai: refining' ;;
   awaitingApproval) default='ai: awaiting approval' ;;
   reviewing) default='ai: reviewing' ;;
-  hold) default='ai: hold' ;;
+  hold) [ "$1" = github ] || return 0; default='ai: hold' ;;
   *) return 2 ;;
   esac
   absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
@@ -156,7 +156,7 @@ gitlab_rows() {
 # already matched the input labels, so they are not matched again here. A label is an object
 # with a name on GitHub, which ignores its case, and a bare string on GitLab, which does not.
 partition() {
-  jq -sc --argjson c "$resolved" --arg ready "$ready" \
+  jq -sc --argjson c "$resolved" --arg tracker "$1" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
     --arg hold "$hold" '
@@ -171,8 +171,10 @@ partition() {
     | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
                (.createdAt // .created_at // ""), (.number // .iid)])
     | {withheld: map(select(has([$triage, $refining, $awaiting]))),
-       held: map(select((has([$triage, $refining, $awaiting]) | not) and has([$hold]))),
-       queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}'
+       queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}
+      + (if $tracker == "github" then
+        {held: map(select((has([$triage, $refining, $awaiting]) | not) and has([$hold])))}
+        else {} end)'
 }
 
 # The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
@@ -181,11 +183,12 @@ inputs() {
   ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
     working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
     triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
-    awaiting=$(label awaitingApproval 'ai: awaiting approval') && hold=$(optional_label "$1" hold) || exit 1
+    awaiting=$(label awaitingApproval 'ai: awaiting approval') || exit 1
   if [ -z "$ready$chreq" ]; then
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
   fi
+  hold=$(optional_label "$1" hold) || exit 1
   # Without the approval gate every open issue is input, except one that is already another
   # loop's or a human's. One label per line.
   theirs=
@@ -424,8 +427,8 @@ select)
         [ "$count" = 100 ]
       do page=$((page + 1)); done
     fi
-    split=$(printf '%s' "$issues" | partition) || exit 1
-    printf '%s' "$split" | jq -c --argjson truncated "$truncated" '{truncated: $truncated, held, queue}'
+    split=$(printf '%s' "$issues" | partition "$2") || exit 1
+    printf '%s' "$split" | jq -c --argjson truncated "$truncated" 'del(.withheld) + {truncated: $truncated}'
     exit
   fi
   [ $# -eq 0 ] || usage
@@ -438,13 +441,13 @@ select)
   # Without --limit gh stops at 30 rows, silently. A full page may still be a prefix.
   issues=$(gh issue list --state open --limit 1000 --search "$search" --json number,title,labels,createdAt) || exit 1
   rows=$(printf '%s' "$issues" | jq length) || exit 1
-  split=$(printf '%s' "$issues" | partition) || exit 1
+  split=$(printf '%s' "$issues" | partition github) || exit 1
   printf '%s' "$split" | jq -c --argjson rows "$rows" '{truncated: ($rows >= 1000)} + .'
   ;;
 
 partition)
   inputs gitlab
-  partition
+  partition gitlab
   ;;
 
 worker)

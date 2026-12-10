@@ -117,7 +117,7 @@ The check is that `$store` **exists**. A missing directory under `tracker: local
 
 ## Eligible
 
-Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `approved` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.approved` says. Where `labels.hold` is set, a file whose `labels` carry it is held ([the hold](../REFERENCE.md#the-hold)). A parser failure names the file and stops selection.
+Read each issue's opening frontmatter from the absolute, existence-checked `$store`. Select only `approved` or `changesRequested`, dropping a state whose resolved label mechanic is `false`. `refining` and `awaitingApproval` are never selected, whatever `labels.approved` says. A parser failure names the file and stops selection.
 
 Order the matches by `priority` (above), then by `number` — the file tracker's stand-in for creation order, and stable in a way a filesystem listing is not.
 
@@ -126,9 +126,8 @@ Order the matches by `priority` (above), then by `number` — the file tracker's
 Every lifecycle move reads, validates and writes **one parsed snapshot in one command**, under the **store lock**: `mkdir "$(git rev-parse --git-common-dir)/tituskirch-skills/work/store.lock"`, with the owner record, run id and release rules of **The single-flight lock** in `REFERENCE.md`. It lives in the common dir because that is the one path every worktree resolves to the same place; for the main working tree it is that tree's own git dir anyway. A held store lock is seconds old, so retry for about a minute, then stop and report. Past the stale window it is probably orphaned: report it with its removal command and never remove it unattended. Keep this run's issue lock (and an implement run's tree lock) in force, then, holding the store lock:
 
 1. Run the main-tree assertion above (the tree is on `pr.base`), then, `$f` being the issue file, `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`. Non-zero → abort **before any write** and report the path: the file holds somebody's uncommitted edit, which step 6 would commit. Only a record that commits the run's **own append** adds the file's hash after the append and its hash before it, or the hash `stale-brief` named alone.
-2. Read the issue once. Require complete opening frontmatter and parse its top-level `state` by the rules above.
-3. Check the expected `$from` state. A missing, malformed, duplicate or different state aborts before writing. Use known lifecycle keys for `$from` and `$to`.
-   For a fresh claim, parse `labels` from **this same snapshot** when `work.labels.hold` is a string. A matching entry → `skipped`, with no write or commit. A malformed or duplicate `labels` field is a read error. An absent field has no labels. Unset or `false` disables the check. A worker finishing or returning its own lease still writes the transition and preserves the hold.
+2. Read the issue once; require a complete opening frontmatter block and at most one top-level `state` field. Parse the scalar using the read rules above.
+3. Compare the parsed state with the expected `$from` lifecycle key. A missing, malformed, duplicate or different state aborts **before any write**. `$from` and `$to` must be known lifecycle keys; neither comes from issue prose.
 4. Change only the frontmatter `state` and `assignee` in that snapshot, serializing strings with valid YAML quoting. Preserve the body byte-for-byte, including any body `state:` examples and review headings. Do not re-read the file with a second, weaker matcher to decide what to overwrite.
 5. Write the complete result to a sibling temporary file, then rename it over the issue only after parsing, the expected-state check and serialization all succeed. A failure leaves the original untouched and is reported.
 6. Commit exactly that file: `git -C "$main" commit -m '<message>' -- "<the issue file>"`, which commits that path alone whatever else is staged.

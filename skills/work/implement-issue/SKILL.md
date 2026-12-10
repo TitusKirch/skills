@@ -65,7 +65,7 @@ In this order:
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Re-read the labels**, now that the issue lock is held: an issue that has moved on or is held is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip to `implementing` and assign the runner. On `local`, [check the hold under the store lock](trackers/local.md#writing-a-transition).
+5. **Lease**: flip to `implementing` and assign the runner.
 
 **Every stop between this flip and the push has one way back, and takes it**: the label to where it was claimed from (or to `blocked` / `escalated` where the stop is one of those), the assignee this run set dropped, the locks released. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**: over an edit since the approval that nobody with authority made or adopted, or an unreadable approval, it is step 3's stop for a human.
 

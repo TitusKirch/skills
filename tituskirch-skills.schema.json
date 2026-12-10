@@ -1289,7 +1289,7 @@
             "hold": {
               "$ref": "#/$defs/labelOrOff",
               "default": "ai: hold",
-              "description": "A marker that parks an issue: every work loop leaves it alone while it is on, and needs triage and any lifecycle label stay as they are. Only a human sets or removes it; no loop writes it, and the issue skill only on an explicit request. It is no lifecycle state and contradicts none. refine-issue-queue withholds a held issue from its intake, and the implement and review queues do not take one, even in approved or a review state; each names it in its report, and it takes no slot and keeps no loop running. A run that names the issue skips it too. It is read again at the claim: a lease already running finishes, its hand-off included. Reconcile writes on a held issue wait until it is removed. Default: \"ai: hold\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set, read from the issue file's labels. false switches it off."
+              "description": "Parks an issue on GitHub or Linear. The issue keeps needs triage and any lifecycle label. A held issue takes no queue slot and is skipped even when named. A claim rechecks the hold, while an existing lease can finish. Reconcile waits for release. Only a human sets or removes the hold, directly or through an explicit, confirmed issue-skill request. Default: \"ai: hold\" when the label exists in the tracker catalog. A string replaces the default, and false disables the hold. On GitLab and local this key has no effect."
             },
             "repo": {
               "$ref": "#/$defs/labelOrOff"

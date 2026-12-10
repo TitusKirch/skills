@@ -494,14 +494,14 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 Eligible = the issues this loop reviews. Self-select (one) and drain (all, ordered) use the same query.
 
 - **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
-- **hold** — one that carries `work.labels.hold` is **held**: named, never reviewed (**The hold** in `implement-issue`'s REFERENCE).
+- **hold** — on GitHub and Linear, report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
 - **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
 
 **GitHub, GitLab** — one call:
 
 ```sh
-sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…,"held":[…],"queue":[…]}
+sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…, "queue":[…]}, plus "held" on GitHub
 ```
 
 - **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it.
@@ -1061,7 +1061,7 @@ Any other reason beside it leaves the line out. The same comment lists every hin
 2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
 3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
 4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
-   Ignore only label events for a **completed hold**. History must pair the add and removal of the effective `work.labels.hold`, which must be absent now. The add may predate the marker if the hold was on then. Check events in order and count other changes in combined events. An active hold, unreadable history or an unpaired event leaves the issue alone.
+   On GitHub and Linear, disregard events for a **completed hold**. History must pair the effective hold's add and removal, and the hold must be absent now. The add may predate the marker. Check in order and count other changes in combined events. An active hold, unreadable history or unpaired event leaves the issue alone.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
