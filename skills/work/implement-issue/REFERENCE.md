@@ -723,7 +723,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 **An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error.
 
-### Under `hc`: run, wait, read
+### Under `hc`: run, wait, read, close
 
 Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout it assigned** (its own, or the worktree it made for that worker), named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, nor another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
 
@@ -738,9 +738,17 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 `gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
 
-**Indeterminate** is a missing, malformed or conflicting result, a worker `hc` reports as waiting for input, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So wait in bounded calls (`hc wait --timeout`), and between them re-stamp the drain's lock and look at both. Under `builtin` only the host can tell that a worker ended. Run the [reconcile](#reconcile) on that issue, as for a crashed worker, and **never start it again on a missing reply alone**. Leave its terminal for the operator; end a confirmed worker's.
+**Indeterminate** is a missing, malformed or conflicting result, a worker `hc` reports as waiting for input, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So wait in bounded calls (`hc wait --timeout`), and between them re-stamp the drain's lock and look at both. Under `builtin` only the host can tell that a worker ended. Run the [reconcile](#reconcile) on that issue, as for a crashed worker, and **never start it again on a missing reply alone**.
 
-**Recovery stays with the reconcile**: the next drain reclaims a crashed worker's issue for a fresh worker. `handoff` does not resume it.
+**The run that started a terminal closes it once its result is confirmed** — under the refine, implement and review queues and `refine-issue`'s consensus coordinator; no key turns it off, and `builtin` starts none. Not `maintain-repo`'s step workers, whose results that skill accepts its own way.
+
+- **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report takes from that terminal: a pending write, questions with their decision records, why the gate could not run. A consensus phase closes on its own valid result, even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
+- **Kept**: `error`, an incomplete pass's coordinator too, a worker waiting for input, an indeterminate or unconfirmed result, `gateUnavailable` included, and a phase whose worker gave no valid result.
+- **How**: `hc kill`, then `hc rm`, by the address this run's own `hc run` returned; an exited worker is just removed. Never by name or label, never one another run or the operator started.
+- **A failed close changes no outcome**: no retry, no restart, no transition taken back.
+- **The report**, in prose, names each terminal the run started — address, name, issue or phase — with what it observed and why: closed, kept, already gone, a removal it could not verify, a failed step. The drain takes the coordinator's entries for worker 2's terminals into its report before closing the coordinator's.
+
+**Recovery stays with the reconcile**, which gives a crashed worker's issue to a fresh one; `handoff` does not resume it.
 
 ### What a worker needs
 
