@@ -3,7 +3,6 @@
 // and starts an agent only on its "due" exit, so the verdict has to come from the run log,
 // the clock and git history alone — and has to say "unknown" rather than guess either way.
 
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -18,6 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { after, describe, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
