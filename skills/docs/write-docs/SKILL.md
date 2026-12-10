@@ -35,6 +35,8 @@ Use a concept page only for context the source cannot supply, such as why altern
 
 Across presets, route setup and the first visible result to an existing `getting-started` section or the canonical README. Put run and deployment procedures in `operations`, project-specific patterns in `conventions`, and maintainer material in `contributing`. A reference page can link to the examples in the owning feature page. Page type follows the section and template.
 
+Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent prefixes for related siblings.
+
 **Decisions belong to `write-adr`.** Keep `99.adr/` and its index out of the default-locale write set. For an architectural decision, name the optional call to `write-adr` and let it apply its threshold. If unavailable, list the candidate and why it might qualify. Explain current behavior in an ordinary page.
 
 ## Write and verify a page
@@ -54,7 +56,7 @@ Across presets, route setup and the first visible result to an existing `getting
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors or update affected links in the plan. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. New page: choose the next free `N.kebab.md` and fill its frontmatter. Follow the [render rules](REFERENCE.md#render-mode) for the H1, links and index. Add the [status marker](REFERENCE.md#status-marker) for an unshipped feature.
+2. New page: choose the next free `N.kebab.md` beside related pages and fill its frontmatter. If the human chose to keep the subject's folder, add the page there and list the folder as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) before renumbering that moves a URL. Follow the [render rules](REFERENCE.md#render-mode) for the H1, links and index. Add the [status marker](REFERENCE.md#status-marker) for an unshipped feature.
 3. On confirmation, write the page and matched locale changes at identical paths, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
@@ -83,6 +85,6 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Gap report (mandatory final step)
 
-If you used a section, page type, or preset not in [REFERENCE.md](REFERENCE.md), end the turn with a short note (`Gap report: section "{x}" — no catalogue entry; added ad hoc.`). Only report; don't edit REFERENCE.md yourself — the user folds gaps back in. A new _slug_ is a real gap only when it names a missing **type**; a **subject** section (`plugins`, `themes`, `integrations`) is not — route its content into the type sections (nested if it needs grouping) and report that instead. Neither is a [named non-section directory](REFERENCE.md#named-directories-that-are-not-sections) such as `_partials/` or `_assets/` — it is catalogued, so it never triggers a report. A **locale root** (`de-DE/`) is not a section at all, so it never belongs in this report either. If everything matched: `Gap report: no gaps.`
+Report uncatalogued sections, page types and presets (`Gap report: section "{x}" — no catalogue entry; added ad hoc.`). The user folds gaps into REFERENCE.md. When a subject section is proposed, report where each page goes and how related pages sit together in their type section. Report a genuinely missing type as a gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
 
 **Report the gap, not the rule you had to break.** A run whose pages need a form the convention forbids has hit the case the [render mode](REFERENCE.md#render-mode) exists for — say so and name `docs.render`, rather than reporting five separate rules as five separate gaps, or breaking them quietly. Under the mode, following its flips is the convention and is never a gap.
