@@ -4163,6 +4163,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<kind>': 'style',
     '<key>': 'diagnoseWith',
     '<label key>': 'needsTriage',
+    '<loop>': 'implement',
     '<n>': '7',
     '<name>': 'dev',
     '<path-safe ref>': '7',
@@ -4170,6 +4171,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<pr.base>': 'dev',
     '<ref>': '7',
     '<reference>': '7',
+    '<remote ref>': 'refs/heads/dev',
     '<run>': 'r1',
     '<sha>': sha,
     '<title>': 'Terse errors',
@@ -4327,9 +4329,13 @@ set -e -- ready\n${filled}`
               }
             }
           );
+          const kept =
+            filled.includes('worktree-remove ') &&
+            done.status === 1 &&
+            done.stdout.startsWith('kept ');
           // 12 is an answer: this run holds no such lock.
           assert.ok(
-            done.status === 0 || done.status === 12,
+            done.status === 0 || done.status === 12 || kept,
             `${file}: ${command}\nexit ${done.status}: ${done.stderr}`
           );
         }

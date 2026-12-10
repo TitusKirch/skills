@@ -122,9 +122,9 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
 - on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
 
-Before posting, look for an equivalent comment of a crashed run ([de-dupe](REFERENCE.md#feedback-recipes)).
+Before posting, check for a duplicate ([recipe](REFERENCE.md#feedback-recipes)). After confirming the verdict and before releasing the review issue lock, [clean up any runner checkout](REFERENCE.md#cleaning-up-a-runner-checkout).
 
-**Report** the verdict and the reasoning, every fallback taken, and for every hint routed on an accept its id, where it went, and whether that id already had an entry from another issue. Name every destination that holds an id more than once, with all matches; under `onDone: drop` this is the only place. Inside a drain, return the verdict and the routed hint ids.
+**Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
 
 **Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). The outcome is the state this run wrote **and read back** (`accepted`, `changesRequested`, `escalated`, `blocked`; on `local` the committed `state`). Where it wrote no verdict, a `reviewing` lease it gave back included, it is `skipped` (a moved head too), `gateUnavailable`, `preview` or `error` (a config that did not resolve, a failed read, a hint write that did not land). It names the branch, the PR, the full SHA of the head it judged and the round; an escalation raised before any head was judged has `head: null`. An escalation that names a concrete choice carries it as a decision record in `questions`.
 

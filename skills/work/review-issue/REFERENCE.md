@@ -256,10 +256,9 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **A busy tree is a reason to move.** A direct `implement-issue` names the issue in the holder's record and **asks whether to continue in a worktree of its own**. Unattended, it stops and reports instead: a tree costs a full install, and that is the human's call. On a **yes**:
 
-1. Make the tree with the client's own worktree mechanism where it has one, else `git worktree add` at `$(git rev-parse --git-common-dir)/tituskirch-skills/work/implement-<ref>`, cut as the branch strategy cuts this issue's branch.
-2. Take **that** tree's lock **before anything is installed or written into it**.
-3. Install from the lockfile and carry on from the issue lock, as a parallel worker does. The report names the tree's path.
-4. As the last step, after releasing that tree's lock, **remove the tree** from the tree the run started in: only when it is clean and its work is on the remote, never with `--force`. Otherwise it stays, and the report names it.
+1. Use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy.
+2. Lock that tree before installing or editing, then take the issue lock.
+3. After the confirmed hand-off, clean up from the original checkout under both locks. See **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
 
 **Heartbeat at every boundary**: a drain once per issue, a worker at each step boundary, its issue lock and its tree lock together. A drain holding the tree lock names the issue its worker is on: `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`. **Status `12` means the lock is no longer this run's: stop before any further tracker write and report.**
 
@@ -886,10 +885,8 @@ sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<si
 
 <a id="two-shas-on-a-shared-branch"></a>**Two SHAs on a shared branch: the issue's head and the tip the gate ran on.**
 
-| SHA            | What it is                                                                               | What it answers                                                                                                                                   |
-| :------------- | :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **issue head** | the newest commit of the issue's own range on `origin/<name>`                            | which brief record applies and its commit-time fallback, where the diff ends, the head a verdict and a [confirmation](#a-confirmation-round) name |
-| **gated tip**  | the shared branch's tip when the gate is prepared, which must **contain** the issue head | what the [gate](#verifying-the-pushed-head) runs on — the combined tree — and what the tip is compared with before the verdict                    |
+- **Issue head** is the newest commit of the issue's range on `origin/<name>`. It binds the brief record or its commit-time fallback, the end of the diff, the verdict and any [confirmation](#a-confirmation-round).
+- **Gated tip** is the shared tip that the [gate](#verifying-the-pushed-head) checks. It contains the issue head and is re-read before the verdict.
 
 - **The gate lock holds the tip still** ([the shared-branch gate lock](#the-shared-branch-gate-lock)), but a push that waited its full window, another clone or a human can still move it. So both re-reads below stay.
 - **Check containment**: `git merge-base --is-ancestor <issue head> <gated tip>`. A tip that does not contain the issue head means the branch was rewritten: no verdict, report it.
@@ -944,9 +941,15 @@ sh "$skill/templates/verify-run.sh" --commit "$assessed_head" "$@" \
 - **Another runner than the shipped one** takes that exact SHA and provides every control of that section.
 - **`unavailable` (exit `3`) is `unknown`**: no verdict, the issue back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record.
 - **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it in later calls. A failed cleanup is reported separately.
-- **The shipped runner creates no worktree**, and the user's tree is never touched. Another runner that needs a checkout derives its path from the git common directory and the issue (`<git-common-dir>/tituskirch-skills/work/review-<n>`), reclaims it only under this issue's review lock, never with `--force`, and removes it with `git worktree remove` once the outcome is recorded.
+- **The shipped runner creates no worktree.** Another runner uses only `<absolute git-common-dir>/tituskirch-skills/work/review-<ref>` under the review issue lock.
 - **On a shared branch, red is not automatically _this_ issue's fault**: the gate judges the combined tree. Check whether the failure touches this issue's own commit range before writing `changes-requested`. It does not → the finding belongs on the branch: `escalated`.
 - **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, never a pass.
+
+### Cleaning up a runner checkout
+
+After confirming the verdict, stay under `review:<ref>` and follow **Cleaning up worktrees** in `implement-issue`'s REFERENCE. The checked `HEAD` is the reviewed PR head or shared-branch gated tip. A failed verdict write keeps the checkout. Report cleanup separately, then release the lock.
+
+On drain startup, find the authorized verdict in issue and bound PR history or the committed local round. Match the exact reviewed SHA or gated tip and verify any required lifecycle write. Keep the tree on incomplete evidence or a newer unfinished review of that checkout.
 
 ## Sizing the gate to the change
 
