@@ -14,24 +14,25 @@ allowed-tools:
 
 # write-docs
 
-Check examples against the source. Use Markdown with `title` and `description` frontmatter and numeric path prefixes. Read the [reference](REFERENCE.md) for section, locale, media and render rules, and copy a [template](templates/) when adding a page.
+Use Markdown with `title` and `description` frontmatter and numeric path prefixes. Read the [reference](REFERENCE.md) for section, locale, media and render rules, and copy a [template](templates/) when adding a page.
 
 ## Choose the job
 
 Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) before indexing `docs.*`. If `docs: false`, stop and say docs are turned off in `.tituskirch-skills.json`. An absent block takes the defaults.
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
-- Engage add or edit proactively after a feature reaches final approval. The page follows the same plan → confirm → apply workflow as a direct request. Honor previews and dry runs.
+- Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
 - Read the live tree fresh each time. Resolve the preset, language, additional locales and explicit `docs.render` through [config](REFERENCE.md#config). Apply the [render rules](REFERENCE.md#render-mode) on copy. Portable is the default.
+- Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
 - Before scaffolding, adding or editing under `docs.render: duxt`, resolve and use the [release's components](REFERENCE.md#duxt-components) wherever they fit, in every preset.
 
 ## Route a topic
 
-For `package` and `cli`, give each user-facing feature one [guide](templates/feature.md), even when the source demonstrates it. Keep setup and usage together. Lead with the purpose, minimal example and result, then show variations, options and edge cases. Link affected guides to `concepts` for cross-cutting rationale, such as a caching model.
+For `package` and `cli`, give each user-facing feature one [guide](templates/feature.md), even when the source demonstrates it. Keep setup and usage together. Lead with the purpose, minimal example and result, then show variations, options and edge cases. Keep a feature's rationale on its page under `## Why it works this way`, never split into a concept or reference page. Use `concepts` only for rationale spanning features, such as architecture or config merging.
 
 For `app`, `service` and `infra`, put usage in a guide or tutorial, a repeatable task in a how-to under `guides`, and subsystem rationale in `concepts`. Use `reference` for lookups with no machine-readable source or to link to the source and explain combinations it cannot express.
 
-Use a concept page only for context the source cannot supply, such as why alternatives were rejected, how to extend the design, or where to start. Explain how it works through its seams, invariants and rationale.
+A concept page holds only context the source cannot supply, explained through seams, invariants and rationale.
 
 Across presets, route setup and the first visible result to an existing `getting-started` section or the canonical README. Put run and deployment procedures in `operations`, project-specific patterns in `conventions`, and maintainer material in `contributing`. A reference page can link to the examples in the owning feature page. Page type follows the section and template.
 
@@ -43,7 +44,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 - Start with a short introduction and code in its opening paragraph, then put the minimal runnable example before the first task heading. Use headings that tell the reader what to do. Carry one realistic example and consistent names through the page and its neighboring pages.
 - Check every default, flag, command and configuration key against current code, the shipped schema, help or config before writing it. Leave an unverifiable claim out and name it in the plan and final report. Link each fact's canonical owner from other pages. Generated option tables belong with their generator. Link to the schema, `--help` or config and show options by example on the page.
-- Group equivalent commands by variant under one instruction. Give materially different workflows their own sections or pages.
+- Group equivalent commands under one instruction; give different workflows their own sections.
 - Follow the [Google developer documentation style guide](https://developers.google.com/style/), glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown. In duxt, use the verified callout type that fits the message. Omit internal symbols, release history, checklists, counts of what the repo holds, and comparison pages that copy other tools' versions.
 - Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Keep generated pages emoji-free and attribution-free.
 
@@ -51,7 +52,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 1. Resolve `docs.preset` or detect by primary consumption: invoked CLI, imported package, used UI app or backend service, or applied infrastructure. Ask where signals genuinely tie. Start with the [preset's sections](REFERENCE.md#presets).
 2. Drop sections that would only redirect. A README with install through first visible result can own getting started. A schema or shipped per-module docs can own their reference. Name dropped sections and the reasons in the plan.
-3. For each `getting-started` section created, include a short [first run](templates/first-run.md) from install or wiring to a result the reader can see. Lead with an install path available at the documented version and state the status of other channels. On confirmation, scaffold the landing page and each section's `index.md` using contiguous prefixes for sections that survive the plan. Apply the render contract to the templates and mirror the tree under each configured locale.
+3. For each `getting-started` section created, include a short [first run](templates/first-run.md) from install or wiring to a result the reader can see. Lead with an install path available at the documented version and state the status of other channels. On confirmation, scaffold the landing page and each section's [landing](REFERENCE.md#tree-shape) using contiguous prefixes for sections that survive the plan. Apply the render contract to the templates and mirror the tree under each configured locale.
 
 ## Add or edit a page
 
@@ -62,7 +63,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 ## Reconcile
 
 1. Read the whole live tree and resolve render mode before building the diff. Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
-2. Run the [prose lint](REFERENCE.md#prose-lint) on the default locale. Report each finding with its page and evidence. Also report feature pages split across old guide, concept and reference roles, missing first runs, a how-to's `## Checklist` even when another heading follows, stock counts, duplication, secrets, and media findings. Keep these report-only. An existing repository's migration is separate work in that repository.
+2. Run the [prose lint](REFERENCE.md#prose-lint) on the default locale. Report each finding with its page and evidence, plus feature pages split across guide, concept and reference, missing first runs, a how-to's `## Checklist` even when another heading follows, stock counts, duplication, secrets, and media findings. Keep these report-only; migrating them is separate work.
 3. Show the plan and diff. On confirmation, apply structure and frontmatter fixes inside `docs/`. Keep default-locale prose untouched. Regenerate listed locale trees from the resulting default tree, including ADR translations with their IDs and status intact. Locale structural drift is handled by regeneration. Keep shared media in place and report missing translations of required media.
 
 <skills-plan>
@@ -85,6 +86,6 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Gap report (mandatory final step)
 
-Report uncatalogued sections, page types and presets (`Gap report: section "{x}" — no catalogue entry; added ad hoc.`). The user folds gaps into REFERENCE.md. When a subject section is proposed, report where each page goes and how related pages sit together in their type section. Report a genuinely missing type as a gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
+Report uncatalogued sections, page types and presets (`Gap report: section "{x}" — no catalogue entry; added ad hoc.`). The user folds gaps into REFERENCE.md. When a subject section is proposed, report where each page goes and how related pages sit together in their type section. Report a genuinely missing type as a gap. Under duxt, feature-area sections split from `guides` are no gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
 
-**Report the gap, not the rule you had to break.** A run whose pages need a form the convention forbids has hit the case the [render mode](REFERENCE.md#render-mode) exists for — say so and name `docs.render`, rather than reporting five separate rules as five separate gaps, or breaking them quietly. Under the mode, following its flips is the convention and is never a gap.
+**Report the gap, not the rule you had to break.** Pages needing a form the convention forbids call for the [render mode](REFERENCE.md#render-mode): name `docs.render` once instead of a gap per rule. Following the mode's flips is never a gap.
