@@ -14,7 +14,7 @@ allowed-tools:
 
 # write-docs
 
-Write one page that takes a reader through a feature. Use the project's source to check each example. The TitusKirch format uses Markdown, `title` and `description` frontmatter, and paths ordered by numeric prefixes. Start with the [reference](REFERENCE.md) for section, locale, media and rendering rules, and copy a [page template](templates/) when adding a page.
+Check examples against the source. Use Markdown with `title` and `description` frontmatter and numeric path prefixes. Read the [reference](REFERENCE.md) for section, locale, media and render rules, and copy a [template](templates/) when adding a page.
 
 ## Choose the job
 
@@ -26,9 +26,11 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 
 ## Route a topic
 
-For `package` and `cli`, a user-facing feature gets one page in `guides`, even when the source already demonstrates it. Use [the feature template](templates/feature.md). Give the reader the purpose and minimal example immediately, show the result, then cover variations, options in use and any useful edge cases. Keep the feature's setup and usage together. Use `concepts` for rationale that spans features, such as a caching model, and link to it from the affected pages.
+For `package` and `cli`, give each user-facing feature one [guide](templates/feature.md), even when the source demonstrates it. Keep setup and usage together. Lead with the purpose, minimal example and result, then show variations, options and edge cases. Link affected guides to `concepts` for cross-cutting rationale, such as a caching model.
 
-For `app`, `service` and `infra`, route usage to a guide or tutorial and one repeatable task to a how-to under `guides`. Route a subsystem's model or rationale to `concepts`. Route a lookup to `reference` when a machine-readable source cannot serve it, or use the page to link to that source and explain combinations the source cannot express.
+For `app`, `service` and `infra`, put usage in a guide or tutorial, a repeatable task in a how-to under `guides`, and subsystem rationale in `concepts`. Use `reference` for lookups with no machine-readable source or to link to the source and explain combinations it cannot express.
+
+Use a concept page only for context the source cannot supply, such as why alternatives were rejected, how to extend the design, or where to start. Explain how it works through its seams, invariants and rationale.
 
 Across presets, route setup and the first visible result to an existing `getting-started` section or the canonical README. Put run and deployment procedures in `operations`, project-specific patterns in `conventions`, and maintainer material in `contributing`. A reference page can link to the examples in the owning feature page. Page type follows the section and template.
 
@@ -39,7 +41,7 @@ Across presets, route setup and the first visible result to an existing `getting
 - Start with a short introduction and code in its opening paragraph, then put the minimal runnable example before the first task heading. Use headings that tell the reader what to do. Carry one realistic example and consistent names through the page and its neighboring pages.
 - Check every default, flag, command and configuration key against current code, the shipped schema, help or config before writing it. Leave an unverifiable claim out and name it in the plan and final report. Link each fact's canonical owner from other pages. Generated option tables belong with their generator. Link to the schema, `--help` or config and show options by example on the page.
 - Group equivalent steps that differ by package manager, OS, shell, framework version or install channel. Give the instruction once and label the code blocks by variant. Under render mode use the target's verified tabs or code group. Use separate sections or pages for materially different workflows.
-- Follow the [Google developer documentation style guide](https://developers.google.com/style/) for direct, active, present-tense wording. Use the repository's glossary and product spelling, and follow `docs.instructions` for tone and house conventions. Use only Note and Warning callouts, rendered with the target's syntax. Omit internal symbols, release history, checklists and comparison pages that copy other tools' versions.
+- Follow the [Google developer documentation style guide](https://developers.google.com/style/) for direct, active, present-tense wording. Follow the glossary, product spelling and `docs.instructions`. Use the target's syntax for Note and Warning, the only callouts. Omit internal symbols, release history, checklists, counts of what the repo holds, and comparison pages that copy other tools' versions.
 - Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Keep generated pages emoji-free and attribution-free.
 
 ## Scaffold
