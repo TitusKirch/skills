@@ -140,7 +140,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 | [`write-adr`](skills/docs/write-adr/SKILL.md)                               | Writes and supersedes architecture decision records in docs/99.adr/ — short, rare, append-only.                |
 | [`write-agent-instructions`](skills/docs/write-agent-instructions/SKILL.md) | Writes, migrates and cuts AGENTS.md down to the standing rules an agent cannot read from the repo — no TODOs.  |
 | [`write-contributing`](skills/docs/write-contributing/SKILL.md)             | Writes and reconciles CONTRIBUTING.md in the house style, deriving every repo fact from the file that owns it. |
-| [`write-docs`](skills/docs/write-docs/SKILL.md)                             | Scaffolds, extends and reconciles a project's docs/ tree in the TitusKirch docs format; ADRs go to write-adr.  |
+| [`write-docs`](skills/docs/write-docs/SKILL.md)                             | Writes feature pages, scaffolds docs trees and reconciles their structure in the TitusKirch docs format.       |
 | [`write-readme`](skills/docs/write-readme/SKILL.md)                         | Generates project READMEs in the kirchDev house style.                                                         |
 
 ### Meta

@@ -7,15 +7,11 @@ description: '{One line — what the reader will be able to do after this guide.
 
 {What this guide teaches and when you'd reach for it. Link any prerequisite page.}
 
-## {First step / concept}
-
-{Explain, then show.}
-
 ```{lang}
 {example}
 ```
 
-## {Next step}
+## {Next task}
 
 {Continue the path.}
 
