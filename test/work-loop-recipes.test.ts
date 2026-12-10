@@ -103,6 +103,12 @@ esac
   };
 }
 
+/** A `forge` answer: the repository's label catalog, one page holding `names`. */
+const catalog = (...names: string[]): [string, unknown[]] => [
+  '/labels?per_page=100',
+  [names.map((name) => ({ name }))]
+];
+
 describe('review-issue reads CI against what was expected, never the first green', () => {
   interface Row {
     workflow: string;
@@ -3634,11 +3640,13 @@ describe('the implement loop selects what its labels say, in working order', () 
     const split = { withheld: of(out.withheld), queue: of(out.queue) };
     return out.held.length ? { ...split, held: of(out.held) } : split;
   };
+  /** `partition`, the GitLab queue's split, against a catalog that holds `ai: hold`. */
   const split = (labels: unknown, ...lists: unknown[]) =>
     workLoop(
       { work: { labels } },
       ['partition'],
-      lists.map((list) => JSON.stringify(list)).join('\n')
+      lists.map((list) => JSON.stringify(list)).join('\n'),
+      forge('glab', [catalog('ai: hold')])
     );
 
   it('GitHub: label objects, the contradictory rows withheld', () => {
@@ -3735,12 +3743,47 @@ describe('the implement loop selects what its labels say, in working order', () 
     }
   });
 
-  /** `select` against a forge that logs its search and answers with `rows`. */
-  function select(labels: unknown, rows: unknown[]) {
+  /** `select` against a forge that logs its search and answers with `rows`, its catalog `names`. */
+  function select(
+    labels: unknown,
+    rows: unknown[],
+    names: string | null = 'ai: hold'
+  ) {
+    const labelled =
+      names === null
+        ? 'exit 1'
+        : `printf '%s\\n' ${names ? `'{"name":"${names}"}'` : "''"}; exit`;
     return workLoop({ work: { labels } }, ['select'], '', {
-      gh: `#!/bin/sh\nprintf '%s\\n' "$@" | sed -n '/^--search$/{n;p;}' >&2\ncat <<'ROWS'\n${JSON.stringify(rows)}\nROWS\n`
+      gh: `#!/bin/sh\ncase "$*" in *'/labels?per_page=100'*) ${labelled} ;; esac\nprintf '%s\\n' "$@" | sed -n '/^--search$/{n;p;}' >&2\ncat <<'ROWS'\n${JSON.stringify(rows)}\nROWS\n`
     });
   }
+
+  it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
+    const rows = [row(1, 'ready', 'ai: hold'), row(2, 'ready')];
+    const missing = select(gate, rows, '');
+    assert.deepEqual(numbers(missing), { withheld: [], queue: [1, 2] });
+    assert.match(missing.stderr, /no label "ai: hold".*work\.labels\.hold/);
+    const unread = select(gate, rows, null);
+    assert.notEqual(unread.status, 0);
+    assert.equal(unread.stdout, '');
+    // GitLab's split looks the label up in its own catalog.
+    const gitlab = (answer: unknown[] | null) =>
+      workLoop(
+        { work: { labels: gate } },
+        ['partition'],
+        JSON.stringify([
+          { iid: 1, labels: ['ready', 'ai: hold'] },
+          { iid: 2, labels: ['ready'] }
+        ]),
+        forge('glab', [['/labels?per_page=100', answer]])
+      );
+    const absent = gitlab([[{ name: 'bug' }]]);
+    assert.deepEqual(numbers(absent), { withheld: [], queue: [1, 2] });
+    assert.match(absent.stderr, /work\.labels\.hold/);
+    const down = gitlab(null);
+    assert.notEqual(down.status, 0);
+    assert.equal(down.stdout, '');
+  });
 
   it('either input label opens an issue, and one that is off leaves the other', () => {
     const rows = [row(1, 'ready'), row(2, 'back')];
@@ -3879,6 +3922,7 @@ describe('GitLab: the queue is read to the end before it is split', () => {
       writeFileSync(
         join(dir, 'bin/glab'),
         `#!/bin/sh
+[ "$1" != api ] || { echo '[]'; exit; } # an empty label catalog
 label= page=1
 while [ $# -gt 0 ]; do
   case $1 in --label=*) label=\${1#*=} ;; --page) page=$2 ;; esac
@@ -4523,6 +4567,7 @@ describe('the review loop selects what awaits review, in working order', () => {
       row(9, 'in review', 'needs triage')
     ];
     const asked = forge('gh', [
+      catalog('ai: hold'),
       ['issue list --state open --label in review --limit 1000', [rows]]
     ]);
     const done = select('github', { labels }, asked);
@@ -4544,7 +4589,7 @@ describe('the review loop selects what awaits review, in working order', () => {
     const done = select(
       'github',
       { labels },
-      forge('gh', [['issue list', [rows]]])
+      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
     );
     assert.equal(done.status, 0, done.stderr);
     const out = JSON.parse(done.stdout);
@@ -4554,9 +4599,40 @@ describe('the review loop selects what awaits review, in working order', () => {
     const off = select(
       'github',
       { labels: { ...labels, hold: false } },
-      forge('gh', [['issue list', [rows]]])
+      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
     );
     assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
+  });
+
+  it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
+    for (const [tracker, tool, labelled] of [
+      ['github', 'gh', 'In Review'],
+      ['gitlab', 'glab', 'in review']
+    ] as const) {
+      const rows = [
+        { number: 1, iid: 1, labels: [labelled, 'ai: hold'] },
+        { number: 2, iid: 2, labels: [labelled] }
+      ].map((r) =>
+        tool === 'gh' ? { ...r, labels: r.labels.map((name) => ({ name })) } : r
+      );
+      const run = (answer: unknown[] | null) =>
+        select(
+          tracker,
+          { labels },
+          forge(tool, [
+            ['/labels?per_page=100', answer],
+            ['list', [rows]]
+          ])
+        );
+      const missing = run([[{ name: 'bug' }]]);
+      assert.equal(missing.status, 0, missing.stderr);
+      const out = JSON.parse(missing.stdout);
+      assert.deepEqual([out.held.length, out.queue.length], [0, 2], tracker);
+      assert.match(missing.stderr, /work\.labels\.hold/, tracker);
+      const down = run(null);
+      assert.notEqual(down.status, 0, tracker);
+      assert.equal(down.stdout, '', tracker);
+    }
   });
 
   it('GitHub: every label it excludes has a default', () => {
@@ -4564,6 +4640,7 @@ describe('the review loop selects what awaits review, in working order', () => {
       'github',
       {},
       forge('gh', [
+        catalog('ai: hold'),
         [
           '--label ai: awaiting review --limit',
           [
@@ -4589,7 +4666,11 @@ describe('the review loop selects what awaits review, in working order', () => {
       ...row(1),
       number: i + 1
     }));
-    const done = select('github', {}, forge('gh', [['issue list', [rows]]]));
+    const done = select(
+      'github',
+      {},
+      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
+    );
     assert.equal(JSON.parse(done.stdout).truncated, true);
   });
 
@@ -4601,6 +4682,7 @@ describe('the review loop selects what awaits review, in working order', () => {
       }));
     const glab = (second: unknown[] | null) =>
       forge('glab', [
+        catalog('ai: hold'),
         ['--label=in review --per-page 100 --page 1 ', [page(1, 100)]],
         ['--label=in review --per-page 100 --page 2 ', second]
       ]);
@@ -4626,7 +4708,11 @@ describe('the review loop selects what awaits review, in working order', () => {
       );
       assert.equal(off.status, 3);
       assert.equal(off.stdout, '');
-      const down = select(tracker, {}, forge(tool, [['list', null]]));
+      const down = select(
+        tracker,
+        {},
+        forge(tool, [catalog('ai: hold'), ['list', null]])
+      );
       assert.notEqual(down.status, 0);
       assert.equal(down.stdout, '');
     }
@@ -4953,6 +5039,10 @@ esac
 `,
         { mode: 0o755 }
       );
+      // An empty label catalog: no page holds a label.
+      writeFileSync(join(dir, 'bin', 'glab'), `#!/bin/sh\necho '[]'\n`, {
+        mode: 0o755
+      });
       const done = spawnSync(which('sh'), [join(ROOT, WORK_LOOP), ...args], {
         cwd: dir,
         input,

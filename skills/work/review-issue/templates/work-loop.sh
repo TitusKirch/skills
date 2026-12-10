@@ -16,7 +16,7 @@
 #   work-loop.sh select review <github | gitlab>
 #       {truncated, held, queue}: the issues awaiting review, in working order. Exit 3: the label is off.
 #   work-loop.sh partition
-#       The same, without `truncated`, from the issue lists (JSON arrays) on stdin.
+#       GitLab: the same, without `truncated`, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
@@ -175,12 +175,13 @@ partition() {
        queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}'
 }
 
+# The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
 inputs() {
   config
   ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
     working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
     triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
-    awaiting=$(label awaitingApproval 'ai: awaiting approval') && hold=$(label hold 'ai: hold') || exit 1
+    awaiting=$(label awaitingApproval 'ai: awaiting approval') && hold=$(optional_label "$1" hold) || exit 1
   if [ -z "$ready$chreq" ]; then
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
@@ -408,7 +409,7 @@ select)
     # partition reads these: in flight, parked, held, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
     working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
-      escalated=$(label escalated 'ai: escalated') && hold=$(label hold 'ai: hold') || exit 1
+      escalated=$(label escalated 'ai: escalated') && hold=$(optional_label "$2" hold) || exit 1
     truncated=false
     if [ "$2" = github ]; then
       issues=$(gh issue list --state open --label "$review" --limit 1000 --json number,title,labels,createdAt) || exit 1
@@ -428,7 +429,7 @@ select)
     exit
   fi
   [ $# -eq 0 ] || usage
-  inputs
+  inputs github
   if [ -n "$ready" ]; then
     search="label:\"$ready\"${chreq:+,\"$chreq\"}" # a comma is OR inside one qualifier
   else
@@ -442,7 +443,7 @@ select)
   ;;
 
 partition)
-  inputs
+  inputs gitlab
   partition
   ;;
 
