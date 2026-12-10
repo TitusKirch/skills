@@ -109,6 +109,23 @@ const catalog = (...names: string[]): [string, unknown[]] => [
   [names.map((name) => ({ name }))]
 ];
 
+function githubIssuePage(
+  rows: { labels: { name: string }[] }[],
+  nextCursor: string | null = null
+) {
+  return {
+    data: {
+      repository: {
+        hasIssuesEnabled: true,
+        issues: {
+          nodes: rows.map((row) => ({ ...row, labels: { nodes: row.labels } })),
+          pageInfo: { hasNextPage: nextCursor !== null, endCursor: nextCursor }
+        }
+      }
+    }
+  };
+}
+
 describe('review-issue reads CI against what was expected, never the first green', () => {
   interface Row {
     workflow: string;
@@ -3740,19 +3757,36 @@ describe('the implement loop selects what its labels say, in working order', () 
     }
   });
 
-  /** `select` against a forge that logs its search and answers with `rows`, its catalog `names`. */
+  /** `select` against a forge that filters issue pages by label. */
   function select(
-    labels: unknown,
-    rows: unknown[],
+    labels: Record<string, string | boolean> & {
+      approved?: string | false;
+      changesRequested?: string | false;
+    },
+    rows: ReturnType<typeof row>[],
     names: string | null = 'ai: hold'
   ) {
-    const labelled =
+    const ready = labels.approved ?? 'ai: approved';
+    const changes = labels.changesRequested ?? 'ai: changes requested';
+    const answers: [string, unknown[] | null][] = [
       names === null
-        ? 'exit 1'
-        : `printf '%s\\n' ${names ? `'{"name":"${names}"}'` : "''"}; exit`;
-    return workLoop({ work: { labels } }, ['select'], '', {
-      gh: `#!/bin/sh\ncase "$*" in *'/labels?per_page=100'*) ${labelled} ;; esac\nprintf '%s\\n' "$@" | sed -n '/^--search$/{n;p;}' >&2\ncat <<'ROWS'\n${JSON.stringify(rows)}\nROWS\n`
-    });
+        ? ['/labels?per_page=100', null]
+        : catalog(...(names ? [names] : []))
+    ];
+    if (ready === false) {
+      answers.push(['-F r={repo} -f query=', [githubIssuePage(rows)]]);
+    } else {
+      for (const label of [ready, changes]) {
+        if (label === false) continue;
+        const matching = rows.filter((issue) =>
+          issue.labels.some(
+            ({ name }) => name.toUpperCase() === label.toUpperCase()
+          )
+        );
+        answers.push([`labels[]=${label}`, [githubIssuePage(matching)]]);
+      }
+    }
+    return workLoop({ work: { labels } }, ['select'], '', forge('gh', answers));
   }
 
   it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
@@ -3778,20 +3812,23 @@ describe('the implement loop selects what its labels say, in working order', () 
   });
 
   it('either input label opens an issue, and one that is off leaves the other', () => {
-    const rows = [row(1, 'ready'), row(2, 'back')];
+    const rows = [
+      row(1, 'ready'),
+      row(2, 'back'),
+      row(3, 'ready', 'back'),
+      row(4, 'bug')
+    ];
     const both = select({ ...gate, ...off }, rows);
-    assert.equal(both.stderr.trim(), 'label:"ready","back"');
-    assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2] });
-    const one = select({ ...gate, changesRequested: false }, rows.slice(0, 1));
-    assert.equal(one.stderr.trim(), 'label:"ready"');
-    assert.deepEqual(numbers(one), { withheld: [], queue: [1] });
+    assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2, 3] });
+    const one = select({ ...gate, changesRequested: false }, rows);
+    assert.deepEqual(numbers(one), { withheld: [], queue: [1, 3] });
   });
 
   it('with the approval gate off, what is in flight, in refinement, in review or with a human is excluded', () => {
     const labels = {
       ...gate,
       ...off,
-      approved: false,
+      approved: false as const,
       reviewing: 'in review',
       accepted: 'fine'
     };
@@ -3809,10 +3846,6 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(11, 'back')
     ];
     const open = select(labels, rows);
-    assert.equal(
-      open.stderr.trim(),
-      '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval" -label:"ai: awaiting review" -label:"in review" -label:"ai: escalated" -label:"fine"'
-    );
     const expected = { withheld: [6], queue: [1, 11] };
     assert.deepEqual(numbers(open), expected);
     assert.deepEqual(numbers(split(labels, rows)), expected);
@@ -3867,18 +3900,6 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.match(none.stderr, /config problem/);
   });
 
-  it('a full page says it may be a prefix', () => {
-    const rows = Array.from({ length: 1000 }, (_, i) => ({
-      ...row(1, 'ready'),
-      number: i + 1
-    }));
-    assert.equal(JSON.parse(select(gate, rows).stdout).truncated, true);
-    assert.equal(
-      JSON.parse(select(gate, rows.slice(1)).stdout).truncated,
-      false
-    );
-  });
-
   it('a list that cannot be read is no selection', () => {
     const done = workLoop({}, ['select'], '', {
       gh: '#!/bin/sh\necho "HTTP 502" >&2\nexit 1\n'
@@ -3886,6 +3907,70 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.notEqual(done.status, 0);
     assert.equal(done.stdout, '');
   });
+});
+
+describe('GitHub queues look past parked issues', () => {
+  const cases = [
+    { args: ['select'], label: 'ai: approved', name: 'implement' },
+    {
+      args: ['select', 'review', 'github'],
+      label: 'ai: awaiting review',
+      name: 'review'
+    }
+  ];
+
+  for (const { args, label, name } of cases) {
+    it(`${name} reaches older work after 1,000 held issues and reports the held issues`, () => {
+      const makeIssue = (number: number, ...names: string[]) => ({
+        number,
+        title: `Issue ${number}`,
+        createdAt: new Date(Date.UTC(2026, 9, 1, 0, number)).toISOString(),
+        labels: [label, ...names].map((name) => ({ name }))
+      });
+      const parked = Array.from({ length: 1_000 }, (_, i) =>
+        makeIssue(1_001 - i, 'ai: hold')
+      );
+      const issues = [...parked, makeIssue(1)];
+      const pages = Array.from({ length: 11 }, (_, i) =>
+        githubIssuePage(
+          issues.slice(i * 100, (i + 1) * 100),
+          i < 10 ? String(i) : null
+        )
+      );
+      const done = workLoop(
+        {},
+        args,
+        '',
+        forge('gh', [
+          catalog('ai: hold'),
+          [`labels[]=${label}`, pages],
+          ['labels[]=ai: changes requested', [githubIssuePage([])]]
+        ])
+      );
+      assert.equal(done.status, 0, done.stderr);
+      const { queue, held, truncated } = JSON.parse(done.stdout);
+      assert.deepEqual(
+        queue.map((issue: { number: number }) => issue.number),
+        [1]
+      );
+      assert.equal(held.length, 1_000);
+      assert.equal(truncated, false);
+    });
+
+    it(`${name} fails the read when a later page is unavailable`, () => {
+      const first = githubIssuePage([{ labels: [{ name: label }] }], 'next');
+      const partial = `printf '%s\\n' '${JSON.stringify(first)}'; echo 'HTTP 502' >&2; exit 1`;
+      const done = workLoop(
+        {},
+        args,
+        '',
+        forge('gh', [catalog('ai: hold'), [`labels[]=${label}`, partial]])
+      );
+      assert.equal(done.status, 1);
+      assert.equal(done.stdout, '');
+      assert.match(done.stderr, /HTTP 502/);
+    });
+  }
 });
 
 describe('GitLab: the queue is read to the end before it is split', () => {
@@ -4038,6 +4123,7 @@ describe('a printed helper command runs from the repository being worked on', ()
       ['issues/95', [{ state: 'open', body: '' }]],
       ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
+      ['hasIssuesEnabled', [githubIssuePage([])]],
       ['', [[]]]
     ]),
     ...forge('glab', [['', [[]]]])
@@ -4547,7 +4633,7 @@ describe('the review loop selects what awaits review, in working order', () => {
   const row = (number: number, ...names: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
-    labels: names.map((name) => ({ name }))
+    labels: names.map((name) => ({ name, description: '' }))
   });
   const select = (
     tracker: string,
@@ -4567,7 +4653,7 @@ describe('the review loop selects what awaits review, in working order', () => {
     ];
     const asked = forge('gh', [
       catalog('ai: hold'),
-      ['issue list --state open --label in review --limit 1000', [rows]]
+      ['labels[]=in review', [githubIssuePage(rows)]]
     ]);
     const done = select('github', { labels }, asked);
     assert.equal(done.status, 0, done.stderr);
@@ -4588,7 +4674,10 @@ describe('the review loop selects what awaits review, in working order', () => {
     const done = select(
       'github',
       { labels },
-      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
+      forge('gh', [
+        catalog('ai: hold'),
+        ['labels[]=in review', [githubIssuePage(rows)]]
+      ])
     );
     assert.equal(done.status, 0, done.stderr);
     const out = JSON.parse(done.stdout);
@@ -4598,7 +4687,7 @@ describe('the review loop selects what awaits review, in working order', () => {
     const off = select(
       'github',
       { labels: { ...labels, hold: false } },
-      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
+      forge('gh', [['labels[]=in review', [githubIssuePage(rows)]]])
     );
     assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
   });
@@ -4611,7 +4700,7 @@ describe('the review loop selects what awaits review, in working order', () => {
         { labels },
         forge('gh', [
           ['/labels?per_page=100', answer],
-          ['issue list', [rows]]
+          ['labels[]=in review', [githubIssuePage(rows)]]
         ])
       );
     const missing = run([[{ name: 'bug' }]]);
@@ -4653,14 +4742,14 @@ describe('the review loop selects what awaits review, in working order', () => {
       forge('gh', [
         catalog('ai: hold'),
         [
-          '--label ai: awaiting review --limit',
+          'labels[]=ai: awaiting review',
           [
-            [
+            githubIssuePage([
               row(1, 'ai: reviewing'),
               row(2, 'ai: escalated'),
               row(3, 'ai: blocked'),
               row(4)
-            ]
+            ])
           ]
         ]
       ])
@@ -4670,19 +4759,6 @@ describe('the review loop selects what awaits review, in working order', () => {
       JSON.parse(done.stdout).queue.map((i: { number: number }) => i.number),
       [4]
     );
-  });
-
-  it('GitHub: a full page says it may be a prefix', () => {
-    const rows = Array.from({ length: 1000 }, (_, i) => ({
-      ...row(1),
-      number: i + 1
-    }));
-    const done = select(
-      'github',
-      {},
-      forge('gh', [catalog('ai: hold'), ['issue list', [rows]]])
-    );
-    assert.equal(JSON.parse(done.stdout).truncated, true);
   });
 
   it('GitLab: every page, and one that fails leaves the queue unread', () => {

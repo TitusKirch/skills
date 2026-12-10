@@ -1064,7 +1064,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 sh "$skill/templates/work-loop.sh" select     # {"truncated":…,"withheld":[…],"held":[…],"queue":[…]}
 ```
 
-It applies the label, contradiction, hold and order rules; prerequisites are still to be read. **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it. **Exit 3** → both input labels are off. Any other failure is a failed read.
+It reads every page before splitting and ordering the list. Prerequisites are still to be read. **Exit 3** → both input labels are off. Any other failure is a failed read.
 
 **GitLab** — every page **once per input label** (`glab` ANDs a comma-separated `--label`), never `--all`, which widens the state. It returns `withheld` and `queue`:
 

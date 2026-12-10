@@ -504,7 +504,7 @@ Eligible = the issues this loop reviews. Self-select (one) and drain (all, order
 sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":…, "queue":[…]}, plus "held" on GitHub
 ```
 
-- **`truncated: true`** → the selection may be a prefix: say so in the plan, and never report "nothing eligible" from it.
+- The selector reads every page before splitting and ordering the list.
 - **Exit 3** → `labels.awaitingReview` is `false`, and the pull request's existence is the signal: select on that. Never run a label query with an empty value, which `gh` drops silently, returning every open issue.
 - **Any other failure** → an unread queue, never an empty one.
 

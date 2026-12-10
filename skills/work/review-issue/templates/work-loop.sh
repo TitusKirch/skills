@@ -152,9 +152,29 @@ gitlab_rows() {
 }
 # gitlab-rows:end
 
-# Issue lists on stdin, one array per page or per input label, into one queue. The search
-# already matched the input labels, so they are not matched again here. A label is an object
-# with a name on GitHub, which ignores its case, and a bare string on GitLab, which does not.
+# GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
+github_issue_pages() {
+  if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
+  pages=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' "$@" -f query='
+    query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
+      repository(owner: $o, name: $r) {
+        hasIssuesEnabled
+        issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
+          nodes { number title createdAt labels(first: 100) { nodes { id name description color } } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }') || return 1
+  printf '%s\n' "$pages" | jq -sc '
+    if length == 0 then error("no issue pages") else .[] end
+    | .data.repository
+    | if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
+    | map(.labels |= (.nodes | map(.description //= "")))'
+}
+
+# Issue lists on stdin, one array per page or per input label, into one queue. The tracker
+# already matched the input labels. GitHub labels are objects with case-insensitive names.
+# GitLab labels are strings and case-sensitive.
 partition() {
   jq -sc --argjson c "$resolved" --arg tracker "$1" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
@@ -413,11 +433,8 @@ select)
     ready=$review triage= refining= awaiting= theirs=
     working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
       escalated=$(label escalated 'ai: escalated') && hold=$(optional_label "$2" hold) || exit 1
-    truncated=false
     if [ "$2" = github ]; then
-      issues=$(gh issue list --state open --label "$review" --limit 1000 --json number,title,labels,createdAt) || exit 1
-      rows=$(printf '%s' "$issues" | jq length) || exit 1
-      [ "$rows" -lt 1000 ] || truncated=true
+      issues=$(github_issue_pages "$review") || exit 1
     else
       issues= page=1
       while
@@ -428,21 +445,19 @@ select)
       do page=$((page + 1)); done
     fi
     split=$(printf '%s' "$issues" | partition "$2") || exit 1
-    printf '%s' "$split" | jq -c --argjson truncated "$truncated" 'del(.withheld) + {truncated: $truncated}'
+    printf '%s' "$split" | jq -c 'del(.withheld) + {truncated: false}'
     exit
   fi
   [ $# -eq 0 ] || usage
   inputs github
-  if [ -n "$ready" ]; then
-    search="label:\"$ready\"${chreq:+,\"$chreq\"}" # a comma is OR inside one qualifier
-  else
-    search=$(printf '%s\n' "$working" "$blocked" "$theirs" | sed -n 's/..*/-label:"&"/p' | paste -sd ' ' -)
+  issues=$(github_issue_pages "$ready") || exit 1
+  if [ -n "$ready" ] && [ -n "$chreq" ]; then
+    changes=$(github_issue_pages "$chreq") || exit 1
+    issues="$issues
+$changes"
   fi
-  # Without --limit gh stops at 30 rows, silently. A full page may still be a prefix.
-  issues=$(gh issue list --state open --limit 1000 --search "$search" --json number,title,labels,createdAt) || exit 1
-  rows=$(printf '%s' "$issues" | jq length) || exit 1
   split=$(printf '%s' "$issues" | partition github) || exit 1
-  printf '%s' "$split" | jq -c --argjson rows "$rows" '{truncated: ($rows >= 1000)} + .'
+  printf '%s' "$split" | jq -c '{truncated: false} + .'
   ;;
 
 partition)
