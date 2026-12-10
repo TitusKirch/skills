@@ -68,13 +68,11 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 ## Origin
 
-A skill's origin is shown by **evidence about the copy that ran**: the folder it was loaded from, with every symlink resolved. The first that holds decides:
+Identify the **loaded `SKILL.md`**, resolving symlinks on the file and its parents. Keep the installation path to match copy-specific records. Use the resolved file's directory for the Git checks, including where the install directory itself contains no checkout.
 
-1. The folder lies in a git checkout whose `origin` is `TitusKirch/skills` on github.com, and that checkout tracks it → **TitusKirch**.
-2. An installer's record for this copy — a `skills-lock.json` entry, a plugin's install record — names `TitusKirch/skills` as its source → **TitusKirch**.
-3. Such a record names another source → **third-party**.
-4. No such record, the current repo tracks the folder, and its history shows the project wrote it and changes it → **repo-local**.
-5. Anything else — untracked, brought in whole with no record, a record or history that cannot be read → **unknown**.
+1. A verified installer or plugin record for this copy that names `TitusKirch/skills` on github.com → **TitusKirch**. Another publisher → **third-party**, including tracked imports into a TitusKirch checkout. Conflicting or unreadable evidence → **unknown**.
+2. With no record, a tracked file in the upstream skill catalogue whose Git history shows the upstream repo authored it, and whose checkout's `origin` is `github.com/TitusKirch/skills` → **TitusKirch**. A tracked import without established provenance remains **unknown**.
+3. With no upstream record, the current repo tracks the resolved file and history shows the project authored and maintains it → **repo-local**. Otherwise → **unknown**.
 
 ```sh
 git -C "$dir" remote get-url origin              # $dir: the resolved folder
@@ -82,9 +80,7 @@ git -C "$dir" ls-files --error-unmatch SKILL.md  # tracked there?
 git -C "$dir" log --format='%an %s' -- .         # who wrote it, and whether it changed since
 ```
 
-- **A name proves nothing.** A skill called `issue` in another catalogue is not this one, and a folder under `.claude/skills/` or `.agents/skills/` is not thereby the project's own.
-- **A TitusKirch copy stays TitusKirch** when a project vendored or edited it, and inside a checkout of `TitusKirch/skills` itself: it takes the issue route, never an edit in place.
-- **Unknown is reported, not guessed**: the report names the copy and what could not be read.
+Report the evidence or what could not be read.
 
 ## The proposal
 
@@ -99,7 +95,14 @@ A finding that cannot be told without such a detail is told more generally, or r
 
 ## The destination
 
-- **A TitusKirch skill** → `TitusKirch/skills` on github.com. `issue` can file there when the session's repo is that repository: its tracker is `github`, and `gh repo view --json nameWithOwner` names it.
-- **A repo-local skill** → the tracker the current repo configures, which is where `issue` files.
+For a **TitusKirch skill**, use a verified checkout of `github.com/TitusKirch/skills` as the working directory for `issue`, including from project sessions. Use an existing checkout or a temporary clone of `https://github.com/TitusKirch/skills.git`. Verify its origin, enabled GitHub tracker and resolved host, and verify the host and slug from `gh repo view github.com/TitusKirch/skills --json url`. Scope the invocation with `GH_HOST=github.com` and `GH_REPO=github.com/TitusKirch/skills`, and pass `--repo github.com/TitusKirch/skills` on `issue`'s create. For a **repo-local skill**, keep the current repo's context and use its configured tracker.
 
-`issue` chooses the template, labels and language of the tracker it files into; this skill adds no lifecycle label. **An unfiled proposal is printed whole**, so it can be filed by hand, or from a session in the destination's repo. With `issue` absent or `issue: false`, every proposal is unfiled, and an edit in place can still be offered for a repo-local skill.
+For the upstream duplicate check, read every page. Check the command's exit before using its output, since a failed later page can leave partial results. Compare the number, title and body locally, omitting entries with a `pull_request` field.
+
+```sh
+gh api --hostname github.com --method GET --paginate 'repos/TitusKirch/skills/issues?state=open&per_page=100'
+```
+
+For a repo-local tracker, use `issue`'s listing recipe with full pagination where applicable. These reads replace `issue`'s quick search. In the verified destination context, `issue` drafts from the anonymised proposal alone and confirms the result. At its create step, apply the last duplicate check after confirmation. A changed destination invalidates the plan.
+
+`issue` chooses the template, labels and language. Add no lifecycle label. If either the current or destination config disables `issue`, filing is unavailable. A repo-local edit can still be offered.

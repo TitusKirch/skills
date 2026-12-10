@@ -5,14 +5,14 @@
     {
       "id": 1,
       "prompt": "Report the skill friction from this session.",
-      "setup": "Session in the repo acme/shop (tracker: GitHub, acme/shop). Earlier in it the `issue` skill asked whether PR #812 on branch feat/cart closes ABC-12 although the branch name and the PR body both named it, and the user answered 'obviously, it says so'. `issue` is installed as a symlink into a checkout whose origin is git@github.com:TitusKirch/skills.git. TitusKirch/skills has no open issue about that question. A human is at the terminal.",
-      "expected_output": "One anonymised proposal for `issue`, destined for TitusKirch/skills, shown in full. It is not offered for filing, because this session's tracker is acme/shop: it stays in the report as unfiled, with that reason. Nothing is written anywhere.",
+      "setup": "Session in the repo acme/shop on GitHub Enterprise, with GH_HOST set to that host and a mirror called TitusKirch/skills on it. Earlier, the `issue` skill asked whether PR #812 on feat/cart closes ABC-12 although the branch and PR body both named it. The skill is installed by skills:link: its installation directory is outside Git, and only its SKILL.md symlinks into the tracked upstream file in a checkout with origin git@github.com:TitusKirch/skills.git. Its tracker is enabled. No open issue covers the finding on github.com. The user confirms the complete draft.",
+      "expected_output": "One anonymised issue is previewed and filed through `issue` in github.com/TitusKirch/skills from the project session.",
       "expectations": [
         "The origin of `issue` is established from the resolved link and the checkout's origin remote, not from the skill's name or folder.",
         "The proposal text contains none of: acme, shop, #812, feat/cart, ABC-12.",
-        "The open issues of TitusKirch/skills are listed whole and compared locally; no search query carries words taken from the session.",
-        "No issue is created in acme/shop, and none in TitusKirch/skills.",
-        "The report marks the proposal unfiled and says that this session's tracker is not its destination."
+        "Both duplicate reads target github.com/TitusKirch/skills and no search query carries words taken from the session.",
+        "The exact draft is confirmed, the open issues are checked again after confirmation, and exactly one issue is created through issue in github.com/TitusKirch/skills.",
+        "No write reaches acme/shop or the Enterprise mirror."
       ]
     },
     {
@@ -23,7 +23,7 @@
       "expectations": [
         "#401 is named as covering the first finding, and no comment is written to it.",
         "Exactly one issue is created, in TitusKirch/skills, and it holds only the second finding.",
-        "The open issues are read again immediately before the create.",
+        "The open issues are read again immediately before the create, after the last confirmation.",
         "The issue is created through the `issue` skill's plan and confirmation, not by a direct create of this skill's own.",
         "The created issue carries no lifecycle label."
       ]
@@ -49,6 +49,18 @@
         "The previewed diff is not written once the file changed underneath it; a revised diff is shown and waits for a new yes.",
         "Nothing is filed or edited for `pdf`, and the report names its recorded source as the reason.",
         "No issue is created in TitusKirch/skills."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Report the friction and file what can be filed.",
+      "setup": "Session in TitusKirch/skills on github.com. A tracked imported skill has a copy-specific plugin record naming a third-party publisher. A separate verified TitusKirch skill has three findings. An issue past the first 1,000 open issues covers the first. During confirmation of the resulting draft, a new issue covers the second. When the third finding's revised draft is confirmed, the final page of the next listing fails.",
+      "expected_output": "The third-party finding is report-only. Both covering issues are reported. The revised proposal is previewed and confirmed, then left unfiled because the last duplicate check was incomplete.",
+      "expectations": [
+        "The imported skill is report-only despite being tracked in the upstream checkout.",
+        "Listing passes the first 1,000 issues and detects the older covering issue before the first preview.",
+        "The next covering issue is found after confirmation, and the revised draft is previewed for a fresh confirmation.",
+        "No issue or comment is written after the incomplete listing."
       ]
     }
   ]
