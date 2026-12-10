@@ -700,8 +700,8 @@ The queue checks the launch at step 1, after the config resolves and **before th
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 6. Under `hc`: no worker named meets a folder-trust prompt in its **exact planned checkout** (the drain's own, or the worktree it will make), by its client's rule below, read from the files the client reads where `hc` starts it (home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`). An expected prompt, or evidence the rule does not give, fails, naming the client, the folder and the operator's remedy.
 
-- **`claude`** (Claude Code docs, read 2026-12-10): none where `.claude.json` has `hasTrustDialogAccepted` for the git root — a linked worktree's is the main checkout — or, outside a repo, for the folder or a parent; never in the home directory. Remedy: start `claude` there once and accept its dialog.
-- **`codex`** (codex-cli 0.173.0): none where `config.toml` sets `trust_level = "trusted"` under `[projects."<path>"]` for the folder or its git root, as for `claude`. `untrusted` prompts too. Remedy: trust the folder in Codex, or set that entry.
+- **`claude`** (Claude Code docs, read 2026-12-10): none where `.claude.json` has `hasTrustDialogAccepted` for the git root — a linked worktree's is the main checkout — or, outside a repo, for the folder or a parent; never in the home directory, where no acceptance is saved. Remedy: start `claude` there once and accept its dialog; for the home directory, assign a checkout in a subfolder and trust that.
+- **`codex`** (codex-cli 0.173.0): none where the first `[projects."<path>"]` entry in `config.toml` — the folder's, else its project root's (a linked worktree's own), else its git root's (the main checkout) — sets `trust_level = "trusted"`. Remedy: trust the folder in Codex, or set its entry.
 
 **Only the operator grants trust**, in the client's own configuration (ADR-0058): no run answers a trust dialog, writes trust, overrides an `untrusted` setting or passes a trust flag.
 
