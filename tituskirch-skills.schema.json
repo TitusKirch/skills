@@ -220,6 +220,9 @@
         }
       ]
     },
+    "links": {
+      "$ref": "#/$defs/linksShape"
+    },
     "work": {
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
       "oneOf": [
@@ -422,6 +425,9 @@
           "$ref": "#/$defs/stepAgentEntry"
         },
         "configure-tituskirch-skills": {
+          "$ref": "#/$defs/stepAgentEntry"
+        },
+        "sync-manifest-links": {
           "$ref": "#/$defs/stepAgentEntry"
         },
         "write-agent-instructions": {
@@ -916,6 +922,7 @@
               "merge-deps",
               "update-deps",
               "configure-tituskirch-skills",
+              "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",
               "compact-readme",
@@ -1108,6 +1115,17 @@
         "instructions": {
           "$ref": "#/$defs/instructions",
           "description": "Free-text guidance for the issue title/body. Additive preference only — never overrides the tracker rules, template, or the skill's guardrails."
+        }
+      }
+    },
+    "linksShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
+          "description": "Absolute HTTP(S) URL of the project's community chat. sync-manifest-links uses it where a package format supports a chat link."
         }
       }
     },
@@ -1684,6 +1702,9 @@
               "const": false
             }
           ]
+        },
+        "links": {
+          "$ref": "#/$defs/linksShape"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

@@ -1243,6 +1243,21 @@ describe('the hosted docs URL', () => {
   });
 });
 
+describe('manifest chat links', () => {
+  test('accepts a chat URL in the base config or a profile', () => {
+    const links = { chat: 'https://discord.gg/example' };
+    accepts({ links }, 'a project chat URL');
+    accepts({ profiles: { community: { links } } }, 'a profile chat URL');
+  });
+
+  test('rejects invalid URLs and unrelated link settings', () => {
+    for (const chat of ['', '/chat', 'file:///chat', true]) {
+      rejects({ links: { chat } }, `invalid chat URL ${chat}`);
+    }
+    rejects({ links: { funding: 'https://example.com' } }, 'unknown link');
+  });
+});
+
 // docs.locales names the *additional* locale trees. docs.language stays the
 // default locale — the tree at the source root with no folder of its own — so
 // the two keys answer different questions and a repo sets both. Listing a
@@ -1468,6 +1483,7 @@ describe('maintainRepo.schedule: opt-in per step, whole days', () => {
           schedule: {
             'merge-deps': { days: 1 },
             'update-deps': { days: 7 },
+            'sync-manifest-links': { days: 30 },
             'write-docs': { days: 30 }
           }
         }
@@ -2017,6 +2033,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       'merge-deps',
       'update-deps',
       'configure-tituskirch-skills',
+      'sync-manifest-links',
       'write-agent-instructions',
       'write-contributing',
       'compact-readme',

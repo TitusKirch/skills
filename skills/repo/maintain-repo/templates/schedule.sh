@@ -55,11 +55,25 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="merge-deps update-deps configure-tituskirch-skills write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="merge-deps update-deps configure-tituskirch-skills sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
+MANIFESTS='**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg **/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle **/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec **/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml **/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml **/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec'
+manifest_pathspecs() {
+  for path in $MANIFESTS; do printf ':(top,glob)%s\n' "$path"; done
+  for dir in node_modules vendor .gradle build target dist evals test/fixtures tests/fixtures __fixtures__; do
+    printf ':(top,glob,exclude)**/%s/**\n' "$dir"
+  done
+}
+manifest_present() (
+  set -- $(manifest_pathspecs)
+  empty=$(git hash-object -t tree /dev/null) || exit 2
+  matches=$(git diff-tree --no-commit-id -r "$empty" HEAD -- "$@") || exit 2
+  printf '%s\n' "$matches" | grep -q '^:000000 100'
+)
 paths_of() {
   case $1 in
   merge-deps | update-deps) echo "" ;;
   configure-tituskirch-skills) echo ".tituskirch-skills.json" ;;
+  sync-manifest-links) echo ".tituskirch-skills.json $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md .tituskirch-skills.json package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
   compact-readme) echo "README.md" ;;
@@ -83,6 +97,10 @@ signal_of() {
 }
 default_schedule() {
   for s in $STEPS; do
+    if [ "$s" = sync-manifest-links ]; then
+      manifest_present
+      case $? in 0) ;; 1) continue ;; *) return 1 ;; esac
+    fi
     signal=$(signal_of "$s") there=
     for p in $signal; do git cat-file -e "HEAD:$p" 2>/dev/null && there=1 && break; done
     [ -n "$signal" ] && [ -z "$there" ] || echo "$s $(default_days "$s")"
@@ -194,7 +212,7 @@ read_schedule() {
           else "\($k) \(.value.days)" end
       end
     end') || unknown "the ${2}schedule could not be read"
-  [ "$schedule" != default ] || schedule=$(default_schedule)
+  [ "$schedule" != default ] || schedule=$(default_schedule) || unknown 'manifest signals at HEAD could not be read'
   case $nl$schedule in *"$nl!"*)
     unknown "the ${2}schedule cannot be read: $(printf '%s\n' "$schedule" | sed -n 's/^!//p' | head -n 1)"
     ;;
@@ -367,7 +385,10 @@ EOT
     if [ -n "$paths" ]; then
       # Pathspecs from the worktree root, wherever inside the repo the caller stands.
       set --
-      for p in $paths; do set -- "$@" ":(top)$p"; done
+      case $s in
+      sync-manifest-links) set -- ':(top).tituskirch-skills.json' $(manifest_pathspecs) ;;
+      *) for p in $paths; do set -- "$@" ":(top)$p"; done ;;
+      esac
       seen= gone=
       for c in $(printf '%s' "$rc" | tr , ' '); do
         git cat-file -e "$c^{commit}" 2>/dev/null || gone=1

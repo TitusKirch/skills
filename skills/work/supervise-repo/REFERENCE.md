@@ -134,9 +134,9 @@ printf '%s\n' "$said"
 
 `maintain-repo` takes no lock. Take one run id, `run=$(sh "$skill/templates/worklock.sh" id)`. Before calling it, run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in the checkout it edits:
 
-- **`0`** → run the pass. `heartbeat tree "$run" upkeep` before each of its steps; `12` there stops the pass.
+- **`0`** → pass the lock's run id. `heartbeat tree "$run" upkeep` before every step. Stop on `12`.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
-- **Release it once the pass has ended**, however it ended, and before the push, which writes no file.
+- **Release after the pass**, before any push.
 
 ## What a failure stops
 

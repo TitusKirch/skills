@@ -124,6 +124,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/address-review',
     'repo/maintain-repo',
     'repo/prune-comments',
+    'repo/sync-manifest-links',
     'repo/update-deps',
     'repo/write-devcontainer'
   ],
@@ -173,6 +174,7 @@ const PLAN_CARRIERS = [
   'repo/pull-request',
   'repo/release',
   'repo/review-external-pr',
+  'repo/sync-manifest-links',
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-devcontainer',
@@ -217,6 +219,7 @@ const TLDR_CARRIERS = [
   'repo/prune-comments',
   'repo/release',
   'repo/review-external-pr',
+  'repo/sync-manifest-links',
   'repo/sync-template',
   'repo/update-deps',
   'repo/write-devcontainer',
@@ -338,7 +341,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      31,
+      32,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -482,9 +485,10 @@ describe('the generated config block is self-contained', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
     // refine-issue, which locks the issue it refines, the queue that drains refinement, and
-    // supervise-repo, which locks the tree for its upkeep and the shared branch for its push.
+    // supervise-repo for upkeep and its push, and sync-manifest-links for manifest writes.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
+      'repo/sync-manifest-links',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/refine-issue',
@@ -691,6 +695,11 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
+  },
+  'repo/sync-manifest-links': {
+    tier: 'none',
+    reason:
+      "the repo's config, local Git metadata and manifests are read as data"
   },
   'repo/pull-request': {
     tier: 'none',

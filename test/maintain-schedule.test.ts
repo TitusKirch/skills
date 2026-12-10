@@ -158,6 +158,48 @@ describe('schedule: true is the default schedule', () => {
     ]);
   });
 
+  it('schedules manifest links after skills config when a workspace manifest exists', () => {
+    const dir = repo(on);
+    commit(dir, 'package.json', '{"workspaces":["packages/*"]}');
+    commit(dir, 'packages/widget/package.json', '{"name":"widget"}');
+    assert.deepEqual(steps(dir), [
+      'merge-deps every 7 d',
+      'update-deps every 7 d',
+      'configure-tituskirch-skills every 30 d',
+      'sync-manifest-links every 30 d',
+      'compact-readme every 30 d'
+    ]);
+  });
+
+  it('wakes on committed config or workspace manifests, and ignores inert fixtures', () => {
+    const config = scheduled({ 'sync-manifest-links': 30 });
+    const dir = repo(config);
+    commit(dir, 'package.json', '{"workspaces":["packages/*"]}');
+    commit(dir, 'packages/my package/package.json', '{"name":"widget"}');
+    assert.equal(
+      run(dir, ['record', 'sync-manifest-links', 'unchanged']).status,
+      0
+    );
+    commit(dir, 'test/fixtures/example/package.json', '{}');
+    assert.equal(run(dir, ['check']).status, NOTHING);
+    commit(
+      dir,
+      'packages/my package/package.json',
+      '{"name":"widget","homepage":"https://example.com"}'
+    );
+    assert.equal(run(dir, ['check']).verdict, 'due: sync-manifest-links');
+    assert.equal(
+      run(dir, ['record', 'sync-manifest-links', 'changed']).status,
+      0
+    );
+    commit(
+      dir,
+      '.tituskirch-skills.json',
+      JSON.stringify({ ...config, links: { chat: 'https://example.com/chat' } })
+    );
+    assert.equal(run(dir, ['check']).verdict, 'due: sync-manifest-links');
+  });
+
   it('a repo without docs goes quiet once its own steps ran', () => {
     const dir = repo(on);
     assert.equal(run(dir, ['check']).status, DUE);
@@ -754,14 +796,18 @@ describe('the catalogue the script uses is the one the reference documents', () 
       .split('### The steps and what makes them due')[1]
       ?.split('\n#')[0];
     assert.ok(table, 'REFERENCE.md has no step table under Schedule');
+    const manifestPatterns = table.match(/```text\n([\s\S]*?)\n```/)?.[1];
+    assert.ok(manifestPatterns, 'REFERENCE.md has no manifest path patterns');
     const fromReference = table
       .split('\n')
       .map((line) => /^\| `([a-z-]+)` +\| (.*?) +\|/.exec(line))
       .filter((m): m is RegExpExecArray => m !== null)
-      .map(([, step, cell]) => [
-        step,
-        [...(cell ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1])
-      ]);
+      .map(([, step, cell]) => {
+        const paths = [...(cell ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+        if (step === 'sync-manifest-links')
+          paths.push(...manifestPatterns.split(/\s+/));
+        return [step, paths];
+      });
     assert.deepEqual(fromReference, fromScript);
   });
 });
