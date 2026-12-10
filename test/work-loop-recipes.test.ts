@@ -19,9 +19,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, it } from 'node:test';
-import { build, type World } from '../scripts/eval-run.ts';
+
+import type { World } from '../scripts/eval-run.ts';
+import { describe, it } from './farm.ts';
 import { belowFirstLine, ROOT } from './helpers.ts';
+import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
