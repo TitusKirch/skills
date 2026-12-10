@@ -45,7 +45,7 @@ From `issue.tracker` (`github` | `gitlab` | `linear` | `local`). A forge-native 
 
 ### 3. Detect the action
 
-From the phrasing: **create** (default for a new description), **update** (an issue number / `#N` is named, "edit", "close", "relabel"), or **search/list** ("find", "list", "is there an issue about…"). Before creating, a quick search to avoid an obvious duplicate is good practice.
+From the phrasing: **create** (default for a new description), **update** ("edit", "close", "relabel" a named issue / `#N`; one named only as a relation's end, "blocked by #42", leaves it create), or **search/list** ("find", "list", "is there an issue about…"). Before creating, a quick search to avoid an obvious duplicate is good practice.
 
 ### 4. Draft the content
 
@@ -113,4 +113,4 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 Config/cache schema, the guided setup flow, the tracker-neutral issue-template rules, the default body structure for when none applies, the plan-output format, and worked examples — everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md).
 
-**One file per tracker recipe, and a repo reads exactly one.** `issue.tracker` is a single value, so step 2 settles the branch before any recipe is opened: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md) (sub-issue mechanics ride with the GitHub one).
+**A repo reads exactly one tracker recipe**, the one step 2 settles: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).

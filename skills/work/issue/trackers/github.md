@@ -29,7 +29,7 @@ gh api --method DELETE repos/{owner}/{repo}/issues/{parent}/sub_issue -F sub_iss
 
 Add `-F replace_parent=true` to reparent a child that already has a parent. Reprioritize with `PATCH .../issues/{parent}/sub_issues/priority` (`sub_issue_id` + `after_id`/`before_id`).
 
-Read a child's parent back with the prerequisite query below (`parent{number}`).
+Read a child's parent back with the query below. It is the planned one only by node `id`: a number alone matches a same-numbered issue in another repository, since a parent may live there.
 
 ### Prerequisites
 
@@ -38,6 +38,6 @@ Read a child's parent back with the prerequisite query below (`parent{number}`).
 ```bash
 gh api graphql -f query='mutation($i:ID!,$b:ID!){addBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{number}}}' -f i=<B node id> -f b=<A node id>
 
-# read back B's prerequisites and parent
-gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){parent{number} blockedBy(first:50){nodes{number repository{nameWithOwner}}}}}}' -F o=<owner> -F r=<repo> -F n=<B>
+# read back B's prerequisites and parent; compare each by node id
+gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){parent{id number} blockedBy(first:50){nodes{id number}}}}}' -F o=<owner> -F r=<repo> -F n=<B>
 ```

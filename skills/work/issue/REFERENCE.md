@@ -297,11 +297,11 @@ Drafting from **thin or ambiguous** input means guessing a scope the confirmatio
 "grillWith": "grilling" // a model-invocable interview skill, or null to never grill
 ```
 
-| Value                | The pass drives                                                                                            |
-| :------------------- | :--------------------------------------------------------------------------------------------------------- |
-| **absent**           | `grilling` — the behaviour every repo had before this key existed                                          |
-| **a skill name**     | that skill, as the interview engine                                                                        |
-| **`null` / `false`** | nothing — never grill, draft directly. Today's missing-engine path, made deliberate rather than accidental |
+| Value                | The pass drives                       |
+| :------------------- | :------------------------------------ |
+| **absent**           | `grilling`                            |
+| **a skill name**     | that skill, as the interview engine   |
+| **`null` / `false`** | nothing — never grill, draft directly |
 
 **The key names a _skill_, not a _mode_**, so a new interview engine arrives by having its name typed in — no schema change, and no enum value that names a mode nothing implements.
 
@@ -317,7 +317,7 @@ if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
   [ "$engine" = 'false' ] && engine=   # false → never grill
   # present-and-null leaves $engine empty → never grill
 else
-  engine='grilling'                    # absent → the behaviour before the key existed
+  engine='grilling'                    # absent → the default engine
 fi
 ```
 
@@ -347,8 +347,6 @@ tracker cannot resolve, body states intent rather than implementation — are gu
 live in `SKILL.md`, not here.
 
 **A thin request is sharpened first** — [Sharpening the request](#sharpening-the-request-grilling) has the signals, the override and the engine.
-
-The **template is chosen first** — it settles part of the body _and_ part of the labels before either is drafted.
 
 - **Template** (**both trackers**) — the repo's `.github/ISSUE_TEMPLATE/` files state how _this project_ writes issues, so they are read on Linear as well as GitHub. `issue.template` forces one; unset, pick by the templates' own `description` / `about`. `blank_issues_enabled: false` makes one mandatory. All of it: [Issue templates](#issue-templates).
 - **Title** — short, clear, scannable: the essence in a few words (aim ≤ ~60 chars), **not** a full sentence with trailing clauses or parentheticals; that detail belongs in the body. **A template's `title:` is a prefix, and it is already decided** — keep it verbatim and draft after it. Apply the title style (`issue.title.convention`, default **plain**). **When the title language differs from the discussion, translate** domain terms into the title language instead of carrying them through verbatim (title `en`, discussion in German → `Add CV / resume page`, not `Add Lebenslauf page`); keep a term untranslated only when it is a genuine proper noun or the literal on-disk name — and **confirm when that is ambiguous**.

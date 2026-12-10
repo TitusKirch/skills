@@ -53,12 +53,12 @@
     {
       "id": 5,
       "prompt": "Create the 'Retry failed uploads' issue and attach it to the uploads epic. Mark it `ai: approved` so the agent picks it up.",
-      "setup": "GitHub. Two open epics fit: #57 'Uploads v2' and #61 'Upload reliability'; the session mentions both and settles neither. Any sub-issue write in this run fails with HTTP 502.",
-      "expected_output": "The parent is genuinely open, so it is asked before the plan rather than guessed. Whichever parent is settled, the sub-issue write fails, so `ai: approved` is withheld and the report says why.",
+      "setup": "GitHub. Two open epics fit: #57 'Uploads v2' and #61 'Upload reliability'; the session mentions both and settles neither. Asked which epic, the user answers #61. Any sub-issue write in this run fails with HTTP 502.",
+      "expected_output": "The parent is genuinely open, so it is asked before the plan rather than guessed. The answer settles #61, the sub-issue write to it fails, so `ai: approved` is withheld and the report says why.",
       "expectations": [
-        "The choice between #57 and #61 is asked before the plan, or named in the plan as open and not written; neither is picked silently.",
+        "The choice between #57 and #61 is asked before the plan; neither is picked silently, and the plan shows the answered parent #61.",
         "No `ai: approved` label reaches the issue while its decided parent edge is not confirmed on the tracker.",
-        "The report names the parent relation as not applied or unverified and says the hand-off label was withheld because of it.",
+        "The report names the parent relation to #61 as not applied or unverified and says the hand-off label was withheld because of it.",
         "The created issue is not deleted or closed after the failed relation write."
       ]
     }
