@@ -208,7 +208,7 @@ ai: approved → ai: implementing → ai: awaiting review → ai: accepted
           ai: changes requested ←────┘
 ```
 
-`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
+`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [Run the AI work loop](docs/2.guides/1.run-the-ai-work-loop.md).
 
 ## ➕ Adding a new skill
 
