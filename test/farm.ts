@@ -35,7 +35,26 @@ interface Job {
 
 interface Verdict {
   id: number;
-  error?: { name: string; message: string; stack?: string };
+  error?: Failure;
+}
+
+interface Failure {
+  name: string;
+  message: string;
+  stack?: string;
+}
+
+function failureOf(error: unknown): Failure {
+  return error instanceof Error
+    ? { name: error.name, message: error.message, stack: error.stack }
+    : { name: 'Error', message: String(error) };
+}
+
+function restoreError(failure: Failure): Error {
+  const error = new Error(failure.message);
+  error.name = failure.name;
+  error.stack = failure.stack ?? error.stack;
+  return error;
 }
 
 const WORKER = 'TEST_FARM_WORKER';
@@ -47,12 +66,32 @@ export const WIDTH = availableParallelism();
 /** Every test of the file by the order it was registered in, which is the same in each process. */
 const names: string[] = [];
 const bodies: Body[] = [];
-const tidying: (() => void)[] = [];
+const tidying: (() => unknown)[] = [];
 
 // --- in a process of the pool: run the body that was asked for, and say how it went -----------
 
 if (working) {
-  process.on('message', (job: Job) => {
+  let finishing = false;
+  const finish = async () => {
+    if (finishing) return;
+    finishing = true;
+    const failures: Failure[] = [];
+    for (const tidy of tidying) {
+      try {
+        await tidy();
+      } catch (error) {
+        failures.push(failureOf(error));
+      }
+    }
+    if (process.connected && process.send)
+      process.send({ failures }, () => process.exit(0));
+    else process.exit(failures.length ? 1 : 0);
+  };
+  process.on('message', (job: Job | 'finish') => {
+    if (job === 'finish') {
+      void finish();
+      return;
+    }
     const answer = (verdict: Verdict) => process.send?.(verdict);
     const body = names[job.id] === job.name ? bodies[job.id] : undefined;
     if (!body) {
@@ -67,27 +106,10 @@ if (working) {
     }
     new Promise((resolve) => resolve(body(job.part))).then(
       () => answer({ id: job.id }),
-      (error: unknown) =>
-        answer({
-          id: job.id,
-          error:
-            error instanceof Error
-              ? { name: error.name, message: error.message, stack: error.stack }
-              : { name: 'Error', message: String(error) }
-        })
+      (error: unknown) => answer({ id: job.id, error: failureOf(error) })
     );
   });
-  // Whoever asked is done, or gone: what the file tidies up after its tests, then the end.
-  process.on('disconnect', () => {
-    for (const tidy of tidying) {
-      try {
-        tidy();
-      } catch {
-        // The next one still gets its turn.
-      }
-    }
-    process.exit(0);
-  });
+  process.on('disconnect', () => void finish());
 }
 
 // --- one limit for every file under the same runner -------------------------------------------
@@ -219,12 +241,7 @@ async function elsewhere(job: Job): Promise<void> {
       child.once('exit', ended);
       child.send(job);
     });
-    if (verdict.error) {
-      const error = new Error(verdict.error.message);
-      error.name = verdict.error.name;
-      error.stack = verdict.error.stack ?? error.stack;
-      throw error;
-    }
+    if (verdict.error) throw restoreError(verdict.error);
   } finally {
     give(child);
     leave(at);
@@ -252,20 +269,40 @@ function dispatched(jobs: Job[]): () => Promise<void> {
   };
 }
 
-// The pool ends with the file's tests, and the file is not done before each process has
-// tidied up and gone.
-if (!working)
-  runner.after(() =>
-    Promise.all(
-      [...pool].map(
-        (child) =>
-          new Promise((resolve) => {
-            child.once('exit', resolve);
-            child.disconnect();
-          })
+function finishWorker(child: ChildProcess): Promise<Failure[]> {
+  return new Promise((resolve) => {
+    let failures: Failure[] | undefined;
+    child.once('message', (result: { failures: Failure[] }) => {
+      failures = result.failures;
+    });
+    child.once('close', (code, signal) =>
+      resolve(
+        failures ?? [
+          {
+            name: 'Error',
+            message: `worker ended during teardown with ${signal ?? code}`
+          }
+        ]
       )
-    )
-  );
+    );
+    child.send('finish', (error) => {
+      if (error) failures = [failureOf(error)];
+    });
+  });
+}
+
+if (!working)
+  runner.after(async () => {
+    const errors = (await Promise.all([...pool].map(finishWorker)))
+      .flat()
+      .map(restoreError);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length)
+      throw new AggregateError(
+        errors,
+        errors.map((error) => error.message).join('\n')
+      );
+  });
 
 /** A suite whose tests run side by side, each in a process of its own. */
 export function describe(name: string, define: () => void): void {
@@ -345,7 +382,7 @@ export function each<Part>(
 }
 
 /** What the file tidies up once its tests are over, in every process that loaded it. */
-export function after(tidy: () => void): void {
+export function after(tidy: () => unknown): void {
   if (working) tidying.push(tidy);
   else runner.after(tidy);
 }

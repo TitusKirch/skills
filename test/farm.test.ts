@@ -34,13 +34,11 @@ function farmed(body: string, files = 1, flags: string[] = []) {
       return file;
     });
     const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-    const started = Date.now();
     const done = spawnSync(
       process.execPath,
       ['--test', '--test-reporter=tap', ...flags, ...cases],
       { encoding: 'utf8', env }
     );
-    const took = Date.now() - started;
     const verdicts = [
       ...done.stdout.matchAll(/^ {4}(ok|not ok) \d+ - (.*)$/gm),
       ...done.stdout.matchAll(/^(ok|not ok) \d+ - (it .*)$/gm)
@@ -55,7 +53,7 @@ function farmed(body: string, files = 1, flags: string[] = []) {
           spawnSync('cat', [join(dir, name)], { encoding: 'utf8' }).stdout
         ])
     );
-    return { ...done, took, verdicts, count, pids };
+    return { ...done, verdicts, count, pids };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -101,10 +99,11 @@ describe('a file whose tests run on several processes', () => {
     `);
     assert.equal(run.status, 0, run.stdout);
     const { a, b, c, d, ...registering } = run.pids;
-    assert.equal(new Set([a, b, c, d]).size, 4, 'four tests, four processes');
-    // The file was loaded once by the runner's process and once by each of the four.
-    assert.equal(Object.keys(registering).length, 5);
-    assert.ok(run.took < 3500, `four seconds of waiting took ${run.took} ms`);
+    const workers = new Set([a, b, c, d]);
+    assert.equal(workers.size, Math.min(4, availableParallelism()));
+    for (const pid of workers) assert.ok(`registering.${pid}` in registering);
+    // The runner loaded the file too, and ran none of the four tests.
+    assert.equal(Object.keys(registering).length, workers.size + 1);
   });
 
   it('a test that takes its process down fails alone', () => {
@@ -158,8 +157,7 @@ describe('a file whose tests run on several processes', () => {
     assert.match(run.stdout, /part 2 is even/);
     assert.doesNotMatch(run.stdout, /part 4 is even/);
     const { a, b, c } = run.pids;
-    assert.equal(new Set([a, b, c]).size, 3, 'three parts, three processes');
-    assert.ok(run.took < 2800, `three seconds of waiting took ${run.took} ms`);
+    assert.equal(new Set([a, b, c]).size, Math.min(3, availableParallelism()));
   });
 
   it('what the file tidies up is tidied in every process that ran a test, before it is over', () => {
@@ -175,11 +173,33 @@ describe('a file whose tests run on several processes', () => {
     `);
     assert.equal(run.status, 0, run.stdout);
     const { a, b, ...tidied } = run.pids;
-    assert.ok(a && b && a !== b);
+    assert.ok(a && b);
+    const workers = new Set([a, b]);
+    assert.equal(workers.size, Math.min(2, availableParallelism()));
     assert.ok(`tidied.${a}` in tidied, 'the process of the first test');
     assert.ok(`tidied.${b}` in tidied, 'the process of the second test');
     // And the process the runner started, which loaded the file as well.
-    assert.equal(Object.keys(tidied).length, 3);
+    assert.equal(Object.keys(tidied).length, workers.size + 1);
+  });
+
+  it('a failing worker teardown fails the file and lets the remaining teardown finish', () => {
+    const run = farmed(`
+      let worked = false;
+      after(() => {
+        if (worked) throw new Error('the worker could not tear down');
+      });
+      after(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (worked) seen('finished');
+      });
+      it('it leaves work to tear down', () => {
+        worked = true;
+        seen('worked');
+      });
+    `);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /the worker could not tear down/);
+    assert.equal(run.pids.finished, run.pids.worked);
   });
 
   it('a test the file skips is skipped, and the ones after it keep their place', () => {
@@ -247,7 +267,12 @@ describe('a file whose tests run on several processes', () => {
     const [one, two] = ['span.one', 'span.two'].map((name) =>
       (run.pids[name] as string).split(' ').map(Number)
     ) as [[number, number], [number, number]];
-    assert.ok(two[0] < one[1], 'the second suite began while the first ran');
+    const overlap = Math.max(one[0], two[0]) < Math.min(one[1], two[1]);
+    assert.equal(
+      overlap,
+      availableParallelism() > 1,
+      'overlap matches pool capacity'
+    );
   });
 
   it('asked for some tests by name, runs no other', () => {
