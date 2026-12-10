@@ -1016,13 +1016,13 @@ An entry the body carries and the record does not list is one the implementer ne
 
 ### The hold
 
-On **GitHub and Linear**, `labels.hold` parks an issue beside any lifecycle state or none. Only a human sets or removes it. On GitLab and `local` the check is off, even with a configured label.
+Only a human sets or removes `labels.hold`. It parks an issue beside any lifecycle state or none on GitHub, Linear and [local](trackers/local.md#the-file). GitLab ignores it.
 
-Use the configured name or `false`. When unset, use `ai: hold` if the catalog contains it: `sh "$skill/templates/work-loop.sh" label github hold` on GitHub, the team's label catalog on Linear. A missing default switches the check off for the run and is reported. A failed catalog lookup is a read error.
+Use the configured name or `false`. Unset on local means off. On GitHub and Linear, use `ai: hold` when the catalog contains it: `sh "$skill/templates/work-loop.sh" label github hold` or the team's label catalog. Report a missing default. A failed lookup is a read error.
 
 - **It stops a claim, never a lease.** Every unit re-reads it right before its claim, named or not: on → `skipped`, nothing written. A running lease still hands off.
 - **A queue names it, never counts it**: listed apart before the cap, it takes no slot and keeps no loop alive; a running lease still counts.
-- **Reconcile waits** before reclaiming, advancing, recording an out-of-band review transition or handing off a late CI result. `supervise-repo` follows its usual closing rules.
+- **Reconcile waits** before reclaiming, advancing, recording an out-of-band review transition or handing off late CI. Local checks the [snapshot under the store lock](trackers/local.md#writing-a-transition). `supervise-repo` follows its closing rules.
 
 ## Feedback destination
 

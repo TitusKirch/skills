@@ -55,7 +55,7 @@
 #   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
 #       That label, or `false` where it is off: switched off, or unset while the tracker does not
 #       have the default label, which stderr then names. `local` has no labels to look up, so an
-#       unset one is off there. For hold, this command resolves GitHub only.
+#       unset one is off there.
 #   work-loop.sh candidates <github | gitlab>
 #       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
 #   work-loop.sh grant
@@ -64,7 +64,11 @@
 #   work-loop.sh store-branch
 #       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
 #       implement run does not support; stderr names the settings that work.
-#   work-loop.sh append <issue file> <its hash as read>
+#   work-loop.sh local-hold <main tree> <snapshot>
+#       local: exit 0 clear, 3 held, 1 unreadable. Reads only opening frontmatter.
+#   work-loop.sh local-revision <main tree> <issue file> <commit as read> <hash as read>
+#       local: the current committed file's checkout hash if only holds changed. Exit 1 otherwise.
+#   work-loop.sh append <issue file> <its hash as read> [<commit as read>]
 #       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
 #       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
 #       is not confirmed to be the revision read and the block.
@@ -75,7 +79,7 @@
 #       local: commits the `refining` line's removal alone, keeps the append uncommitted and
 #       prints the file's new hash. Exit 1: stderr says whether the claim is off.
 #   work-loop.sh stale-brief <main tree> <issue file>
-#       local: none | stored <the file's hash> | human: what a crashed pass left behind its claim.
+#       local: held | none | stored <the file's hash> | human.
 #
 # A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
 # "no artifact". Exit 2 is a call it cannot serve.
@@ -90,7 +94,7 @@ usage() {
 
 # The resolved config, `{}` where the repo has none.
 config() {
-  resolved=$(sh "$(dirname "$0")/resolve-config.sh") || exit $?
+  resolved=$(sh "$(dirname "$0")/resolve-config.sh" "$@") || exit $?
   [ -n "$resolved" ] || resolved='{}'
 }
 
@@ -100,6 +104,154 @@ label() {
     (if (.work | type) == "object" then .work.labels[$k] else null end)
     | if . == false then "" else . // $d end'
 }
+
+local_hold_label() ( config --repo "$1"; label hold; )
+
+# Report the byte span of the opening labels field, its hold count, and the other labels in order.
+local_labels() {
+  LC_ALL=C WORK_LOOP_HOLD="$hold" awk '
+    function ws() { sub(/^[ \t]+/, "", value) }
+    function take(    quote, label, c) {
+      ws()
+      quote = substr(value, 1, 1)
+      if (quote == sq || quote == "\"") {
+        while (length(value) > 1) {
+          value = substr(value, 2)
+          c = substr(value, 1, 1)
+          if (c == quote) {
+            if (quote != sq || substr(value, 2, 1) != sq) {
+              value = substr(value, 2)
+              return label
+            }
+            value = substr(value, 2)
+          } else if (quote == "\"" && c == "\\") {
+            value = substr(value, 2)
+            c = substr(value, 1, 1)
+            if (c != "\"" && c != "\\" && c != "/") exit 1
+          }
+          label = label c
+        }
+        exit 1
+      }
+      if (!match(value, /^[^,\]]+/)) exit 1
+      label = substr(value, 1, RLENGTH)
+      value = substr(value, RLENGTH + 1)
+      sub(/[ \t]+$/, "", label)
+      if (label !~ /^[[:alpha:]_][^][{}#]*$/ || label ~ /:[ \t]|:$/ ||
+          tolower(label) ~ /^(null|true|false|on|off|yes|no|y|n)$/) exit 1
+      return label
+    }
+    BEGIN { sq = sprintf("%c", 39); hold = ENVIRON["WORK_LOOP_HOLD"] }
+    NR == 1 { if ($0 !~ /^---\r?$/) exit 1; span = length($0) + 1; next }
+    /^---\r?$/ { closed = 1; exit }
+    {
+      start = span
+      span += length($0) + 1
+      raw = $0
+      sub(/\r$/, "")
+      if ($0 ~ /^[ \t]+[^ \t#]/ && previous) exit 1
+      previous = 0
+      if ($0 !~ /^labels[ \t]*:/ && $0 !~ ("^(" sq "labels" sq "|\"labels\")[ \t]*:")) next
+      if (++fields != 1) exit 1
+      previous = 1
+      offset = start
+      size = span - start
+      value = substr($0, index($0, ":") + 1)
+      ws()
+      if (substr(value, 1, 1) != "[") exit 1
+      value = substr(value, 2)
+      ws()
+      while (substr(value, 1, 1) != "]") {
+        item = take()
+        if (item ~ /[[:cntrl:]]/) exit 1
+        if ("s" item == "s" hold) count++
+        else labels[++n] = item
+        ws()
+        if (substr(value, 1, 1) == "]") break
+        if (substr(value, 1, 1) != ",") exit 1
+        value = substr(value, 2)
+        ws()
+      }
+      value = substr(value, 2)
+      if (value !~ /^([ \t]+#.*|[ \t]*)$/) exit 1
+      if (index(value, "#")) size -= length(value) + 1 + (length(raw) - length($0))
+    }
+    END {
+      if (!closed || count > 1) exit 1
+      printf "%d %d %d\n", offset, size, count
+      for (i = 1; i <= n; i++) print labels[i]
+    }' "$1"
+}
+
+inspect_hold() {
+  labels=$(local_labels "$1") || return 1
+  case ${labels%%"$newline"*} in *' 1') return 3 ;; esac
+}
+
+newline='
+'
+
+# Read each committed version as bytes, retaining file mode, text outside labels and label order.
+hold_edit() (
+  for side in before after; do
+    if [ "$side" = before ]; then rev=$1; else rev=$2; fi
+    entry=$(git -C "$main" ls-tree "$rev" -- ":(top,literal)$rel" 2> /dev/null) || exit 1
+    case $entry in '100644 blob '*|'100755 blob '*) ;; *) exit 1 ;; esac
+    git -C "$main" cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
+      local_labels "$tmp/hold-file" > "$tmp/hold-labels" || exit 1
+    IFS=' ' read -r offset size count < "$tmp/hold-labels" || exit 1
+    printf '%s\n' "${entry%% *}" > "$tmp/$side.mode" &&
+      printf '%s\n' "$count" > "$tmp/$side.hold" &&
+      tail -n +2 "$tmp/hold-labels" > "$tmp/$side.labels" &&
+      { head -c "$offset" "$tmp/hold-file" &&
+        tail -c "+$((offset + size + 1))" "$tmp/hold-file"; } > "$tmp/$side.text" || exit 1
+  done
+  [ "$(cat "$tmp/before.hold")" != "$(cat "$tmp/after.hold")" ] &&
+    cmp -s "$tmp/before.mode" "$tmp/after.mode" &&
+    cmp -s "$tmp/before.labels" "$tmp/after.labels" &&
+    cmp -s "$tmp/before.text" "$tmp/after.text"
+)
+
+hold_history() (
+  git -C "$main" merge-base --is-ancestor "$1" "$2" || exit 1
+  changes=$(git -C "$main" rev-list --full-history "$1..$2" -- ":(top,literal)$rel") || exit 1
+  for change in $changes; do
+    parents=$(git -C "$main" rev-list --parents -n 1 "$change") || exit 1
+    set -- $parents
+    shift
+    case $# in
+      0) exit 1 ;;
+      1) hold_edit "$1" "$change" || exit 1 ;;
+      *) for parent do
+           git -C "$main" diff --quiet --no-ext-diff --no-textconv "$parent" "$change" -- ":(top,literal)$rel" ||
+             hold_edit "$parent" "$change" || exit 1
+         done ;;
+    esac
+  done
+)
+
+checkout_hash() (
+  git -C "$main" cat-file --filters "$1:$rel" > "$tmp/checkout" &&
+    git -C "$main" hash-object --no-filters "$tmp/checkout"
+)
+
+local_revision() (
+  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" &&
+    rel=$(tr -d '\0' < "$tmp/rel") && [ -n "$rel" ] || exit 1
+  tip=$(git -C "$main" rev-parse --verify HEAD) &&
+    prior=$(git -C "$main" rev-parse --verify --end-of-options "$1^{commit}") &&
+    [ "$(checkout_hash "$prior")" = "$2" ] &&
+    current=$(checkout_hash "$tip") &&
+    hold=$(local_hold_label "$main") || exit 1
+  if [ -n "$hold" ]; then
+    git -C "$main" cat-file blob "$tip:$rel" > "$tmp/hold-head" &&
+      local_labels "$tmp/hold-head" > /dev/null &&
+      hold_history "$prior" "$tip" || exit 1
+  else
+    [ "$current" = "$2" ] || exit 1
+  fi
+  printf '%s\n' "$current"
+)
 
 # The label of a key a tracker may not have set up yet, $1 the tracker and $2 the key. A configured
 # one is taken as it is. The default counts only where the tracker has that label: `gh` refuses a
@@ -111,7 +263,8 @@ optional_label() {
   refining) default='ai: refining' ;;
   awaitingApproval) default='ai: awaiting approval' ;;
   reviewing) default='ai: reviewing' ;;
-  hold) [ "$1" = github ] || return 0; default='ai: hold' ;;
+  hold)
+    case $1 in github) default='ai: hold' ;; local) default= ;; *) return 0 ;; esac ;;
   *) return 2 ;;
   esac
   absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
@@ -1142,9 +1295,33 @@ store-branch)
   exit 1
   ;;
 
+local-hold)
+  [ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || usage
+  hold=$(local_hold_label "$1") || exit 1
+  [ -n "$hold" ] || exit 0
+  inspect_hold "$2"
+  case $? in
+    0) exit 0 ;;
+    3) printf 'work-loop: held: %s\n' "$2" >&2; exit 3 ;;
+    *) printf 'work-loop: unreadable opening labels: %s\n' "$2" >&2; exit 1 ;;
+  esac
+  ;;
+
+local-revision)
+  [ $# -eq 4 ] && [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || usage
+  main=$1 f=$2
+  tmp=$(mktemp -d) || exit 1
+  revision=$(local_revision "$3" "$4")
+  status=$?
+  rm -rf "$tmp"
+  [ "$status" -eq 0 ] || { printf 'work-loop: cannot verify the committed revision: %s\n' "$f" >&2; exit 1; }
+  printf '%s\n' "$revision"
+  ;;
+
 append)
   f=${1-} read=${2-}
-  [ $# -eq 2 ] && [ -n "$f" ] && [ -n "$read" ] || usage
+  [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$f" ] && [ -n "$read" ] || usage
+  [ $# -eq 2 ] || [ -n "$3" ] || usage
   tmp=$(mktemp -d) || { echo "work-loop: no scratch directory, nothing written" >&2; exit 1; }
   stop() {
     rm -rf "$tmp"
@@ -1160,6 +1337,11 @@ append)
   # is not on disk.
   cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
     stop 1 "the issue file could not be read, nothing written"
+  if [ $# -eq 3 ]; then
+    case $f in /*) ;; *) f="$(pwd)/$f" ;; esac
+    main=$(git -C "$(dirname "$f")" rev-parse --show-toplevel) && read=$(local_revision "$3" "$read") ||
+      stop 1 "the issue's committed revision moved since it was read, nothing written"
+  fi
   [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read, nothing written"
   cat "$tmp/block" >> "$tmp/want" && after=$(git hash-object --no-filters "$tmp/want") ||
     stop 1 "no scratch copy to check the append against, nothing written"
@@ -1296,8 +1478,27 @@ stale-brief)
   git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" && rel=$(tr -d '\0' < "$tmp/rel") ||
     unread "the path of $f"
   [ -n "$rel" ] || answer human
-  claim=$(git -C "$main" log -1 --format=%H -- ":(top,literal)$rel") || unread "the history of $rel"
+  tip=$(git -C "$main" rev-parse --verify HEAD) || unread "the store tip"
+  hold=$(local_hold_label "$main") || unread "the hold configuration"
+  if [ -n "$hold" ]; then
+    object "$tip:$rel" "$tmp/head"
+    inspect_hold "$tmp/head"
+    case $? in 0) ;; 3) answer held ;; *) answer human ;; esac
+    commits=$(git -C "$main" log --first-parent --format=%H "$tip" -- ":(top,literal)$rel") ||
+      unread "the history of $rel"
+    for claim in $commits; do
+      hold_edit "$claim^1" "$claim" || break
+      claim=
+    done
+  else
+    claim=$(git -C "$main" log -1 --format=%H "$tip" -- ":(top,literal)$rel") || unread "the history of $rel"
+  fi
   [ -n "$claim" ] || answer human
+  checkout=$claim
+  if [ -n "$hold" ]; then
+    hold_history "$claim" "$tip" || answer human
+    checkout=$tip
+  fi
   day=$(git -C "$main" log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
   refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
   frontmatter='/^---\r?$/ { if (++d == 2) exit } d == 1'
@@ -1350,9 +1551,8 @@ stale-brief)
     id != "" && /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/ { if (!o++ && seen[id]++) bad = 1; if (seen[id, substr($0, 7, 1)]++) bad = 1 }
     END { exit bad }'
   # The claim is the commit that took the file from a state a claim may replace to refining, touched
-  # no other path and changed nothing else, the file's mode included; a later commit that kept
-  # refining is an edit nobody can attribute. Compared as files, and by the last byte, which awk's
-  # own final newline would hide.
+  # no other path and changed nothing else, the file's mode included. Compare the last byte as well
+  # as the files because awk adds a final newline.
   git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
     git -C "$main" diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
     printf '%s\0' "$rel" > "$tmp/path" || unread "what $claim changed"
@@ -1363,7 +1563,7 @@ stale-brief)
   awk "$frontmatter" "$tmp/claimed" > "$tmp/frontmatter" &&
     awk "$nostate" "$tmp/claimed" > "$tmp/claimed.body" && awk "$nostate" "$tmp/before" > "$tmp/before.body" &&
     tail -c 1 "$tmp/claimed" > "$tmp/claimed.last" && tail -c 1 "$tmp/before" > "$tmp/before.last" &&
-    git -C "$main" cat-file --filters "$claim:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
+    git -C "$main" cat-file --filters "$checkout:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
     head -c "$((size))" "$tmp/seen" > "$tmp/kept" && tail -c +"$((size + 1))" "$tmp/seen" > "$tmp/added" &&
     tail -c 1 "$tmp/seen" > "$tmp/last" && echo > "$tmp/newline" || unread "the revision of $claim"
   holds grep -Eq "$refining" "$tmp/frontmatter"

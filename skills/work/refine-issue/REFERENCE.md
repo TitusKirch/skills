@@ -32,7 +32,7 @@ A section this table does not name is still binding when the run reaches what it
 | `work`                         | `false` turns off the work skills, this one included                                                                                                                                                       |
 | `work.tracker`                 | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                     |
 | `work.labels.approved`         | the label the report says an issue has earned; default `ai: approved`, `false` = no approval gate                                                                                                          |
-| `work.labels.*` (the rest)     | lifecycle labels, plus `hold` to park an issue on GitHub or Linear (step 3)                                                                                                                                |
+| `work.labels.*` (the rest)     | lifecycle labels, plus `hold` to park an issue (step 3)                                                                                                                                                    |
 | `work.labels.needsTriage`      | the "not ready to hand over" marker; default `needs triage` ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                     |
 | `work.labels.refining`         | this skill's claim while a pass runs; default `ai: refining`; off, the refine lock is the only guard                                                                                                       |
 | `work.labels.awaitingApproval` | where a finished brief waits for the human; default `ai: awaiting approval`; off, the pass records no state                                                                                                |
@@ -57,7 +57,7 @@ refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit 
 
 `label` prints the name or `false`. On Linear, look up defaults in the team's labels. Report missing defaults and leave them off.
 
-**`hold` applies only on GitHub and Linear.** Resolve it the same way, with default `ai: hold`. A failed catalog lookup stops the read.
+On GitHub and Linear, resolve `hold` the same way, defaulting to `ai: hold`. A failed lookup stops the read. On local use only the configured label (see `trackers/local.md`). GitLab ignores it.
 
 ### Reading `grillWith` — three states, not two
 

@@ -1294,7 +1294,7 @@
             "hold": {
               "$ref": "#/$defs/labelOrOff",
               "default": "ai: hold",
-              "description": "Parks an issue on GitHub or Linear. The issue keeps needs triage and any lifecycle label. A held issue takes no queue slot and is skipped even when named. A claim rechecks the hold, while an existing lease can finish. Reconcile waits for release. Only a human sets or removes the hold, directly or through an explicit, confirmed issue-skill request. Default: \"ai: hold\" when the label exists in the tracker catalog. A string replaces the default, and false disables the hold. On GitLab and local this key has no effect."
+              "description": "Parks an issue on GitHub, Linear or local while preserving intake and lifecycle state. A held issue takes no queue slot and is skipped even when named. Claims and reconcile recheck the hold. An existing lease can finish. Only a human sets or removes it. On GitHub and Linear, the default is \"ai: hold\" when the catalog contains it. On local, only the configured string counts, as an entry in the issue's opening frontmatter labels array. False disables the hold. GitLab ignores this key."
             },
             "repo": {
               "$ref": "#/$defs/labelOrOff"

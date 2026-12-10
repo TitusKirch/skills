@@ -2818,17 +2818,17 @@ describe('local: a refinement hands over the revision it read', () => {
   };
 
   it('a record without an append stops at a commit the pass never read', () => {
-    const hashes =
-      /appended nothing makes a second call with `("\$read"[^`]*)`/.exec(
-        local
-      )?.[1];
+    const hashes = /appended nothing checks with `("\$current"[^`]*)`/.exec(
+      local
+    )?.[1];
     assert.ok(
       hashes,
       'the record of a pass without an append names no revision'
     );
     claimed(({ f, commit, hash, loop }) => {
       const read = hash();
-      const record = () => loop(`unedited "$main" "$f" ${hashes}`, { read });
+      const record = () =>
+        loop(`unedited "$main" "$f" ${hashes}`, { current: read });
       assert.equal(record(), 0);
       writeFileSync(f, `${CLAIMED}Draft\n`);
       assert.equal(record(), 1);
@@ -2839,14 +2839,14 @@ describe('local: a refinement hands over the revision it read', () => {
     claimed(({ f, hash, loop }) => {
       writeFileSync(f, `${CLAIMED}Draft\n`); // there before the read
       const record = `unedited "$main" "$f" ${hashes}`;
-      assert.equal(loop(record, { read: hash() }), 1);
+      assert.equal(loop(record, { current: hash() }), 1);
     });
   });
 
   it('a pending append applies to the file the way back left', () => {
     assert.match(
       local,
-      /the pending `append` and the decision records name the hash the way back left/
+      /bind the pending `append` and the decision records to the commit and hash the way back left/
     );
     claimed(({ commit, hash, loop }) => {
       const read = hash();
@@ -2956,6 +2956,84 @@ describe('the local recipes hold on their own', () => {
         [read.status, read.stdout],
         [0, "state: 'implementing'\n"]
       );
+    });
+  });
+
+  it('local hold: a hold committed after the drain reads eligibility stops reclaim and advance', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/trackers/local.md'),
+      'utf8'
+    );
+    const guard = text.match(
+      /`(sh [^`]* local-hold "\$main" "\$snapshot")`/
+    )?.[1];
+    assert.ok(guard, 'the store-locked transition must guard its own snapshot');
+    tracker(({ main, git, run }) => {
+      configured(main, {
+        work: { tracker: 'local', labels: { hold: 'parked' } }
+      });
+      const f = join(main, '0042.md');
+      const unheld =
+        "---\nstate: 'implementing'\nassignee: 'runner'\n---\n\nWork.\n";
+      const held = unheld.replace('assignee:', "labels: ['parked']\nassignee:");
+      writeFileSync(f, unheld);
+      git('commit', '-qam', 'claim');
+      assert.equal(readFileSync(f, 'utf8'), unheld);
+      const underStoreLock = (id: string, operation: string) =>
+        run(
+          'implement-issue',
+          `set -e
+sh "$skill/templates/worklock.sh" acquire store ${id} >/dev/null
+trap 'sh "$skill/templates/worklock.sh" release store ${id} >/dev/null' EXIT
+${operation}`
+        );
+      writeFileSync(join(main, 'held.md'), held);
+      assert.equal(
+        underStoreLock(
+          'maintainer',
+          'cat > "$f" < held.md; git commit -qam hold'
+        ).status,
+        0
+      );
+      for (const to of ['approved', 'awaitingReview']) {
+        const transition = underStoreLock(
+          'drain',
+          `snapshot=$(mktemp)
+trap 'rm -f "$snapshot"; sh "$skill/templates/worklock.sh" release store drain >/dev/null' EXIT
+sh "$skill/templates/work-loop.sh" unedited "$main" "$f"
+cp "$f" "$snapshot"
+${guard}
+sed "s/implementing/${to}/; /assignee:/d" "$snapshot" > "$f"
+git commit -qam transition`
+        );
+        assert.equal(transition.status, 3, to);
+        assert.equal(readFileSync(f, 'utf8'), held);
+      }
+    });
+  });
+
+  it('local hold: only the configured opening labels can park an issue', () => {
+    tracker(({ main, run }) => {
+      const file = join(main, '0042.md');
+      const check = () =>
+        run(
+          'implement-issue',
+          'sh "$skill/templates/work-loop.sh" local-hold "$main" "$f"'
+        );
+      const write = (header: string) =>
+        writeFileSync(file, `---\n${header}---\n\nlabels: ['parked']\n`);
+      write("labels: ['parked']\n");
+      assert.equal(check().status, 0);
+      configured(main, { work: { labels: { hold: false } } });
+      assert.equal(check().status, 0);
+      configured(main, { work: { labels: { hold: 'parked' } } });
+      assert.equal(check().status, 3);
+      write("labels: ['not parked']\n");
+      assert.equal(check().status, 0);
+      write("labels: ['parked']\n'labels': []\n");
+      assert.equal(check().status, 1);
+      write("labels: ['parked'\n");
+      assert.equal(check().status, 1);
     });
   });
 
@@ -4231,7 +4309,10 @@ describe('a printed helper command runs from the repository being worked on', ()
             [
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
-main='${dir}' f='${issue}' block=Decided after=$(git hash-object '${issue}')
+main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
+read_commit=$(git rev-parse HEAD)
+read=$(git hash-object --no-filters "$snapshot")
+after=$read
 set -e -- ready\n${filled}`
             ],
             {
@@ -4609,12 +4690,9 @@ describe('a label the tracker may not have yet', () => {
     );
   });
 
-  it('the hold is off on local and GitLab even when configured', () => {
-    for (const tracker of ['local', 'gitlab']) {
-      const done = ask(tracker, 'hold', { hold: 'parked' });
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout, 'false\n');
-    }
+  it('local takes a configured hold and GitLab ignores it', () => {
+    assert.equal(ask('local', 'hold', { hold: 'parked' }).stdout, 'parked\n');
+    assert.equal(ask('gitlab', 'hold', { hold: 'parked' }).stdout, 'false\n');
   });
 
   it('an unknown tracker or key is a usage error', () => {

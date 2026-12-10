@@ -758,6 +758,77 @@ function claimedStore({
   return { dir, file, rel, claim: git(dir, 'rev-parse', 'HEAD'), day };
 }
 
+function holdStore() {
+  const filed = "number: 1\nlabels: ['feature']";
+  const s = claimedStore({ filed, claimed: `${filed}\nstate: 'refining'` });
+  writeFileSync(
+    join(s.dir, '.tituskirch-skills.json'),
+    JSON.stringify({ work: { tracker: 'local', labels: { hold: 'parked' } } })
+  );
+  const original = readFileSync(s.file, 'utf8');
+  const held = original.replace("['feature']", "['feature', 'parked']");
+  const commit = (text: string) => {
+    writeFileSync(s.file, text);
+    git(s.dir, 'commit', '-qm', 'change issue', '--', s.rel);
+  };
+  return { ...s, commit, original, held };
+}
+
+it('local hold: a worker appends to the committed file and releases its own held claim', () => {
+  const s = holdStore();
+  const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+  s.commit(s.held);
+  const block = decided(s.day);
+  const appended = run(s.dir, ['append', s.file, read, s.claim], block);
+  assert.equal(appended.status, 0, appended.stderr);
+  const after = appended.stdout.trim();
+  assert.equal(readFileSync(s.file, 'utf8'), `${s.held}\n${block}\n`);
+  const release = run(s.dir, [
+    'unclaim',
+    s.dir,
+    s.file,
+    after,
+    'chore: refine 0001 done'
+  ]);
+  assert.equal(release.status, 0, release.stderr);
+  const released = s.held.replace("state: 'refining'\n", '');
+  assert.equal(raw(s.dir, 'show', `HEAD:${s.rel}`), released);
+  assert.equal(readFileSync(s.file, 'utf8'), `${released}\n${block}\n`);
+});
+
+it('local hold: the record accepts the worker’s append against the new committed file', () => {
+  const s = holdStore();
+  const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+  s.commit(s.held);
+  const current = run(s.dir, ['local-revision', s.dir, s.file, s.claim, read]);
+  assert.equal(current.status, 0, current.stderr);
+  const append = run(s.dir, ['append', s.file, read, s.claim], decided(s.day));
+  assert.equal(append.status, 0, append.stderr);
+  const guard = () =>
+    run(s.dir, [
+      'unedited',
+      s.dir,
+      s.file,
+      append.stdout.trim(),
+      current.stdout.trim()
+    ]);
+  assert.equal(guard().status, 0);
+  git(s.dir, 'add', '--', s.rel);
+  assert.equal(guard().status, 1);
+});
+
+it('local hold: matching endpoints cannot hide a substantive commit', () => {
+  const s = holdStore();
+  const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+  s.commit(`${s.held}Change the brief.\n`);
+  s.commit(s.original);
+  const append = run(s.dir, ['append', s.file, read, s.claim], decided(s.day));
+  assert.equal(append.status, 1);
+  assert.equal(readFileSync(s.file, 'utf8'), s.original);
+  const stale = run(s.dir, ['stale-brief', s.dir, s.file]);
+  assert.equal(stale.stdout, 'human\n');
+});
+
 /** A git command's stdout as it is, not trimmed. */
 const raw = (cwd: string, ...args: string[]) =>
   spawnSync('git', args, {
@@ -1151,6 +1222,14 @@ describe('local: a stale claim is read against the revision the claim committed'
 
   it('the file as the claim left it: no brief was stored', () => {
     const s = claimedStore();
+    assert.equal(judge(s.dir).stdout, 'none');
+  });
+
+  it('local hold: a crashed claim waits for release and then resumes', () => {
+    const s = holdStore();
+    s.commit(s.held);
+    assert.equal(judge(s.dir).stdout, 'held');
+    s.commit(s.original);
     assert.equal(judge(s.dir).stdout, 'none');
   });
 
@@ -1952,22 +2031,28 @@ esac
 
 describe('local: a printed block stops where its read fails', () => {
   const local = readFileSync(join(skill, 'trackers/local.md'), 'utf8');
-  /** The printed block holding `part`, run from a foreign repo, then `then`. */
+  /** Run the selected blocks in order, then inspect their result. */
   const block = (
     s: ReturnType<typeof claimedStore>,
-    part: string,
+    parts: string[],
     then: string,
     env: Record<string, string> = {}
   ) => {
-    const code = [...local.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
-      .map((m) => m[1] ?? '')
-      .filter((text) => text.includes(part));
-    assert.equal(code.length, 1, part);
+    const printed = [...local.matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(
+      (m) => m[1] ?? ''
+    );
+    const code = parts
+      .map((part) => {
+        const matches = printed.filter((text) => text.includes(part));
+        assert.equal(matches.length, 1, part);
+        return matches[0];
+      })
+      .join('\n');
     return spawnSync(
       'sh',
       [
         '-c',
-        `skill='${skill}' main='${s.dir}' f='${s.file}' block='Decided:\n\n'\n${code[0]}\n${then}`
+        `skill='${skill}' main='${s.dir}' f='${s.file}' snapshot='${s.file}' block='Decided:\n\n'\n${code}\n${then}`
       ],
       { cwd: s.dir, encoding: 'utf8', env: { ...process.env, ...env } }
     );
@@ -1976,29 +2061,25 @@ describe('local: a printed block stops where its read fails', () => {
   it('when the issue was filed: a history that cannot be read is not “never committed”', () => {
     const s = claimedStore();
     const then = 'echo "since=$since"';
-    assert.match(block(s, 'since=', then).stdout, /^since=\d{4}-/);
-    const failed = block(s, 'since=', then, broken(s.dir, 'git', 'log'));
+    assert.match(block(s, ['since='], then).stdout, /^since=\d{4}-/);
+    const failed = block(s, ['since='], then, broken(s.dir, 'git', 'log'));
     assert.notEqual(failed.status, 0);
     assert.equal(failed.stdout, '');
     const untracked = { ...s, file: join(s.dir, '.agents/issues/0002-b.md') };
     writeFileSync(untracked.file, 'B.\n');
-    assert.equal(block(untracked, 'since=', then).stdout, 'since=\n');
+    assert.equal(block(untracked, ['since='], then).stdout, 'since=\n');
   });
 
   it('the append: the block’s bytes, its hash, and nothing after a failed read', () => {
     const s = claimedStore();
     const before = readFileSync(s.file, 'utf8');
     const then = 'echo "$after"';
-    const failed = block(
-      s,
-      'read=$(',
-      then,
-      broken(s.dir, 'git', 'hash-object')
-    );
+    const parts = ['read=$(', 'after=$('];
+    const failed = block(s, parts, then, broken(s.dir, 'git', 'hash-object'));
     assert.notEqual(failed.status, 0);
     assert.equal(failed.stdout, '');
     assert.equal(readFileSync(s.file, 'utf8'), before);
-    const done = block(s, 'read=$(', then);
+    const done = block(s, parts, then);
     assert.equal(done.status, 0, done.stderr);
     assert.equal(readFileSync(s.file, 'utf8'), `${before}\nDecided:\n\n\n`);
     assert.equal(
