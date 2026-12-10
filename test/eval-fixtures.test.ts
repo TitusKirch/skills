@@ -22,14 +22,13 @@ import { join, relative } from 'node:path';
 import {
   access,
   ALLOWED,
-  build,
   copy,
   copyable,
   type World
 } from '../scripts/eval-run.ts';
 import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
-import { fresh, source } from './worlds.ts';
+import { build, fresh, source } from './worlds.ts';
 
 interface Case {
   id: number;
@@ -4331,33 +4330,98 @@ describe('a copy of a world is a world of its own', () => {
       mkdirSync(join(dir, 'broken'));
       writeFileSync(
         join(dir, 'broken', 'setup.sh'),
-        'mkdir "$1/repo"; echo "the remote is out of reach" >&2; exit 3\n'
+        `if mkdir "$(dirname "$0")/attempted" 2>/dev/null; then
+          mkdir "$1/repo"
+          sleep 0.1
+          echo "the remote is out of reach" >&2
+          exit 3
+        fi
+        git init -q "$1/repo"
+        `
       );
       const name = relative(FIXTURES, join(dir, 'broken'));
       const tmp = join(dir, 'tmp');
       mkdirSync(tmp);
+      const request = `
+        import { fresh } from ${JSON.stringify(join(ROOT, 'test', 'worlds.ts'))};
+        for (let turn = 0; turn < 2; turn++)
+          try { fresh(${JSON.stringify(name)}).remove(); console.log(JSON.stringify('built')); }
+          catch (error) { console.log(JSON.stringify(error.message)); }
+      `;
       const asked = spawnSync(
         process.execPath,
         [
           '--input-type=module',
           '-e',
-          `import { fresh } from ${JSON.stringify(join(ROOT, 'test', 'worlds.ts'))};
-           for (const again of [1, 2])
-             try { fresh(${JSON.stringify(name)}); console.log('built'); }
-             catch (error) { console.log(error.message); }`
+          `import { execFile } from 'node:child_process';
+           import { promisify } from 'node:util';
+           import ${JSON.stringify(join(ROOT, 'test', 'worlds.ts'))};
+           const run = promisify(execFile);
+           const results = await Promise.all([0, 1].map(() =>
+             run(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(request)}])));
+           for (const { stdout } of results) process.stdout.write(stdout);`
         ],
         {
           encoding: 'utf8',
           env: { ...process.env, TMPDIR: tmp, EVAL_WORLDS: '' }
         }
       );
-      const said = asked.stdout.split(/^(?=\S*broken: setup failed)/m);
-      assert.equal(said.length, 2, asked.stdout + asked.stderr);
-      for (const message of said)
-        assert.match(
-          message,
-          /broken: setup failed\nthe remote is out of reach/
-        );
+      assert.equal(asked.status, 0, asked.stdout + asked.stderr);
+      const said = asked.stdout
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      assert.deepEqual(
+        said,
+        Array<string>(4).fill(
+          `${name}: setup failed\nthe remote is out of reach\n`
+        )
+      );
+      assert.deepEqual(readdirSync(tmp), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the run removes the worlds of an interrupted worker, including a partial build', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixture-'));
+    try {
+      writeFileSync(
+        join(dir, 'setup.sh'),
+        'mkdir "$1/repo"; kill -KILL "$PPID"\n'
+      );
+      const tmp = join(dir, 'tmp');
+      mkdirSync(tmp);
+      const worlds = JSON.stringify(join(ROOT, 'test', 'worlds.ts'));
+      const worker = `
+        import { fresh } from ${worlds};
+        fresh(process.argv[2]);
+        process.kill(process.pid, 'SIGKILL');
+      `;
+      const asked = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import assert from 'node:assert/strict';
+           import { spawnSync } from 'node:child_process';
+           import { fresh } from ${worlds};
+           const worker = (name) =>
+             spawnSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(worker)}, '', name]);
+           assert.equal(worker('work-queue-idle').signal, 'SIGKILL');
+           const partial = process.argv[2];
+           assert.equal(worker(partial).signal, 'SIGKILL');
+           assert.throws(() => fresh(partial), /setup was interrupted/);`,
+          '',
+          relative(FIXTURES, dir)
+        ],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, TMPDIR: tmp, EVAL_WORLDS: '' },
+          timeout: 30_000
+        }
+      );
+      assert.equal(asked.status, 0, asked.stdout + asked.stderr);
       assert.deepEqual(readdirSync(tmp), []);
     } finally {
       rmSync(dir, { recursive: true, force: true });

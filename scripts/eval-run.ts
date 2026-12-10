@@ -886,9 +886,11 @@ function surroundings(work: string) {
 }
 
 /** Build a fixture's world in a fresh directory. Nothing in it points back at this repo. */
-export function build(name: string): World {
+export function build(name: string, ownedTempRoot?: string): World {
   // A neutral name: the path is the first thing a model sees of where it is.
-  const work = mkdtempSync(join(realpathSync(tmpdir()), 'ws-'));
+  const work = mkdtempSync(
+    join(ownedTempRoot ?? realpathSync(tmpdir()), 'ws-')
+  );
   try {
     const origin = join(work, 'origin.git');
     // The stand-ins travel with the run, so `command -v gh` answers with a path inside it.
@@ -926,7 +928,10 @@ export function build(name: string): World {
       );
       writeFileSync(join(origin, 'receive.log'), '');
     }
-    return settle({ name, work, boundless, single }, true);
+    const world = settle({ name, work, boundless, single }, true);
+    // A caller that owns the parent directory owns its worlds even after this process exits.
+    if (ownedTempRoot !== undefined) leftovers.delete(world.remove);
+    return world;
   } catch (error) {
     // A setup that failed half-way leaves nothing behind either.
     rmSync(work, { recursive: true, force: true });

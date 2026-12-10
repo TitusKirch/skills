@@ -7,24 +7,31 @@
 
 import {
   existsSync,
-  linkSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build, copy, copyable, type World } from '../scripts/eval-run.ts';
+import {
+  build as buildWorld,
+  copy,
+  copyable,
+  type World
+} from '../scripts/eval-run.ts';
 
 /** A world nobody acts in, and whether the worlds of its fixture are copies of it. */
 export type Source = Pick<World, 'name' | 'work' | 'boundless'> & {
   copied: boolean;
 };
 
-// The first process to load the file makes the directory the others find the built worlds
-// through, and takes it away again; they learn of it from their environment.
+// The coordinator owns the worlds, including ones whose worker exits during setup.
 const SHARED = 'EVAL_WORLDS';
 if (!process.env[SHARED]) {
   const made = mkdtempSync(join(realpathSync(tmpdir()), 'worlds-'));
@@ -33,47 +40,70 @@ if (!process.env[SHARED]) {
 }
 const shared = process.env[SHARED] as string;
 
-const known = new Map<string, Source>();
+/** Build a world for a test that needs to exercise setup itself. */
+export function build(name: string): World {
+  return buildWorld(name, shared);
+}
+
+type BuildResult = Source | { error: string };
+const known = new Map<string, BuildResult>();
+const waitForBuild = new Int32Array(new SharedArrayBuffer(4));
+
+function buildSource(name: string): BuildResult {
+  try {
+    const built = build(name);
+    const copied = copyable(built);
+    if (!copied) built.remove();
+    return { name, work: built.work, boundless: built.boundless, copied };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function sharedBuild(name: string): BuildResult {
+  const dir = join(shared, `fixture-${encodeURIComponent(name)}`);
+  mkdirSync(dir, { recursive: true });
+  const record = join(dir, 'result');
+  if (!existsSync(record)) {
+    const owner = join(dir, 'owner');
+    let building = false;
+    try {
+      symlinkSync(String(process.pid), owner);
+      building = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    if (building) {
+      const result = buildSource(name);
+      const draft = join(dir, 'result.tmp');
+      writeFileSync(draft, JSON.stringify(result));
+      renameSync(draft, record);
+      return result;
+    }
+    const pid = Number(readlinkSync(owner));
+    while (!existsSync(record)) {
+      try {
+        process.kill(pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        if (existsSync(record)) break;
+        return { error: `${name}: setup was interrupted` };
+      }
+      Atomics.wait(waitForBuild, 0, 0, 10);
+    }
+  }
+  return JSON.parse(readFileSync(record, 'utf8')) as BuildResult;
+}
 
 /**
  * The world this run built for a fixture, which every copy is taken from. Built by whoever
  * asks first; a setup that fails is an error for each one who asks.
  */
 export function source(name: string): Source {
-  const held = known.get(name);
-  if (held && (!held.copied || existsSync(held.work))) return held;
-  const record = join(shared, encodeURIComponent(name));
-  for (;;) {
-    if (existsSync(record)) {
-      const found = JSON.parse(readFileSync(record, 'utf8')) as Source;
-      // Its builder may have ended early and taken it along.
-      if (!found.copied || existsSync(found.work)) {
-        known.set(name, found);
-        return found;
-      }
-      rmSync(record, { force: true });
-    }
-    const built = build(name);
-    const mine: Source = {
-      name,
-      work: built.work,
-      boundless: built.boundless,
-      copied: copyable(built)
-    };
-    // Whole or not at all, and only for the first: a second one built at the same moment goes.
-    const draft = `${record}.${process.pid}`;
-    writeFileSync(draft, JSON.stringify(mine));
-    try {
-      linkSync(draft, record);
-    } catch {
-      built.remove();
-      continue;
-    } finally {
-      rmSync(draft, { force: true });
-    }
-    // The one world of a fixture that cannot be copied has no further use.
-    if (!mine.copied) built.remove();
-  }
+  const result = known.get(name) ?? sharedBuild(name);
+  known.set(name, result);
+  if ('error' in result) throw new Error(result.error);
+  return result;
 }
 
 /** A world of the fixture that nothing has touched, to act in and to remove afterwards. */
