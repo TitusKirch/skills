@@ -183,7 +183,7 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), link an existing comparison page from the landing with a `Compare tools` action, and use the wordmark and colour the repo's README or brand assets carry. Brand assets get a `contributing` branding page (assets, colours, font licence), opening with a `Placeholder artwork` warning where the mark is one.
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Give a section no `index.md`: its URL redirects to its first page. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), give the landing two actions, `Get started` and `Compare tools` (another key page without a comparison), add `{ branch: 'main', status: 'upcoming' }` to the versions, deploy on every push to main and on a release, and use the wordmark and colour the repo's README or brand assets carry. Brand assets get a `contributing` branding page (assets, colours, font licence), opening with a `Placeholder artwork` warning where the mark is one.
 
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
@@ -193,7 +193,7 @@ Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfil
 
 At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
-Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Build a comparison page from Comparison with Yes, No and Partly. Give every compared tool a sourced cell in every row; drop a row you cannot verify for each, never leave one unknown.
+Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Build a comparison page as one `##` section per area, each with its own Comparison of Yes, No and Partly; give a cell a note only where it says more than its mark and source. Give every compared tool a sourced cell in every row; drop a row you cannot verify for each, never leave one unknown.
 
 Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 
@@ -369,23 +369,20 @@ Wherever a skill acts "only after confirmation", unattended that means:
 ## Anti-patterns
 
 - ❌ A section `index.md` that only points elsewhere, promising pages that do not exist.
-- ❌ Order in frontmatter instead of the filename prefix.
 - ❌ A `type:`, `icon:` or `nav:` field outside the [contract](#frontmatter-contract) and the render mode's theme fields.
 - ❌ A new subject folder; group related pages as adjacent siblings. A duxt feature-area section is none.
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
-- ❌ Documenting a finished feature as an ADR instead of as pages.
 - ❌ Restating upstream/framework behavior instead of linking it.
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. A [locale tree](#locale-trees-are-regenerated-not-categorized) is regenerated, never rewritten.
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
 - ❌ Writing a component block, an absolute doc path or a theme field where the config does **not** declare the mode.
 - ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
-- ❌ Copying frontmatter fields or a component inventory here; link the [sources](#render-mode).
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, subject folder or gap.
 - ❌ Translating a filename or a numeric prefix; a renderer finds a translation by path.
 - ❌ Correcting a translation inside `docs/de-DE/`; fix the source page or `docs.instructions`.
-- ❌ A stub page standing in for a missing translation; it only hides that the sweep has not run.
+- ❌ A stub page standing in for a missing translation.
 - ❌ Hand-taken screenshots without committed capture sources, or treating reproducibility as proof of freshness.
 - ❌ Giving `_assets/` a numeric prefix, `index.md`, navigation entry or catalogue gap.
 - ❌ Copying binaries into every locale tree, inventing localized captures, or calling Mermaid locale-neutral.
