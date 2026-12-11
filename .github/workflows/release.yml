@@ -16,3 +16,14 @@ jobs:
     uses: kirchDev/workflows/.github/workflows/_release-please.yml@6d22afb8b470dddac65a53dbfa7a6363fb600d0f # v0.19.4
     secrets:
       BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+
+  # After the release is out, because the site shows the docs of the latest one.
+  site:
+    name: Site
+    needs: release-please
+    if: needs.release-please.outputs.release-created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site.yml
+    secrets:
+      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
