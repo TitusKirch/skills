@@ -183,7 +183,7 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), link an existing comparison page from the landing with a `Compare tools` action, and use the wordmark and colour the repo's README or brand assets carry.
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), link an existing comparison page from the landing with a `Compare tools` action, and use the wordmark and colour the repo's README or brand assets carry. Brand assets get a `contributing` branding page (assets, colours, font licence), opening with a `Placeholder artwork` warning where the mark is one.
 
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
@@ -368,10 +368,10 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Anti-patterns
 
-- ❌ A section `index.md` whose body only points elsewhere — a promise of pages with none behind it. Either it lists real pages, or the section should not exist yet.
+- ❌ A section `index.md` that only points elsewhere, promising pages that do not exist.
 - ❌ Order in frontmatter instead of the filename prefix.
 - ❌ A `type:`, `icon:` or `nav:` field outside the [contract](#frontmatter-contract) and the render mode's theme fields.
-- ❌ A new subject folder, at the top level or inside a type section. Group related pages as adjacent siblings in their type section. A duxt feature-area section split from `guides` is no subject folder.
+- ❌ A new subject folder; group related pages as adjacent siblings. A duxt feature-area section is none.
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Documenting a finished feature as an ADR instead of as pages.
