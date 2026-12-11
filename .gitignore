@@ -95,3 +95,9 @@ $RECYCLE.BIN/
 
 # Local scratch space, never committed.
 /tmp/
+
+# The docs site in apps/www: build output and local Worker state.
+apps/www/.nuxt/
+apps/www/.output/
+apps/www/.data/
+apps/www/.wrangler/
