@@ -1,6 +1,7 @@
 ---
 title: 'TitusKirch skills documentation'
 description: 'Reusable agent skills — how they work together and how to run the AI work loop across them.'
+icon: 'lucide:house'
 ---
 
 This repository publishes reusable agent skills — for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-documenting in place — `SKILL.md`, plus a `REFERENCE.md` where the mechanics need room and a `DESIGN.md` where its own shape was argued out. A skill ships on its own, so it has to carry every rule that steers what it does.
