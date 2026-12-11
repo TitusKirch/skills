@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.36.0](https://github.com/TitusKirch/skills/compare/v0.35.0...v0.36.0) (2026-12-11)
+
+
+### Features
+
+* **docs:** open sections at their first page ([408ad30](https://github.com/TitusKirch/skills/commit/408ad30822e24c5b53bfb7170cb2a3c2728ed6c6))
+* **docs:** open sections at their first page ([#428](https://github.com/TitusKirch/skills/issues/428)) ([59579ee](https://github.com/TitusKirch/skills/commit/59579ee5fdfe9af18b5160b568345124173daf4e))
+* **docs:** publish upcoming documentation on main pushes ([ff80ef2](https://github.com/TitusKirch/skills/commit/ff80ef2d451989ee613042137f89de4b399007d3))
+* **docs:** publish upcoming documentation on main pushes ([#425](https://github.com/TitusKirch/skills/issues/425)) ([560ac28](https://github.com/TitusKirch/skills/commit/560ac281e2056ab3481ba587417aca9a07f3a3a5))
+* **write-docs:** redirect a duxt section to its first page instead of an overview ([cc61fc2](https://github.com/TitusKirch/skills/commit/cc61fc2f0f485725cf2dd730ebf989e9a6af3867))
+* **write-docs:** redirect a duxt section to its first page instead of an overview ([#426](https://github.com/TitusKirch/skills/issues/426)) ([fcf0661](https://github.com/TitusKirch/skills/commit/fcf06617cc83484fdbcf3c4f1633df68f20c181f))
+* **write-docs:** section comparison pages, two landing actions and upcoming docs ([5f9dc4d](https://github.com/TitusKirch/skills/commit/5f9dc4d1ed9939ee8298460864460d3a7ba4b239))
+* **write-docs:** section comparison pages, two landing actions and upcoming docs ([#423](https://github.com/TitusKirch/skills/issues/423)) ([fe3f410](https://github.com/TitusKirch/skills/commit/fe3f410edcdd4914062d1158459dc5b1bccccd05))
+
+
+### Bug Fixes
+
+* **write-docs:** keep comparison notes focused ([588a0d4](https://github.com/TitusKirch/skills/commit/588a0d4ac40f4a3c1b92ff212c7e4af1f15c07e7))
+
 ## [0.35.0](https://github.com/TitusKirch/skills/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 
