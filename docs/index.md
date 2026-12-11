@@ -16,6 +16,6 @@ That leaves two things without a home, and this tree is both: what spans **more 
 Everything else has a canonical home already, and no section here restates it:
 
 - The [root README](https://github.com/TitusKirch/skills/blob/main/README.md) holds the catalogue, installation and configuration.
-- [`CONTRIBUTING.md`](https://github.com/TitusKirch/skills/blob/main/CONTRIBUTING.md) holds the contribution workflow.
+- [`CONTRIBUTING.md`](https://github.com/TitusKirch/skills/blob/main/CONTRIBUTING.md) holds the contribution workflow in short; the [Contributing](/contributing) section holds the details.
 - [`skills/README.md`](https://github.com/TitusKirch/skills/blob/main/skills/README.md) holds the skill layout and frontmatter contract.
 - [`tituskirch-skills.schema.json`](https://github.com/TitusKirch/skills/blob/main/tituskirch-skills.schema.json) holds every config key.

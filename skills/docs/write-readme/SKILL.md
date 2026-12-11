@@ -25,7 +25,7 @@ allowed-tools:
 
 ## Hosted docs
 
-Keep the hero, tagline, applicable badges, one short runnable hook, install essentials under `📦 Install & run`, and `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Add a one-line contribution-guide link when the project accepts contributions and has a guide, then the usual Versioning and License footer.
+Keep the hero, tagline, applicable badges, one short runnable hook, install essentials under `📦 Install & run`, and `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Add a one-line contribution-guide link when the project accepts contributions and has a guide. Placeholder or AI-assisted artwork gets `🎨 Assets & branding` before it: one sentence on the mark, a `[!NOTE]` saying so, and the docs' branding link. Then Versioning and License.
 
 Omit Quick start, Features, option tables, configuration reference, guides, FAQ and counts of what the repo holds, including collapsed copies. When regenerating a README, keep each still-accurate fact without a published docs destination in its shortest usable form and report what's missing. Use [the hosted link rules](REFERENCE.md#hosted-docs-links) before replacing any detail.
 
@@ -55,7 +55,7 @@ Omit Quick start, Features, option tables, configuration reference, guides, FAQ 
 - **Feature bullets**: `- **{emoji} Title** — sentence.` Emojis act as scannable column-1 indicators.
 - **Tables**: left-aligned (`| :--- |`).
 - **Callouts**: use `> [!TIP]`, `> [!IMPORTANT]`, `> [!NOTE]` — never plain blockquotes.
-- **Never mirror a file the repo already ships.** A README's job is the shortest path from landing to running — not a second copy of `package.json`'s scripts, a schema's option table, an `.env.example`, or a workflow. Show the handful of values a newcomer needs, then link the file for the rest. A copied table is wrong at the next commit and nothing will tell you; the repo, not the README, is the source of truth.
+- **Never mirror a file the repo already ships** — `package.json` scripts, a schema's options, an `.env.example`, a workflow. Show the few values a newcomer needs and link the file; a copy goes stale silently.
 - **Closing sections** follow the [template](templates/README.template.md) and [footer rules](REFERENCE.md#closing-footer-mandatory). Read the release tool and changelog from the repo. Use the licence and holder in its licence file. If there is no licence file, omit the section and report the gap.
 - **Another owner's repo is not this skill's.** The house style is one owner's. Asked for a README where the licence, the remote or the manifest names somebody else → say so before writing, and write it only on a yes — then without the house footer's holder, and without a Versioning block the repo does not back.
 
