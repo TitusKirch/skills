@@ -20,7 +20,7 @@ pnpm install   # also wires the husky hooks
 
 **Agent instructions live in [`AGENTS.md`](AGENTS.md) alone.** If an agent ignores the conventions, look for a `CLAUDE.md` or `CLAUDE.local.md` first: [Development](https://tituskirch-skills.duxt.page/contributing/development#give-agents-their-instructions).
 
-The maintainer pages on [tituskirch-skills.duxt.page](https://tituskirch-skills.duxt.page/contributing) hold the details: [Development](https://tituskirch-skills.duxt.page/contributing/development), [Add or change a skill](https://tituskirch-skills.duxt.page/contributing/add-a-skill), [Branches and releases](https://tituskirch-skills.duxt.page/contributing/releases) and [The website](https://tituskirch-skills.duxt.page/contributing/website).
+The maintainer pages on [tituskirch-skills.duxt.page](https://tituskirch-skills.duxt.page/contributing/development) hold the details: [Development](https://tituskirch-skills.duxt.page/contributing/development), [Add or change a skill](https://tituskirch-skills.duxt.page/contributing/add-a-skill), [Branches and releases](https://tituskirch-skills.duxt.page/contributing/releases) and [The website](https://tituskirch-skills.duxt.page/contributing/website).
 
 ## Adding a skill
 
