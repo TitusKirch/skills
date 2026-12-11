@@ -25,9 +25,9 @@ allowed-tools:
 
 ## Hosted docs
 
-Keep the hero, tagline, applicable badges, one short runnable hook, install essentials and a prominent Documentation link near the top. Add a one-line contribution-guide link when the project accepts contributions and has a guide, then the usual Versioning and License footer.
+Keep the hero, tagline, applicable badges, one short runnable hook, install essentials under `📦 Install & run`, and `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Add a one-line contribution-guide link when the project accepts contributions and has a guide, then the usual Versioning and License footer.
 
-Omit Quick start, Features, option tables, configuration reference, guides and FAQ, including collapsed copies. When regenerating a README, keep each still-accurate fact without a published docs destination in its shortest usable form and report what's missing. Use [the hosted link rules](REFERENCE.md#hosted-docs-links) before replacing any detail.
+Omit Quick start, Features, option tables, configuration reference, guides, FAQ and counts of what the repo holds, including collapsed copies. When regenerating a README, keep each still-accurate fact without a published docs destination in its shortest usable form and report what's missing. Use [the hosted link rules](REFERENCE.md#hosted-docs-links) before replacing any detail.
 
 ## Canonical structure without hosted docs
 
@@ -45,7 +45,7 @@ Omit Quick start, Features, option tables, configuration reference, guides and F
 | 10  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 
 > [!NOTE]
-> **Installation / Quick start lead, then Features** — surfacing the install/run command near the top lets a reader reach it in ~30 seconds. Merging Installation + Quick start into a single **Install & run** section is acceptable (and is what `compact-readme` produces from a scaffolded file).
+> **Installation / Quick start lead, then Features**, so a reader reaches the install command fast. One merged **Install & run** section is fine; `compact-readme` produces it.
 
 ## Style rules
 
