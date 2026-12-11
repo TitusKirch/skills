@@ -65,7 +65,7 @@ Pages sit directly in their section in every preset and render mode, including `
 
 ### Canonical slugs
 
-Sibling repos read alike when shared pages share slugs: `getting-started/1.installation`, `getting-started/2.first-run`, a comparison on its own `getting-started/N.comparison` page rather than in an index, `N.use-a-coding-agent` for coding-agent setup and `contributing/N.website` for the docs site. Title the landing page `<name> documentation` and head a feature's rationale exactly `## Why it works this way`. Prefixes are unpadded: split a section before it reaches ten pages. Reconcile reports each variant; renaming one moves a URL and is a Decide item.
+Shared slugs across repos include `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for a standalone comparison, `N.use-a-coding-agent` for coding-agent setup and `contributing/N.website` for the docs site. Title the landing page `<name> documentation` and head a feature's rationale exactly `## Why it works this way`. Prefixes are unpadded: split a section before it reaches ten pages. Reconcile reports each variant; renaming one moves a URL and is a Decide item.
 
 ## Locales
 
@@ -168,6 +168,10 @@ Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `te
 
 Copy from the portable template and apply render-mode rules on copy. The format places page type in the section and template. `write-adr` owns the decision record format.
 
+### Comparison pages
+
+Use a `##` section and table per area (Comparison in duxt). Cells show only Yes, No or Partly. Keep cells and notes free of source links. Check marks against project docs or code when writing. Drop rows with unverifiable marks. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts. Add a short hover phrase only to prevent misreading, usually to say what's missing. Aim for at most a third of Partly cells and 5% of Yes/No cells.
+
 ## Status marker
 
 A lightweight lifecycle signal in the page body (not frontmatter, never required, no emoji). Place a note callout right under the H1:
@@ -194,8 +198,6 @@ Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfil
 At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
 Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and verified tabs or code groups for variants. Link to the schema, `--help` or config. Use Since for verified introductions. Omit release notes and unrequested backfills.
-
-Give each comparison area a `##` heading and its own Comparison. Cite each mark as `:yes [Source](url)`. Drop a row if any cell lacks a verified source. Give `:partly` a short note on what is missing. Annotate `:yes` or `:no` only for a condition, limitation or unexpected route. Omit restatements, routine mechanisms and setting names alone. Aim for notes on at most a quarter of those cells.
 
 Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 

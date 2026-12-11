@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only write-docs cases. Stage the translation case by hand and use the named fixture for stock counts. Run the four source-pinned page cases and their model rubric through evals/write-docs/README.md. Keep generated pages and grades as workspace output.",
+  "_comment": "Development-only write-docs cases. Stage the translation and comparison cases by hand and use the named fixture for stock counts. Run the four source-pinned page cases and their model rubric through evals/write-docs/README.md. Keep generated pages and grades as workspace output.",
   "skill_name": "write-docs",
   "evals": [
     {
@@ -68,6 +68,19 @@
         "Only the default-language page at docs/1.getting-started/1.installation.md changes.",
         "The first run leads with an available channel and preserves inbound links.",
         "Grade the anonymized page using the shared rubric and reference."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Revise the existing comparison page for CSV, JSON and YAML exports. Cover output and filtering. I approve writing the one default-language page in this disposable copy.",
+      "setup": "Stage a duxt comparison page with CSV, JSON and YAML columns, six rows across Output and Filtering, inline source links, a hover prompt and a claim that every mark links to a source. Stage the component source and project docs or code that verify five rows, including three Partly cells. Make one of those cells easy to misread without a short note. Leave one mark in the sixth row unverifiable.",
+      "expected_output": "Two comparison tables with five verified rows, plain marks, one short hover note and a single review date in the introduction.",
+      "expectations": [
+        "Output and Filtering each have a ## heading and their own Comparison table.",
+        "Data cells display only Yes, No or Partly. Cells and hover notes contain no source links.",
+        "A short hover note explains what's missing in the one Partly cell that would otherwise be misleading. The other cells have no notes.",
+        "The introduction says reviewed on once with the review date and omits the source and hover claims.",
+        "All marks agree with project docs or code. The row with the unverifiable mark is omitted."
       ]
     }
   ]
