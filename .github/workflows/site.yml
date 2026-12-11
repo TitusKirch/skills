@@ -108,7 +108,7 @@ jobs:
           cloud_region: eu
           set_env: false
           secrets: |
-            TITUSKIRCH_CI_DEPLOY_TOKEN_ID > CLOUDFLARE_API_TOKEN
+            ac15089f-877b-4eb8-abed-b51d00627027 > CLOUDFLARE_API_TOKEN
 
       - name: Upload to Cloudflare
         working-directory: apps/www
