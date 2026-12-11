@@ -136,7 +136,7 @@ Which sections to scaffold, by project type. **No section is implicit** — each
 | `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
 | `infra`   | `concepts`, `operations`                              | `conventions`                                               |
 
-**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions, `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
+**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions (a `CONTRIBUTING.md` or an ADR log means it does), `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
 
 Three sections are deliberately out of the base set on most rows. Two of them are not withdrawn where they are absent — they are the conditions above, stated:
 
@@ -146,7 +146,7 @@ Three sections are deliberately out of the base set on most rows. Two of them ar
 
 `package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
 
-`service` is an HTTP API or backend with no UI — the operational surface matters more than the guides, which is what separates it from `app`.
+`service` is an HTTP API or backend with no UI, where operations matter more than guides.
 
 ## Frontmatter contract
 
@@ -183,7 +183,7 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`.
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), link an existing comparison page from the landing with a `Compare tools` action, and use the wordmark and colour the repo's README or brand assets carry.
 
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
@@ -193,7 +193,7 @@ Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfil
 
 At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
-Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Build a comparison page from Comparison with Yes, No and Partly.
+Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Build a comparison page from Comparison with Yes, No and Partly. Give every compared tool a sourced cell in every row; drop a row you cannot verify for each, never leave one unknown.
 
 Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 
@@ -370,21 +370,21 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 - ❌ A section `index.md` whose body only points elsewhere — a promise of pages with none behind it. Either it lists real pages, or the section should not exist yet.
 - ❌ Order in frontmatter instead of the filename prefix.
-- ❌ A `type:` (or `icon:`/`nav:`) frontmatter field — the contract is `title` + `description` only (an ADR adds `status` + `date`, and a repo running the [render mode](#render-mode) adds that mode's theme fields; nothing else does).
+- ❌ A `type:`, `icon:` or `nav:` field outside the [contract](#frontmatter-contract) and the render mode's theme fields.
 - ❌ A new subject folder, at the top level or inside a type section. Group related pages as adjacent siblings in their type section. A duxt feature-area section split from `guides` is no subject folder.
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Documenting a finished feature as an ADR instead of as pages.
 - ❌ Restating upstream/framework behavior instead of linking it.
-- ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
+- ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. A [locale tree](#locale-trees-are-regenerated-not-categorized) is regenerated, never rewritten.
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
-- ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
+- ❌ Writing a component block, an absolute doc path or a theme field where the config does **not** declare the mode.
 - ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
-- ❌ Copying frontmatter fields or a component inventory into this file. Link to the [render target's sources](#render-mode).
-- ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, a subject folder, or an unknown directory to gap-report — it holds a whole tree, not a page's worth of one type.
-- ❌ Translating a filename or a numeric prefix — a path is how a renderer finds a translation, so it is copied from the source untouched.
-- ❌ Correcting a translation inside `docs/de-DE/` — a translated page is generated output, so the fix belongs in the source page or in `docs.instructions`.
+- ❌ Copying frontmatter fields or a component inventory here; link the [sources](#render-mode).
+- ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, subject folder or gap.
+- ❌ Translating a filename or a numeric prefix; a renderer finds a translation by path.
+- ❌ Correcting a translation inside `docs/de-DE/`; fix the source page or `docs.instructions`.
 - ❌ A stub page standing in for a missing translation; it only hides that the sweep has not run.
 - ❌ Hand-taken screenshots without committed capture sources, or treating reproducibility as proof of freshness.
 - ❌ Giving `_assets/` a numeric prefix, `index.md`, navigation entry or catalogue gap.
