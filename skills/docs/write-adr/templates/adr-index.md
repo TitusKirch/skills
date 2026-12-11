@@ -1,9 +1,9 @@
 ---
-title: 'Architecture decisions'
+title: 'Decisions'
 description: 'The decision log — every architecture decision recorded for this project.'
 ---
 
-# Architecture decisions
+# Decisions
 
 A decision earns an ADR when it constrains work that comes later and its reasoning would otherwise be lost: a choice between real alternatives, a convention every part of the project has to follow, a trade-off that looks like a mistake until the reason is known. Feature behaviour, rules and parameters are not decisions this log records; they live on pages that can be edited. Records are short and append-only — a reversed decision is written as a new ADR that supersedes the old one, never as an edit or an amendment to it.
 
