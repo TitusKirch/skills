@@ -8,6 +8,8 @@
 [![Tests](https://github.com/TitusKirch/skills/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/TitusKirch/skills/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/TitusKirch/skills?style=flat-square&color=10b981)](LICENSE)
 
+**[📚 Documentation](https://tituskirch-skills.duxt.page)**
+
 </div>
 
 ---
