@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tituskirch-skills-www",
+  "compatibility_date": "2026-09-02",
+  // Files only, no code: `nuxt generate` writes every page ahead of time.
+  "assets": {
+    "directory": "./.output/public",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  // Both hostnames and their routes are declared in kirchDev/infrastructure. Do not
+  // add `routes` here: wrangler never deletes one that disappears from this file.
+  "workers_dev": false,
+  "preview_urls": false
+}

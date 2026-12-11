@@ -1,0 +1,18 @@
+# Makes this folder its own pnpm root, with its own lockfile: an install at the
+# repository root, where the release tooling lives, never pulls in Nuxt.
+autoInstallPeers: true
+
+# As at the repository root: 3 days. duxt is our own package and may be newer.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - '@kirchdev/duxt'
+
+allowBuilds:
+  esbuild: true
+  vue-demi: true
+  workerd: true
+
+overrides:
+  # GHSA-px8p-9vwx-vf98: satori pins fflate 0.7.3, the fix is 0.7.5. Remove this
+  # once `pnpm why fflate` resolves 0.7.5 or later without it.
+  fflate: ^0.7.5

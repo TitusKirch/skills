@@ -1,0 +1,117 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# The documentation site, tituskirch-skills.duxt.page. A pull request that touches it only
+# builds the pages of that branch, which fails on a broken link. release.yml and a
+# manual run build the released docs and upload them.
+name: Site
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+    types: [opened, synchronize, reopened, ready_for_review]
+    # A path filter is fine here: this is not a required check.
+    paths:
+      - 'docs/**'
+      - 'apps/www/**'
+      - '.github/workflows/site.yml'
+  workflow_call:
+    secrets:
+      BWS_ACCESS_TOKEN:
+        required: true
+  # After a rotated token, or to bring a docs change on `main` online again.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pages show when they were last changed, read from the history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/www/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        working-directory: apps/www
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the pages
+        working-directory: apps/www
+        env:
+          DOCS_SOURCE: ${{ github.event_name == 'pull_request' && 'checkout' || 'releases' }}
+        run: pnpm generate
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: site
+          path: apps/www/.output/public
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # A job of its own, so that no build step runs where the token is.
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://tituskirch-skills.duxt.page
+    concurrency:
+      group: site-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/www/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        working-directory: apps/www
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: apps/www/.output/public
+
+      - name: Read the Cloudflare token
+        id: token
+        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
+        with:
+          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
+          cloud_region: eu
+          set_env: false
+          secrets: |
+            ac15089f-877b-4eb8-abed-b51d00627027 > CLOUDFLARE_API_TOKEN
+
+      - name: Upload to Cloudflare
+        working-directory: apps/www
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.token.outputs.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run deploy
