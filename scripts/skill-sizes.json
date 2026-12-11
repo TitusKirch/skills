@@ -1,5 +1,5 @@
 {
-  "total": 2125347,
+  "total": 2125290,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/release": 22603,
@@ -151,7 +151,7 @@
     },
     "docs/write-docs": {
       "skillMd": 9259,
-      "markdown": 54115
+      "markdown": 54058
     },
     "docs/write-readme": {
       "skillMd": 8719,
