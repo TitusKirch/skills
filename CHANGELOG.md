@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.33.0](https://github.com/TitusKirch/skills/compare/v0.32.0...v0.33.0) (2026-12-11)
+
+
+### Features
+
+* **decide:** ask independent decisions in rounds of up to four ([6bac13d](https://github.com/TitusKirch/skills/commit/6bac13d42d95d167de35a185f13c92144d63a7f1))
+* **implement-issue:** check a worker's folder trust before the drain lock ([#385](https://github.com/TitusKirch/skills/issues/385)) ([e4834a0](https://github.com/TitusKirch/skills/commit/e4834a096eac9667bc70254e680503b0e7516afb))
+* **implement-issue:** close a queue worker's hc terminal once its result is confirmed ([#388](https://github.com/TitusKirch/skills/issues/388)) ([192d60d](https://github.com/TitusKirch/skills/commit/192d60d18d4dbaeff5845d5add5e89162e7d4508))
+* **implement-issue:** start every hc worker as a child of its launcher ([#387](https://github.com/TitusKirch/skills/issues/387)) ([0f9839f](https://github.com/TitusKirch/skills/commit/0f9839f63a1ee3b59977e0fa4d53549d90a59578))
+* **issue:** decide relations and order itself, report them at the end ([#384](https://github.com/TitusKirch/skills/issues/384)) ([1871b89](https://github.com/TitusKirch/skills/commit/1871b8901c7ba2872b0c617a2ce67c652036d043))
+* **issue:** support holds on local issues ([#405](https://github.com/TitusKirch/skills/issues/405)) ([b46fa62](https://github.com/TitusKirch/skills/commit/b46fa62cda9510f4e6249bd3f50f5c75d63e9f19))
+* **report-skill-friction:** add skill ([#392](https://github.com/TitusKirch/skills/issues/392)) ([1185607](https://github.com/TitusKirch/skills/commit/11856071d7988cad079880f7e327aa0c5e266810))
+* **skills:** add an ai: hold label the work loops leave alone ([#391](https://github.com/TitusKirch/skills/issues/391)) ([905025e](https://github.com/TitusKirch/skills/commit/905025e46a62c7acf4537d79140565092be9d31d))
+* **skills:** clean up completed loop worktrees ([#401](https://github.com/TitusKirch/skills/issues/401)) ([d978bc7](https://github.com/TitusKirch/skills/commit/d978bc725649b3feb2700af1d8d5f2da314d8e4d))
+* **skills:** free a claim at once when a drain saw its worker end ([#390](https://github.com/TitusKirch/skills/issues/390)) ([42de6be](https://github.com/TitusKirch/skills/commit/42de6be4755520040908e8f4b17e4d3b2a49938a))
+* **skills:** support local issue holds ([#399](https://github.com/TitusKirch/skills/issues/399)) ([1b26eff](https://github.com/TitusKirch/skills/commit/1b26effb8f5d54f69ab6c814977725b17319cf7a))
+* **sync-manifest-links:** reconcile package metadata URLs ([#408](https://github.com/TitusKirch/skills/issues/408)) ([e4ace7a](https://github.com/TitusKirch/skills/commit/e4ace7a0b86a60928584d6e7da34b23661f8c792))
+* **write-docs:** align docs, README and CONTRIBUTING across sibling repos ([#413](https://github.com/TitusKirch/skills/issues/413)) ([ae6a72a](https://github.com/TitusKirch/skills/commit/ae6a72a840dd1746c8a957cd2aacf53e785914a8))
+* **write-docs:** follow duxt navigation and enforced docs rules ([#410](https://github.com/TitusKirch/skills/issues/410)) ([6390ac2](https://github.com/TitusKirch/skills/commit/6390ac2539466c5cfb39213a0e668b6bea46b604))
+* **write-docs:** keep comparison pages that help choose a tool ([#411](https://github.com/TitusKirch/skills/issues/411)) ([37b73e0](https://github.com/TitusKirch/skills/commit/37b73e088165848cf51fe6e5ed42b56b301fa007))
+* **write-docs:** keep docs sections flat ([#407](https://github.com/TitusKirch/skills/issues/407)) ([b405ca0](https://github.com/TitusKirch/skills/commit/b405ca0e2e57edb8455e82039efcfbe56fdb5baf))
+* **write-docs:** organize package and CLI docs around features ([#397](https://github.com/TitusKirch/skills/issues/397)) ([4d45936](https://github.com/TitusKirch/skills/commit/4d4593661519b6930d1cf662c3f05eeb5aef8aa8))
+* **write-docs:** stop requiring a checklist at the end of a how-to ([#386](https://github.com/TitusKirch/skills/issues/386)) ([36b30a0](https://github.com/TitusKirch/skills/commit/36b30a055cab0e1f48546c18b82c4024a05a4ce7))
+* **write-docs:** use release-matched duxt components ([#406](https://github.com/TitusKirch/skills/issues/406)) ([fd5690a](https://github.com/TitusKirch/skills/commit/fd5690a43d78e02f6f85abd169859b5c6a46e126))
+* **write-readme:** keep READMEs lean with hosted docs ([#396](https://github.com/TitusKirch/skills/issues/396)) ([17ec4bd](https://github.com/TitusKirch/skills/commit/17ec4bd68ccbfae07158491f7a0479b3bb302736))
+
 ## [0.32.0](https://github.com/TitusKirch/skills/compare/v0.31.0...v0.32.0) (2026-12-09)
 
 
