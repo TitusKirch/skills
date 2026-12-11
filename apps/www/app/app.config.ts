@@ -18,9 +18,17 @@ export default defineAppConfig({
     ],
     feed: { path: '/releases', title: 'TitusKirch skills releases' },
     sidebar: { pageIcons: false },
+    // Nobody needs the decisions to use the skills, so they stand with the other
+    // pages about the project.
+    decisionLog: { section: 'contributing' },
     sections: [
       { label: 'Concepts', to: '/concepts', icon: 'lucide:compass' },
-      { label: 'Guides', to: '/guides', icon: 'lucide:book-open' }
+      { label: 'Guides', to: '/guides', icon: 'lucide:book-open' },
+      {
+        label: 'Contributing',
+        to: '/contributing',
+        icon: 'lucide:git-pull-request'
+      }
     ],
     links: [
       {
