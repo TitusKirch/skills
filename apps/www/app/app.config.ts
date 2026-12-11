@@ -59,7 +59,7 @@ export default defineAppConfig({
       },
       actions: [
         {
-          label: 'Run the work loop',
+          label: 'Get started',
           to: '/guides/run-the-ai-work-loop',
           icon: 'lucide:arrow-right'
         },
