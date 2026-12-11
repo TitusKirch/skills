@@ -1,11 +1,13 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
 # The documentation site, tituskirch-skills.duxt.page. A pull request that touches it only
-# builds the pages of that branch, which fails on a broken link. release.yml and a
-# manual run build the released docs and upload them.
+# builds the pages of that branch, which fails on a broken link. Pushes to main,
+# release.yml and manual runs on main build and publish both versions.
 name: Site
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches:
       - main
@@ -23,6 +25,12 @@ on:
   # After a rotated token, or to bring a docs change on `main` online again.
   workflow_dispatch:
 
+# Serialize the build and upload together, including the call from release.yml.
+# PR builds are independent of the production queue.
+concurrency:
+  group: site-${{ github.ref == 'refs/heads/main' && 'production' || github.run_id }}
+  queue: max
+
 permissions:
   contents: read
 
@@ -32,9 +40,14 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
+        id: checkout
         with:
+          # Read main when the queued build starts, even for an older event.
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || '' }}
           # The pages show when they were last changed, read from the history.
           fetch-depth: 0
           persist-credentials: false
@@ -75,12 +88,10 @@ jobs:
     environment:
       name: production
       url: https://tituskirch-skills.duxt.page
-    concurrency:
-      group: site-publish
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.build.outputs.commit }}
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
