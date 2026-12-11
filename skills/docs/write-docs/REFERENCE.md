@@ -22,7 +22,7 @@ docs/
 
 - **Root** is always `docs/` (fixed).
 - **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, the index lists its pages with a component, and a duxt tree whose sections carry `.navigation.yml` instead keeps that convention.)
+- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, the index lists its pages with a component, and under duxt a `.navigation.yml` replaces an index that only lists pages.)
 - **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
 - **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
 - **One topic per page; one how-to per topic** — others link, never duplicate steps.
@@ -41,6 +41,7 @@ The recognized sections. The slug is the directory name (after its numeric prefi
 | `operations`      | Run / deploy / maintain — jobs, schedules, backups.                                   |
 | `conventions`     | Project-specific rules and patterns.                                                  |
 | `contributing`    | How to develop and contribute.                                                        |
+| `upgrading`       | Moving between major versions: what breaks and how to adopt it.                       |
 | `adr`             | Architecture decision records — one decision per file.                                |
 
 The [preset](#presets) determines which sections to scaffold. [Drop sections](SKILL.md#scaffold) whose material is canonical elsewhere. Each slug names a **documentation type**. [Route](SKILL.md#route-a-topic) each page about plugins, integrations or any other subject to its type section. Report missing types in the [gap report](SKILL.md#gap-report-mandatory-final-step). A [locale root](#locales) mirrors the whole tree. The [ADR log](#architecture-decision-records) has a fixed prefix (`99.adr/`) and its own flat page contract.
@@ -61,6 +62,10 @@ A directory under `docs/` is not automatically a section. Those **named here** a
 ## Flat sections
 
 Pages sit directly in their section in every preset and render mode, including `conventions`. Under duxt each top-level folder is a sidebar group, so a long `guides` may split into flat feature-area sections such as `writing` or `sources`, each short enough to scan. Page type comes from the template, not the folder name. `getting-started`, `reference`, `operations` and `contributing` stay type sections. Subfolders and `navigationGroup` are no substitute: they render as folders or sort alphabetically. Group a subject's pages by giving siblings adjacent numbers, such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route an integration's explanation to a concept page such as `3.concepts/1.wordpress-integration.md`. `_assets/` and `_partials/` have their own layouts. Follow the [reconcile rules](#reconcile-rules) for existing subject folders.
+
+### Canonical slugs
+
+Sibling repos read alike when shared pages share slugs: `getting-started/1.installation`, `getting-started/2.first-run`, a comparison on its own `getting-started/N.comparison` page rather than in an index, `N.use-a-coding-agent` for coding-agent setup and `contributing/N.website` for the docs site. Title the landing page `<name> documentation` and head a feature's rationale exactly `## Why it works this way`. Prefixes are unpadded: split a section before it reaches ten pages. Reconcile reports each variant; renaming one moves a URL and is a Decide item.
 
 ## Locales
 
@@ -123,27 +128,25 @@ Duxt publishes image outputs from a docs source's `_assets/` automatically and r
 
 Which sections to scaffold, by project type. **No section is implicit** — each preset states its whole set, and every one of them still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
 
-| Preset    | Scaffolds                                             | Conditional                                    |
-| :-------- | :---------------------------------------------------- | :--------------------------------------------- |
-| `package` | `concepts`, `guides`                                  | `contributing`, `getting-started`, `reference` |
-| `cli`     | `getting-started`, `guides`                           | `contributing`                                 |
-| `app`     | `getting-started`, `concepts`, `guides`, `operations` | `conventions`                                  |
-| `service` | `concepts`, `reference`, `operations`                 | `conventions`                                  |
-| `infra`   | `concepts`, `operations`                              | `conventions`                                  |
+| Preset    | Scaffolds                                             | Conditional                                                 |
+| :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
+| `package` | `concepts`, `guides`                                  | `contributing`, `getting-started`, `reference`, `upgrading` |
+| `cli`     | `getting-started`, `guides`                           | `contributing`                                              |
+| `app`     | `getting-started`, `concepts`, `guides`, `operations` | `conventions`                                               |
+| `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
+| `infra`   | `concepts`, `operations`                              | `conventions`                                               |
 
-**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions, `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead. Any of them can be added to any preset — the column says which to expect, not which is allowed.
+**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions, `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
 
 Three sections are deliberately out of the base set on most rows. Two of them are not withdrawn where they are absent — they are the conditions above, stated:
 
-- **`getting-started` only where a README cannot carry it.** A README in the house style already covers install and first run, so the section would only redirect — and a section index that redirects is an [anti-pattern](#anti-patterns). It is a base section for a `cli` (install varies by channel: package manager, binary, script) and an `app` (a setup chain of env, services and migrations). What that argument assumes is an install command, which is the `package` condition: a first run that is **framework wiring** — registering a module, adding a config block, mounting a component — is a step no README hook covers, so the section holds a page rather than a redirect.
-- **`reference` outright only for a `service`.** A lookup page is [routed by the source that owns the facts](SKILL.md#route-a-topic): a manifest, a schema or `--help` usually holds the real answer and never goes stale. An HTTP API with no published schema is the one case that earns the section outright. That same test is the `package` condition: a published surface with **no `--help` and no schema** — components, composables and config keys readable only in source — has nothing machine-readable to defer to, so its lookup values are canonical here or nowhere.
+- **`getting-started` only where a README cannot carry it.** A house-style README covers install and first run, so the section would only redirect, an [anti-pattern](#anti-patterns). It is base for a `cli` (install varies by channel) and an `app` (a setup chain of env, services and migrations). The `package` condition covers a first run that is framework wiring, which no README hook covers.
+- **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. A `package` surface with neither `--help` nor a schema meets the condition: its lookup values are canonical here or nowhere.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
 `package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
 
 `service` is an HTTP API or backend with no UI — the operational surface matters more than the guides, which is what separates it from `app`.
-
-Presets are a starting point, not a cage — sections can be added or dropped per use case.
 
 ## Frontmatter contract
 
@@ -156,7 +159,7 @@ description: Wire a new provider into the registry and expose it in the UI.
 
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
-- **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below). The contract stays minimal on purpose; any future field is rolled out across the tree by the reconciler, not added ad hoc.
+- **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below).
 - **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
 ## Page templates
@@ -180,7 +183,7 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Follow the convention the tree already uses: where sections carry `.navigation.yml` without `index.md`, a new section gets one too, and the landing page lists sections with `::page-cards{path="/<section>"}`.
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`.
 
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
@@ -219,7 +222,7 @@ Desired-state and idempotent. Blast radius: **structure + frontmatter only, pros
 
 | Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
 | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
-| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` where the tree uses them · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                                    | auto-fix                                       |
+| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` where the tree uses them · a missing `.navigation.yml` or `icon` under duxt · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                 | auto-fix                                       |
 | Decide        | unknown frontmatter key · existing subject folder · rename or renumbering that moves a URL · conflict with an enforced docs rule                                                                                                                                                                                                            | show the effect and require a yes to that item |
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
 | Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
@@ -375,14 +378,14 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Restating upstream/framework behavior instead of linking it.
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
-- ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
+- ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
 - ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
 - ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
 - ❌ Copying frontmatter fields or a component inventory into this file. Link to the [render target's sources](#render-mode).
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, a subject folder, or an unknown directory to gap-report — it holds a whole tree, not a page's worth of one type.
 - ❌ Translating a filename or a numeric prefix — a path is how a renderer finds a translation, so it is copied from the source untouched.
 - ❌ Correcting a translation inside `docs/de-DE/` — a translated page is generated output, so the fix belongs in the source page or in `docs.instructions`.
-- ❌ A stub or placeholder page standing in for a missing translation — a renderer already falls back to the nearest language, so the stub only hides that the sweep has not run.
+- ❌ A stub page standing in for a missing translation; it only hides that the sweep has not run.
 - ❌ Hand-taken screenshots without committed capture sources, or treating reproducibility as proof of freshness.
 - ❌ Giving `_assets/` a numeric prefix, `index.md`, navigation entry or catalogue gap.
 - ❌ Copying binaries into every locale tree, inventing localized captures, or calling Mermaid locale-neutral.
