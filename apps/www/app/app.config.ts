@@ -1,6 +1,11 @@
 export default defineAppConfig({
   duxt: {
     title: 'TitusKirch skills',
+    logo: {
+      src: '/wordmark.svg',
+      srcDark: '/wordmark-dark.svg',
+      alt: 'TitusKirch skills'
+    },
     locales: ['en-GB'],
     // The answer would go nowhere: the site is static and collects nothing.
     feedback: false,
