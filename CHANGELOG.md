@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/TitusKirch/skills/compare/v0.33.0...v0.34.0) (2026-12-11)
+
+
+### Features
+
+* publish the docs at tituskirch-skills.duxt.page ([#415](https://github.com/TitusKirch/skills/issues/415)) ([d8d08cc](https://github.com/TitusKirch/skills/commit/d8d08cc15294fef212a66fec217c220884dfb094))
+
 ## [0.33.0](https://github.com/TitusKirch/skills/compare/v0.32.0...v0.33.0) (2026-12-11)
 
 
