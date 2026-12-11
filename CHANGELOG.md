@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.35.0](https://github.com/TitusKirch/skills/compare/v0.34.0...v0.35.0) (2026-12-11)
+
+
+### Features
+
+* **docs:** add a contributing section, decisions, wordmark and duxt 0.18 ([#419](https://github.com/TitusKirch/skills/issues/419)) ([6102fd8](https://github.com/TitusKirch/skills/commit/6102fd80b18113160635e387b7d9c2aeea32443b))
+* **write-docs:** complete comparisons and align the duxt site config ([#418](https://github.com/TitusKirch/skills/issues/418)) ([c82acc6](https://github.com/TitusKirch/skills/commit/c82acc686caf7a9176bc0f8149914f3c2e3b6363))
+* **write-docs:** document brand assets on a branding page and in the README ([#421](https://github.com/TitusKirch/skills/issues/421)) ([196607e](https://github.com/TitusKirch/skills/commit/196607ed96a5b8820a6d312ff1e28ff282638c98))
+
 ## [0.34.0](https://github.com/TitusKirch/skills/compare/v0.33.0...v0.34.0) (2026-12-11)
 
 
