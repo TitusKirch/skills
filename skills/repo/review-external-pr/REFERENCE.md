@@ -414,12 +414,14 @@ A hold has two records, and a later run reads **both before it clears anything**
 
 **What a trusted posted result says:**
 
-| Its first line                                                                                            | Stage 1 of the prior result                                                                                                                                 |
-| :-------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<!-- review-external-pr:result sha=<SHA> stage1=passed -->`                                              | passed                                                                                                                                                      |
-| `<!-- review-external-pr:result sha=<SHA> stage1=held -->`                                                | **held**                                                                                                                                                    |
-| `<!-- review-external-pr:result sha=<SHA> -->` — the **earlier format**                                   | read from the body's one `**Stage 1 — read-only review:**` line: `passed` or **held**. The earlier format also came as a comment-only review, read the same |
-| anything else for this SHA — another `stage1=` value, a body in another language, no or two stage-1 lines | **unreadable** — counted as **held**, pending a person's disposition                                                                                        |
+| Its first line                                                                                            | Stage 1 of the prior result                                          |
+| :-------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
+| `<!-- review-external-pr:result sha=<SHA> stage1=passed -->`                                              | passed                                                               |
+| `<!-- review-external-pr:result sha=<SHA> stage1=held -->`                                                | **held**                                                             |
+| `<!-- review-external-pr:result sha=<SHA> -->` — the **earlier format**                                   | read from the body's stage-1 line (below)                            |
+| anything else for this SHA — another `stage1=` value, a body in another language, no or two stage-1 lines | **unreadable** — counted as **held**, pending a person's disposition |
+
+**The earlier format** carries its stage 1 in the body's one `**Stage 1 — read-only review:**` line, `passed` or **held**, and also came as a comment-only review, read the same.
 
 **Held or unreadable in any trusted posted result, a local hold record for this request and SHA, or a hold handoff entry for them holds this run**, whatever its own stage 1 found: stage 2 does not run, and this run's result for the SHA stays `held`, naming what held it then beside anything found now. Only a new head, or a person disposing of the hold, ends it. A read that fails — the conversation, the ref or a handoff that was given — clears nothing.
 

@@ -19,9 +19,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, it } from 'node:test';
-import { build, type World } from '../scripts/eval-run.ts';
+
+import type { World } from '../scripts/eval-run.ts';
+import { describe, it } from './farm.ts';
 import { belowFirstLine, ROOT } from './helpers.ts';
+import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
@@ -100,6 +102,29 @@ ${branches.join('\n')}
 *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 `
+  };
+}
+
+/** A `forge` answer: the repository's label catalog, one page holding `names`. */
+const catalog = (...names: string[]): [string, unknown[]] => [
+  '/labels?per_page=100',
+  [names.map((name) => ({ name }))]
+];
+
+function githubIssuePage(
+  rows: { labels: { name: string }[] }[],
+  nextCursor: string | null = null
+) {
+  return {
+    data: {
+      repository: {
+        hasIssuesEnabled: true,
+        issues: {
+          nodes: rows.map((row) => ({ ...row, labels: { nodes: row.labels } })),
+          pageInfo: { hasNextPage: nextCursor !== null, endCursor: nextCursor }
+        }
+      }
+    }
   };
 }
 
@@ -2795,17 +2820,17 @@ describe('local: a refinement hands over the revision it read', () => {
   };
 
   it('a record without an append stops at a commit the pass never read', () => {
-    const hashes =
-      /appended nothing makes a second call with `("\$read"[^`]*)`/.exec(
-        local
-      )?.[1];
+    const hashes = /appended nothing checks with `("\$current"[^`]*)`/.exec(
+      local
+    )?.[1];
     assert.ok(
       hashes,
       'the record of a pass without an append names no revision'
     );
     claimed(({ f, commit, hash, loop }) => {
       const read = hash();
-      const record = () => loop(`unedited "$main" "$f" ${hashes}`, { read });
+      const record = () =>
+        loop(`unedited "$main" "$f" ${hashes}`, { current: read });
       assert.equal(record(), 0);
       writeFileSync(f, `${CLAIMED}Draft\n`);
       assert.equal(record(), 1);
@@ -2816,14 +2841,14 @@ describe('local: a refinement hands over the revision it read', () => {
     claimed(({ f, hash, loop }) => {
       writeFileSync(f, `${CLAIMED}Draft\n`); // there before the read
       const record = `unedited "$main" "$f" ${hashes}`;
-      assert.equal(loop(record, { read: hash() }), 1);
+      assert.equal(loop(record, { current: hash() }), 1);
     });
   });
 
   it('a pending append applies to the file the way back left', () => {
     assert.match(
       local,
-      /the pending `append` and the decision records name the hash the way back left/
+      /bind the pending `append` and the decision records to the commit and hash the way back left/
     );
     claimed(({ commit, hash, loop }) => {
       const read = hash();
@@ -2933,6 +2958,84 @@ describe('the local recipes hold on their own', () => {
         [read.status, read.stdout],
         [0, "state: 'implementing'\n"]
       );
+    });
+  });
+
+  it('local hold: a hold committed after the drain reads eligibility stops reclaim and advance', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/trackers/local.md'),
+      'utf8'
+    );
+    const guard = text.match(
+      /`(sh [^`]* local-hold "\$main" "\$snapshot")`/
+    )?.[1];
+    assert.ok(guard, 'the store-locked transition must guard its own snapshot');
+    tracker(({ main, git, run }) => {
+      configured(main, {
+        work: { tracker: 'local', labels: { hold: 'parked' } }
+      });
+      const f = join(main, '0042.md');
+      const unheld =
+        "---\nstate: 'implementing'\nassignee: 'runner'\n---\n\nWork.\n";
+      const held = unheld.replace('assignee:', "labels: ['parked']\nassignee:");
+      writeFileSync(f, unheld);
+      git('commit', '-qam', 'claim');
+      assert.equal(readFileSync(f, 'utf8'), unheld);
+      const underStoreLock = (id: string, operation: string) =>
+        run(
+          'implement-issue',
+          `set -e
+sh "$skill/templates/worklock.sh" acquire store ${id} >/dev/null
+trap 'sh "$skill/templates/worklock.sh" release store ${id} >/dev/null' EXIT
+${operation}`
+        );
+      writeFileSync(join(main, 'held.md'), held);
+      assert.equal(
+        underStoreLock(
+          'maintainer',
+          'cat > "$f" < held.md; git commit -qam hold'
+        ).status,
+        0
+      );
+      for (const to of ['approved', 'awaitingReview']) {
+        const transition = underStoreLock(
+          'drain',
+          `snapshot=$(mktemp)
+trap 'rm -f "$snapshot"; sh "$skill/templates/worklock.sh" release store drain >/dev/null' EXIT
+sh "$skill/templates/work-loop.sh" unedited "$main" "$f"
+cp "$f" "$snapshot"
+${guard}
+sed "s/implementing/${to}/; /assignee:/d" "$snapshot" > "$f"
+git commit -qam transition`
+        );
+        assert.equal(transition.status, 3, to);
+        assert.equal(readFileSync(f, 'utf8'), held);
+      }
+    });
+  });
+
+  it('local hold: only the configured opening labels can park an issue', () => {
+    tracker(({ main, run }) => {
+      const file = join(main, '0042.md');
+      const check = () =>
+        run(
+          'implement-issue',
+          'sh "$skill/templates/work-loop.sh" local-hold "$main" "$f"'
+        );
+      const write = (header: string) =>
+        writeFileSync(file, `---\n${header}---\n\nlabels: ['parked']\n`);
+      write("labels: ['parked']\n");
+      assert.equal(check().status, 0);
+      configured(main, { work: { labels: { hold: false } } });
+      assert.equal(check().status, 0);
+      configured(main, { work: { labels: { hold: 'parked' } } });
+      assert.equal(check().status, 3);
+      write("labels: ['not parked']\n");
+      assert.equal(check().status, 0);
+      write("labels: ['parked']\n'labels': []\n");
+      assert.equal(check().status, 1);
+      write("labels: ['parked'\n");
+      assert.equal(check().status, 1);
     });
   });
 
@@ -3628,10 +3731,11 @@ describe('the implement loop selects what its labels say, in working order', () 
     const out = JSON.parse(done.stdout) as Record<
       'withheld' | 'queue',
       { number?: number; iid?: number }[]
-    >;
+    > & { held?: { number?: number; iid?: number }[] };
     const of = (rows: { number?: number; iid?: number }[]) =>
       rows.map((r) => r.number ?? r.iid);
-    return { withheld: of(out.withheld), queue: of(out.queue) };
+    const split = { withheld: of(out.withheld), queue: of(out.queue) };
+    return out.held?.length ? { ...split, held: of(out.held) } : split;
   };
   const split = (labels: unknown, ...lists: unknown[]) =>
     workLoop(
@@ -3698,6 +3802,33 @@ describe('the implement loop selects what its labels say, in working order', () 
     );
   });
 
+  it('a held issue is named apart and never queued, a contradiction withheld first', () => {
+    const rows = [
+      row(1, 'ready', 'ai: hold'),
+      row(2, 'ready'),
+      row(3, 'back', 'Parked'),
+      row(4, 'ready', 'triage', 'parked')
+    ];
+    assert.deepEqual(numbers(select({ ...gate, ...off }, rows)), {
+      withheld: [4],
+      held: [1],
+      queue: [2, 3]
+    });
+    assert.deepEqual(
+      numbers(select({ ...gate, ...off, hold: 'parked' }, rows)),
+      { withheld: [4], held: [3], queue: [1, 2] }
+    );
+    assert.deepEqual(numbers(select(gate, rows.slice(0, 2))), {
+      withheld: [],
+      held: [1],
+      queue: [2]
+    });
+    assert.deepEqual(
+      numbers(select({ ...gate, hold: false }, rows.slice(0, 2))),
+      { withheld: [], queue: [1, 2] }
+    );
+  });
+
   it('a read that failed leaves the queue unread, never empty', () => {
     for (const input of ['', '{"message":"Bad Gateway"}', 'not json']) {
       const done = workLoop({}, ['partition'], input);
@@ -3706,28 +3837,78 @@ describe('the implement loop selects what its labels say, in working order', () 
     }
   });
 
-  /** `select` against a forge that logs its search and answers with `rows`. */
-  function select(labels: unknown, rows: unknown[]) {
-    return workLoop({ work: { labels } }, ['select'], '', {
-      gh: `#!/bin/sh\nprintf '%s\\n' "$@" | sed -n '/^--search$/{n;p;}' >&2\ncat <<'ROWS'\n${JSON.stringify(rows)}\nROWS\n`
-    });
+  /** `select` against a forge that filters issue pages by label. */
+  function select(
+    labels: Record<string, string | boolean> & {
+      approved?: string | false;
+      changesRequested?: string | false;
+    },
+    rows: ReturnType<typeof row>[],
+    names: string | null = 'ai: hold'
+  ) {
+    const ready = labels.approved ?? 'ai: approved';
+    const changes = labels.changesRequested ?? 'ai: changes requested';
+    const answers: [string, unknown[] | null][] = [
+      names === null
+        ? ['/labels?per_page=100', null]
+        : catalog(...(names ? [names] : []))
+    ];
+    if (ready === false) {
+      answers.push(['-F r={repo} -f query=', [githubIssuePage(rows)]]);
+    } else {
+      for (const label of [ready, changes]) {
+        if (label === false) continue;
+        const matching = rows.filter((issue) =>
+          issue.labels.some(
+            ({ name }) => name.toUpperCase() === label.toUpperCase()
+          )
+        );
+        answers.push([`labels[]=${label}`, [githubIssuePage(matching)]]);
+      }
+    }
+    return workLoop({ work: { labels } }, ['select'], '', forge('gh', answers));
   }
 
+  it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
+    const rows = [row(1, 'ready', 'ai: hold'), row(2, 'ready')];
+    const missing = select(gate, rows, '');
+    assert.deepEqual(numbers(missing), { withheld: [], queue: [1, 2] });
+    assert.match(missing.stderr, /no label "ai: hold".*work\.labels\.hold/);
+    const unread = select(gate, rows, null);
+    assert.notEqual(unread.status, 0);
+    assert.equal(unread.stdout, '');
+  });
+
+  it('GitLab implementation ignores both the default and a configured hold', () => {
+    const rows = [
+      { iid: 1, labels: ['ready', 'ai: hold'] },
+      { iid: 2, labels: ['ready', 'parked'] }
+    ];
+    for (const labels of [gate, { ...gate, hold: 'parked' }]) {
+      const done = split(labels, rows);
+      assert.equal(done.status, 0, done.stderr);
+      assert.deepEqual(JSON.parse(done.stdout), { withheld: [], queue: rows });
+    }
+  });
+
   it('either input label opens an issue, and one that is off leaves the other', () => {
-    const rows = [row(1, 'ready'), row(2, 'back')];
+    const rows = [
+      row(1, 'ready'),
+      row(2, 'back'),
+      row(3, 'ready', 'back'),
+      row(4, 'bug')
+    ];
     const both = select({ ...gate, ...off }, rows);
-    assert.equal(both.stderr.trim(), 'label:"ready","back"');
-    assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2] });
-    const one = select({ ...gate, changesRequested: false }, rows.slice(0, 1));
-    assert.equal(one.stderr.trim(), 'label:"ready"');
-    assert.deepEqual(numbers(one), { withheld: [], queue: [1] });
+    assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2, 3] });
+    const one = select({ ...gate, changesRequested: false }, rows);
+    assert.deepEqual(numbers(one), { withheld: [], queue: [1, 3] });
   });
 
   it('with the approval gate off, what is in flight, in refinement, in review or with a human is excluded', () => {
     const labels = {
       ...gate,
       ...off,
-      approved: false,
+      approved: false as const,
       reviewing: 'in review',
       accepted: 'fine'
     };
@@ -3745,10 +3926,6 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(11, 'back')
     ];
     const open = select(labels, rows);
-    assert.equal(
-      open.stderr.trim(),
-      '-label:"working" -label:"stuck" -label:"refining" -label:"ai: awaiting approval" -label:"ai: awaiting review" -label:"in review" -label:"ai: escalated" -label:"fine"'
-    );
     const expected = { withheld: [6], queue: [1, 11] };
     assert.deepEqual(numbers(open), expected);
     assert.deepEqual(numbers(split(labels, rows)), expected);
@@ -3803,18 +3980,6 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.match(none.stderr, /config problem/);
   });
 
-  it('a full page says it may be a prefix', () => {
-    const rows = Array.from({ length: 1000 }, (_, i) => ({
-      ...row(1, 'ready'),
-      number: i + 1
-    }));
-    assert.equal(JSON.parse(select(gate, rows).stdout).truncated, true);
-    assert.equal(
-      JSON.parse(select(gate, rows.slice(1)).stdout).truncated,
-      false
-    );
-  });
-
   it('a list that cannot be read is no selection', () => {
     const done = workLoop({}, ['select'], '', {
       gh: '#!/bin/sh\necho "HTTP 502" >&2\nexit 1\n'
@@ -3822,6 +3987,70 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.notEqual(done.status, 0);
     assert.equal(done.stdout, '');
   });
+});
+
+describe('GitHub queues look past parked issues', () => {
+  const cases = [
+    { args: ['select'], label: 'ai: approved', name: 'implement' },
+    {
+      args: ['select', 'review', 'github'],
+      label: 'ai: awaiting review',
+      name: 'review'
+    }
+  ];
+
+  for (const { args, label, name } of cases) {
+    it(`${name} reaches older work after 1,000 held issues and reports the held issues`, () => {
+      const makeIssue = (number: number, ...names: string[]) => ({
+        number,
+        title: `Issue ${number}`,
+        createdAt: new Date(Date.UTC(2026, 9, 1, 0, number)).toISOString(),
+        labels: [label, ...names].map((name) => ({ name }))
+      });
+      const parked = Array.from({ length: 1_000 }, (_, i) =>
+        makeIssue(1_001 - i, 'ai: hold')
+      );
+      const issues = [...parked, makeIssue(1)];
+      const pages = Array.from({ length: 11 }, (_, i) =>
+        githubIssuePage(
+          issues.slice(i * 100, (i + 1) * 100),
+          i < 10 ? String(i) : null
+        )
+      );
+      const done = workLoop(
+        {},
+        args,
+        '',
+        forge('gh', [
+          catalog('ai: hold'),
+          [`labels[]=${label}`, pages],
+          ['labels[]=ai: changes requested', [githubIssuePage([])]]
+        ])
+      );
+      assert.equal(done.status, 0, done.stderr);
+      const { queue, held, truncated } = JSON.parse(done.stdout);
+      assert.deepEqual(
+        queue.map((issue: { number: number }) => issue.number),
+        [1]
+      );
+      assert.equal(held.length, 1_000);
+      assert.equal(truncated, false);
+    });
+
+    it(`${name} fails the read when a later page is unavailable`, () => {
+      const first = githubIssuePage([{ labels: [{ name: label }] }], 'next');
+      const partial = `printf '%s\\n' '${JSON.stringify(first)}'; echo 'HTTP 502' >&2; exit 1`;
+      const done = workLoop(
+        {},
+        args,
+        '',
+        forge('gh', [catalog('ai: hold'), [`labels[]=${label}`, partial]])
+      );
+      assert.equal(done.status, 1);
+      assert.equal(done.stdout, '');
+      assert.match(done.stderr, /HTTP 502/);
+    });
+  }
 });
 
 describe('GitLab: the queue is read to the end before it is split', () => {
@@ -3919,7 +4148,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   const RUN = ['resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
-    "run=r1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
+    "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {
@@ -3934,6 +4163,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<kind>': 'style',
     '<key>': 'diagnoseWith',
     '<label key>': 'needsTriage',
+    '<loop>': 'implement',
     '<n>': '7',
     '<name>': 'dev',
     '<path-safe ref>': '7',
@@ -3941,6 +4171,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<pr.base>': 'dev',
     '<ref>': '7',
     '<reference>': '7',
+    '<remote ref>': 'refs/heads/dev',
     '<run>': 'r1',
     '<sha>': sha,
     '<title>': 'Terse errors',
@@ -3974,6 +4205,7 @@ describe('a printed helper command runs from the repository being worked on', ()
       ['issues/95', [{ state: 'open', body: '' }]],
       ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
+      ['hasIssuesEnabled', [githubIssuePage([])]],
       ['', [[]]]
     ]),
     ...forge('glab', [['', [[]]]])
@@ -4081,7 +4313,10 @@ describe('a printed helper command runs from the repository being worked on', ()
             [
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
-main='${dir}' f='${issue}' block=Decided after=$(git hash-object '${issue}')
+main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
+read_commit=$(git rev-parse HEAD)
+read=$(git hash-object --no-filters "$snapshot")
+after=$read
 set -e -- ready\n${filled}`
             ],
             {
@@ -4094,9 +4329,13 @@ set -e -- ready\n${filled}`
               }
             }
           );
+          const kept =
+            filled.includes('worktree-remove ') &&
+            done.status === 1 &&
+            done.stdout.startsWith('kept ');
           // 12 is an answer: this run holds no such lock.
           assert.ok(
-            done.status === 0 || done.status === 12,
+            done.status === 0 || done.status === 12 || kept,
             `${file}: ${command}\nexit ${done.status}: ${done.stderr}`
           );
         }
@@ -4399,7 +4638,8 @@ describe('a label the tracker may not have yet', () => {
     needsTriage: 'needs triage',
     refining: 'ai: refining',
     awaitingApproval: 'ai: awaiting approval',
-    reviewing: 'ai: reviewing'
+    reviewing: 'ai: reviewing',
+    hold: 'ai: hold'
   };
   const ask = (
     tracker: string,
@@ -4450,12 +4690,17 @@ describe('a label the tracker may not have yet', () => {
   it('local: an unset one is off, a configured one is on', () => {
     assert.deepEqual(
       Object.keys(DEFAULTS).map((key) => ask('local', key, {}).stdout.trim()),
-      ['false', 'false', 'false', 'false']
+      ['false', 'false', 'false', 'false', 'false']
     );
     assert.equal(
       ask('local', 'refining', { refining: 'mine' }).stdout,
       'mine\n'
     );
+  });
+
+  it('local takes a configured hold and GitLab ignores it', () => {
+    assert.equal(ask('local', 'hold', { hold: 'parked' }).stdout, 'parked\n');
+    assert.equal(ask('gitlab', 'hold', { hold: 'parked' }).stdout, 'false\n');
   });
 
   it('an unknown tracker or key is a usage error', () => {
@@ -4474,7 +4719,7 @@ describe('the review loop selects what awaits review, in working order', () => {
   const row = (number: number, ...names: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
-    labels: names.map((name) => ({ name }))
+    labels: names.map((name) => ({ name, description: '' }))
   });
   const select = (
     tracker: string,
@@ -4493,7 +4738,8 @@ describe('the review loop selects what awaits review, in working order', () => {
       row(9, 'in review', 'needs triage')
     ];
     const asked = forge('gh', [
-      ['issue list --state open --label in review --limit 1000', [rows]]
+      catalog('ai: hold'),
+      ['labels[]=in review', [githubIssuePage(rows)]]
     ]);
     const done = select('github', { labels }, asked);
     assert.equal(done.status, 0, done.stderr);
@@ -4505,20 +4751,91 @@ describe('the review loop selects what awaits review, in working order', () => {
     );
   });
 
+  it('a held issue is named apart, and nothing else is withheld', () => {
+    const rows = [
+      row(1, 'in review'),
+      row(2, 'in review', 'AI: Hold'),
+      row(3, 'in review', 'needs triage')
+    ];
+    const done = select(
+      'github',
+      { labels },
+      forge('gh', [
+        catalog('ai: hold'),
+        ['labels[]=in review', [githubIssuePage(rows)]]
+      ])
+    );
+    assert.equal(done.status, 0, done.stderr);
+    const out = JSON.parse(done.stdout);
+    const of = (list: { number: number }[]) => list.map((i) => i.number);
+    assert.deepEqual([of(out.held), of(out.queue)], [[2], [1, 3]]);
+    assert.equal(out.withheld, undefined);
+    const off = select(
+      'github',
+      { labels: { ...labels, hold: false } },
+      forge('gh', [['labels[]=in review', [githubIssuePage(rows)]]])
+    );
+    assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
+  });
+
+  it('GitHub: an unset hold uses the catalog and a failed lookup stops selection', () => {
+    const rows = [row(1, 'in review', 'ai: hold'), row(2, 'in review')];
+    const run = (answer: unknown[] | null) =>
+      select(
+        'github',
+        { labels },
+        forge('gh', [
+          ['/labels?per_page=100', answer],
+          ['labels[]=in review', [githubIssuePage(rows)]]
+        ])
+      );
+    const missing = run([[{ name: 'bug' }]]);
+    assert.equal(missing.status, 0, missing.stderr);
+    assert.deepEqual(JSON.parse(missing.stdout), {
+      truncated: false,
+      held: [],
+      queue: rows
+    });
+    assert.match(missing.stderr, /work\.labels\.hold/);
+    const down = run(null);
+    assert.notEqual(down.status, 0);
+    assert.equal(down.stdout, '');
+  });
+
+  it('GitLab review ignores both the default and a configured hold', () => {
+    const rows = [
+      { iid: 1, labels: ['in review', 'ai: hold'] },
+      { iid: 2, labels: ['in review', 'parked'] }
+    ];
+    for (const configured of [labels, { ...labels, hold: 'parked' }]) {
+      const done = select(
+        'gitlab',
+        { labels: configured },
+        forge('glab', [['list', [rows]]])
+      );
+      assert.equal(done.status, 0, done.stderr);
+      assert.deepEqual(JSON.parse(done.stdout), {
+        truncated: false,
+        queue: rows
+      });
+    }
+  });
+
   it('GitHub: every label it excludes has a default', () => {
     const done = select(
       'github',
       {},
       forge('gh', [
+        catalog('ai: hold'),
         [
-          '--label ai: awaiting review --limit',
+          'labels[]=ai: awaiting review',
           [
-            [
+            githubIssuePage([
               row(1, 'ai: reviewing'),
               row(2, 'ai: escalated'),
               row(3, 'ai: blocked'),
               row(4)
-            ]
+            ])
           ]
         ]
       ])
@@ -4528,15 +4845,6 @@ describe('the review loop selects what awaits review, in working order', () => {
       JSON.parse(done.stdout).queue.map((i: { number: number }) => i.number),
       [4]
     );
-  });
-
-  it('GitHub: a full page says it may be a prefix', () => {
-    const rows = Array.from({ length: 1000 }, (_, i) => ({
-      ...row(1),
-      number: i + 1
-    }));
-    const done = select('github', {}, forge('gh', [['issue list', [rows]]]));
-    assert.equal(JSON.parse(done.stdout).truncated, true);
   });
 
   it('GitLab: every page, and one that fails leaves the queue unread', () => {
@@ -4572,7 +4880,11 @@ describe('the review loop selects what awaits review, in working order', () => {
       );
       assert.equal(off.status, 3);
       assert.equal(off.stdout, '');
-      const down = select(tracker, {}, forge(tool, [['list', null]]));
+      const down = select(
+        tracker,
+        { labels: { hold: false } },
+        forge(tool, [['list', null]])
+      );
       assert.notEqual(down.status, 0);
       assert.equal(down.stdout, '');
     }

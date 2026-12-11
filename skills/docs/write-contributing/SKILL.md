@@ -52,28 +52,29 @@ Optional command shortcuts in clients that expose them: `write-contributing init
 
 ## Structure — the house order
 
-| #   | Section               | Include when                                                             | Holds                                                                                |
-| :-- | :-------------------- | :----------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| 1   | Title + intro         | Always                                                                   | One welcoming line; the only place an emoji is allowed                               |
-| 2   | Code of Conduct       | `CODE_OF_CONDUCT.md` exists                                              | Two sentences and the link — never a summary of it                                   |
-| 3   | Reporting issues      | Always                                                                   | One line per intake route, each a link ([derivation](REFERENCE.md#derivation-table)) |
-| 4   | Development setup     | Always                                                                   | Runtime floor, package manager, clone + install                                      |
-| 5   | Adding a new `<unit>` | The repo has a repeatable contribution unit (a skill, a package, a rule) | The numbered path from empty folder to commit                                        |
-| 6   | Running the suite     | Always                                                                   | The gate first, then the few commands a contributor runs by hand                     |
-| 7   | Branching & PRs       | Always                                                                   | The **base branch**, the commit convention, one concern per PR                       |
-| 8   | Style & quality gates | Hooks or a formatter are configured                                      | What runs on commit, and what to do when it fails                                    |
-| 9   | Releases              | Release automation exists                                                | Two sentences: what cuts a release, from where                                       |
-| 10  | License               | Always                                                                   | The inbound=outbound sentence and the link                                           |
+| #   | Section               | Include when                                          | Holds                                                                                |
+| :-- | :-------------------- | :---------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| 1   | Title + intro         | Always                                                | One welcoming line; the only place an emoji is allowed                               |
+| 2   | Code of Conduct       | `CODE_OF_CONDUCT.md` exists                           | Two sentences and the link — never a summary of it                                   |
+| 3   | Reporting issues      | Always                                                | One line per intake route, each a link ([derivation](REFERENCE.md#derivation-table)) |
+| 4   | Development setup     | Always                                                | Runtime floor, package manager, clone + install                                      |
+| 5   | Adding a new `<unit>` | A repeatable unit exists (a skill, a package, a rule) | The numbered path from empty folder to commit                                        |
+| 6   | Running the suite     | Always                                                | The gate first, then the few commands a contributor runs by hand                     |
+| 7   | Branching & PRs       | Always                                                | The **base branch**, the commit convention, one concern per PR                       |
+| 8   | Style & quality gates | Hooks or a formatter are configured                   | What runs on commit, and what to do when it fails                                    |
+| 9   | Releases              | Release automation exists                             | Two sentences: what cuts a release, from where                                       |
+| 10  | License               | Always                                                | The inbound=outbound sentence and the link                                           |
 
 **A section whose signal is absent is left out, not written empty.** "This project has no release process" is a line that tells a contributor nothing and goes stale the day one appears.
 
 ### Style rules
 
+- **Agents get one `Agent instructions` section** before License: one line and the `AGENTS.md` link. Release detail beyond two sentences goes to a `contributing` docs page.
 - **Emoji in the intro line only** — never in a heading. A contributing guide is not the README; the section emojis `write-readme` prescribes stop at the README's front door.
 - **Second person, imperative, short.** The reader is mid-task.
 - **Callouts** use `> [!TIP]` / `> [!IMPORTANT]` / `> [!NOTE]`, never a plain blockquote.
 - **Tables** are left-aligned (`| :--- |`).
-- **Never transcribe a file — any file, any list.** The rule is about **every enumeration**, not one table: a list whose owner is another file is **linked, not copied**, whatever it enumerates — the manifest's scripts, the artifacts a sync or codegen command writes, a unit's frontmatter fields, the globs a hook matches. The suite table is only its most familiar case: it names the gate and the handful of commands a contributor types, not every script in the manifest. **And where such a list must appear, it appears without a count in front of it** — "regenerates the four artifacts" is the one claim no gate can check, and it goes stale the day a fifth is added while every item beside it still reads true. Link the owner and let the owner say how many; a transcribed list is the second-most-common stale block in any guide, after the branch name.
+- **Never transcribe a file — any file, any list.** The rule is about **every enumeration**, not one table: a list whose owner is another file is **linked, not copied**, whatever it enumerates — the manifest's scripts, the artifacts a sync or codegen command writes, a unit's frontmatter fields, the globs a hook matches. The suite table is only its most familiar case: it names the gate and the handful of commands a contributor types, not every script in the manifest. **And where such a list must appear, it appears without a count in front of it**. Link the owner and let the owner say how many.
 - **Repo files are linked relatively** (`CODE_OF_CONDUCT.md`, `SECURITY.md`, `LICENSE`), forge routes absolutely (a `?template=` new-issue URL). A relative link is what survives a fork.
 
 ## Scaffold — no guide yet

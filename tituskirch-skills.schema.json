@@ -210,7 +210,7 @@
       ]
     },
     "docs": {
-      "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
+      "description": "Settings for documentation and README skills, or false to opt the repo out of docs entirely.",
       "oneOf": [
         {
           "$ref": "#/$defs/docsShape"
@@ -219,6 +219,9 @@
           "const": false
         }
       ]
+    },
+    "links": {
+      "$ref": "#/$defs/linksShape"
     },
     "work": {
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
@@ -422,6 +425,9 @@
           "$ref": "#/$defs/stepAgentEntry"
         },
         "configure-tituskirch-skills": {
+          "$ref": "#/$defs/stepAgentEntry"
+        },
+        "sync-manifest-links": {
           "$ref": "#/$defs/stepAgentEntry"
         },
         "write-agent-instructions": {
@@ -916,6 +922,7 @@
               "merge-deps",
               "update-deps",
               "configure-tituskirch-skills",
+              "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",
               "compact-readme",
@@ -1111,11 +1118,27 @@
         }
       }
     },
+    "linksShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
+          "description": "Absolute HTTP(S) URL of the project's community chat. sync-manifest-links uses it where a package format supports a chat link."
+        }
+      }
+    },
     "docsShape": {
       "description": "Shape of the docs section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
+          "description": "Absolute HTTP(S) URL of the project's published documentation. Setting it enables the minimal hosted-docs README in write-readme and compact-readme. Omit it for the ordinary README rules."
+        },
         "preset": {
           "type": "string",
           "enum": ["package", "cli", "app", "service", "infra"],
@@ -1285,6 +1308,11 @@
               "$ref": "#/$defs/labelOrOff",
               "default": "ai: awaiting approval",
               "description": "The state of an issue whose refined brief waits for a human's approval — the approval inbox, queryable as one label. refine-issue records it with its finished brief, an attended pass removing the untriaged marker in that same write; only an authorized human moves the issue on, in one edit that sets approved and removes this label and the untriaged marker where it is still on, or sends the issue back for another pass — by asking refine-issue for that pass directly, or by removing this label, restoring the untriaged marker in the same edit where it is configured and an attended record removed it, since refine-issue-queue selects only marked issues then. Default: \"ai: awaiting approval\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass reports its hand-off and records no state, and refine-issue-queue only previews. Never an input of the implement loop, also where labels.approved is false."
+            },
+            "hold": {
+              "$ref": "#/$defs/labelOrOff",
+              "default": "ai: hold",
+              "description": "Parks an issue on GitHub, Linear or local while preserving intake and lifecycle state. A held issue takes no queue slot and is skipped even when named. Claims and reconcile recheck the hold. An existing lease can finish. Only a human sets or removes it. On GitHub and Linear, the default is \"ai: hold\" when the catalog contains it. On local, only the configured string counts, as an entry in the issue's opening frontmatter labels array. False disables the hold. GitLab ignores this key."
             },
             "repo": {
               "$ref": "#/$defs/labelOrOff"
@@ -1665,7 +1693,7 @@
           ]
         },
         "docs": {
-          "description": "Settings for write-docs, write-adr and prune-adrs, or false to opt the repo out of docs entirely.",
+          "description": "Settings for documentation and README skills, or false to opt the repo out of docs entirely.",
           "oneOf": [
             {
               "$ref": "#/$defs/docsShape"
@@ -1674,6 +1702,9 @@
               "const": false
             }
           ]
+        },
+        "links": {
+          "$ref": "#/$defs/linksShape"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

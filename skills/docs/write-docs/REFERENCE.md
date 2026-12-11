@@ -2,7 +2,7 @@
 
 Mechanics for the [SKILL.md](SKILL.md) workflow: the section catalogue, the page contract, and the reconcile rules. The format is plain Markdown + frontmatter with numeric-prefixed paths — deliberately portable so any file-based docs generator can render and index it. Don't tie pages to a specific tool.
 
-**That is the default, not the only shape.** Most repos have no rendered site at all — their `docs/` is read on the forge, where a relative `.md` link is the only one that resolves and a component block shows as raw text — so portability is what the tree above is written for. A repo that _does_ publish its tree through a rendering theme opts into a [render mode](#render-mode), which flips five of the rules below and nothing else. The mode is **declared in the config**, never detected, and off wherever it is not written down.
+**That is the default, not the only shape.** Most repos have no rendered site; their `docs/` is read on the forge, where only relative `.md` links resolve. A repo that publishes its tree through a theme opts into a [render mode](#render-mode), which flips the rules marked below and nothing else. The mode is **declared in the config**, never detected, and off wherever it is not written down.
 
 ## Tree shape
 
@@ -22,7 +22,7 @@ docs/
 
 - **Root** is always `docs/` (fixed).
 - **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, and the index lists its pages with a component instead of by hand.)
+- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, the index lists its pages with a component, and under duxt a `.navigation.yml` replaces an index that only lists pages.)
 - **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
 - **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
 - **One topic per page; one how-to per topic** — others link, never duplicate steps.
@@ -32,18 +32,19 @@ docs/
 
 The recognized sections. The slug is the directory name (after its numeric prefix).
 
-| Slug              | Holds                                                       |
-| :---------------- | :---------------------------------------------------------- |
-| `getting-started` | Install, first run, orientation.                            |
-| `guides`          | Task-oriented guides, tutorials, and "add a new X" how-tos. |
-| `concepts`        | How it works — architecture, models, explanation.           |
-| `reference`       | Lookup: config keys, CLI flags, env vars, API.              |
-| `operations`      | Run / deploy / maintain — jobs, schedules, backups.         |
-| `conventions`     | Project-specific rules and patterns.                        |
-| `contributing`    | How to develop and contribute.                              |
-| `adr`             | Architecture decision records — one decision per file.      |
+| Slug              | Holds                                                                                 |
+| :---------------- | :------------------------------------------------------------------------------------ |
+| `getting-started` | Install, first run, orientation.                                                      |
+| `guides`          | Feature pages for packages and CLIs. Guides, tutorials and how-tos for other presets. |
+| `concepts`        | How it works — architecture, models, explanation.                                     |
+| `reference`       | Lookup: config keys, CLI flags, env vars, API.                                        |
+| `operations`      | Run / deploy / maintain — jobs, schedules, backups.                                   |
+| `conventions`     | Project-specific rules and patterns.                                                  |
+| `contributing`    | How to develop and contribute.                                                        |
+| `upgrading`       | Moving between major versions: what breaks and how to adopt it.                       |
+| `adr`             | Architecture decision records — one decision per file.                                |
 
-`adr` is the one slug with a **fixed prefix** (`99.adr/`) and its own page contract — see [Architecture decision records](#architecture-decision-records). No section is implicit: which ones a scaffold reaches for comes entirely from the [preset](#presets), and a section whose material is already canonical elsewhere is [dropped from the scaffold](SKILL.md#scaffold--docs-is-missing) rather than created as a redirect. The catalogue is organized by **documentation type** (intent) — every slug answers _what kind of page_, never _what subject_. A section not in this catalogue is allowed but triggers a **gap report** (see SKILL.md): only fold in a genuinely missing **type**. A **subject** section (`plugins`, `themes`, `integrations`, `billing`) is a category error — route its content through the type it fits (see the routing matrix), and nest it if it needs grouping (see below), rather than minting a top-level slug. A **locale root** (`de-DE/`) is neither: it holds a translated copy of the whole tree, so the catalogue applies _inside_ it and never _to_ it, and it never triggers a gap report ([Locales](#locales)).
+The [preset](#presets) determines which sections to scaffold. [Drop sections](SKILL.md#scaffold) whose material is canonical elsewhere. Each slug names a **documentation type**. [Route](SKILL.md#route-a-topic) each page about plugins, integrations or any other subject to its type section. Report missing types in the [gap report](SKILL.md#gap-report-mandatory-final-step). A [locale root](#locales) mirrors the whole tree. The [ADR log](#architecture-decision-records) has a fixed prefix (`99.adr/`) and its own flat page contract.
 
 ### Named directories that are not sections
 
@@ -58,9 +59,13 @@ A directory under `docs/` is not automatically a section. Those **named here** a
 - **It is never a gap.** It is catalogued here, so a run that meets or creates one has matched the catalogue and reports `no gaps` on its account — the same standing `99.adr/` has as a section with its own contract. `_partials/` found in a repo running **no** render mode is [report only](#reconcile-rules); `_assets/` is valid in either mode.
 - **The catalogue is closed for these, as it is for sections.** A directory that is neither a catalogued section nor named above is an ordinary [gap report](SKILL.md#gap-report-mandatory-final-step).
 
-## Nesting & subject grouping
+## Flat sections
 
-Sections hold pages, but a page slot can be a **subject folder** when one topic spans several pages — the `reference` section nests (`reference/rest-api/v1/…`). Group by subject **inside** a type section, never as a new top-level slug: an external integration's how-it-works belongs at `concepts/integrations/wordpress.md`, not `plugins/wordpress.md`. Keeping the top level type-only is what keeps the tree the same shape across every repo. `99.adr/` is the exception that proves the rule — it is **flat**, never nested.
+Pages sit directly in their section in every preset and render mode, including `conventions`. Under duxt each top-level folder is a sidebar group, so a long `guides` may split into flat feature-area sections such as `writing` or `sources`, each short enough to scan. Page type comes from the template, not the folder name. `getting-started`, `reference`, `operations` and `contributing` stay type sections. Subfolders and `navigationGroup` are no substitute: they render as folders or sort alphabetically. Group a subject's pages by giving siblings adjacent numbers, such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route an integration's explanation to a concept page such as `3.concepts/1.wordpress-integration.md`. `_assets/` and `_partials/` have their own layouts. Follow the [reconcile rules](#reconcile-rules) for existing subject folders.
+
+### Canonical slugs
+
+Sibling repos read alike when shared pages share slugs: `getting-started/1.installation`, `getting-started/2.first-run`, a comparison on its own `getting-started/N.comparison` page rather than in an index, `N.use-a-coding-agent` for coding-agent setup and `contributing/N.website` for the docs site. Title the landing page `<name> documentation` and head a feature's rationale exactly `## Why it works this way`. Prefixes are unpadded: split a section before it reaches ten pages. Reconcile reports each variant; renaming one moves a URL and is a Decide item.
 
 ## Locales
 
@@ -121,29 +126,27 @@ Duxt publishes image outputs from a docs source's `_assets/` automatically and r
 
 ## Presets
 
-Which sections to scaffold, by project type. **No section is implicit** — each preset states its whole set, and every one of them still faces the redirect test in [SKILL.md](SKILL.md#scaffold--docs-is-missing).
+Which sections to scaffold, by project type. **No section is implicit** — each preset states its whole set, and every one of them still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
 
-| Preset    | Scaffolds                                             | Conditional                                    |
-| :-------- | :---------------------------------------------------- | :--------------------------------------------- |
-| `package` | `concepts`, `guides`                                  | `contributing`, `getting-started`, `reference` |
-| `cli`     | `getting-started`, `guides`                           | `contributing`                                 |
-| `app`     | `getting-started`, `concepts`, `guides`, `operations` | `conventions`                                  |
-| `service` | `concepts`, `reference`, `operations`                 | `conventions`                                  |
-| `infra`   | `concepts`, `operations`                              | `conventions`                                  |
+| Preset    | Scaffolds                                             | Conditional                                                 |
+| :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
+| `package` | `concepts`, `guides`                                  | `contributing`, `getting-started`, `reference`, `upgrading` |
+| `cli`     | `getting-started`, `guides`                           | `contributing`                                              |
+| `app`     | `getting-started`, `concepts`, `guides`, `operations` | `conventions`                                               |
+| `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
+| `infra`   | `concepts`, `operations`                              | `conventions`                                               |
 
-**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions, `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead. Any of them can be added to any preset — the column says which to expect, not which is allowed.
+**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions, `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
 
 Three sections are deliberately out of the base set on most rows. Two of them are not withdrawn where they are absent — they are the conditions above, stated:
 
-- **`getting-started` only where a README cannot carry it.** A README in the house style already covers install and first run, so the section would only redirect — and a section index that redirects is an [anti-pattern](#anti-patterns). It is a base section for a `cli` (install varies by channel: package manager, binary, script) and an `app` (a setup chain of env, services and migrations). What that argument assumes is an install command, which is the `package` condition: a first run that is **framework wiring** — registering a module, adding a config block, mounting a component — is a step no README hook covers, so the section holds a page rather than a redirect.
-- **`reference` outright only for a `service`.** A lookup page is [the row to challenge](SKILL.md#routing-matrix--what-you-changed--page-type--section): a manifest, a schema or `--help` usually holds the real answer and never goes stale. An HTTP API with no published schema is the one case that earns the section outright. That same test is the `package` condition: a published surface with **no `--help` and no schema** — components, composables and config keys readable only in source — has nothing machine-readable to defer to, so its lookup values are canonical here or nowhere.
+- **`getting-started` only where a README cannot carry it.** A house-style README covers install and first run, so the section would only redirect, an [anti-pattern](#anti-patterns). It is base for a `cli` (install varies by channel) and an `app` (a setup chain of env, services and migrations). The `package` condition covers a first run that is framework wiring, which no README hook covers.
+- **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. A `package` surface with neither `--help` nor a schema meets the condition: its lookup values are canonical here or nowhere.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
-`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. What such a repo ships travels without `docs/`, so the tree holds only what spans the whole set; the per-artifact reference stays with the artifact — where there is one to stay with, an artifact carrying none being exactly what the conditional `reference` above covers. It is deliberately not named `library`: the case is the publishing, not the language or the format.
+`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
 
 `service` is an HTTP API or backend with no UI — the operational surface matters more than the guides, which is what separates it from `app`.
-
-Presets are a starting point, not a cage — sections can be added or dropped per use case.
 
 ## Frontmatter contract
 
@@ -156,22 +159,14 @@ description: Wire a new provider into the registry and expose it in the UI.
 
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
-- **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below). The contract stays minimal on purpose; any future field is rolled out across the tree by the reconciler, not added ad hoc.
+- **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below).
 - **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
-## Page types
+## Page templates
 
-Type is implied by **section + template** — never a frontmatter field. Skeletons in [`templates/`](templates/).
+Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `templates/first-run.md` for the short install-to-result path where `getting-started` exists. Use `templates/concept.md` for cross-cutting rationale. For `app`, `service` and `infra`, `templates/guide.md` covers a learning path and `templates/how-to.md` covers a repeatable task. `templates/reference.md` points to the canonical lookup source and explains its use.
 
-| Type                   | Shape                                                 | Template       |
-| :--------------------- | :---------------------------------------------------- | :------------- |
-| guide / tutorial       | A learning path; goal → steps → result.               | `guide.md`     |
-| how-to                 | One task, start to finish; **ends with a checklist**. | `how-to.md`    |
-| concept / architecture | Explains the model — how it works and why.            | `concept.md`   |
-| reference              | A lookup entry — terse, tabular, complete.            | `reference.md` |
-| ADR                    | One decision + its reasoning; append-only.            | `adr.md`       |
-
-**The skeletons are written for the portable default.** Under the [render mode](#render-mode) they are still the right starting point — the frontmatter, the section order and the prose shape are unchanged — but the mode's flips apply as the template is copied, so the page that lands drops the body H1 and writes the mode's own form of a section index and a status marker. Apply them on copy; there is no second set of templates, and a copied skeleton is never the reason a rule was missed.
+Copy from the portable template and apply render-mode rules on copy. The format places page type in the section and template. `write-adr` owns the decision record format.
 
 ## Status marker
 
@@ -182,60 +177,33 @@ A lightweight lifecycle signal in the page body (not frontmatter, never required
 > **Status:** in development
 ```
 
-Values: `in development` · `planned` · `deprecated` — a shipped page omits the marker. The reconciler doesn't enforce it but can check it when present. An ADR does not use this marker — its lifecycle lives in the `status` frontmatter field. ([Flipped by the render mode](#render-mode), and as a correctness fix rather than a matter of taste: the blockquote form has no transform there and renders as an ordinary quote with the literal `[!NOTE]` in it.)
+Values: `in development` · `planned` · `deprecated`. Omit the marker for a shipped page. The reconciler can check an existing marker. ADRs use the `status` field. In duxt, follow the [component rules](#duxt-components).
 
 ## Render mode
 
-The tree above is written to be read **as files** — on the forge, in an editor, by an LLM. A repo that also **publishes** it through a rendering theme needs a different page on four counts, and the site's requirement wins on each: a theme that renders `title` as the `<h1>` makes the body's own heading a second one, a rendered site resolves absolute doc paths and not relative `.md` ones, a self-maintaining page list beats a hand-written bullet per page, and the theme's own frontmatter fields have to survive the reconciler. A fifth is a plain rendering bug rather than a preference. `docs.render` names the target and flips exactly those five.
+Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
 
-**Portability stays the default, and this is why.** Most repos here publish nothing — their `docs/` is read on the forge, where a relative `.md` link is the only form that resolves and a component block shows as raw text. Flipping the rules globally would break the common case to serve the rarer one, so the mode is opt-in and everything not listed below is unchanged by it.
+duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Keep a section `index.md` only where it introduces more than its page list. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`.
 
-### What flips
+The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
 
-| Rule                                              | Portable (default)                     | Under the mode                                                                      |
-| :------------------------------------------------ | :------------------------------------- | :---------------------------------------------------------------------------------- |
-| The [body H1](#tree-shape)                        | a plain-text H1 under the frontmatter  | **no body H1** — the theme renders `title` as the `<h1>`                            |
-| [Links](#tree-shape)                              | relative `.md` links to verified paths | **absolute doc paths** — the only form that resolves, and the form the build checks |
-| A [section index](#tree-shape)'s page list        | a hand-written bullet per page         | the theme's **page-cards** component — self-maintaining, which is why it exists     |
-| The [frontmatter contract](#frontmatter-contract) | `title` + `description`, nothing else  | plus the **theme's own fields**, which the reconciler then leaves alone             |
-| The [status marker](#status-marker)               | a `> [!NOTE]` blockquote               | the theme's **callout** component                                                   |
+### duxt components
 
-Nothing else moves. The mode changes the **form of a page**, never [what belongs in docs at all](SKILL.md#what-belongs-in-docs-at-all), the [section catalogue](#section-catalogue), the [presets](#presets), the numeric-prefix ordering, the [delta principle](SKILL.md#route--add--docs-exists), or the one-topic-per-page rule.
+Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfile or deployment when known. Otherwise use the latest published **duxt package** [release](https://github.com/kirchDev/duxt/releases). Work from its revision because unreleased components can render as raw text.
 
-**`99.adr/` keeps its own contract under the mode too.** That section is [not this skill's](#architecture-decision-records), and `write-adr` states why the mode leaves it unchanged.
+At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
-### The target, and why its contract is linked rather than copied
+Use Steps for procedures, FileTree for directory layouts and FieldGroup/Field for options the page already covers. Keep the link to the schema, `--help` or config for the full option set. Use PackageManagers for equivalent package-manager commands and verified tabs or a code group for other variants. Use Since for a newly shipped feature or option only when its introduction version is verified. Leave release notes and unrequested backfills out. Build a comparison page from Comparison with Yes, No and Partly.
 
-The one target implemented is **`duxt`** (`@kirchdev/duxt`), and it already publishes what a page must look like:
+Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 
-| For                    | Read                                                                                     |
-| :--------------------- | :--------------------------------------------------------------------------------------- |
-| The frontmatter fields | duxt's `pageSchema` (`sources.ts`), documented in its own `4.reference/3.frontmatter.md` |
-| The components         | duxt's `app/components/content/` — one file per block                                    |
-
-**This skill states only what it owns — the five flips above — and points at duxt for the rest.** A field list or a component table copied into this file would be correct until duxt's next release and then quietly wrong, with nothing to catch it; the same reasoning that keeps the [delta principle](SKILL.md#route--add--docs-exists) from transcribing a schema into a page. So: resolve the fields from duxt when writing frontmatter under the mode, and never enumerate them here.
-
-**A generic `site` mode was rejected.** Naming no target would oblige this skill to invent a contract it can validate against nothing — and "a rendered site" is not one shape: the five flips above are duxt's answers, not universal ones. A second target docks by being named in the config key and getting its own row here, not by generalising this one.
-
-### The status marker under the mode
-
-The blockquote form carries **no transform** in duxt — there is no blockquote-alert handling in the layer — so it renders as an ordinary quote with the literal `[!NOTE]` still in it. That is a rendering bug, which is why this flip is a correctness fix rather than a matter of style.
-
-The marker becomes a **callout** (`Callout.vue`). Its types are `info` · `tip` · `warning` · `danger` — there is **no `note`**, and `info` is the default, so an untyped callout is the nearest thing to what `[!NOTE]` meant. The marker's own values are unchanged (`in development` · `planned` · `deprecated`), and a shipped page still omits it. Don't map each value to a type: which types exist is duxt's to change, and a mapping written here is the copied contract this section just refused.
-
-### The rest of the component set is permitted, never required
-
-duxt's own tree reaches for roughly eight blocks — callouts, page cards, package-manager and tabbed switchers, step lists, file trees, field groups, code groups — and a page that uses one **where it genuinely fits** is writing the mode correctly, not going off-piste.
-
-But this skill **prescribes none of them**. It cannot judge per page whether a component suits the material, and a table mapping case to component would be the same copied contract that the section above rejects. The set stays discoverable in `app/components/content/`; reach for a block when the material calls for it, and write plain Markdown when it does not.
+During reconcile, component choice is outside the structure and frontmatter pass. Leave default-locale stand-ins in place without findings and regenerate locales from the source page.
 
 ### Declared, never detected
 
 The mode is `docs.render` in `.tituskirch-skills.json` (see [Config](#config)) — written down, or absent.
 
-**Detection was ruled out by the target's own design.** duxt is multi-repo: a repo whose `docs/` is pulled into someone else's site carries no dependency to detect. Sniffing for one would read that tree as portable and write the **portable** contract into precisely the tree that needs the other — the failure mode with no signal at all, since portable pages render on a site, just wrongly.
-
-The **reconciler reads the same key**, which is the other half of the mode working: without it, the theme's frontmatter fields are unknown keys, each [up for a decision](#reconcile-rules) on exactly the pages that need them.
+duxt can publish pages from a repository with no duxt dependency. Authoring and [reconcile](#reconcile-rules) both read the declared mode.
 
 ## Architecture decision records
 
@@ -252,20 +220,44 @@ Everything else — whether a decision earns a record, its sections, its size, s
 
 Desired-state and idempotent. Blast radius: **structure + frontmatter only, prose untouched, inside `docs/` only, plan + diff first** (see SKILL.md) — with one configured exception, the [locale trees](#locale-trees-are-regenerated-not-categorized) below. Categorize each deviation:
 
-| Category      | Examples                                                                                                                                                                                                                                  | Action                                                                          |
-| :------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                           | auto-fix                                                                        |
-| Decide        | a frontmatter key this format does not know (`slug`, `sidebar_position`, `permalink`, …) · an `N.kebab.md` rename in a tree a generator builds URLs from · a renumbering that moves such a URL                                            | list what it does, propose to keep, remove or rename only on a yes to that item |
-| Value-needing | missing required `title`/`description`                                                                                                                                                                                                    | propose + ask                                                                   |
-| Report only   | a count of what the repo holds, in prose · how-to without a checklist · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                                                 |
+| Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
+| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` where the tree uses them · a missing `.navigation.yml` or `icon` under duxt · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                 | auto-fix                                       |
+| Decide        | unknown frontmatter key · existing subject folder · rename or renumbering that moves a URL · conflict with an enforced docs rule                                                                                                                                                                                                            | show the effect and require a yes to that item |
+| Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
+| Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
 
-**An unknown key is somebody else's instruction, not noise.** `slug` and `permalink` are a page's address, `sidebar_position` its place in a navigation, `aliases` its redirects — written for a generator this format does not know about, and load-bearing for it. Stripping one is a change to a published site that no diff of the Markdown shows. So a key the format does not know is never mechanical: the plan names it, says what it does where that can be read off the repo (a `docusaurus.config.*`, a `mkdocs.yml`, a `_config.yml`), and keeps it unless the human says yes to **that** removal. The same holds for a rename where file names are URLs.
+**Unknown keys can affect the published site.** For example, `slug` and `permalink` set addresses, `sidebar_position` sets navigation order and `aliases` sets redirects. Name each key and explain its effect where the repo's generator config establishes it. Keep it until the human approves removal.
 
-**Resolve the [render mode](#render-mode) before categorizing anything.** Two findings are written against the portable contract and wrong under the mode: _unknown frontmatter keys_ would offer up the theme's fields on exactly the pages that need them, and _broken link_ would rewrite the mode's absolute doc paths as dangling relatives. Under the mode, read those two against the mode's rules instead — the theme's fields are known keys, an absolute doc path is the correct form, and a missing body H1 is not a deviation to restore. This is the whole reason the mode is a config key the reconciler can read rather than something each run infers.
+**Existing subject folders require a decision in every render mode.** List each folder, its pages, and the current and proposed URLs. Flatten only on a yes to that item. Any renumbering for adjacency that moves a URL also needs approval for that item. When the human chooses to keep the folder, [add new pages on its subject there](SKILL.md#add-or-edit-a-page).
+
+**Resolve the [render mode](#render-mode) before categorizing anything.** Under the mode the theme's fields are known keys, an absolute doc path is the correct link form, and a missing body H1 is no deviation.
 
 **`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
 
 **Media is exempt from mechanical fixes.** Follow [Media](#media): image targets, required capture sources and suspected unused assets are report-only even when a page link would be auto-fixed. `_assets/` gains no index, numbering or navigation entry.
+
+### Prose lint
+
+Before previewing a reconcile, run `python3 "$skill/templates/lint-prose.py" docs --language en --locale de-DE --glossary "$terms"`. Use the resolved source language. For `{ title, body }`, pass the body as `--language` and the title as `--title-language`. Repeat `--locale` for each additional locale. Supply a temporary JSON array of terms with `term`, `source`, `spelling` when known, and optional `variants` as an array of observed alternate spellings. Use a shared term ID for evidence about the same term and include each source separately. For example:
+
+```json
+[
+  {
+    "term": "product",
+    "source": "docs.instructions",
+    "spelling": "Trailpack",
+    "variants": ["Trail Pack"]
+  },
+  { "term": "product", "source": "package.json#name", "spelling": "Trailpack" }
+]
+```
+
+Gather explicit spellings from `docs.instructions`, the repo glossary or an authoritative product identifier that settles the spelling. Omit `--glossary` if none exists. Include unresolved terms without `spelling` and include conflicting evidence so the report shows what to resolve. The script reports spelling mismatches in prose, including case, and lists missing or conflicting sources. No repo config changes are needed.
+
+The script scans authored default-locale Markdown and simple title and description fields. It skips locale roots, ADRs, assets, HTML comments and block code. It reports private-looking symbols, including those in inline code. Length checks count words and letters so text without spaces still has a limit. The defaults are 30 words or 180 letters per sentence and 100 words or 600 letters per paragraph. English also gets filler, passive-voice and future-tense pattern checks. These bounded patterns flag evidence for the preview. Check suspected internals against the public surface and include any additional source-confirmed wording or feature-split findings in the plan.
+
+Each JSON line gives a relative page path, source line, rule and matched text. Glossary setup findings have no associated page. Findings report successfully. If Python 3 or an input is unavailable, state which check could not run and carry on with the structural preview. Keep all wording findings report-only.
 
 ### Locale trees are regenerated, not categorized
 
@@ -278,6 +270,10 @@ The three categories above judge a tree against the convention. A [locale tree](
 `99.adr/` inside a locale tree is regenerated with the other pages, and that does **not** collide with `write-adr`'s append-only rule: the record is the source file, and its translation is a rendering of one. Ids, filenames and `status` are copied across untouched, and a decision is never superseded from inside a locale tree.
 
 Read the whole tree fresh every run — it is live state and is **never cached**.
+
+### Enforced docs rules
+
+Before a scaffold or reconcile, look for tests or checks that read `docs/`, and for docs rules in `AGENTS.md` and `CONTRIBUTING.md`, such as no `index.md`, a page limit per section, redirects for old URLs or flat sections. Show each conflict as a Decide item with the rule, its source and the effect. Never override one silently.
 
 ## Config
 
@@ -375,26 +371,21 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ A section `index.md` whose body only points elsewhere — a promise of pages with none behind it. Either it lists real pages, or the section should not exist yet.
 - ❌ Order in frontmatter instead of the filename prefix.
 - ❌ A `type:` (or `icon:`/`nav:`) frontmatter field — the contract is `title` + `description` only (an ADR adds `status` + `date`, and a repo running the [render mode](#render-mode) adds that mode's theme fields; nothing else does).
-- ❌ A subject-matter top-level section (`plugins/`, `themes/`, `integrations/`) instead of routing content into a type section (nested if needed).
+- ❌ A new subject folder, at the top level or inside a type section. Group related pages as adjacent siblings in their type section. A duxt feature-area section split from `guides` is no subject folder.
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Documenting a finished feature as an ADR instead of as pages.
-- ❌ A how-to without a closing checklist.
 - ❌ Restating upstream/framework behavior instead of linking it.
 - ❌ Rewriting prose during a reconcile, or touching anything outside `docs/`. (A [locale tree](#locale-trees-are-regenerated-not-categorized) is the sole carve-out — it is regenerated from the source, and it never leaves `docs/`.)
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
-- ❌ Naming a specific docs tool/generator in the pages or the convention — outside the [render mode](#render-mode), whose entire purpose is to target one, and which is off unless `docs.render` says otherwise.
+- ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
 - ❌ Writing a component block, an absolute doc path or a theme frontmatter field into a repo whose config does **not** declare the mode — a component shows as raw text on the forge, and the field is an unknown key there.
-- ❌ Keeping the portable form under the mode — a body H1 the theme renders a second time, a hand-written bullet list where the page-cards component belongs, a `> [!NOTE]` that renders with its marker showing.
-- ❌ [Detecting](#declared-never-detected) the mode from a dependency, a lockfile or a config file instead of reading `docs.render` — the target is multi-repo, so the tree that most needs the mode is the one carrying no trace of it.
-- ❌ Copying the target's frontmatter field list or component set into this file instead of [pointing at it](#the-target-and-why-its-contract-is-linked-rather-than-copied) — a copy is correct until the next release, and nothing catches it afterwards.
+- ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
+- ❌ Copying frontmatter fields or a component inventory into this file. Link to the [render target's sources](#render-mode).
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, a subject folder, or an unknown directory to gap-report — it holds a whole tree, not a page's worth of one type.
-- ❌ A folder for the default locale (`docs/en-GB/` beside the root tree it already is), or the default locale listed in `docs.locales`.
 - ❌ Translating a filename or a numeric prefix — a path is how a renderer finds a translation, so it is copied from the source untouched.
 - ❌ Correcting a translation inside `docs/de-DE/` — a translated page is generated output, so the fix belongs in the source page or in `docs.instructions`.
-- ❌ Reporting a locale tree's numbering, missing page or section shape as drift — it is derived, so a gap is an unrun sweep, not a deviation.
-- ❌ A stub or placeholder page standing in for a missing translation — a renderer already falls back to the nearest language, so the stub only hides that the sweep has not run.
-- ❌ Rewriting prose in the default-locale tree during a reconcile because `docs.locales` is set — the exception is scoped to the locale trees.
+- ❌ A stub page standing in for a missing translation; it only hides that the sweep has not run.
 - ❌ Hand-taken screenshots without committed capture sources, or treating reproducibility as proof of freshness.
 - ❌ Giving `_assets/` a numeric prefix, `index.md`, navigation entry or catalogue gap.
 - ❌ Copying binaries into every locale tree, inventing localized captures, or calling Mermaid locale-neutral.

@@ -12,7 +12,11 @@ description: '{One line — the task this page completes.}'
 > **Status:** in development
 -->
 
-## Steps
+```{lang}
+{Minimal example}
+```
+
+## {Action to complete the task}
 
 1. **{Step}** — {what and where}.
 
@@ -23,9 +27,3 @@ description: '{One line — the task this page completes.}'
 2. **{Step}** — {…}.
 
 3. **{Step}** — {…}.
-
-## Checklist
-
-- [ ] {Verifiable outcome 1}
-- [ ] {Verifiable outcome 2}
-- [ ] {Verifiable outcome 3}

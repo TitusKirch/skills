@@ -93,20 +93,21 @@ The two work queues need an agent that cannot ask questions while it runs unatte
 
 Commits, pull requests, releases, dependency updates and whole upkeep passes — each driven by the repo's own conventions.
 
-| Skill                                                           | Description                                                                                                                                                      |
-| :-------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`address-review`](skills/repo/address-review/SKILL.md)         | Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation. |
-| [`atomic-commit`](skills/repo/atomic-commit/SKILL.md)           | Commits session work as atomic Conventional Commits (or just plans).                                                                                             |
-| [`maintain-repo`](skills/repo/maintain-repo/SKILL.md)           | Runs the maintenance skills as one ordered pass — dependencies, config, instruction files, README, docs — gated per step.                                        |
-| [`merge-deps`](skills/repo/merge-deps/SKILL.md)                 | Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.                                                                  |
-| [`prune-branches`](skills/repo/prune-branches/SKILL.md)         | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                                                   |
-| [`prune-comments`](skills/repo/prune-comments/SKILL.md)         | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
-| [`pull-request`](skills/repo/pull-request/SKILL.md)             | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
-| [`release`](skills/repo/release/SKILL.md)                       | Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.                    |
-| [`review-external-pr`](skills/repo/review-external-pr/SKILL.md) | Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.                                |
-| [`sync-template`](skills/repo/sync-template/SKILL.md)           | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
-| [`update-deps`](skills/repo/update-deps/SKILL.md)               | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
-| [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md) | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
+| Skill                                                             | Description                                                                                                                                                      |
+| :---------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`address-review`](skills/repo/address-review/SKILL.md)           | Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation. |
+| [`atomic-commit`](skills/repo/atomic-commit/SKILL.md)             | Commits session work as atomic Conventional Commits (or just plans).                                                                                             |
+| [`maintain-repo`](skills/repo/maintain-repo/SKILL.md)             | Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.                             |
+| [`merge-deps`](skills/repo/merge-deps/SKILL.md)                   | Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.                                                                  |
+| [`prune-branches`](skills/repo/prune-branches/SKILL.md)           | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                                                   |
+| [`prune-comments`](skills/repo/prune-comments/SKILL.md)           | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
+| [`pull-request`](skills/repo/pull-request/SKILL.md)               | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
+| [`release`](skills/repo/release/SKILL.md)                         | Drives the release-please or release-me flow to a shipped release — promotes the integration branch, then merges the release PR. GitHub-only.                    |
+| [`review-external-pr`](skills/repo/review-external-pr/SKILL.md)   | Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.                                |
+| [`sync-manifest-links`](skills/repo/sync-manifest-links/SKILL.md) | Keeps package manifest links current across workspaces.                                                                                                          |
+| [`sync-template`](skills/repo/sync-template/SKILL.md)             | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
+| [`update-deps`](skills/repo/update-deps/SKILL.md)                 | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
+| [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md)   | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
 
 ### Tracked work
 
@@ -140,7 +141,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 | [`write-adr`](skills/docs/write-adr/SKILL.md)                               | Writes and supersedes architecture decision records in docs/99.adr/ — short, rare, append-only.                |
 | [`write-agent-instructions`](skills/docs/write-agent-instructions/SKILL.md) | Writes, migrates and cuts AGENTS.md down to the standing rules an agent cannot read from the repo — no TODOs.  |
 | [`write-contributing`](skills/docs/write-contributing/SKILL.md)             | Writes and reconciles CONTRIBUTING.md in the house style, deriving every repo fact from the file that owns it. |
-| [`write-docs`](skills/docs/write-docs/SKILL.md)                             | Scaffolds, extends and reconciles a project's docs/ tree in the TitusKirch docs format; ADRs go to write-adr.  |
+| [`write-docs`](skills/docs/write-docs/SKILL.md)                             | Writes feature pages, scaffolds docs trees and reconciles their structure in the TitusKirch docs format.       |
 | [`write-readme`](skills/docs/write-readme/SKILL.md)                         | Generates project READMEs in the kirchDev house style.                                                         |
 
 ### Meta
@@ -150,6 +151,7 @@ Configure the skills themselves, per repo.
 | Skill                                                                             | Description                                                                                                                              |
 | :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
 | [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.                       |
+| [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)             | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
 | [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
 <!-- skills:end -->
@@ -206,7 +208,7 @@ ai: approved → ai: implementing → ai: awaiting review → ai: accepted
           ai: changes requested ←────┘
 ```
 
-`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [AI work lifecycle](docs/1.concepts/2.ai-work-lifecycle.md).
+`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [Run the AI work loop](docs/2.guides/1.run-the-ai-work-loop.md).
 
 ## ➕ Adding a new skill
 

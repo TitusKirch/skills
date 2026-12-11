@@ -947,7 +947,10 @@ describe('other inputs', () => {
 
 describe('the Git history a gate needs', () => {
   const git = (dir: string, ...args: string[]) => {
-    const out = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    const out = spawnSync('git', ['-c', 'tag.gpgsign=false', ...args], {
+      cwd: dir,
+      encoding: 'utf8'
+    });
     assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
     return out.stdout.trim();
   };

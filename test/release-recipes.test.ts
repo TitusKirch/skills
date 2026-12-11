@@ -45,7 +45,15 @@ function world<T>(
     const git = (...args: string[]) =>
       execFileSync(
         'git',
-        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        [
+          '-c',
+          'user.name=t',
+          '-c',
+          'user.email=t@example.invalid',
+          '-c',
+          'tag.gpgsign=false',
+          ...args
+        ],
         {
           cwd: seed,
           encoding: 'utf8'
@@ -452,7 +460,15 @@ const racer = (
     move((...args: string[]) =>
       execFileSync(
         'git',
-        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        [
+          '-c',
+          'user.name=t',
+          '-c',
+          'user.email=t@example.invalid',
+          '-c',
+          'tag.gpgsign=false',
+          ...args
+        ],
         { cwd: dir, encoding: 'utf8' }
       )
     );
@@ -752,6 +768,8 @@ describe('after the release the earlier stages are fast-forwarded to the release
             'user.name=t',
             '-c',
             'user.email=t@example.invalid',
+            '-c',
+            'tag.gpgsign=false',
             'tag',
             '-a',
             '-m',
@@ -1396,7 +1414,7 @@ describe('the fetch before a promotion prunes tracking refs and nothing else', (
       (clone) => {
         const git = (...args: string[]) =>
           execFileSync('git', args, { cwd: clone, encoding: 'utf8' }).trim();
-        git('tag', 'local-release');
+        git('-c', 'tag.gpgsign=false', 'tag', 'local-release');
         git('config', 'fetch.pruneTags', 'true');
         const fetches = text
           .split('\n')

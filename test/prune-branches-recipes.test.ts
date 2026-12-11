@@ -43,6 +43,7 @@ git('init', '-q', '-b', 'main');
 git('config', 'user.name', 't');
 git('config', 'user.email', 't@example.invalid');
 git('config', 'commit.gpgsign', 'false');
+git('config', 'tag.gpgsign', 'false');
 commit('a.txt', 'chore: initial');
 git('switch', '-q', '-c', 'feat/x');
 const first = commit('x.txt', 'feat: start x');
@@ -139,6 +140,7 @@ function world() {
     at(cwd)('config', 'user.name', 't');
     at(cwd)('config', 'user.email', 't@example.invalid');
     at(cwd)('config', 'commit.gpgsign', 'false');
+    at(cwd)('config', 'tag.gpgsign', 'false');
   };
   at(root)('init', '-q', '-b', 'dev', seed);
   identity(seed);

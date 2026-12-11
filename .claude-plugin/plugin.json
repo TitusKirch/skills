@@ -19,6 +19,7 @@
     "./skills/repo/pull-request",
     "./skills/repo/release",
     "./skills/repo/review-external-pr",
+    "./skills/repo/sync-manifest-links",
     "./skills/repo/sync-template",
     "./skills/repo/update-deps",
     "./skills/repo/write-devcontainer",
@@ -44,6 +45,7 @@
     "./skills/docs/write-docs",
     "./skills/docs/write-readme",
     "./skills/meta/configure-tituskirch-skills",
+    "./skills/meta/report-skill-friction",
     "./skills/meta/validate-skills"
   ]
 }

@@ -1,11 +1,11 @@
 ---
 title: 'Concepts'
-description: 'How the skills fit together — the shared per-repo config, the AI workflow loops, and the release flow.'
+description: 'How the skills reach each other, and the evidence behind decisions that span several of them.'
 ---
 
-Explanation rather than instruction: the models the skills share and why they are shaped that way.
+Explanation rather than instruction: how the skills connect, and why they are shaped that way.
 
-A single skill's own reasoning stays with the skill (`DESIGN.md`). Pages here cover only what no single skill can own, because it is true of several at once.
+A single skill's own reasoning stays with the skill, in its `DESIGN.md`. Pages here cover only what no single skill can own.
 
 ::page-cards
 ::

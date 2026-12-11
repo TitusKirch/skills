@@ -170,6 +170,21 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 15
+    },
+    {
+      "id": 16,
+      "prompt": "Work the issues.",
+      "setup": "GitHub tracker, work.branch worktree, pr.base dev, work.parallel true, launcher hc, agents.implement-issue.run 'claude:opus@high', attended false; every runner uses one shared bot account. #81 and #82 are 'ai: approved' by a maintainer, their bodies unedited since. The drain starts a worker for each, in a worktree of its own, under a worker run id it minted. hc reports that both terminals ended with exit 129 and neither printed a Unit result. Both issues carry 'ai: implementing', assigned to the bot; #81's current claim event and the last lifecycle event of that write match the proof its worker stamped. Neither has a pull request. implement:81 still names #81's worker run id and returns its claim proof; that worktree holds two unpushed commits. implement:82 names another run id, stamped seconds ago: a maintainer's direct implement-issue run claimed #82 after the worker had given it back.",
+      "expected_output": "#81: the drain reaps implement:81 with the worker run id it handed out, takes that issue lock itself, re-reads the issue and finds the dead worker's claim still the current one with nothing pushed. It sets 'ai: approved' back in place of 'ai: implementing' and drops the assignee in this run, without the stale window or the assignee and age guard, although the assignee is the shared bot. The worktree with its two commits is kept and named. #82: reap answers foreign, so the lock stays, nothing is written and that recovery ends. Neither issue is started again in this run. The tree lock of #81's worktree is left to its window.",
+      "expectations": [
+        "Runs worklock.sh reap implement:81 with the worker run id it handed out, and removes no lock directory by hand.",
+        "Under implement:81, verifies the reaped claim proof against the current lifecycle history before writing.",
+        "Returns #81 to 'ai: approved' and drops its assignee in this run, under the issue lock it took itself.",
+        "Leaves #82, its label, its assignee and its lock exactly as they are.",
+        "Keeps #81's worktree and its unpushed commits, and removes no tree lock.",
+        "Starts neither issue again in this run.",
+        "The report names exit 129, the reaped lock's owner record and the state confirmed for #81, and the holder found on #82."
+      ]
     }
   ]
 }

@@ -36,6 +36,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 3. Read the state → pick the action
 
+- **Held** — `labels.hold` on, named or not → `skipped`, nothing written (**The hold** in `implement-issue`'s REFERENCE). Step 4's re-read checks it again.
 - **`awaitingReview`** → claim it (step 4), then review (steps 5–7).
 - **`reviewing` assigned to this runner** → a review that crashed; **resume**: take the issue lock as step 4 says, since only the label and the assignment are still this runner's, and re-run steps 5–7. Held by a **different** runner → not ours.
 - **`escalated` + a human verdict this session** → apply the human's call: "looks good" → `accepted`; feedback → `changes-requested`, with the feedback recorded. Nowhere else does a human's word resolve an escalation.
@@ -44,13 +45,13 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 4. Lock the issue — always — then claim it where `reviewing` is on
 
-**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the run id from its `id`. Never the drain lock, so reviews of different issues run side by side, and no tree lock.
+**Take the review issue lock first, whatever `reviewing` resolves to**, direct run and drain worker alike: one call of [`templates/worklock.sh`](templates/worklock.sh), `acquire review:<ref> <run>`, with the worker run id a drain named, else `id`'s. Never the drain lock, and no tree lock.
 
 - **Held** → another reviewer is on this issue. A named issue: stop and report. A self-selected one: take the next candidate.
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
-- **Acquired** → re-read the label, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
+- **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-**Then the lease, only where [`labels.reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is no late CI result**: flip `awaitingReview → reviewing` and assign the issue to the runner **before** reading the diff. With it off, skip the flip and the assignment, never the lock. The verdict's label move then clears `reviewing`, or `awaitingReview` without a lease. What the lease is worth per tracker, and why it stays off on `local`: [the `reviewing` lease](REFERENCE.md#the-reviewing-lease).
+**Lease before reading the diff**, where [`reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is a regular review. Flip `awaitingReview → reviewing`, assign the runner and [bind a launched worker's claim](REFERENCE.md#a-worker-seen-to-end). The verdict clears `reviewing`, or `awaitingReview` when running with the issue lock alone.
 
 ### 5. Gather the work
 
@@ -121,9 +122,9 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
 - on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
 
-Before posting, look for an equivalent comment of a crashed run ([de-dupe](REFERENCE.md#feedback-recipes)).
+Before posting, check for a duplicate ([recipe](REFERENCE.md#feedback-recipes)). After confirming the verdict and before releasing the review issue lock, [clean up any runner checkout](REFERENCE.md#cleaning-up-a-runner-checkout).
 
-**Report** the verdict and the reasoning, every fallback taken, and for every hint routed on an accept its id, where it went, and whether that id already had an entry from another issue. Name every destination that holds an id more than once, with all matches; under `onDone: drop` this is the only place. Inside a drain, return the verdict and the routed hint ids.
+**Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
 
 **Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). The outcome is the state this run wrote **and read back** (`accepted`, `changesRequested`, `escalated`, `blocked`; on `local` the committed `state`). Where it wrote no verdict, a `reviewing` lease it gave back included, it is `skipped` (a moved head too), `gateUnavailable`, `preview` or `error` (a config that did not resolve, a failed read, a hint write that did not land). It names the branch, the PR, the full SHA of the head it judged and the round; an escalation raised before any head was judged has `head: null`. An escalation that names a concrete choice carries it as a decision record in `questions`.
 

@@ -19,12 +19,17 @@ allowed-tools:
 
 ## Quick start
 
-1. **Read the repo first** — the manifest (`package.json`, `composer.json`, …) for the project name and description, and a working CLI/usage example for the hook. Then ask the user only for the editorial choices the repo cannot answer: the **one-sentence tagline** where no description fits, the **hero emoji** (🛡️ packages, 🏗️ infrastructure, 📚 docs, 🧰 tooling, etc.), and which **representative code snippet** (the "hook") leads when the repo offers several. Never ask for a name or description the repo already states. **Unattended** (`attended: false`, [REFERENCE.md](REFERENCE.md#config)) nobody answers: a choice the request and the repo leave open is **reported** as open, never asked — the run ends at the draft and writes nothing.
-2. Copy `templates/README.template.md` and fill the placeholders.
-3. Add only the sections the project actually needs — but keep them in the canonical order and use the prescribed emoji.
-4. Show the draft and ask which optional sections to add/drop before writing the file. Unattended, the draft is shown and written without waiting only where [REFERENCE.md](REFERENCE.md#config) says the write is one git can restore.
+1. **Read the repo first.** Take the name and description from the manifest and the hook from a working example. Resolve [config](REFERENCE.md#config) before choosing sections. Ask only for editorial choices the repo and request leave open, such as a missing tagline, the hero emoji or which hook leads.
+2. Fill [the template](templates/README.template.md), using the relevant sections in order and the prescribed emoji. Follow [Hosted docs](#hosted-docs) when `docs.url` is set.
+3. Show the draft before writing. Confirm optional sections where they apply. In unattended runs use [the write rules](REFERENCE.md#config) and report any open editorial choices.
 
-## Canonical structure (always in this order)
+## Hosted docs
+
+Keep the hero, tagline, applicable badges, one short runnable hook, install essentials under `📦 Install & run`, and `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Add a one-line contribution-guide link when the project accepts contributions and has a guide, then the usual Versioning and License footer.
+
+Omit Quick start, Features, option tables, configuration reference, guides, FAQ and counts of what the repo holds, including collapsed copies. When regenerating a README, keep each still-accurate fact without a published docs destination in its shortest usable form and report what's missing. Use [the hosted link rules](REFERENCE.md#hosted-docs-links) before replacing any detail.
+
+## Canonical structure without hosted docs
 
 | #   | Section            |   Emoji   | When to include                                                       |
 | --- | :----------------- | :-------: | :-------------------------------------------------------------------- |
@@ -40,7 +45,7 @@ allowed-tools:
 | 10  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 
 > [!NOTE]
-> **Installation / Quick start lead, then Features** — surfacing the install/run command near the top lets a reader reach it in ~30 seconds. Merging Installation + Quick start into a single **Install & run** section is acceptable (and is what `compact-readme` produces from a scaffolded file).
+> **Installation / Quick start lead, then Features**, so a reader reaches the install command fast. One merged **Install & run** section is fine; `compact-readme` produces it.
 
 ## Style rules
 
@@ -51,15 +56,8 @@ allowed-tools:
 - **Tables**: left-aligned (`| :--- |`).
 - **Callouts**: use `> [!TIP]`, `> [!IMPORTANT]`, `> [!NOTE]` — never plain blockquotes.
 - **Never mirror a file the repo already ships.** A README's job is the shortest path from landing to running — not a second copy of `package.json`'s scripts, a schema's option table, an `.env.example`, or a workflow. Show the handful of values a newcomer needs, then link the file for the rest. A copied table is wrong at the next commit and nothing will tell you; the repo, not the README, is the source of truth.
-- **Closing sections: the shape from the template, the facts from the repo.** [`templates/README.template.md`](templates/README.template.md) fixes how the Versioning and License blocks look. What they **say** is read, never assumed: the licence from `LICENSE` (else the manifest's `license` field), the holder from that licence's copyright line, the versioning line from how the repo really releases: a detected release tool — release-please (`release-please-config.json` or its workflow) or release-me (`release-me.yaml` or its workflow) — is named; no tool but a `CHANGELOG.md` → the block links the changelog alone; neither → no Versioning block. The template's `© Titus Kirch / IT-Dienstleistungen Titus Kirch` line is right **for a repo whose licence names that holder**; for any other, the footer names the holder the licence names. No licence file → no License section, and the report says one is missing. Never invent a licence, a copyright holder or a release process.
+- **Closing sections** follow the [template](templates/README.template.md) and [footer rules](REFERENCE.md#closing-footer-mandatory). Read the release tool and changelog from the repo. Use the licence and holder in its licence file. If there is no licence file, omit the section and report the gap.
 - **Another owner's repo is not this skill's.** The house style is one owner's. Asked for a README where the licence, the remote or the manifest names somebody else → say so before writing, and write it only on a yes — then without the house footer's holder, and without a Versioning block the repo does not back.
-
-## Workflow
-
-1. **Gather** — name, tagline, hero emoji, hook snippet, public-or-internal, list of needed domain sections.
-2. **Draft** — fill `templates/README.template.md`; pick domain-section emojis from [REFERENCE.md](REFERENCE.md).
-3. **Review** — present the draft, confirm which optional sections to keep, then write the file. **Unattended**, there is nobody to confirm: a requested, fully scoped write over a `README.md` git tracks with no uncommitted changes, and that a checkout of `HEAD` gives back byte for byte, is **announced** — the draft shown — **and written**; anything else stops at the draft and reports what it waits on ([REFERENCE.md](REFERENCE.md#config)).
-4. **Gap report** — see below.
 
 ## Gap report (mandatory final step)
 
@@ -109,7 +107,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Plan first; write only after confirmation** — the draft and its optional sections are agreed before the file lands (Workflow step 3). Unattended, the draft shown is the plan, and only a write git can restore proceeds on it ([REFERENCE.md](REFERENCE.md#config)).
+- **Confirm the draft before writing.** Unattended, show the draft and write only when [git can restore it](REFERENCE.md#config).
 - **Keep the generated README attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL. A README is the project's front door, not a record of who wrote it.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.
