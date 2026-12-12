@@ -41,6 +41,8 @@ export default defineNuxtConfig({
     }
   },
   nitro: {
+    // The static prerenderer runs on Node and bundles dependencies that use BigInt.
+    esbuild: { options: { target: 'node24' } },
     prerender: {
       // The social images time out when too many pages render at once.
       concurrency: 4,
