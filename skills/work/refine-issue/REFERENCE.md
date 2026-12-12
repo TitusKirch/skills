@@ -605,7 +605,7 @@ Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to O
 {
   "agents": {
     "refine-issue": {
-      "consensus": ["claude:claude-fable-5-2@high", "codex:gpt-6.2-astra@high"],
+      "consensus": ["claude:claude-fable-5-2@high", "codex:gpt-6.3-astra@high"],
       "rounds": [2, 2]
     }
   },
@@ -726,7 +726,7 @@ Open questions (consensus refine-issue pass, 2026-12-05):
 The report of the mode the run was in, with one line added after `standard`:
 
 ```text
-  consensus: worker 1 claude:claude-fable-5-2@high · worker 2 codex:gpt-6.2-astra@high · launcher hc
+  consensus: worker 1 claude:claude-fable-5-2@high · worker 2 codex:gpt-6.3-astra@high · launcher hc
              cross 1 of 2 · check 1 of 2 — 7 agreed, 1 disputed (OQ-1), 1 open on both sides (OQ-2)
   written  : Decided block (1 entry) — https://github.com/octo/app/issues/64#issue-…
              Open questions block (OQ-1, OQ-2) — same revision

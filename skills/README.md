@@ -356,7 +356,7 @@ Three fields decide what a run is told and what it has to find out:
 
 ```bash
 pnpm skills:eval pair repo/merge-deps 7 --client claude --models fable,haiku --trials 3   # one case, both arms
-pnpm skills:eval all --client codex --models gpt-6.2-astra --effort high --trials 3 --out evals/results/<date>-<commit>
+pnpm skills:eval all --client codex --models gpt-6.3-astra --effort high --trials 3 --out evals/results/<date>-<commit>
 pnpm skills:eval regrade evals/results/<date>-<commit>                    # judge the stored answers again
 pnpm skills:eval report evals/results/<date>-<commit>                     # rewrite its README.md
 ```

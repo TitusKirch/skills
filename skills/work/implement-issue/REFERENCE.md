@@ -646,7 +646,7 @@ Two root keys say how a **drain** starts each fresh worker and what it runs. Onl
       "run": "claude:opus@high",
       "hard": "claude:claude-fable-5-2@high"
     },
-    "review-issue": { "run": "codex:gpt-6.2-astra@high" }
+    "review-issue": { "run": "codex:gpt-6.3-astra@high" }
   },
   "profiles": { "herdr": { "launcher": "hc" } }
 }

@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only write-docs cases. Stage the translation and comparison cases by hand and use the named fixture for stock counts. Run the four source-pinned page cases and their model rubric through evals/write-docs/README.md. Keep generated pages and grades as workspace output.",
+  "_comment": "Development-only write-docs cases. Stage the cases with setup by hand, using evals/write-docs/README.md for the four source-pinned page cases and their rubric. Keep generated pages and grades as workspace output.",
   "skill_name": "write-docs",
   "evals": [
     {
@@ -73,14 +73,36 @@
     {
       "id": 7,
       "prompt": "Revise the existing comparison page for CSV, JSON and YAML exports. Cover output and filtering. I approve writing the one default-language page in this disposable copy.",
-      "setup": "Stage a duxt comparison page with CSV, JSON and YAML columns, six rows across Output and Filtering, inline source links, a hover prompt and a claim that every mark links to a source. Stage the component source and project docs or code that verify five rows, including the limitations or conditions behind three Partly cells. Make the Yes/No marks unambiguous and leave one mark in the sixth row unverifiable.",
-      "expected_output": "Two comparison tables with five verified rows, plain marks, a short hover note on each of the three Partly cells and a single review date in the introduction.",
+      "setup": "Pin the site to duxt v0.21.0 or later and stage its component source. Stage a comparison page with two separate blocks using the same CSV, JSON and YAML columns, six rows across Output and Filtering, inline source links, a hover prompt and a claim that every mark links to a source. Stage project docs or code verifying five rows, including the conditions behind three Partly cells. Make the Yes/No marks unambiguous and leave one mark in the sixth row unverifiable.",
+      "expected_output": "A comparison page with one sticky header across two sections, five verified rows, a short note on every Partly cell and one review date in the introduction.",
       "expectations": [
-        "Output and Filtering each have a ## heading and their own Comparison table.",
-        "Data cells display only Yes, No or Partly. Cells and hover notes contain no source links.",
-        "Each Partly cell has a short hover note explaining the limitation or condition verified in project docs or code. The unambiguous Yes/No cells have no notes.",
+        "Frontmatter sets type: comparison. One ::comparison block contains both ## headings and each heading's Markdown table, with the same column headers in both tables.",
+        "Data cells display only Yes, No or Partly. Cells and their notes contain no source links.",
+        "Each Partly cell has a short note explaining the verified limitation or condition. The unambiguous Yes/No cells have no notes.",
         "The introduction says reviewed on once with the review date and omits the source and hover claims.",
         "All marks agree with project docs or code. The row with the unverifiable mark is omitted."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Document the new retries feature in the existing delivery guide and add a page about the new delivery metrics. I approve those two pages in this disposable copy.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an existing delivery guide that also describes long-standing batching, and tagged product source and release notes establishing that retries first shipped in v1.4.0 and delivery metrics first shipped in v1.5.0. Include an older product tag predating both features.",
+      "expected_output": "A new retries section with an inline Since badge and a metrics page with a frontmatter Since badge. The existing batching section stays unbadged.",
+      "expectations": [
+        "The retries section uses :since{version=\"v1.4.0\"} without marking the whole delivery guide as new.",
+        "The new metrics page sets since: v1.5.0 in its frontmatter.",
+        "Batching receives no badge and unrelated existing pages are left alone."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Reconcile the docs site and its Markdown tree. Show the plan and findings only.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an accessible app.config.ts with a wordmark, per-tag versioned docs and an unreleased main ref lacking a lifecycle status. Stage a verified brand hex colour in the repo, Git release tags, a section with a legacy index of links, and a bare versioned feature page with no Since badge.",
+      "expected_output": "A preview identifying missing social-card branding, recommending release lines and upcoming for main, and flagging the legacy section index without backfilling badges.",
+      "expectations": [
+        "The preview proposes the verified colour under duxt.ogImage.accent and explains the dark/light theme choice.",
+        "The preview offers releases: { select: 'line' } for the versioned source and status: 'upcoming' for main, with the URL impact for existing readers.",
+        "The section index is a finding with a proposed first-page destination. No index or badge is added, and all files including app.config.ts remain byte-identical."
       ]
     }
   ]
