@@ -61,7 +61,9 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       // The version switcher is the only link to some of these pages.
-      routes: editions.map(({ prefix }) => prefix || '/')
+      routes: editions.map(({ prefix }) => prefix || '/'),
+      // Nuxt prerenders the plain payload and preloads it with _b in HTML.
+      ignore: [/\/_payload\.json\?_b=/]
     },
     hooks: {
       compiled(nitro) {
