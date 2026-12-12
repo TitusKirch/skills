@@ -1468,7 +1468,7 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
             // No network: the listing is put together by the client alone.
             const seen = CLIENTS.codex.look(
               world.work,
-              'gpt-6.2-astra',
+              'gpt-6.3-astra',
               (argv) =>
                 spawnSync(
                   sealed.command,
