@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.36.1](https://github.com/TitusKirch/skills/compare/v0.36.0...v0.36.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **write-docs:** keep comparison cells to their marks ([db32f31](https://github.com/TitusKirch/skills/commit/db32f31b10dd96820ccfb148c8c8d210891e9f9c))
+* **write-docs:** keep comparison cells to their marks ([#430](https://github.com/TitusKirch/skills/issues/430)) ([221da26](https://github.com/TitusKirch/skills/commit/221da26e2ec2e3f80d90900042fed1d9dbe62336))
+
 ## [0.36.0](https://github.com/TitusKirch/skills/compare/v0.35.0...v0.36.0) (2026-12-11)
 
 
