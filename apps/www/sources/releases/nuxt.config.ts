@@ -8,9 +8,11 @@ import {
   type DuxtSource
 } from '@kirchdev/duxt/sources-resolve';
 import { defineNuxtConfig } from 'nuxt/config';
+import { rewriteReleaseLinks } from './links';
 
+const repo = 'TitusKirch/skills';
 const source: DuxtSource = {
-  repo: 'TitusKirch/skills',
+  repo,
   path: 'docs',
   generated: [
     {
@@ -47,6 +49,14 @@ writeFileSync(
 );
 
 const editions = resolveSources([releaseSource], sourceOptions);
+const historicalEditions = new Map(
+  editions
+    .filter(
+      ({ ref, refKind }) =>
+        ref && refKind === 'tag' && compareVersionTags(ref, 'v0.25.0') > 0
+    )
+    .map((edition) => [edition.collection, edition])
+);
 const redirects = editions.flatMap(({ ref, version, prefix, isDefault }) => {
   const tags = ref ? (releaseAliases?.[ref] ?? []) : [];
   const aliases = tags.map(versionTagName);
@@ -58,6 +68,24 @@ const redirects = editions.flatMap(({ ref, version, prefix, isDefault }) => {
 });
 
 export default defineNuxtConfig({
+  hooks: {
+    'content:file:beforeParse'({ collection, file, parserOptions }) {
+      const edition = historicalEditions.get(collection.name);
+      const { markdown } = parserOptions;
+      if (!edition?.ref || !file.path?.endsWith('.md') || !markdown) return;
+      const tag = edition.ref;
+      const relativeFile = file.id.slice(
+        `${edition.collection}${edition.prefix}/`.length
+      );
+      markdown.remarkPlugins = {
+        ...markdown.remarkPlugins,
+        'skills-release-links': {
+          instance: () => (tree: Parameters<typeof rewriteReleaseLinks>[0]) =>
+            rewriteReleaseLinks(tree, relativeFile, repo, tag)
+        }
+      };
+    }
+  },
   nitro: {
     prerender: {
       // The version switcher is the only link to some of these pages.
