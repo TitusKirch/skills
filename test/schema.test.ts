@@ -1976,7 +1976,7 @@ describe('launcher and agents name how workers start and what they run', () => {
         launcher: 'hc',
         agents: {
           'implement-issue': { run: 'claude:opus@high' },
-          'review-issue': { run: 'codex:gpt-6.2-astra@xhigh' }
+          'review-issue': { run: 'codex:gpt-6.3-astra@xhigh' }
         }
       },
       'claude and codex workers under hc'
@@ -2008,7 +2008,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       'claude:@high',
       'claude:opus@',
       'claude:opus@turbo',
-      'codex:gpt-6.2-astra@huge',
+      'codex:gpt-6.3-astra@huge',
       'opencode:claude-opus-5-5',
       'claude:opus --dangerously-skip-permissions'
     ]) {
@@ -2061,7 +2061,7 @@ describe('launcher and agents name how workers start and what they run', () => {
     rejects(
       {
         agents: {
-          'update-deps': { escalate: [...escalate, 'codex:gpt-6.2-astra@high'] }
+          'update-deps': { escalate: [...escalate, 'codex:gpt-6.3-astra@high'] }
         }
       },
       'escalation is one level'
@@ -2096,7 +2096,7 @@ describe('launcher and agents name how workers start and what they run', () => {
   test('refine-issue runs as one worker or as two that must agree', () => {
     const consensus = [
       'claude:claude-fable-5-2@high',
-      'codex:gpt-6.2-astra@high'
+      'codex:gpt-6.3-astra@high'
     ];
     accepts(
       { agents: { 'refine-issue': { run: 'claude:opus@high' } } },
@@ -2206,7 +2206,7 @@ describe('launcher and agents name how workers start and what they run', () => {
         agents: {
           'implement-issue': {
             run: 'claude:opus@high',
-            hard: 'codex:gpt-6.2-astra@xhigh'
+            hard: 'codex:gpt-6.3-astra@xhigh'
           }
         }
       },
@@ -2231,7 +2231,7 @@ describe('launcher and agents name how workers start and what they run', () => {
       {
         agents: {
           'review-issue': {
-            run: 'codex:gpt-6.2-astra@high',
+            run: 'codex:gpt-6.3-astra@high',
             hard: 'claude:opus'
           }
         }
@@ -2270,7 +2270,7 @@ describe('launcher and agents name how workers start and what they run', () => {
         profiles: {
           herdr: {
             launcher: 'hc',
-            agents: { 'review-issue': { run: 'codex:gpt-6.2-astra@high' } }
+            agents: { 'review-issue': { run: 'codex:gpt-6.3-astra@high' } }
           }
         }
       },
