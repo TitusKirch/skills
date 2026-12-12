@@ -1,8 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-# The documentation site, tituskirch-skills.duxt.page. A pull request that touches it only
-# builds the pages of that branch, which fails on a broken link. Pushes to main,
-# release.yml and manual runs on main build and publish both versions.
+# The documentation site, tituskirch-skills.duxt.page. Pull requests check the
+# changed docs and the release lines. Main builds publish the lines and main.
 name: Site
 
 on:
@@ -68,6 +67,13 @@ jobs:
         working-directory: apps/www
         env:
           DOCS_SOURCE: ${{ github.event_name == 'pull_request' && 'checkout' || 'releases' }}
+        run: pnpm generate
+
+      - name: Check the release lines
+        if: github.event_name == 'pull_request'
+        working-directory: apps/www
+        env:
+          DOCS_SOURCE: releases
         run: pnpm generate
 
       - uses: actions/upload-artifact@v7
