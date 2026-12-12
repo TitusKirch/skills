@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.37.0](https://github.com/TitusKirch/skills/compare/v0.36.2...v0.37.0) (2026-12-12)
+
+
+### Features
+
+* **docs:** brand and version the documentation site ([#440](https://github.com/TitusKirch/skills/issues/440)) ([376f34b](https://github.com/TitusKirch/skills/commit/376f34bf8e3597519c91f8225bd36a55f0f83cd7))
+* **write-docs:** cover duxt comparison, badges and release lines ([#438](https://github.com/TitusKirch/skills/issues/438)) ([71dfcc6](https://github.com/TitusKirch/skills/commit/71dfcc6378736f9ae0273d710856fb1d12c5e36c))
+
+
+### Bug Fixes
+
+* name gpt-6.3-astra in the model examples ([801a2b0](https://github.com/TitusKirch/skills/commit/801a2b0e2fe15ee721616ab43c3bb9983abe8cd8))
+* name gpt-6.3-astra in the model examples ([#436](https://github.com/TitusKirch/skills/issues/436)) ([e6d9018](https://github.com/TitusKirch/skills/commit/e6d90183b465bdba4168e9f3fea450be2521b36b))
+
 ## [0.36.2](https://github.com/TitusKirch/skills/compare/v0.36.1...v0.36.2) (2026-12-12)
 
 
