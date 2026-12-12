@@ -22,9 +22,9 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
-- Read the live tree fresh each time. Resolve the preset, language, additional locales and explicit `docs.render` through [config](REFERENCE.md#config). Apply the [render rules](REFERENCE.md#render-mode) on copy.
+- Read the live tree. Resolve [preset, language, locales and render mode](REFERENCE.md#config).
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
-- Before scaffolding, adding or editing under `docs.render: duxt`, resolve and use the [release's components](REFERENCE.md#duxt-components) wherever they fit, in every preset.
+- Under `docs.render: duxt`, follow the [resolved release](REFERENCE.md#duxt-components) for components and feature badges. Use the [site config guidance](REFERENCE.md#duxt-site-config) for scaffold and reconcile.
 
 ## Route a topic
 
@@ -51,12 +51,12 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 1. Resolve `docs.preset` or detect by primary consumption: invoked CLI, imported package, used UI app or backend service, or applied infrastructure. Ask where signals genuinely tie. Start with the [preset's sections](REFERENCE.md#presets).
 2. Drop sections that would only redirect. A README with install through first visible result can own getting started. A schema or shipped per-module docs can own their reference. Name dropped sections and the reasons in the plan.
-3. For each `getting-started` section created, include a short [first run](templates/first-run.md) from install or wiring to a result the reader can see. Lead with an install path available at the documented version and state the status of other channels. On confirmation, scaffold the landing page and each section's [landing](REFERENCE.md#tree-shape) using contiguous prefixes for sections that survive the plan. Apply the render contract to the templates and mirror the tree under each configured locale.
+3. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a channel available at the documented version and state the status of the others. On confirmation, scaffold the landing page and [section structure](REFERENCE.md#tree-shape) for the mode. Number the retained sections contiguously and mirror them under each configured locale.
 
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors or update affected links in the plan. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. New page: choose the next free `N.kebab.md` beside related pages and fill its frontmatter. If the human chose to keep the subject's folder, add the page there and list the folder as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) before renumbering that moves a URL. Follow the [render rules](REFERENCE.md#render-mode) for the H1, links and index. Add the [status marker](REFERENCE.md#status-marker) for an unshipped feature.
+2. For new pages, use the next free `N.kebab.md` beside related pages. In a retained subject folder, add there and list it as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) for renumbering that moves a URL. Apply the [render rules](REFERENCE.md#render-mode) and [mark unshipped features](REFERENCE.md#status-marker).
 3. On confirmation, write the page and matched locale changes at identical paths, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile

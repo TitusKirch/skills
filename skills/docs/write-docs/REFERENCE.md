@@ -1,8 +1,6 @@
 # write-docs — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow: the section catalogue, the page contract, and the reconcile rules. The format is plain Markdown + frontmatter with numeric-prefixed paths — deliberately portable so any file-based docs generator can render and index it. Don't tie pages to a specific tool.
-
-**That is the default, not the only shape.** Most repos have no rendered site; their `docs/` is read on the forge, where only relative `.md` links resolve. A repo that publishes its tree through a theme opts into a [render mode](#render-mode), which flips the rules marked below and nothing else. The mode is **declared in the config**, never detected, and off wherever it is not written down.
+The [skill](SKILL.md) defaults to portable Markdown with frontmatter and numeric path prefixes. A declared [render mode](#render-mode) overrides the marked rules.
 
 ## Tree shape
 
@@ -22,7 +20,7 @@ docs/
 
 - **Root** is always `docs/` (fixed).
 - **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Every section directory has an `index.md`** (landing): frontmatter `title` + `description`, a plain-text H1. Generated docs are emoji-free. Templates: [`templates/section-index.md`](templates/section-index.md) for a section, [`templates/docs-index.md`](templates/docs-index.md) for the `docs/` landing page. ([Flipped by the render mode](#render-mode): no body H1, the index lists its pages with a component, and under duxt a `.navigation.yml` replaces an index that only lists pages.)
+- **Landings** use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Follow the [render rules](#render-mode) for duxt.
 - **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
 - **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
 - **One topic per page; one how-to per topic** — others link, never duplicate steps.
@@ -44,20 +42,14 @@ The recognized sections. The slug is the directory name (after its numeric prefi
 | `upgrading`       | Moving between major versions: what breaks and how to adopt it.                       |
 | `adr`             | Architecture decision records — one decision per file.                                |
 
-The [preset](#presets) determines which sections to scaffold. [Drop sections](SKILL.md#scaffold) whose material is canonical elsewhere. Each slug names a **documentation type**. [Route](SKILL.md#route-a-topic) each page about plugins, integrations or any other subject to its type section. Report missing types in the [gap report](SKILL.md#gap-report-mandatory-final-step). A [locale root](#locales) mirrors the whole tree. The [ADR log](#architecture-decision-records) has a fixed prefix (`99.adr/`) and its own flat page contract.
+Scaffold by [preset](#presets), dropping sections whose material is canonical elsewhere. [Route](SKILL.md#route-a-topic) pages by documentation type and name missing types in the [gap report](SKILL.md#gap-report-mandatory-final-step).
 
 ### Named directories that are not sections
 
-A directory under `docs/` is not automatically a section. Those **named here** are mechanisms instead — stores the tooling reads, holding no pages of their own:
+- `_partials/` holds reusable duxt blocks. In portable mode its presence is report-only.
+- `_assets/` holds [media and capture sources](#media) in either mode.
 
-| Directory    | Is                                                                                                           |
-| :----------- | :----------------------------------------------------------------------------------------------------------- |
-| `_partials/` | the store for reusable content blocks a page includes (`Partial.vue`), under the [render mode](#render-mode) |
-| `_assets/`   | reproducible documentation media and its capture sources, in portable and rendered trees ([Media](#media))   |
-
-- **It has no `index.md`, no numeric prefix and no place in the reading order** — nothing navigates into it, so a landing page for it would describe a directory no reader reaches.
-- **It is never a gap.** It is catalogued here, so a run that meets or creates one has matched the catalogue and reports `no gaps` on its account — the same standing `99.adr/` has as a section with its own contract. `_partials/` found in a repo running **no** render mode is [report only](#reconcile-rules); `_assets/` is valid in either mode.
-- **The catalogue is closed for these, as it is for sections.** A directory that is neither a catalogued section nor named above is an ordinary [gap report](SKILL.md#gap-report-mandatory-final-step).
+Both are exempt from the gap report and have no index, numeric prefix or navigation entry.
 
 ## Flat sections
 
@@ -84,9 +76,9 @@ docs/
       1.installation.md
 ```
 
-**A locale root is not a section slug.** It carries no numeric prefix, it is not in the [catalogue](#section-catalogue), and it never triggers a [gap report](SKILL.md#gap-report-mandatory-final-step) — the catalogue describes what lives _inside_ a tree, and a locale root holds a whole tree rather than a page's worth of one type. A run that reads `docs/de-DE/` as an unknown section has made a category error, and so has one that reads it as a subject folder.
+**Locale roots** hold whole trees. Skip them when checking section slugs, subject folders and catalogue gaps. Give them no numeric prefix.
 
-**Listing a locale is the whole switch.** It binds the skill to **maintain and translate** that tree — in scaffold, in route/add and in a reconcile sweep alike. There is no second key confirming it: a repo that lists a locale has already said what it wants. An **absent** `docs.locales` leaves single-locale behaviour exactly as it is, so nothing here reaches a repo that has not opted in.
+Maintain and translate each locale listed in `docs.locales` during scaffold, add/edit and reconcile. An absent key keeps the tree single-locale.
 
 **Structure is derived, never authored.** Every listed locale's tree is regenerated from the default one, so its section numbering, its `index.md` files and its section shape all follow from the source. **Paths match the source exactly** — same numeric prefixes, same kebab slugs, untranslated — because a renderer resolves a translation by path; translating a filename breaks the lookup and orphans the page. What _is_ translated is the content: the `title` and `description` frontmatter, and the body prose, including image alt text/captions and visible Mermaid labels. Media follows the [shared/variant policy](#media), rather than being copied or regenerated by the sweep.
 
@@ -170,7 +162,9 @@ Copy from the portable template and apply render-mode rules on copy. The format 
 
 ### Comparison pages
 
-Use a `##` section and table per area (Comparison in duxt). Cells show only Yes, No or Partly. Verify marks and notes against project docs or code. Recheck uncertain marks and drop unverifiable rows. Give every Partly cell a short hover note on what's missing or required. Reserve Yes/No notes for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
+Use a `##` heading and table per area. On duxt 0.21+, set `type: comparison` and wrap the headings and their tables in one `::comparison` block for a shared sticky header. Repeat identical column headers in each table. Use multiple blocks only when the tools or columns differ. Leave a blank line before the closing `::`. On older releases follow the resolved component's layout.
+
+Show Yes, No or Partly in data cells. Verify marks and notes against project docs or code and drop unverifiable rows. Explain every Partly in a short note such as `:partly[Requires a plugin.]` in duxt. Reserve Yes/No notes for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
 
 ## Status marker
 
@@ -185,11 +179,23 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 ## Render mode
 
-Portable Markdown is the default. Link each page from its section index with a relative `.md` link and keep a body H1. With `docs.render: duxt`, duxt renders the title as the H1, links use absolute doc paths, and section indexes list pages with verified page cards. Resolve accepted frontmatter fields from duxt's `pageSchema` in `sources.ts` and [Pages guide](https://duxt.app/writing/pages). Keep the theme's fields during reconcile.
+In portable Markdown, keep a body H1 and link pages from the section's `index.md` with relative `.md` links. With `docs.render: duxt`, the title supplies the H1. Use source-relative doc paths such as `/guides/setup`; use `~/demo` for a site-root destination outside the current source, preserving locale. Reserve source `rootLinks` for exact paths in legacy Markdown you cannot edit.
 
-duxt reads a folder's title and icon from its `.navigation.yml`, and an index page is optional; read the [Navigation guide](https://duxt.app/writing/navigation) at the resolved revision. Give every section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Give a section no `index.md`: its URL redirects to its first page. The landing page lists sections with `::page-cards{path="/<section>"}`. A moved page keeps its old URL in `redirectFrom`. In the site's app config, list the decision log under `contributing` (`decisionLog: { section: 'contributing' }`), give the landing two actions, `Get started` and `Compare tools` (another key page without a comparison), add `{ branch: 'main', status: 'upcoming' }` to the versions, deploy on every push to main and on a release, and use the wordmark and colour the repo's README or brand assets carry. Brand assets get a `contributing` branding page (assets, colours, font licence), opening with a `Placeholder artwork` warning where the mark is one.
+Give every duxt section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Leave section indexes out. Since 0.19 a section URL opens the first page in sidebar order, normally set by the numeric prefixes. Keep the root landing and the ADR log index. Report legacy indexes with their resolved destination and preserve them pending a decision. List sections on the landing with `::page-cards{path="/<section>"}`.
+
+Check accepted fields in `pageSchema` (`packages/duxt/build/sources/sources.ts`) and the [Pages guide](https://duxt.app/writing/pages) at the resolved release. Preserve recognized fields in reconcile. Use `redirectFrom` with unprefixed old paths for approved moves and verify the resulting versioned/localized redirects. Use `toc: { maxDepth: 2 }` when a page needs a shorter outline and `search: false` when it should be omitted from search and LLM text exports. Use `.draft.md` for a dev-only page.
 
 The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
+
+### duxt site config
+
+When scaffolding a duxt site, plan these settings under `duxt` in `app.config.ts`. Check the resolved release's SEO and Versions guides.
+
+- Set `ogImage.accent` to a verified brand hex colour and choose `ogImage.theme` (`dark` by default, or `light`) to match the brand. Take the colour and wordmark from the README or brand assets. Document assets, colours and font licences under `contributing`; flag placeholder artwork there.
+- For versioned manuals, recommend `releases: { select: 'line' }` on the source with its explicit `repo` and `refs: [{ branch: 'main', status: 'upcoming' }]` for unreleased docs. Use the actual development branch. This publishes the newest release per major from 1.0 and per minor below 1.0. Use `tagComponent` for component-tagged packages and verify tags and URL retention before proposing a migration. Keep a release as the default. Set other lifecycle statuses only where the project declares them.
+- List an existing ADR log under `contributing` with `decisionLog: { section: 'contributing' }` where the section exists. Duxt normally collapses `adr` to its index; `folder` selects a different path and `false` lists individual records. Use `Get started` and `Compare tools` (or another key page) as landing actions and deploy on main pushes and releases.
+
+In reconcile, report missing social-card branding and applicable release-line or upcoming-branch settings in the accessible site config. Keep config edits outside the reconcile diff, and respect deliberate branding or version policies. For a docs-only source, name any settings the consuming site needs.
 
 ### duxt components
 
@@ -197,7 +203,9 @@ Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfil
 
 At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
 
-Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and verified tabs or code groups for variants. Link to the schema, `--help` or config. Use Since for verified introductions. Omit release notes and unrequested backfills.
+Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
+
+When documenting a new feature, verify the product version that introduced it against a release or tagged code. Use `:since{version="v2.1.0"}` inline or in a heading for a feature on an existing page, and `since: v2.1.0` in frontmatter or `.navigation.yml` for a whole new feature page or section. Keep the same version across translations. Skip unverified versions and backfill existing features only on request. From duxt 0.20, badges show for versions newer than the start of the line being read. `duxt.since.hideOlder: false` shows older badges too.
 
 Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
 
