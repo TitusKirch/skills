@@ -170,7 +170,7 @@ Copy from the portable template and apply render-mode rules on copy. The format 
 
 ### Comparison pages
 
-Use a `##` section and table per area (Comparison in duxt). Cells show only Yes, No or Partly. Keep cells and notes free of source links. Check marks against project docs or code when writing. Drop rows with unverifiable marks. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts. Add a short hover phrase only to prevent misreading, usually to say what's missing. Aim for at most a third of Partly cells and 5% of Yes/No cells.
+Use a `##` section and table per area (Comparison in duxt). Cells show only Yes, No or Partly. Verify marks and notes against project docs or code. Recheck uncertain marks and drop unverifiable rows. Give every Partly cell a short hover note on what's missing or required. Reserve Yes/No notes for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
 
 ## Status marker
 
