@@ -10,7 +10,7 @@
     "preview": "wrangler dev"
   },
   "dependencies": {
-    "@kirchdev/duxt": "^0.19.0",
+    "@kirchdev/duxt": "^0.21.0",
     "nuxt": "^4.6.4"
   },
   "devDependencies": {
