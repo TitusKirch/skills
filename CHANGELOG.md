@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.36.2](https://github.com/TitusKirch/skills/compare/v0.36.1...v0.36.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** update duxt to 0.21.0 ([52dc250](https://github.com/TitusKirch/skills/commit/52dc250974a3395a5a7b741126c9a96634c7c022))
+* **docs:** update duxt to 0.21.0 ([#434](https://github.com/TitusKirch/skills/issues/434)) ([0c8dd58](https://github.com/TitusKirch/skills/commit/0c8dd583c65c1f4d6b335fb369f9261a0e375163))
+* **write-docs:** explain every partial comparison mark ([90359fc](https://github.com/TitusKirch/skills/commit/90359fca9fa76f965a0903bdf6d26e8ac927cd38))
+
 ## [0.36.1](https://github.com/TitusKirch/skills/compare/v0.36.0...v0.36.1) (2026-12-12)
 
 
