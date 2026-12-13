@@ -190,6 +190,7 @@ gh api "$issue/timeline" --jq '
           }
         }
       ],
+      featuresTitle: 'What the skills cover',
       features: [
         {
           title: 'Refine before approving',
