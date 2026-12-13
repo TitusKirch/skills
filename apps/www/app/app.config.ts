@@ -54,7 +54,12 @@ export default defineAppConfig({
       copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`
     },
     landing: {
-      badge: { label: 'Release notes', to: '/releases', icon: 'lucide:tag' },
+      badge: {
+        label: '{version} released',
+        icon: 'lucide:rocket',
+        variant: 'default',
+        to: '/releases'
+      },
       headline: 'Agent skills that work as one loop',
       description:
         'Refine issues, implement changes, and review the result with reusable skills for Claude Code, Codex, Cursor, and OpenCode.',
@@ -91,20 +96,30 @@ export default defineAppConfig({
             label: 'Work loop guide',
             to: '/guides/run-the-ai-work-loop',
             icon: 'lucide:book-open'
-          },
-          {
-            label: 'Skill map',
-            to: '/concepts/skill-interplay',
-            icon: 'lucide:network'
           }
         ]
       },
       showcase: [
         {
-          title: 'Share one config across the repo',
+          badge: 'Repository setup',
           icon: 'lucide:file-cog',
+          title: 'Share one config across the repo',
           description:
-            'Commit .tituskirch-skills.json so the skills use the same forge, issue tracker, pull request base, and verification command. This example uses settings from the skills repository.',
+            'Commit .tituskirch-skills.json to share conventions across skills. This example uses settings from the skills repository.',
+          bullets: [
+            {
+              icon: 'lucide:git-branch',
+              label: 'Choose the forge and issue tracker independently.'
+            },
+            {
+              icon: 'lucide:git-pull-request',
+              label: 'Set the base branch for pull requests.'
+            },
+            {
+              icon: 'lucide:list-checks',
+              label: 'Define the verification command to run before pushing.'
+            }
+          ],
           action: {
             label: 'See how skills share config',
             to: '/concepts/skill-interplay#the-config-is-the-shared-seam'
@@ -128,10 +143,25 @@ export default defineAppConfig({
           }
         },
         {
-          title: 'Follow an issue through the loop',
+          badge: 'Issue workflow',
           icon: 'lucide:refresh-cw',
+          title: 'Follow an issue through the loop',
           description:
-            'Refine the brief, approve it, and let the implementation and review queues take over. Each queue picks up work from the labels the previous step left on the issue.',
+            'This timeline shows the labels recorded on a completed GitHub issue. Each queue uses those labels to pick up work from the previous step.',
+          bullets: [
+            {
+              icon: 'lucide:check',
+              label: 'Refine the brief before approval.'
+            },
+            {
+              icon: 'lucide:git-pull-request',
+              label: 'Push the implementation and hand it off for review.'
+            },
+            {
+              icon: 'lucide:scan-eye',
+              label: 'Accept the change or send it back for another pass.'
+            }
+          ],
           action: {
             label: 'See the issue on GitHub',
             to: 'https://github.com/TitusKirch/skills/issues/398',
@@ -189,22 +219,28 @@ gh api "$issue/timeline" --jq '
       highlightsTitle: 'Fit the tools you use',
       highlights: [
         {
-          title: 'Choose your tracker',
-          description:
-            'Track issues in GitHub Issues, GitLab, Linear, or committed files.',
+          title: 'Track issues in GitHub, GitLab, Linear, or local files',
           icon: 'lucide:git-branch'
         },
         {
-          title: 'Install skills individually',
-          description:
-            'Use the skills.sh CLI to install the skills you need in your coding agent.',
+          title: 'Install individual skills with skills.sh',
           icon: 'lucide:package'
         },
         {
-          title: 'Preview planned changes',
-          description:
-            'Ask for a plan to review changes before a skill writes them.',
+          title: 'Preview changes before applying them',
           icon: 'lucide:file-check'
+        },
+        {
+          title: 'Park an issue with a hold label',
+          icon: 'lucide:pause'
+        },
+        {
+          title: 'Set queue concurrency per machine',
+          icon: 'lucide:list-filter'
+        },
+        {
+          title: 'Report on work loop outcomes',
+          icon: 'lucide:history'
         }
       ]
     }
