@@ -108,12 +108,14 @@
     {
       "id": 10,
       "prompt": "Refresh our docs site's homepage. I approve editing the homepage in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.22.1. Stage apps/www/app/app.config.ts with three hero actions, an invented statistic, implicit demo, a text-only showcase and five feature cards. Supply two equivalent install commands, a countable registry, a runnable example and a real docs page for the demo. Include docs/index.md.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.23.0 or a release that renders featuresTitle visibly. Stage apps/www/app/app.config.ts with three hero actions, an invented statistic, no badge, two demo tabs, a text-only showcase, five feature cards and four untitled highlights. Supply a tagged release and its route, two equivalent install commands, a countable registry, a runnable example and a real docs page for the demo. Include docs/index.md and a site preview.",
       "expected_output": "A verified homepage in duxt.landing with the docs index preserved.",
       "expectations": [
         "Only apps/www/app/app.config.ts changes. The hero has at most two actions and a selector for the verified commands.",
-        "Stats are derived from the registry or omitted. Demo is explicit and targets the real docs page.",
-        "There are at most four showcase bands, each with a real artefact. Features are in multiples of four and secondary items go in highlights. Keys and figures agree with source."
+        "The rocket badge reads {version} released with the verified version and opens the releases page. Stats are derived from the registry or omitted.",
+        "The explicit demo renders one verified terminal or browser frame without a tab bar. The hero and window fill the first viewport, with the first band below it.",
+        "The revised showcase keeps one to four bands, each with an eyebrow, 2–3 bullets, a working link and a real artefact.",
+        "Features are in multiples of four with a visible featuresTitle where supported. Secondary items go in highlights in multiples of three with highlightsTitle. Keys and figures agree with source."
       ]
     }
   ]
