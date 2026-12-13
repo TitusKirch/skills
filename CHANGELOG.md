@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/TitusKirch/skills/compare/v0.37.0...v0.37.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** update duxt to 0.22.1 ([#442](https://github.com/TitusKirch/skills/issues/442)) ([3785c91](https://github.com/TitusKirch/skills/commit/3785c914be6c93d39204b7417e530d0bf176520c))
+
 ## [0.37.0](https://github.com/TitusKirch/skills/compare/v0.36.2...v0.37.0) (2026-12-12)
 
 
