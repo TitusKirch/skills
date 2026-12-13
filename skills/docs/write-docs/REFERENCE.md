@@ -205,30 +205,29 @@ In reconcile, report missing social-card branding and applicable release-line or
 
 Set `duxt.landing` in `apps/www/app/app.config.ts` for `/` and keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
 
-- Start with a hero, up to two actions (prefer Get started and a key page such as Compare tools), and a `command` selector.
-- Use only verifiable `stats`, derived where possible. Always set `demo` explicitly.
-- Add 0–4 `showcase` bands, each with a real artefact (code, terminal or frame). Use `features` in multiples of four and put secondary items in `highlights`.
+- Start with a hero, up to two actions (prefer Get started and a key page such as Compare tools), and a `command` selector. Top it with a `{version} released` badge with a rocket icon and a link to releases.
+- Use only verifiable `stats`, derived where possible. Set `demo` explicitly to one terminal or browser frame without a tab bar. Size the hero and window to fill the first viewport and keep the first band below it.
+- Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real artefact (code, terminal or frame).
+- Use `features` in multiples of four with a visible `featuresTitle` where supported. Put secondary items in `highlights` in multiples of three with `highlightsTitle`.
 - Verify every command, key and figure against code.
 
 ### duxt components
 
-Use the consuming site's locked or deployed `@kirchdev/duxt` version, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Check that revision. Unreleased components can render as raw text.
+Check the locked or deployed `@kirchdev/duxt` revision, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Unreleased components may render as raw text.
 
-Read `packages/duxt/app/components/content/` and the [Components guide](https://duxt.app/writing/components) source under `docs/02.writing/` in [duxt](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. `Prose*` renderers apply automatically. Link to sources for the full contract.
+In [duxt](https://github.com/kirchDev/duxt), check `packages/duxt/app/components/content/` and the [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Use author-facing components with verified syntax and props, and link their sources. `Prose*` renderers apply automatically.
 
 Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
 
-When documenting a new feature, verify the product version that introduced it against a release or tagged code. Use `:since{version="v2.1.0"}` inline or in a heading for a feature on an existing page, and `since: v2.1.0` in frontmatter or `.navigation.yml` for a whole new feature page or section. Keep the same version across translations. Skip unverified versions and backfill existing features only on request. From duxt 0.20, badges show for versions newer than the start of the line being read. `duxt.since.hideOlder: false` shows older badges too.
+Verify a new feature's first version against a release or tagged code. Use `:since{version="v2.1.0"}` inline or in a heading on existing pages, and `since: v2.1.0` in frontmatter or `.navigation.yml` for whole new pages or sections. Match versions across translations. Skip unverified versions and backfill only on request. Since duxt 0.20, badges show for versions newer than the current line's start. `duxt.since.hideOlder: false` shows older badges too.
 
-Use a callout type that fits its message. Preserve the [status marker's](#status-marker) wording after frontmatter in an informational callout when verified. If a source or syntax is unavailable, name it in the plan and final report. Use verified components where possible and render the rest as ordinary Markdown, such as a plain status paragraph or index links. duxt renders GitHub alert markers like `[!NOTE]` literally.
+Match callout type to message. Keep the [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and final report. Fall back to plain Markdown (e.g. status prose or index links). Duxt renders GitHub alerts like `[!NOTE]` literally.
 
-During reconcile, component choice is outside the structure and frontmatter pass. Leave default-locale stand-ins in place without findings and regenerate locales from the source page.
+In reconcile, leave component choices and default-locale stand-ins out of edits and findings. Regenerate locales from the source page.
 
 ### Declared, never detected
 
-The mode is `docs.render` in `.tituskirch-skills.json` (see [Config](#config)) — written down, or absent.
-
-duxt can publish pages from a repository with no duxt dependency. Authoring and [reconcile](#reconcile-rules) both read the declared mode.
+Authoring and [reconcile](#reconcile-rules) read the declared [`docs.render`](#config) in `.tituskirch-skills.json`. Duxt can publish from repos without a duxt dependency.
 
 ## Architecture decision records
 
