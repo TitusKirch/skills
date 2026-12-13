@@ -1,3 +1,10 @@
+import { groupings } from '../../../skills.sh.json';
+
+const skillCount = groupings.reduce(
+  (count, group) => count + group.skills.length,
+  0
+);
+
 export default defineAppConfig({
   duxt: {
     title: 'TitusKirch skills',
@@ -47,9 +54,10 @@ export default defineAppConfig({
       copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`
     },
     landing: {
+      badge: { label: 'Release notes', to: '/releases', icon: 'lucide:tag' },
       headline: 'Agent skills that work as one loop',
       description:
-        'Reusable skills for Claude Code, Codex, Cursor, OpenCode and friends: issues, implementation, review, docs and repository upkeep, all read from one committed config.',
+        'Refine issues, implement changes, and review the result with reusable skills for Claude Code, Codex, Cursor, and OpenCode.',
       command: {
         sync: 'package-manager',
         choices: [
@@ -72,42 +80,131 @@ export default defineAppConfig({
           variant: 'outline'
         }
       ],
-      features: [
+      stats: [
+        { value: String(skillCount), label: 'skills', icon: 'lucide:layers' },
+        // See $defs.issueShape.properties.tracker in tituskirch-skills.schema.json.
+        { value: '4', label: 'issue trackers', icon: 'lucide:list-checks' }
+      ],
+      demo: {
+        tabs: [
+          {
+            label: 'Work loop guide',
+            to: '/guides/run-the-ai-work-loop',
+            icon: 'lucide:book-open'
+          },
+          {
+            label: 'Skill map',
+            to: '/concepts/skill-interplay',
+            icon: 'lucide:network'
+          }
+        ]
+      },
+      showcase: [
         {
-          title: 'One loop from issue to merge',
+          title: 'Share one config across the repo',
+          icon: 'lucide:file-cog',
           description:
-            'Refine an issue, implement it, review it in a fresh agent and hand it back until it is accepted.',
-          icon: 'lucide:refresh-cw'
+            'Commit .tituskirch-skills.json so the skills use the same forge, issue tracker, pull request base, and verification command. This example uses settings from the skills repository.',
+          action: {
+            label: 'See how skills share config',
+            to: '/concepts/skill-interplay#the-config-is-the-shared-seam'
+          },
+          demo: {
+            type: 'code',
+            files: [
+              {
+                name: '.tituskirch-skills.json',
+                language: 'json',
+                code: `{
+  "forge": "github",
+  "language": "en",
+  "verify": "pnpm verify",
+  "pr": { "base": "dev" },
+  "issue": { "tracker": "github" },
+  "work": { "parallel": true }
+}`
+              }
+            ]
+          }
         },
         {
-          title: 'Plan first, write after a yes',
+          title: 'Follow an issue through the loop',
+          icon: 'lucide:refresh-cw',
           description:
-            'Every skill that changes something shows its plan and waits for confirmation, or stops at the plan when asked.',
+            'Refine the brief, approve it, and let the implementation and review queues take over. Each queue picks up work from the labels the previous step left on the issue.',
+          action: {
+            label: 'See the issue on GitHub',
+            to: 'https://github.com/TitusKirch/skills/issues/398',
+            external: true
+          },
+          demo: {
+            type: 'terminal',
+            title: 'GitHub issue #398',
+            terminal: [
+              {
+                command: `repo=TitusKirch/skills
+issue=repos/$repo/issues/398
+gh api "$issue/timeline" --jq '
+  .[] | select(.event == "labeled")
+  | .label.name
+  | select(startswith("ai: "))'`
+              },
+              { output: 'ai: refining' },
+              { output: 'ai: awaiting approval' },
+              { output: 'ai: approved' },
+              { output: 'ai: implementing' },
+              { output: 'ai: awaiting review' },
+              { output: 'ai: reviewing' },
+              { output: 'ai: accepted' }
+            ]
+          }
+        }
+      ],
+      features: [
+        {
+          title: 'Refine before approving',
+          description:
+            'Resolve open decisions in the issue brief before you approve it for implementation.',
           icon: 'lucide:list-checks'
         },
         {
-          title: 'One committed config',
+          title: 'Run one issue or a queue',
           description:
-            '.tituskirch-skills.json picks the forge, tracker, language and conventions for every skill in the repo.',
-          icon: 'lucide:file-cog'
+            'Work on a specific issue or drain the queue of approved work.',
+          icon: 'lucide:list-ordered'
         },
         {
-          title: 'Any coding agent',
+          title: 'Review in a fresh session',
           description:
-            'Installed with skills.sh into Claude Code, Codex, Cursor, OpenCode and other agents that read skills.',
-          icon: 'lucide:bot'
+            'Check the pushed diff against the issue and send changes back for another pass when needed.',
+          icon: 'lucide:git-pull-request'
         },
         {
-          title: 'Docs and upkeep included',
+          title: 'Maintain docs and repositories',
           description:
-            'READMEs, docs trees, ADRs, dependencies, branches and releases are maintained by skills of their own.',
+            'Use dedicated skills for READMEs, architecture decisions, dependencies, and releases.',
           icon: 'lucide:wrench'
+        }
+      ],
+      highlightsTitle: 'Fit the tools you use',
+      highlights: [
+        {
+          title: 'Choose your tracker',
+          description:
+            'Track issues in GitHub Issues, GitLab, Linear, or committed files.',
+          icon: 'lucide:git-branch'
         },
         {
-          title: 'GitHub, GitLab, Linear or files',
+          title: 'Install skills individually',
           description:
-            'Issues live where the repo keeps them; the config names the tracker and host per repository.',
-          icon: 'lucide:git-branch'
+            'Use the skills.sh CLI to install the skills you need in your coding agent.',
+          icon: 'lucide:package'
+        },
+        {
+          title: 'Preview planned changes',
+          description:
+            'Ask for a plan to review changes before a skill writes them.',
+          icon: 'lucide:file-check'
         }
       ]
     }
