@@ -94,7 +94,13 @@ PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs
 > [!TIP]
 > Run `pnpm check:fix` before pushing — CI will catch what husky missed.
 
-<!-- The release tool is read from the repo: release-please (release-please-config.json) or release-me (release-me.yaml). The line below is release-please's; for release-me name [release-me](https://github.com/ostendorf-cloud/release-me) instead. The "see CHANGELOG.md" clause only where that file exists. No release tool but a CHANGELOG.md → the block is the line "See [CHANGELOG.md](CHANGELOG.md)." alone. Neither → drop the block. -->
+<!-- For repos with branding assets. Match source and placeholder status. With no Branding page, replace the docs link with variant paths, colors, Geist's SIL OFL 1.1 license and the rebuild command. -->
+
+## 🎨 Assets & Branding
+
+The [wordmark]({{wordmark-path}}) pairs an [AI-generated image mark]({{mark-path}}) (placeholder artwork) with lettering set in Geist. See [Branding]({{docs-branding-url}}) for details.
+
+<!-- Detect release-please from release-please-config.json or [release-me](https://github.com/ostendorf-cloud/release-me) from release-me.yaml. Link CHANGELOG.md when present. Without a release tool, use only the changelog link. With neither, omit Versioning. -->
 
 ## 🛣️ Versioning
 

@@ -34,7 +34,7 @@ For `app`, `service` and `infra`, put usage in a guide or tutorial, a repeatable
 
 A concept page holds only context the source cannot supply, explained through seams, invariants and rationale.
 
-Across presets, route setup and the first visible result to an existing `getting-started` section or the canonical README. Put run and deployment procedures in `operations`, project-specific patterns in `conventions`, and maintainer material in `contributing`.
+Docs stand on their own, and the README may link to them. Keep setup and first run in the docs. Route run and deployment procedures to `operations`, project rules to `conventions` and maintainer material to `contributing`.
 
 Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent prefixes for related siblings.
 
@@ -45,12 +45,12 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 - Start with a short introduction, then the minimal runnable example before the first task heading. Show a command once, from a released ref: equivalent variants share one set of tabs, with no copy in prose or a block above; different workflows get their own sections. Use headings that say what to do. Carry one realistic example and consistent names through the page and its neighbors.
 - Check every default, flag, command and configuration key against current code, the shipped schema, help or config before writing it. Leave an unverifiable claim out and name it in the plan and final report. Link each fact's canonical owner from other pages. Generated option tables belong with their generator. Link to the schema, `--help` or config and show options by example on the page.
 - Follow [Google's documentation style](https://developers.google.com/style/), the glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown and verified callouts in duxt. Omit internal symbols, release history, checklists and stock counts. Keep or offer a [comparison page](REFERENCE.md#comparison-pages) where it helps readers choose by capability and behavior. Omit version numbers from comparisons.
-- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Keep generated pages emoji-free and attribution-free.
+- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Omit emojis and authoring attribution.
 
 ## Scaffold
 
 1. Resolve `docs.preset` or detect by primary consumption: invoked CLI, imported package, used UI app or backend service, or applied infrastructure. Ask where signals genuinely tie. Start with the [preset's sections](REFERENCE.md#presets).
-2. Drop sections that would only redirect. A README with install through first visible result can own getting started. A schema or shipped per-module docs can own their reference. Name dropped sections and the reasons in the plan.
+2. Drop sections that would only redirect to another docs page, schema or shipped reference. Give the reasons in the plan.
 3. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a channel available at the documented version and state the status of the others. On confirmation, scaffold the landing page and [section structure](REFERENCE.md#tree-shape) for the mode. Number the retained sections contiguously and mirror them under each configured locale.
 
 ## Add or edit a page

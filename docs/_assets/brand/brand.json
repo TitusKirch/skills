@@ -1,0 +1,21 @@
+{
+  "name": "TitusKirch/skills",
+  "segments": [
+    { "text": "TitusKirch", "color": "text" },
+    { "text": "/", "color": "accent" },
+    { "text": "skills", "color": "text" }
+  ],
+  "colors": {
+    "text": { "light": "#15171e", "dark": "#e8ebf2" },
+    "accent": { "light": "#0f766e", "dark": "#2dd4bf" }
+  },
+  "font": {
+    "npm": "geist@1.10.0",
+    "tarball": "https://registry.npmjs.org/geist/-/geist-1.10.0.tgz",
+    "integrity": "sha512-se//HRh8eqvCv5jtWppNgmtAegg9tDHEfLJJcd7uJTDD0PLNwD3HcLQISGXzksmKGEEqSOK2mAxU3foHLI1fjQ==",
+    "file": "package/dist/fonts/geist-sans/Geist-Bold.ttf",
+    "sha256": "f911b9088a14bbc90214a8c0c69fed11320f6976fb9445a90029b2196879b2f8"
+  },
+  "mark": { "light": "mark.svg", "dark": "mark-dark.svg" },
+  "outputs": ["docs/_assets/brand", "apps/www/public"]
+}
