@@ -94,16 +94,11 @@ PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs
 > [!TIP]
 > Run `pnpm check:fix` before pushing — CI will catch what husky missed.
 
+<!-- Include for repos with branding assets. Match source and placeholder status. With no Branding page, replace the docs link with variant paths, colors, Geist's SIL OFL 1.1 license and the rebuild command. -->
+
 ## Assets & Branding
 
-[Wordmark]({{wordmark-path}}) · [dark wordmark]({{dark-wordmark-path}}) · {{mark links when supplied}}. Text and accent colors are {{light hex colors}} in light mode and {{dark hex colors}} in dark mode. Set in Geist (SIL OFL 1.1).
-
-> [!NOTE]
-> **Placeholder artwork.** {{Omit this callout once the art is approved.}}
-
-```bash
-{{one rebuild command from the repo root}}
-```
+The [wordmark]({{wordmark-path}}) pairs an [AI-generated image mark]({{mark-path}}) (placeholder artwork) with lettering set in Geist. See [Branding]({{docs-branding-url}}) for details.
 
 <!-- Detect release-please from release-please-config.json or [release-me](https://github.com/ostendorf-cloud/release-me) from release-me.yaml. Link CHANGELOG.md when present. Without a release tool, use only the changelog link. With neither, omit Versioning. -->
 

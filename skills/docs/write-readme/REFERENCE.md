@@ -183,13 +183,13 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-Start the footer with the required `## Assets & Branding` block in [the template](templates/README.template.md). Use the actual wordmark and optional mark paths, light and dark colors, Geist (SIL OFL 1.1), a “Placeholder artwork” note for provisional art and the repo's one rebuild command. Report missing branding inputs as gaps and state which assets are pending in the section.
+Use `## Assets & Branding` when the repo has `docs/_assets/brand/brand.json`, a logo or a wordmark. Start from the [template](templates/README.template.md). Link the wordmark and any image mark, disclose any AI-generated artwork, call out provisional art and name the Geist lettering. Link the Branding page for details, using the docs site's URL when published. Without a Branding page, list both variants, colors, font and license (Geist, SIL OFL 1.1) and the rebuild command here. Report missing inputs as gaps.
 
 Follow the template for Versioning (release-please, release-me, changelog only or omit) and use the licence and holder named by the repo's licence file.
 
 ## Hosted docs links
 
-Use `docs.url` for Documentation. Verify useful section targets from repo files, through existing site links or absolute doc paths under `docs.render`. Keep published path prefixes. Use the main link alone for unverified targets.
+Use `docs.url` for Documentation. Verify target paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
 
 Before moving a README fact, verify it and its caveats on a published docs page. Local files and unpublished drafts do not qualify.
 

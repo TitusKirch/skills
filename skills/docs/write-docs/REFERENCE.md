@@ -59,7 +59,7 @@ Pages are flat within each section, including `conventions`, in every preset and
 
 Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation` and use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
 
-Every `contributing` section opens with `development` (local setup, commands and gate), then `releases` (how releases are made). Place `website` (the docs site) and `branding` (when present) last, in that order. Use these slugs in every repo.
+Every `contributing` section starts with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among the base pages. For a repo with branding assets, add `branding` after it as the final page. Use these slugs across repos.
 
 In reconcile, rename clear equivalents of these four contributing pages, update incoming doc links and append the old routes to `redirectFrom`. Preview the redirects in the plan. Other slug variants are Decide findings when a rename would move a URL.
 
@@ -120,7 +120,7 @@ Have a model or a person supply the optional light and dark image marks as fille
 
 Text is required. Each `segments` entry colors one character or any sequence with `text`, `accent`, or its own `{light, dark}` hex pair. When supplied, the image mark sits to the left, normalized to the cap height and centered between the baseline and cap line. Measure the gap from its transformed path bounds to the first glyph's left edge. Without a mark the wordmark is text only. The favicon uses `faviconText` or the accented span with intervening characters and adjacent matching brackets. With no accent, use the first visible glyph.
 
-Add a Branding page under `contributing` with a preview, font, license, paths, rebuild command and a “Placeholder artwork” notice when applicable.
+A repo with `brand.json`, a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page where the repo has no branding assets.
 
 ## Presets
 
@@ -134,11 +134,11 @@ Which sections to scaffold, by project type. **No section is implicit** — each
 | `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
 | `infra`   | `concepts`, `operations`                              | `conventions`                                               |
 
-**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` when it accepts outside contributions (a `CONTRIBUTING.md` or an ADR log means it does), `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
+**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` for branding or outside contributions (look for `CONTRIBUTING.md` or an ADR log), `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
 
-Three sections are deliberately out of the base set on most rows. Two of them are not withdrawn where they are absent — they are the conditions above, stated:
+Three sections have special triggers:
 
-- **`getting-started` only where a README cannot carry it.** A house-style README covers install and first run, so the section would only redirect, an [anti-pattern](#anti-patterns). It is base for a `cli` (install varies by channel) and an `app` (a setup chain of env, services and migrations). The `package` condition covers a first run that is framework wiring, which no README hook covers.
+- **`getting-started` is base for a CLI or app.** Give packages a dedicated section for multi-step setup such as framework wiring. A short install and first run can live in an existing guide.
 - **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. A `package` surface with neither `--help` nor a schema meets the condition: its lookup values are canonical here or nowhere.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
@@ -197,7 +197,7 @@ The [section catalogue](#section-catalogue), [presets](#presets), [routing rules
 
 When scaffolding a duxt site, plan these settings under `duxt` in `app.config.ts`. Check the resolved release's SEO and Versions guides.
 
-- Set `ogImage.accent` to a verified brand hex colour and choose `ogImage.theme` (`dark` by default, or `light`) to match the brand. Take the colour and wordmark from the README or brand assets. Document assets, colours and font licences under `contributing`; flag placeholder artwork there.
+- Set `ogImage.accent` to a verified brand hex colour and choose `ogImage.theme` (`dark` by default, or `light`) to match the brand. Use [the brand assets](#branding) for the colour and wordmark.
 - For versioned manuals, recommend `releases: { select: 'line' }` on the source with its explicit `repo` and `refs: [{ branch: 'main', status: 'upcoming' }]` for unreleased docs. Use the actual development branch. This publishes the newest release per major from 1.0 and per minor below 1.0. Use `tagComponent` for component-tagged packages and verify tags and URL retention before proposing a migration. Keep a release as the default. Set other lifecycle statuses only where the project declares them.
 - List an existing ADR log under `contributing` with `decisionLog: { section: 'contributing' }` where the section exists. Duxt normally collapses `adr` to its index; `folder` selects a different path and `false` lists individual records. Use `Get started` and `Compare tools` (or another key page) as landing actions and deploy on main pushes and releases.
 

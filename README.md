@@ -233,21 +233,7 @@ The full workflow is in [`CONTRIBUTING.md`](CONTRIBUTING.md), the disclosure pro
 
 ## Assets & Branding
 
-The wordmark `TitusKirch/skills` uses Vercel’s Geist Bold under the SIL Open Font License 1.1. See the [light wordmark](docs/_assets/brand/wordmark.svg), [dark wordmark](docs/_assets/brand/wordmark-dark.svg), [light mark](docs/_assets/brand/mark.svg) and [dark mark](docs/_assets/brand/mark-dark.svg).
-
-| Role           | Light     | Dark      |
-| :------------- | :-------- | :-------- |
-| Text           | `#15171e` | `#e8ebf2` |
-| Slash and mark | `#0f766e` | `#2dd4bf` |
-
-> [!NOTE]
-> **Placeholder artwork.** The image mark is provisional.
-
-Rebuild the wordmarks and favicon from the repository root.
-
-```bash
-python3 skills/docs/write-docs/templates/brand.py docs/_assets/brand/brand.json
-```
+The [wordmark](docs/_assets/brand/wordmark.svg) pairs an [AI-generated image mark](docs/_assets/brand/mark.svg) (placeholder artwork) with lettering set in Geist. See the [Branding page](https://tituskirch-skills.duxt.page/main/contributing/branding) for details.
 
 ## 🛣️ Versioning
 

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -11,19 +11,70 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 
 const script = fileURLToPath(
   new URL('../skills/docs/write-docs/templates/brand.py', import.meta.url)
 );
-const font =
-  process.env.WRITE_DOCS_BRAND_FONT || '/var/tmp/brand-font/Geist-Bold.ttf';
-const withFont = {
-  skip: existsSync(font) ? false : 'Geist Bold fixture is unavailable'
-};
-const fontSource = {
-  sha256: 'f911b9088a14bbc90214a8c0c69fed11320f6976fb9445a90029b2196879b2f8'
-};
+interface FontSource {
+  npm: string;
+  tarball: string;
+  integrity: string;
+  file: string;
+  sha256: string;
+}
+
+const { font: fontSource } = JSON.parse(
+  readFileSync(
+    new URL('../docs/_assets/brand/brand.json', import.meta.url),
+    'utf8'
+  )
+) as { font: FontSource };
+const fontOverride = process.env.WRITE_DOCS_BRAND_FONT;
+const fontArgs = fontOverride ? ['--font', fontOverride] : [];
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'write-docs-brand-font-'));
+after(() => rmSync(fixtureRoot, { force: true, recursive: true }));
+
+function cachePath(root: string) {
+  return join(root, 'tituskirch-skills', 'fonts', `${fontSource.sha256}.ttf`);
+}
+
+const font = fontOverride ?? cachePath(fixtureRoot);
+let skipFont: string | false = false;
+if (!fontOverride) {
+  const bootstrap = join(fixtureRoot, 'bootstrap.json');
+  writeFileSync(
+    bootstrap,
+    JSON.stringify({
+      name: 'Geist fixture',
+      colors: {
+        text: { light: '#000000', dark: '#ffffff' },
+        accent: { light: '#000000', dark: '#ffffff' }
+      },
+      segments: [{ text: 'T', color: 'text' }],
+      font: fontSource,
+      outputs: [join(fixtureRoot, 'bootstrap-outputs')]
+    })
+  );
+  const result = runPython([script, bootstrap], fixtureRoot);
+  if (
+    result.status === 2 &&
+    result.stderr.includes('npm font download unavailable:')
+  ) {
+    skipFont = result.stderr.trim();
+  } else {
+    assert.equal(result.status, 0, result.stderr);
+  }
+}
+const withFont = { skip: skipFont };
+
+function runPython(args: string[], cacheRoot = fixtureRoot) {
+  return spawnSync('python3', args, {
+    encoding: 'utf8',
+    env: { ...process.env, XDG_CACHE_HOME: cacheRoot }
+  });
+}
+
 const colors = {
   text: { light: '#15171e', dark: '#e8ebf2' },
   accent: { light: '#0f766e', dark: '#2dd4bf' }
@@ -62,7 +113,7 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(root, { force: true, recursive: true }));
 
   function python(...args: string[]) {
-    const result = spawnSync('python3', args, { encoding: 'utf8' });
+    const result = runPython(args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   }
@@ -71,6 +122,21 @@ function fixture(t: TestContext) {
     file(name: string, value: string) {
       writeFileSync(join(root, name), value);
       return name;
+    },
+    python,
+    config(config: BrandConfig) {
+      const file = join(root, 'brand.json');
+      writeFileSync(
+        file,
+        JSON.stringify({
+          name: 'Acme & Co.',
+          colors,
+          font: fontSource,
+          outputs: [join(root, 'raw')],
+          ...config
+        })
+      );
+      return file;
     },
     build(config: BrandConfig, output = 'out') {
       const target = join(root, output);
@@ -86,7 +152,7 @@ function fixture(t: TestContext) {
           ...config
         })
       );
-      python(script, file, '--font', font);
+      python(script, file, ...fontArgs);
       assert.deepEqual(readdirSync(target).sort(), assets);
       assert.deepEqual(readdirSync(publicTarget).sort(), assets);
       for (const asset of assets) {
@@ -173,8 +239,6 @@ test(
         ink.map(({ attrs }) => attrs.fill),
         ['#aa5500', colors.text[mode], colors.accent[mode], custom[mode]]
       );
-      // Geist's precomposed é holds both the base outline and its accent.
-      assert.equal(attribute(ink[3], 'd').match(/M/g)?.length, 3);
     }
     assert.match(first.read('favicon.svg'), /prefers-color-scheme:dark/);
   }
@@ -312,3 +376,171 @@ test('rejects a local font override with the wrong SHA-256 before reading glyph 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /font SHA-256 mismatch/);
 });
+
+test(
+  'reads the base and accent contours from a composite Geist glyph',
+  withFont,
+  (t) => {
+    const brand = fixture(t);
+    const numberOfContours = brand.python(
+      '-c',
+      `
+from pathlib import Path
+import struct
+import sys
+
+data = Path(sys.argv[1]).read_bytes()
+def fields(fmt, offset):
+    return struct.unpack_from(">" + fmt, data, offset)
+
+count, = fields("H", 4)
+tables = {}
+for i in range(count):
+    tag, _, offset, _ = fields("4sIII", 12 + i * 16)
+    tables[tag] = offset
+
+# The pinned Geist cmap maps U+00E9 to glyph 263.
+glyph = 263
+location_format, = fields("h", tables[b"head"] + 50)
+stride, fmt, unit = (2, "H", 2) if location_format == 0 else (4, "I", 1)
+offset, = fields(fmt, tables[b"loca"] + glyph * stride)
+contours, = fields("h", tables[b"glyf"] + unit * offset)
+print(contours)
+`,
+      font
+    );
+    assert.equal(Number(numberOfContours), -1);
+    const output = brand.build({ segments: [{ text: 'é', color: 'text' }] });
+    const [glyph] = paths(output.svg('wordmark.svg'));
+    assert.equal(attribute(glyph, 'd').match(/M/g)?.length, 3);
+  }
+);
+
+test(
+  'normalizes arc and cubic extrema after rotate and skewX',
+  withFont,
+  (t) => {
+    const brand = fixture(t);
+    const source = brand.file(
+      'curves.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">' +
+        '<g transform="translate(40 50) rotate(90) skewX(45)">' +
+        '<path d="M0 0A10 10 0 0 1 20 0L0 0Z M0 4C-16 20 4 20 20 4Z"/>' +
+        '</g></svg>'
+    );
+    const output = brand.build({
+      mark: { light: source, dark: source },
+      segments: [{ text: 'T', color: 'text' }]
+    });
+    const [mark] = output.svg('wordmark.svg').children;
+    const [scale, , , , x, y] = matrix(mark);
+    // The transform maps (x,y) to (40-y, 50+x+y). The cubic has yMax=16,
+    // and the arc contributes yMin=-10 and min(x+y)=10-10*sqrt(2).
+    const top = 60 - 10 * Math.SQRT2;
+    near(24 * scale + x, 0);
+    near(top * scale + y, 0);
+    near(74 * scale + y, 20);
+    near(50 * scale + x, (26 * 20) / (74 - top));
+  }
+);
+
+const mockRun = `
+import io
+import runpy
+import sys
+import urllib.request
+from unittest.mock import patch
+
+script, config, response = sys.argv[1:]
+sys.argv = [script, config]
+if response == 'offline':
+    mock = patch.object(urllib.request, 'urlopen', side_effect=AssertionError("unexpected font download"))
+else:
+    mock = patch.object(urllib.request, 'urlopen', return_value=io.BytesIO(response.encode()))
+with mock:
+    runpy.run_path(script, run_name='__main__')
+`;
+
+test('rejects a response that differs from npm integrity before writing the cache', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-integrity-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const config = fixture(t).config({
+    segments: [{ text: 'T', color: 'text' }]
+  });
+  const result = runPython(
+    ['-c', mockRun, script, config, 'not the pinned tarball'],
+    root
+  );
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /npm tarball integrity mismatch/);
+  assert.deepEqual(readdirSync(root), []);
+});
+
+test(
+  'reuses verified cache files offline and repairs a corrupt cache',
+  withFont,
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-cache-'));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    const cached = cachePath(root);
+    const content = readFileSync(font);
+    mkdirSync(join(root, 'tituskirch-skills', 'fonts'), { recursive: true });
+    writeFileSync(cached, content);
+    const config = fixture(t).config({
+      segments: [{ text: 'T', color: 'text' }]
+    });
+    const reuse = () =>
+      runPython(['-c', mockRun, script, config, 'offline'], root);
+    const offline = reuse();
+    assert.equal(offline.status, 0, offline.stderr);
+
+    writeFileSync(cached, 'corrupt font');
+    const repair = runPython(
+      [
+        '-c',
+        `
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import runpy
+import sys
+import tarfile
+import urllib.request
+from unittest.mock import patch
+
+script, file, font = sys.argv[1:]
+config = Path(file)
+settings = json.loads(config.read_text())
+settings = settings["font"]
+data = Path(font).read_bytes()
+archive = io.BytesIO()
+with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+    entry = tarfile.TarInfo(settings["file"])
+    entry.size = len(data)
+    tar.addfile(entry, io.BytesIO(data))
+payload = archive.getvalue()
+settings["integrity"] = "sha512-" + base64.b64encode(hashlib.sha512(payload).digest()).decode()
+patched_config = config.with_name("repair.json")
+original = json.loads(config.read_text())
+original["font"] = settings
+patched_config.write_text(json.dumps(original))
+sys.argv = [script, str(patched_config)]
+with patch.object(urllib.request, "urlopen", return_value=io.BytesIO(payload)) as download:
+    runpy.run_path(script, run_name="__main__")
+    download.assert_called_once()
+`,
+        script,
+        config,
+        font
+      ],
+      root
+    );
+    assert.equal(repair.status, 0, repair.stderr);
+    assert.match(repair.stderr, /cached font SHA-256 mismatch/);
+    assert.deepEqual(readFileSync(cached), content);
+    const repaired = reuse();
+    assert.equal(repaired.status, 0, repaired.stderr);
+  }
+);

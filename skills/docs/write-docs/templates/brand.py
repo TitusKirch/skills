@@ -13,9 +13,12 @@ import math
 import os
 from pathlib import Path
 import re
+import ssl
 import struct
+import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -370,15 +373,38 @@ class PairPosition:
         return adjustment(table, self.first, offset), adjustment(table, self.second, offset + self.first_size)
 
 
+def default_kern_features(script_list, kern_features):
+    scripts = dict(script_list.read("4sH", 2 + 6 * index)
+                   for index in range(script_list.u16(0)))
+    # Brand text uses the Latin default language system, with DFLT as fallback.
+    for tag in (b"latn", b"DFLT"):
+        if tag not in scripts:
+            continue
+        script = script_list.slice(scripts[tag])
+        if not (default := script.u16(0)):
+            continue
+        lang = script.slice(default)
+        required, count = lang.read("HH", 2)
+        selected = kern_features.keys() & {required, *lang.read(f"{count}H", 6)}
+        if selected:
+            return selected
+    return set()
+
+
 def kerning_lookups(gpos):
     features = gpos.slice(gpos.u16(6))
     lookups = gpos.slice(gpos.u16(8))
-    indices = set()
+    kern_features = {}
     for index in range(features.u16(0)):
         tag, offset = features.read("4sH", 2 + 6 * index)
         if tag == b"kern":
-            feature = features.slice(offset)
-            indices.update(feature.read(f"{feature.u16(2)}H", 4))
+            kern_features[index] = features.slice(offset)
+
+    indices = set()
+    for index in default_kern_features(gpos.slice(gpos.u16(4)), kern_features):
+        feature = kern_features[index]
+        indices.update(feature.read(f"{feature.u16(2)}H", 4))
+    result = []
     for index in sorted(indices):
         lookup = lookups.slice(lookups.u16(2 + 2 * index))
         kind, _, count = lookup.read("3H", 0)
@@ -392,7 +418,8 @@ def kerning_lookups(gpos):
             if lookup_type == 2:
                 pairs.append(PairPosition(subtable))
         if pairs:
-            yield pairs
+            result.append(pairs)
+    return result, bool(kern_features)
 
 
 def legacy_kerning(kern):
@@ -447,8 +474,8 @@ class TrueType:
         self.advances = [hmtx.u16(4 * i) for i in range(hhea.u16(34))]
         self.advances.extend([self.advances[-1]] * (count - len(self.advances)))
         self.lookup = character_map(tables[b"cmap"])
-        self.gpos = list(kerning_lookups(tables[b"GPOS"])) if b"GPOS" in tables else []
-        self.kern = legacy_kerning(tables[b"kern"]) if b"kern" in tables else {}
+        self.gpos, has_gpos_kern = kerning_lookups(tables[b"GPOS"]) if b"GPOS" in tables else ([], False)
+        self.kern = legacy_kerning(tables[b"kern"]) if not has_gpos_kern and b"kern" in tables else {}
         self.name = font_name(tables[b"name"], path.stem) if b"name" in tables else path.stem
         os2 = tables.get(b"OS/2")
         self.cap_height = os2.i16(88) if os2 and os2.u16(0) >= 2 else 0
@@ -517,21 +544,18 @@ class TrueType:
 
     def positions(self, glyphs):
         values = [[0, 0, self.advances[glyph], 0] for glyph in glyphs]
-        applied = set()
         for lookup in self.gpos:
             index = 0
             while index < len(glyphs) - 1:
                 for subtable in lookup:
                     if (pair := subtable.get(glyphs[index], glyphs[index + 1])) is not None:
-                        applied.add(index)
                         for record, adjustments in enumerate(pair, index):
                             values[record] = [a + b for a, b in zip(values[record], adjustments)]
                         index += bool(subtable.second)
                         break
                 index += 1
         for index, (left, right) in enumerate(zip(glyphs, glyphs[1:])):
-            if index not in applied:
-                values[index][2] += self.kern.get((left, right), 0)
+            values[index][2] += self.kern.get((left, right), 0)
         return values
 
 
@@ -856,8 +880,17 @@ def download_font(source):
     integrity = source["integrity"]
     if not url.startswith("https://") or not integrity.startswith("sha512-"):
         raise ValueError("the npm font needs an HTTPS tarball and sha512 integrity")
-    with urllib.request.urlopen(url, timeout=30) as reply:
-        archive = reply.read()
+    try:
+        with urllib.request.urlopen(url, timeout=30) as reply:
+            archive = reply.read()
+    except urllib.error.HTTPError:
+        raise
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, ssl.SSLError):
+            raise
+        raise OSError(f"{source['npm']}: npm font download unavailable: {error.reason}") from error
+    except (TimeoutError, ConnectionError) as error:
+        raise OSError(f"{source['npm']}: npm font download unavailable: {error}") from error
     found = "sha512-" + base64.b64encode(hashlib.sha512(archive).digest()).decode("ascii")
     if found != integrity:
         raise ValueError(f"{source['npm']}: npm tarball integrity mismatch")
@@ -874,6 +907,8 @@ def load_font(source, base, override):
     if isinstance(source, str):
         path = override if override is not None else base / source
         return TrueType(path, path.read_bytes())
+    if not isinstance(source, dict):
+        raise ValueError("font must be a local path or npm source object")
 
     expected = source.get("sha256")
     if expected is not None and not re.fullmatch(r"[a-f0-9]{64}", expected):
@@ -888,20 +923,27 @@ def load_font(source, base, override):
 
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     cached = cache_home / "tituskirch-skills" / "fonts" / f"{expected}.ttf"
+    path = Path(source["file"])
     try:
-        content = verify_font(cached.read_bytes(), expected, cached)
+        content = cached.read_bytes()
     except FileNotFoundError:
-        content = download_font(source)
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=cached.parent, delete=False) as pending:
-            temporary = Path(pending.name)
-            try:
-                pending.write(content)
-                pending.close()
-                temporary.replace(cached)
-            finally:
-                temporary.unlink(missing_ok=True)
-    return TrueType(Path(source["file"]), content)
+        pass
+    else:
+        if hashlib.sha256(content).hexdigest() == expected:
+            return TrueType(path, content)
+        print(f"{cached}: cached font SHA-256 mismatch; downloading a fresh copy", file=sys.stderr)
+
+    content = download_font(source)
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=cached.parent, delete=False) as pending:
+        temporary = Path(pending.name)
+        try:
+            pending.write(content)
+            pending.close()
+            temporary.replace(cached)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return TrueType(path, content)
 
 
 def build(config_path, override=None):

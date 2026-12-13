@@ -25,9 +25,9 @@ allowed-tools:
 
 ## Hosted docs
 
-Keep the hero, tagline, applicable badges, a runnable hook and `📦 Install & run`. Put `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Link an existing contribution guide if contributions are welcome. Close with the same Assets & Branding, Versioning and License blocks as below.
+Docs stand on their own, and the README may link to them. Keep the hero, tagline, applicable badges, a runnable hook and `📦 Install & run`. Put `**[📚 Documentation](<docs.url>)**` under the badges. Link an existing contribution guide if contributions are welcome. Use the footer order below.
 
-Keep Quick start, Features, options, configuration reference, guides, FAQ and repo counts in hosted docs. This applies to collapsed blocks too. Preserve accurate facts without a published home in their shortest usable form and report missing destinations. Check the [hosted link rules](REFERENCE.md#hosted-docs-links) first.
+Keep Quick start, Features, options, configuration reference, guides, FAQ and repo counts in hosted docs, including collapsed copies. Retain accurate facts without a published home in their shortest usable form and report missing destinations. Check the [link rules](REFERENCE.md#hosted-docs-links) first.
 
 ## Canonical structure without hosted docs
 
@@ -41,7 +41,7 @@ Keep Quick start, Features, options, configuration reference, guides, FAQ and re
 | 6   | Features           |    ✨     | Always — bullet list, each bullet `**{emoji} Title** — body.`         |
 | 7   | Domain sections    |  varies   | As many as needed; pick emoji from the catalogue in REFERENCE.md.     |
 | 8   | Contributing       |    🤝     | If the repo accepts external PRs.                                     |
-| 9   | Assets & Branding  |     —     | Always, using the template before Versioning and License.             |
+| 9   | Assets & Branding  |     —     | When the repo has branding assets, before Versioning and License.     |
 | 10  | Versioning         |    🛣️     | Name the detected release tool, else link CHANGELOG.md, else omit.    |
 | 11  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 
@@ -109,7 +109,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Guardrails
 
 - **Confirm the draft before writing.** Unattended, show the draft and write only when [git can restore it](REFERENCE.md#config).
-- **Keep the generated README attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL. A README is the project's front door, not a record of who wrote it.
+- **Omit README authoring attribution**, including agent names, generation footers and session URLs.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.
 
