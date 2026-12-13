@@ -185,29 +185,36 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 ## Render mode
 
-In portable Markdown, keep a body H1 and link pages from the section's `index.md` with relative `.md` links. With `docs.render: duxt`, the title supplies the H1. Use source-relative doc paths such as `/guides/setup`; use `~/demo` for a site-root destination outside the current source, preserving locale. Reserve source `rootLinks` for exact paths in legacy Markdown you cannot edit.
+In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title supplies the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve source `rootLinks` for exact paths in uneditable legacy Markdown.
 
-Give every duxt section a `.navigation.yml` with `title` and `icon`, and every page an `icon`. Leave section indexes out. Since 0.19 a section URL opens the first page in sidebar order, normally set by the numeric prefixes. Keep the root landing and the ADR log index. Report legacy indexes with their resolved destination and preserve them pending a decision. List sections on the landing with `::page-cards{path="/<section>"}`.
+Give duxt sections `.navigation.yml` with `title` and `icon` and pages an `icon`. Omit section indexes. Since 0.19 section URLs open the first sidebar page, normally ordered by numeric prefixes. Keep `docs/index.md` and the ADR log index. Report legacy indexes with their destinations and preserve them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`.
 
-Check accepted fields in `pageSchema` (`packages/duxt/build/sources/sources.ts`) and the [Pages guide](https://duxt.app/writing/pages) at the resolved release. Preserve recognized fields in reconcile. Use `redirectFrom` with unprefixed old paths for contributing slug migrations and approved moves. Verify the resulting versioned/localized redirects. Use `toc: { maxDepth: 2 }` when a page needs a shorter outline and `search: false` when it should be omitted from search and LLM text exports. Use `.draft.md` for a dev-only page.
+Check fields against the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve recognized fields in reconcile. For contributing slug migrations and approved moves, put unprefixed old paths in `redirectFrom` and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for a shorter outline, `search: false` to omit a page from search and LLM text exports, and `.draft.md` for dev-only pages.
 
-The [section catalogue](#section-catalogue), [presets](#presets), [routing rules](SKILL.md#route-a-topic) and separate [ADR contract](#architecture-decision-records) apply in either mode.
+The [catalogue](#section-catalogue), [presets](#presets), [routing](SKILL.md#route-a-topic) and [ADR contract](#architecture-decision-records) apply in both modes.
 
 ### duxt site config
 
-When scaffolding a duxt site, plan these settings under `duxt` in `app.config.ts`. Check the resolved release's SEO and Versions guides.
+With `docs.render: duxt`, plan these `duxt` settings in `app.config.ts` when scaffolding. Check the release's SEO and Versions guides.
 
-- Set `ogImage.accent` to a verified brand hex colour and choose `ogImage.theme` (`dark` by default, or `light`) to match the brand. Use [the brand assets](#branding) for the colour and wordmark.
-- For versioned manuals, recommend `releases: { select: 'line' }` on the source with its explicit `repo` and `refs: [{ branch: 'main', status: 'upcoming' }]` for unreleased docs. Use the actual development branch. This publishes the newest release per major from 1.0 and per minor below 1.0. Use `tagComponent` for component-tagged packages and verify tags and URL retention before proposing a migration. Keep a release as the default. Set other lifecycle statuses only where the project declares them.
-- List an existing ADR log under `contributing` with `decisionLog: { section: 'contributing' }` where the section exists. Duxt normally collapses `adr` to its index; `folder` selects a different path and `false` lists individual records. Use `Get started` and `Compare tools` (or another key page) as landing actions and deploy on main pushes and releases.
+- Use [brand assets](#branding) for the wordmark and verified hex `ogImage.accent`. Set `ogImage.theme` to match (`dark` default or `light`).
+- For versioned manuals, recommend an explicit `repo`, `releases: { select: 'line' }` and `status: 'upcoming'` on the actual development branch in `refs`. This keeps the newest release per major from 1.0 and per minor below 1.0. Use `tagComponent` for component tags. Verify tags and URL retention before proposing a migration. Default to a release and use only project-declared statuses elsewhere.
+- With both sections present, list the ADR log via `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` selects another path and `false` lists records. Deploy on main pushes and releases.
 
-In reconcile, report missing social-card branding and applicable release-line or upcoming-branch settings in the accessible site config. Keep config edits outside the reconcile diff, and respect deliberate branding or version policies. For a docs-only source, name any settings the consuming site needs.
+In reconcile, report missing social-card branding and applicable release-line or upcoming settings in accessible config. Exclude config edits and respect deliberate branding and version policies. For docs-only sources, name settings needed in the consuming site.
+
+Set `duxt.landing` in `apps/www/app/app.config.ts` for `/` and keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
+
+- Start with a hero, up to two actions (prefer Get started and a key page such as Compare tools), and a `command` selector.
+- Use only verifiable `stats`, derived where possible. Always set `demo` explicitly.
+- Add 0–4 `showcase` bands, each with a real artefact (code, terminal or frame). Use `features` in multiples of four and put secondary items in `highlights`.
+- Verify every command, key and figure against code.
 
 ### duxt components
 
-Resolve the version of `@kirchdev/duxt` the consuming site uses from its lockfile or deployment when known. Otherwise use the latest published **duxt package** [release](https://github.com/kirchDev/duxt/releases). Work from its revision because unreleased components can render as raw text.
+Use the consuming site's locked or deployed `@kirchdev/duxt` version, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Check that revision. Unreleased components can render as raw text.
 
-At that revision, read `packages/duxt/app/components/content/` and the Markdown source of the [Components guide](https://duxt.app/writing/components) under `docs/02.writing/` in the [duxt repository](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. The `Prose*` renderers apply automatically. Link to the sources for the full component contract.
+Read `packages/duxt/app/components/content/` and the [Components guide](https://duxt.app/writing/components) source under `docs/02.writing/` in [duxt](https://github.com/kirchDev/duxt). Use author-facing components with verified syntax and props. `Prose*` renderers apply automatically. Link to sources for the full contract.
 
 Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
 
