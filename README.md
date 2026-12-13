@@ -231,6 +231,24 @@ PRs welcome — branch off `dev` and target `dev`. Conventional Commits required
 
 The full workflow is in [`CONTRIBUTING.md`](CONTRIBUTING.md), the disclosure process in [`SECURITY.md`](SECURITY.md), and why things are shaped the way they are in [`docs/99.adr/`](docs/99.adr/index.md).
 
+## Assets & Branding
+
+The wordmark `TitusKirch/skills` uses Vercel’s Geist Bold under the SIL Open Font License 1.1. See the [light wordmark](docs/_assets/brand/wordmark.svg), [dark wordmark](docs/_assets/brand/wordmark-dark.svg), [light mark](docs/_assets/brand/mark.svg) and [dark mark](docs/_assets/brand/mark-dark.svg).
+
+| Role           | Light     | Dark      |
+| :------------- | :-------- | :-------- |
+| Text           | `#15171e` | `#e8ebf2` |
+| Slash and mark | `#0f766e` | `#2dd4bf` |
+
+> [!NOTE]
+> **Placeholder artwork.** The image mark is provisional.
+
+Rebuild the wordmarks and favicon from the repository root.
+
+```bash
+python3 skills/docs/write-docs/templates/brand.py docs/_assets/brand/brand.json
+```
+
 ## 🛣️ Versioning
 
 [Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md).
