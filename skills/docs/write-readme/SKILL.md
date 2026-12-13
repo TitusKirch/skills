@@ -41,7 +41,7 @@ Keep Quick start, Features, options, configuration reference, guides, FAQ and re
 | 6   | Features           |    ✨     | Always — bullet list, each bullet `**{emoji} Title** — body.`         |
 | 7   | Domain sections    |  varies   | As many as needed; pick emoji from the catalogue in REFERENCE.md.     |
 | 8   | Contributing       |    🤝     | If the repo accepts external PRs.                                     |
-| 9   | Assets & Branding  |     —     | When the repo has branding assets, before Versioning and License.     |
+| 9   | Assets & Branding  |    🎨     | When the repo has branding assets, before Versioning and License.     |
 | 10  | Versioning         |    🛣️     | Name the detected release tool, else link CHANGELOG.md, else omit.    |
 | 11  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 

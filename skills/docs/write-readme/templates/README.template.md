@@ -94,9 +94,9 @@ PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs
 > [!TIP]
 > Run `pnpm check:fix` before pushing — CI will catch what husky missed.
 
-<!-- Include for repos with branding assets. Match source and placeholder status. With no Branding page, replace the docs link with variant paths, colors, Geist's SIL OFL 1.1 license and the rebuild command. -->
+<!-- For repos with branding assets. Match source and placeholder status. With no Branding page, replace the docs link with variant paths, colors, Geist's SIL OFL 1.1 license and the rebuild command. -->
 
-## Assets & Branding
+## 🎨 Assets & Branding
 
 The [wordmark]({{wordmark-path}}) pairs an [AI-generated image mark]({{mark-path}}) (placeholder artwork) with lettering set in Geist. See [Branding]({{docs-branding-url}}) for details.
 
