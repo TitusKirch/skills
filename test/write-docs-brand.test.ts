@@ -86,6 +86,7 @@ interface BrandConfig {
   segments: { text: string; color: string | typeof custom }[];
   mark?: { light: string; dark: string };
   faviconText?: string;
+  faviconSegments?: { text: string; color: string | typeof custom }[];
 }
 
 interface SvgNode {
@@ -322,7 +323,7 @@ test(
 );
 
 test(
-  'derives favicon artwork from the accented span or faviconText',
+  'derives favicon artwork from the accented span, faviconText or faviconSegments',
   withFont,
   (t) => {
     const brand = fixture(t);
@@ -348,6 +349,25 @@ test(
     assert.deepEqual(
       paths(explicit.svg('favicon.svg')).map(({ attrs }) => attrs.fill),
       [colors.accent.light, colors.accent.dark]
+    );
+    const colored = brand.build(
+      {
+        segments,
+        faviconSegments: [
+          { text: '#', color: 'accent' },
+          { text: 'g', color: 'text' }
+        ]
+      },
+      'colored'
+    );
+    assert.deepEqual(
+      paths(colored.svg('favicon.svg')).map(({ attrs }) => attrs.fill),
+      [
+        colors.accent.light,
+        colors.text.light,
+        colors.accent.dark,
+        colors.text.dark
+      ]
     );
   }
 );

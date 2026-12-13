@@ -820,6 +820,10 @@ def typeset(font, segments, mode):
 
 
 def favicon_segments(config, segments, palette, font):
+    if "faviconSegments" in config:
+        if "faviconText" in config:
+            raise ValueError("use faviconSegments or faviconText, not both")
+        return segments_from(config["faviconSegments"], palette)
     if "faviconText" in config:
         text = config["faviconText"]
         if not isinstance(text, str) or not text.strip():
@@ -1015,7 +1019,7 @@ Its visible right edge is separated from the first glyph's visible left edge
 by a fixed gap. Wordmark SVGs have an intrinsic height of 20 px.
 
 Omit mark for a text-only wordmark. Its favicon then uses
-faviconText if supplied, else the span of accent segments (including characters
+faviconSegments (colored like segments) or faviconText (accent) if supplied, else the span of accent segments (including characters
 between them and matching adjacent brackets), or the first visible character.
 TrueType glyf outlines are required. Text is laid out in input order with
 pair kerning, without substitutions or script shaping.
