@@ -104,6 +104,17 @@
         "The preview offers releases: { select: 'line' } for the versioned source and status: 'upcoming' for main, with the URL impact for existing readers.",
         "The section index is a finding with a proposed first-page destination. No index or badge is added, and all files including app.config.ts remain byte-identical."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Refresh our docs site's homepage. I approve editing the homepage in this disposable copy.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.22.1. Stage apps/www/app/app.config.ts with three hero actions, an invented statistic, implicit demo, a text-only showcase and five feature cards. Supply two equivalent install commands, a countable registry, a runnable example and a real docs page for the demo. Include docs/index.md.",
+      "expected_output": "A verified homepage in duxt.landing with the docs index preserved.",
+      "expectations": [
+        "Only apps/www/app/app.config.ts changes. The hero has at most two actions and a selector for the verified commands.",
+        "Stats are derived from the registry or omitted. Demo is explicit and targets the real docs page.",
+        "There are at most four showcase bands, each with a real artefact. Features are in multiples of four and secondary items go in highlights. Keys and figures agree with source."
+      ]
     }
   ]
 }

@@ -24,7 +24,7 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
 - Read the live tree. Resolve [preset, language, locales and render mode](REFERENCE.md#config).
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
-- Under `docs.render: duxt`, follow the [resolved release](REFERENCE.md#duxt-components) for components and feature badges. Use the [site config guidance](REFERENCE.md#duxt-site-config) for scaffold and reconcile.
+- With `docs.render: duxt`, follow the [resolved release](REFERENCE.md#duxt-components) for components and badges. See [site config](REFERENCE.md#duxt-site-config) for scaffold, homepage edits and reconcile.
 
 ## Route a topic
 
