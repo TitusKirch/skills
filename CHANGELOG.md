@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.38.0](https://github.com/TitusKirch/skills/compare/v0.37.1...v0.38.0) (2026-12-14)
+
+
+### Features
+
+* **docs:** expand the skills landing page ([#449](https://github.com/TitusKirch/skills/issues/449)) ([8b45043](https://github.com/TitusKirch/skills/commit/8b45043ebe73a37d943ccec90ddb0ede2ecfab39))
+* **docs:** polish the skills landing page ([#452](https://github.com/TitusKirch/skills/issues/452)) ([26b6e21](https://github.com/TitusKirch/skills/commit/26b6e21c06d4f2780c39f361e15cf13639837fe6))
+* **docs:** show a skill install in the landing hero ([#455](https://github.com/TitusKirch/skills/issues/455)) ([fc5c0e1](https://github.com/TitusKirch/skills/commit/fc5c0e11ca7e43cc4c4a59e17fe1963c42332083))
+* **write-docs:** color favicon characters with faviconSegments ([#447](https://github.com/TitusKirch/skills/issues/447)) ([64ab1e2](https://github.com/TitusKirch/skills/commit/64ab1e2b042bc355bba1d92334544b5142a1b184))
+* **write-docs:** define duxt homepage rules ([#448](https://github.com/TitusKirch/skills/issues/448)) ([45fd1b0](https://github.com/TitusKirch/skills/commit/45fd1b09bbc23f582d84effefa3996f03d9ecea2))
+* **write-docs:** generate wordmarks from a mark and real font outlines ([#445](https://github.com/TitusKirch/skills/issues/445)) ([d9ded67](https://github.com/TitusKirch/skills/commit/d9ded67f2e47ad549d78d8a2d5fd92cc500c1957))
+* **write-docs:** never set duxt.since.hideOlder ([#458](https://github.com/TitusKirch/skills/issues/458)) ([e659713](https://github.com/TitusKirch/skills/commit/e659713136f1db9708f41bd9c14d53872d7d9abd))
+* **write-docs:** refine duxt demos and feature grids ([#454](https://github.com/TitusKirch/skills/issues/454)) ([5c080ee](https://github.com/TitusKirch/skills/commit/5c080eeae5a9384240683806aa0df48ab261089f))
+* **write-docs:** refine duxt homepage layout rules ([#451](https://github.com/TitusKirch/skills/issues/451)) ([958df82](https://github.com/TitusKirch/skills/commit/958df8261b1d07c8e292dc92fdb599e8a672c4c2))
+
+
+### Bug Fixes
+
+* **docs:** drop the since hideOlder override ([#457](https://github.com/TitusKirch/skills/issues/457)) ([68d477e](https://github.com/TitusKirch/skills/commit/68d477e01340b234a1660a9a2e7cbf5ec6fd4257))
+* **docs:** update duxt to 0.23.0 ([#450](https://github.com/TitusKirch/skills/issues/450)) ([dd3cc4c](https://github.com/TitusKirch/skills/commit/dd3cc4cc0d5d8757da3c125bc01aadea9388f71d))
+* **docs:** update duxt to 0.24.0 ([#453](https://github.com/TitusKirch/skills/issues/453)) ([d254eb9](https://github.com/TitusKirch/skills/commit/d254eb98a8296164648b898e9d4b152119214943))
+* **docs:** update duxt to 0.24.1 ([#456](https://github.com/TitusKirch/skills/issues/456)) ([52ed3e5](https://github.com/TitusKirch/skills/commit/52ed3e56d92ba7e5a25aa46c46dc2c859706f660))
+* **docs:** update duxt to 0.25.0 ([#459](https://github.com/TitusKirch/skills/issues/459)) ([336ed53](https://github.com/TitusKirch/skills/commit/336ed53d56dd6d036c2780b1cb5ca510e758f308))
+
 ## [0.37.1](https://github.com/TitusKirch/skills/compare/v0.37.0...v0.37.1) (2026-12-13)
 
 
