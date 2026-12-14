@@ -116,11 +116,7 @@ Duxt publishes image outputs from a docs source's `_assets/` automatically and r
 
 ### Branding
 
-Have a model or a person supply the optional light and dark image marks as filled SVG paths in `viewBox="0 0 200 200"`. Commit the marks and `brand.json` under `docs/_assets/brand/`. Pin the npm TrueType source with integrity hashes. From the repo root, run `python3 <skill>/templates/brand.py docs/_assets/brand/brand.json` for both wordmarks and the adaptive favicon. List all destination directories in `outputs`, including `apps/www/public` where present. [brand.py](templates/brand.py) has a `--help` example.
-
-Text is required. Each `segments` entry colors one character or any sequence with `text`, `accent`, or its own `{light, dark}` hex pair. When supplied, the image mark sits to the left, normalized to the cap height and centered between the baseline and cap line. Measure the gap from its transformed path bounds to the first glyph's left edge. Without a mark the wordmark is text only. The favicon uses `faviconSegments` (colored as `segments`), `faviconText` or the accent span with its brackets. With no accent, use the first visible glyph.
-
-A repo with `brand.json`, a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page where the repo has no branding assets.
+A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page where the repo has no branding assets.
 
 ## Presets
 

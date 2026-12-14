@@ -137,6 +137,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 | Skill                                                                       | Description                                                                                                    |
 | :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
+| [`build-brand`](skills/docs/build-brand/SKILL.md)                           | Builds wordmark SVGs and a favicon from brand.json.                                                            |
 | [`compact-readme`](skills/docs/compact-readme/SKILL.md)                     | Slims down an existing overstuffed README without losing information.                                          |
 | [`prune-adrs`](skills/docs/prune-adrs/SKILL.md)                             | Migrates an overgrown or foreign decision log onto write-adr's rules, rewriting every reference by script.     |
 | [`record-demo`](skills/docs/record-demo/SKILL.md)                           | Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.                           |
