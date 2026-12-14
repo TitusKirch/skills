@@ -236,6 +236,47 @@ describe('what a write actually puts on disk', () => {
     assert.ok(!gamma.includes('stale result body'));
   });
 
+  test('sync renders the review unit result and check detects template drift', () => {
+    const { root } = open();
+    const doc = join(root, 'skills', 'work', 'gamma', 'SKILL.md');
+    writeFileSync(
+      doc,
+      `${readFileSync(doc, 'utf8')}\n<skills-result-review>\n\nstale review result\n\n</skills-result-review>\n`
+    );
+
+    assert.equal(main(['--write'], root).code, 0);
+    const rendered = readFileSync(doc, 'utf8');
+    const review =
+      /<skills-result-review>\n([\s\S]*?)<\/skills-result-review>/.exec(
+        rendered
+      )?.[1];
+    assert.ok(review?.includes('Fixture review result instructions.'));
+    const example = /```json\n([\s\S]*?)\n```/.exec(review ?? '')?.[1];
+    assert.ok(example);
+    assert.deepEqual(JSON.parse(example), {
+      version: 2,
+      station: 'review',
+      issue: 'github:octo/app#42',
+      outcome: 'accepted',
+      recorded: null,
+      branch: 'ai/42-review-unit-result',
+      pr: 'https://github.com/octo/app/pull/43',
+      head: '9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e',
+      round: 2,
+      questions: []
+    });
+    assert.equal(main(['--check'], root).code, 0);
+
+    writeFileSync(
+      doc,
+      rendered.replace(example, example.replace('"review"', '"implement"'))
+    );
+    assert.match(
+      main(['--check'], root).stderr,
+      /gamma\/SKILL\.md result block/
+    );
+  });
+
   test('the resolver ships to every skill that names it, byte-exact, and to nobody else', () => {
     const { root } = open();
     main(['--write'], root);

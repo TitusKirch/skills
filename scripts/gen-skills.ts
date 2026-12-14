@@ -609,8 +609,7 @@ const VERIFY_RUN_PATH = 'templates/verify-run.sh';
 // …and the work loops' fixed procedures, which the units and their queues run.
 const WORK_LOOP_PATH = 'templates/work-loop.sh';
 const BRAND_PATH = 'templates/brand.py';
-// Split one canonical source into ordered sections. All contracts share the same
-// marker validation; only verify composes its base and install sections.
+// Split one canonical source into ordered sections with shared marker validation.
 function sections(file: string, names: string[]): string[] {
   const raw = readText(file);
   const markers = names.map((name) => `<!-- ${name} -->`);
@@ -648,6 +647,20 @@ function contracts(p: Paths): Contract[] {
     'verify:base',
     'verify:isolated'
   ]);
+  const [result, review] = sections(p.resultBlock, [
+    'result:body',
+    'result:review'
+  ]);
+  const example = /^```json\n([\s\S]*?)^```$/m.exec(result as string)?.[1];
+  if (!example)
+    throw new Error(`${p.resultBlock}: missing JSON result example`);
+  const reviewExample = {
+    ...JSON.parse(example),
+    station: 'review',
+    outcome: 'accepted',
+    branch: 'ai/42-review-unit-result',
+    pr: 'https://github.com/octo/app/pull/43'
+  };
   return [
     {
       label: 'authority',
@@ -663,14 +676,23 @@ function contracts(p: Paths): Contract[] {
         variant('verify-isolated', `${base}\n\n${install}`)
       ]
     },
+    {
+      label: 'result',
+      variants: [
+        variant('result', result as string),
+        variant(
+          'result-review',
+          `${review}\n\n\`\`\`json\n${JSON.stringify(reviewExample, null, 2)}\n\`\`\``
+        )
+      ]
+    },
     ...(
       [
         ['worklock', p.worklockBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
-        ['decision', p.decisionBlock],
-        ['result', p.resultBlock]
+        ['decision', p.decisionBlock]
       ] as const
     ).map(([label, file]) => ({
       label,
