@@ -14,7 +14,6 @@ export default defineAppConfig({
       alt: 'TitusKirch skills'
     },
     ogImage: { accent: '#2dd4bf', theme: 'dark' },
-    since: { hideOlder: false },
     locales: ['en-GB'],
     // The answer would go nowhere: the site is static and collects nothing.
     feedback: false,
