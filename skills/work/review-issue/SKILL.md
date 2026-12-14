@@ -126,7 +126,30 @@ Before posting, check for a duplicate ([recipe](REFERENCE.md#feedback-recipes)).
 
 **Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
 
-**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). The outcome is the state this run wrote **and read back** (`accepted`, `changesRequested`, `escalated`, `blocked`; on `local` the committed `state`). Where it wrote no verdict, a `reviewing` lease it gave back included, it is `skipped` (a moved head too), `gateUnavailable`, `preview` or `error` (a config that did not resolve, a failed read, a hint write that did not land). It names the branch, the PR, the full SHA of the head it judged and the round; an escalation raised before any head was judged has `head: null`. An escalation that names a concrete choice carries it as a decision record in `questions`.
+Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `pr` to the web URL or `null` and `head` to the full judged SHA or `null`. Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, use `skipped`, `gateUnavailable`, `preview` or `error`. Keep the result in the final output only.
+
+<skills-result-review>
+
+**End every controlled exit with exactly one version 2 result**, including previews, skips and
+failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
+Emit all ten keys in the shape below. Never emit version 1 or any other shape. A crash emits nothing.
+
+```json
+{
+  "version": 2,
+  "station": "review",
+  "issue": "github:octo/app#42",
+  "outcome": "accepted",
+  "recorded": null,
+  "branch": "ai/42-review-unit-result",
+  "pr": "https://github.com/octo/app/pull/43",
+  "head": "9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e",
+  "round": 2,
+  "questions": []
+}
+```
+
+</skills-result-review>
 
 ## Guardrails
 

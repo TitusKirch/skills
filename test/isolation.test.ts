@@ -104,6 +104,7 @@ const withTldrBlock = skillsWithTag('<skills-tldr>');
 const withForgeBlock = skillsWithTag('<skills-forge>');
 const withDecisionBlock = skillsWithTag('<skills-decision>');
 const withResultBlock = skillsWithTag('<skills-result>');
+const withReviewResult = skillsWithTag('<skills-result-review>');
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -1233,6 +1234,7 @@ describe('the report a run ends with has to lead with its result', () => {
 describe('a unit result is one shape, not one per unit', () => {
   test('the tags on disk are exactly the roster', () => {
     assert.deepEqual(withResultBlock.sort(), [...RESULT_CARRIERS].sort());
+    assert.deepEqual(withReviewResult, ['work/review-issue']);
   });
 
   test('every unit that reports a result also carries the decision records its questions use', () => {

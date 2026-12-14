@@ -111,3 +111,9 @@ record also printed under a `Decision records` heading is the same, byte for byt
 - **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
+
+<!-- result:review -->
+
+**End every controlled exit with exactly one version 2 result**, including previews, skips and
+failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
+Emit all ten keys in the shape below. Never emit version 1 or any other shape. A crash emits nothing.
