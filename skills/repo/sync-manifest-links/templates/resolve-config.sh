@@ -8,7 +8,7 @@
 # they all resolve it the same way. Do not edit a copy: it is overwritten wholesale
 # whenever the skills are regenerated. Change it in the skills repo instead.
 #
-# Usage:  sh resolve-config.sh [--explain | --attended | --get KEY [--default VALUE]]
+# Usage:  sh resolve-config.sh [--explain | --with-provenance | --attended | --get KEY [--default VALUE]]
 #                              [--repo DIR] [path/to/.tituskirch-skills.json]
 #
 # Without a mode it prints the resolved config, or nothing where no config file exists.
@@ -28,9 +28,9 @@
 #   repo    the committed config at the repo root, or the path given
 #   local   .tituskirch-skills.local.json at the main worktree's root, so every
 #           linked worktree of a clone reads the same one; never tracked by git
-# The two private layers (global, local) may set only the keys the schema marks
-# "x-privateLayer" — PRIVATE_KEYS below — plus $schema, and a profile fragment
-# they define is held to the same list. A designated key, and $schema, is a leaf:
+# The private layers may set $schema and the keys marked x-privateLayer. The
+# local file also accepts x-repoLocalLayer keys. Profiles use the same rules.
+# A designated key, and $schema, is a leaf:
 # nothing under it is accepted, except under agents, which is designated with the
 # entries of its skills. An agents entry is never mixed from two files: the last layer
 # that sets one supplies it whole, its profile over its base. A private value is dropped
@@ -47,6 +47,7 @@
 # --explain prints, instead of the config, which profile was selected, what selected
 # it (env, ci, local or global) and, per leaf key of the result, the layer and
 # profile that set it — never a value.
+# --with-provenance adds the resolved config to that record for gate callers.
 #
 # Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
 #   0  resolved, or there is no config file and no profile named explicitly
@@ -54,7 +55,8 @@
 #  10  a config file exists and jq, which reads it, is not installed
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile no config file defines
 #  12  a config file exists and is not exactly one JSON object — empty, only
-#      whitespace, two documents, an array or a string, or not JSON at all
+#      whitespace, two documents, an array or a string, or not JSON at all;
+#      or a repo-local verifyRefs does not match the schema
 #  13  a private layer is refused: it sets a key it may not, or the repo-local
 #      file is tracked by git
 #  14  the committed config sets a renamed work.labels key, or keys an agents or
@@ -73,6 +75,8 @@ set -e
 
 # The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
 PRIVATE_KEYS='[["agents"],["attended"],["defaultProfile"],["launcher"],["work","concurrency"]]'
+# The keys the schema marks "x-repoLocalLayer", permitted only in the local file.
+LOCAL_KEYS='[["verifyRefs"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
@@ -81,7 +85,7 @@ LOCAL_NAME=.tituskirch-skills.local.json
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--explain | --attended | --get KEY [--default VALUE]] [--repo DIR] [CONFIG]" >&2
+  echo "usage: sh resolve-config.sh [--explain | --with-provenance | --attended | --get KEY [--default VALUE]] [--repo DIR] [CONFIG]" >&2
   exit 2
 }
 
@@ -98,7 +102,7 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --explain | --attended)
+  --explain | --with-provenance | --attended)
     only "${1#--}"
     shift
     ;;
@@ -212,15 +216,20 @@ for pair in "global:$global" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
-  refused=$(jq -c --argjson keys "$PRIVATE_KEYS" '
-    def leaves: if (type == "object" or type == "array") and length > 0
-      then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
+  local_keys='[]'
+  [ "$layer" != local ] || local_keys=$LOCAL_KEYS
+  refused=$(jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" '
+    def leaves($path):
+      (if $path[0] == "profiles" then $path[2:] else $path end) as $key
+      | if any($localKeys[]; . == $key) then $path
+        elif (type == "object" or type == "array") and length > 0
+        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
     # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
     def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
       and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
-    def designated($p): any($keys[]; if . == ["agents"] then $p[0] == "agents" and worker($p) else . == $p end);
+    def designated($p): any(($keys + $localKeys)[]; if . == ["agents"] then $p[0] == "agents" and worker($p) else . == $p end);
     . as $c
-    | [ leaves | select(length > 0) as $p
+    | [ leaves([]) | select(length > 0) as $p
       | select(
           if $p[0] == "$schema" then $p != ["$schema"]
           elif $p[0] == "profiles" then
@@ -236,6 +245,26 @@ for pair in "global:$global" "local:$localfile"; do
     stop 13 "a private config file is refused."
   fi
 done
+
+# Check the array as a whole after checking which layer was allowed to set it.
+if [ -n "$localfile" ]; then
+  invalid=$(jq -r '
+    def valid_refs:
+      if . == null then true
+      elif type != "array" then false
+      else length == (unique | length) and all(.[];
+        if type == "string" then test("^[^-\\s~^:?*\\[\\\\][^\\s~^:?*\\[\\\\]*\\z")
+        else false end)
+      end;
+    def invalid($path): select(.verifyRefs | valid_refs | not) | $path;
+    invalid("verifyRefs"),
+    (.profiles | objects | to_entries[] | .key as $name | .value | objects
+      | invalid("profiles.\($name).verifyRefs"))' "$localfile")
+  if [ -n "$invalid" ]; then
+    printf 'resolve-config: %s has invalid repo-local refs:\n%s\n' "$localfile" "$invalid" >&2
+    stop 12 "repo-local verifyRefs must be null or a list of unique ref names."
+  fi
+fi
 
 # No release accepts both names of a renamed lifecycle key. Resolved quietly, the old key
 # would be ignored and every skill would fall back to a default string the tracker may
@@ -350,5 +379,6 @@ layers '
       selectedBy: (if $by == "" then null else $by end),
       keys: [$out | leaves | select(length > 0) as $k
         | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
-    } end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
+    } | if $mode == "with-provenance" then . + {config: $out} else . end
+    end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
   --arg key "$key" --arg default "$default"

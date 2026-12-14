@@ -666,26 +666,32 @@ describe('the gate recipe reads verifyRefs', () => {
   };
 
   /** Both printed recipes in order, with a runner that only prints the refs it was handed. */
-  const gate = (config?: string, jq = true, node = 'v22.14.0') => {
+  const gate = (
+    config?: string,
+    jq = true,
+    node = 'v22.14.0',
+    local?: string
+  ) => {
     const box = open(null);
     if (config !== undefined)
       writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
+    if (local !== undefined)
+      writeFileSync(join(box.repo, '.tituskirch-skills.local.json'), local);
     writeFileSync(
       join(box.skill, 'templates', 'verify-run.sh'),
       'echo ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n'
     );
     const script = [
-      fenced('config-block.md', 'resolved=').replace(
-        '/absolute/path/to/this/skill',
-        `'${box.skill}'`
-      ),
+      'skill=$1',
+      fenced('verify-block.md', '--with-provenance'),
       'sha=HEAD',
-      fenced('verify-block.md', 'verifyRefs').replace(
+      fenced('verify-block.md', '--commit "$sha"').replace(
         '\nnode=\n',
         `\nnode=${node}\n`
-      )
+      ),
+      'status=$?; [ "$refs_layer" != local ] || echo repo-local; exit "$status"'
     ].join('\n');
-    return spawnSync('/bin/sh', ['-c', script], {
+    return spawnSync('/bin/sh', ['-c', script, 'sh', box.skill], {
       cwd: box.repo,
       encoding: 'utf8',
       env: {
@@ -696,7 +702,15 @@ describe('the gate recipe reads verifyRefs', () => {
     });
   };
 
-  for (const value of ['"origin/main"', '""', 'false', '1', '{}'])
+  for (const value of [
+    '"origin/main"',
+    '""',
+    'false',
+    '1',
+    '{}',
+    '[1]',
+    '["main\\nother"]'
+  ])
     test(`${value} is no list, so the gate is unavailable and nothing runs`, () => {
       const run = gate(`{"verifyRefs":${value}}`);
       assert.equal(run.status, 1);
@@ -724,6 +738,17 @@ describe('the gate recipe reads verifyRefs', () => {
     const run = gate(undefined, true, '');
     assert.notEqual(run.status, 0);
     assert.equal(run.stdout, '');
+  });
+
+  test('the gate uses repo-local refs, including an explicit empty override', () => {
+    const config = '{"verifyRefs":["origin/main"]}';
+    const run = gate(config, true, 'v22.14.0', '{"verifyRefs":["origin/dev"]}');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, 'ran\norigin/dev\nrepo-local\n');
+
+    const cleared = gate(config, true, 'v22.14.0', '{"verifyRefs":[]}');
+    assert.equal(cleared.status, 0, cleared.stderr);
+    assert.equal(cleared.stdout, 'ran\nrepo-local\n');
   });
 });
 
@@ -879,6 +904,69 @@ describe('private layers', () => {
     assert.deepEqual(parse(run.stdout), { attended: false });
   });
 
+  test('a clone can supply the refs its verification gate needs', () => {
+    const box = open(null);
+    writeLocal(box, { verifyRefs: ['origin/main'] });
+    const run = resolve(box);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(parse(run.stdout), { verifyRefs: ['origin/main'] });
+  });
+
+  test('the effective refs and their provenance come from the same resolution', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ verifyRefs: ['origin/main'] })
+    );
+    writeLocal(box, {
+      profiles: {
+        audit: { verifyRefs: ['origin/dev'] },
+        empty: { verifyRefs: [] },
+        clear: { verifyRefs: null }
+      }
+    });
+
+    for (const [profile, refs, layer] of [
+      ['', ['origin/main'], 'repo'],
+      ['audit', ['origin/dev'], 'local'],
+      ['empty', [], 'local'],
+      ['clear', null, 'local']
+    ] as const) {
+      const run = resolve(
+        box,
+        { TITUSKIRCH_SKILLS_PROFILE: profile },
+        box.resolver,
+        ['--with-provenance']
+      );
+      assert.equal(run.status, 0, run.stderr);
+      assert.deepEqual(parse(run.stdout), {
+        config: { verifyRefs: refs },
+        profile: profile || null,
+        selectedBy: profile ? 'env' : null,
+        keys: [{ path: ['verifyRefs'], layer, profile: profile || null }]
+      });
+    }
+  });
+
+  test('a malformed repo-local verifyRefs list is a config error, even in an unused profile', () => {
+    const box = open(null);
+    for (const value of [
+      'origin/main',
+      [''],
+      ['-x'],
+      ['origin/main', 'origin/main'],
+      [null],
+      ['main\n'],
+      ['HEAD~1']
+    ]) {
+      writeLocal(box, { profiles: { unused: { verifyRefs: value } } });
+      const run = resolve(box);
+      assert.equal(run.status, 12, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /profiles\.unused\.verifyRefs/);
+    }
+  });
+
   const undesignated: [
     layer: 'global' | 'local',
     config: unknown,
@@ -891,6 +979,14 @@ describe('private layers', () => {
       'work.labels.approved'
     ],
     ['local', { trustedBots: [] }, 'trustedBots'],
+    ['local', { trust: {} }, 'trust'],
+    ['local', { verifyTiers: [] }, 'verifyTiers'],
+    ['global', { verifyRefs: null }, 'verifyRefs'],
+    [
+      'global',
+      { profiles: { ci: { verifyRefs: ['origin/main'] } } },
+      'profiles.ci.verifyRefs.0'
+    ],
     ['local', { mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
     ['global', { work: false }, 'work'],
     ['local', { work: {} }, 'work'],
@@ -1398,53 +1494,66 @@ describe('a committed revision read from a copy', () => {
 });
 
 // The resolver cannot read the schema — it ships alone inside each skill — so it carries the
-// designation as a literal. The two are one list, held equal here.
+// designations as literals. Compare each layer's keys with the schema.
 describe('the private-layer designation is the schema’s', () => {
+  type Designation = 'x-privateLayer' | 'x-repoLocalLayer';
   type Node = {
     properties?: Record<string, Node>;
     $ref?: string;
     allOf?: Node[];
     oneOf?: Node[];
     'x-privateLayer'?: boolean;
+    'x-repoLocalLayer'?: boolean;
   };
   const schema = JSON.parse(
     readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
   ) as Node & { $defs: Record<string, Node> };
-  const marked = (node: Node, path: string[], seen: Set<Node>): string[][] => {
+  const marked = (
+    node: Node,
+    mark: Designation,
+    path: string[],
+    seen: Set<Node>
+  ): string[][] => {
     if (seen.has(node)) return [];
     seen.add(node);
-    const own = node['x-privateLayer'] ? [path] : [];
+    const own = node[mark] ? [path] : [];
     const target = node.$ref
       ? [schema.$defs[node.$ref.replace('#/$defs/', '')] as Node]
       : [];
     const branches = [...(node.allOf ?? []), ...(node.oneOf ?? []), ...target];
     const children = Object.entries(node.properties ?? {})
       .filter(([key]) => !(path.length === 0 && key === 'profiles'))
-      .flatMap(([key, child]) => marked(child, [...path, key], new Set(seen)));
+      .flatMap(([key, child]) =>
+        marked(child, mark, [...path, key], new Set(seen))
+      );
     return [
       ...own,
       ...children,
-      ...branches.flatMap((b) => marked(b, path, seen))
+      ...branches.flatMap((b) => marked(b, mark, path, seen))
     ];
   };
 
-  test('PRIVATE_KEYS in the resolver lists exactly the keys the schema marks', () => {
-    const script = readFileSync(
-      join(ROOT, 'scripts', 'resolve-config.sh'),
-      'utf8'
-    );
-    const literal = /^PRIVATE_KEYS='(.*)'$/m.exec(script)?.[1];
-    assert.ok(literal, 'the resolver carries no PRIVATE_KEYS literal');
-    const key = (p: string[]) => p.join('.');
-    const fromSchema = [
-      ...new Set(marked(schema, [], new Set()).map(key))
-    ].sort();
-    assert.deepEqual(
-      (JSON.parse(literal) as string[][]).map(key).sort(),
-      fromSchema
-    );
-    assert.ok(fromSchema.length > 0, 'the schema marks some key');
-  });
+  for (const [mark, constant] of [
+    ['x-privateLayer', 'PRIVATE_KEYS'],
+    ['x-repoLocalLayer', 'LOCAL_KEYS']
+  ] as const)
+    test(`${constant} lists exactly the keys the schema marks ${mark}`, () => {
+      const script = readFileSync(
+        join(ROOT, 'scripts', 'resolve-config.sh'),
+        'utf8'
+      );
+      const literal = new RegExp(`^${constant}='(.*)'$`, 'm').exec(script)?.[1];
+      assert.ok(literal, `the resolver carries no ${constant} literal`);
+      const key = (p: string[]) => p.join('.');
+      const fromSchema = [
+        ...new Set(marked(schema, mark, [], new Set()).map(key))
+      ].sort();
+      assert.deepEqual(
+        (JSON.parse(literal) as string[][]).map(key).sort(),
+        fromSchema
+      );
+      assert.ok(fromSchema.length > 0, 'the schema marks some key');
+    });
 });
 
 describe('the global layer without XDG_CONFIG_HOME', () => {
