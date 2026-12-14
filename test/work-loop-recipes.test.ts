@@ -4316,6 +4316,7 @@ describe('a printed helper command runs from the repository being worked on', ()
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
 read_commit=$(git rev-parse HEAD)
 read=$(git hash-object --no-filters "$snapshot")
+issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
 set -e -- ready\n${filled}`
             ],
