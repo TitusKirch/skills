@@ -183,7 +183,7 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-Use `## 🎨 Assets & Branding` when the repo has `docs/_assets/brand/brand.json`, a logo or a wordmark. Start from the [template](templates/README.template.md). Link the wordmark and any image mark, disclose any AI-generated artwork, call out provisional art and name the Geist lettering. Link the Branding page for details, using the docs site's URL when published. Without a Branding page, list both variants, colors, font and license (Geist, SIL OFL 1.1) and the rebuild command here. Report missing inputs as gaps.
+Use `## 🎨 Assets & Branding` when the repo has `docs/_assets/brand/brand.json`, a logo or a wordmark, following the [template](templates/README.template.md) section and its comment. Disclose AI-generated and provisional artwork, link the Branding page by the docs site's URL when published, and report missing inputs as gaps.
 
 Follow the template for Versioning (release-please, release-me, changelog only or omit) and use the licence and holder named by the repo's licence file.
 

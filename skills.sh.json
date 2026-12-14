@@ -42,6 +42,7 @@
       "title": "Docs & READMEs",
       "description": "Generate and maintain project documentation, READMEs, agent instructions and terminal demos in the house style.",
       "skills": [
+        "build-brand",
         "compact-readme",
         "prune-adrs",
         "record-demo",
