@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/TitusKirch/skills/compare/v0.38.0...v0.39.0) (2026-12-14)
+
+
+### Features
+
+* **build-brand:** add skill and move brand.py out of write-docs ([#461](https://github.com/TitusKirch/skills/issues/461)) ([d1a18a4](https://github.com/TitusKirch/skills/commit/d1a18a448989c1a3ee500840c1e96f5966eee613))
+
 ## [0.38.0](https://github.com/TitusKirch/skills/compare/v0.37.1...v0.38.0) (2026-12-14)
 
 
