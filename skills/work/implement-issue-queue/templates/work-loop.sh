@@ -64,9 +64,12 @@
 #       unset one is off there.
 #   work-loop.sh candidates <github | gitlab>
 #       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
-#   work-loop.sh grant
-#       true | false: whether the committed config approves refinement's unattended append. On
-#       false, stderr says why.
+#   work-loop.sh grant [replace]
+#       true | false: committed approval for autonomous append, or whole-body replacement
+#       with `replace`. On false, stderr says why.
+#   work-loop.sh pending-write <issue> <revision fingerprint>
+#       Publishes the exact append bytes from stdin in the common Git directory. Returns
+#       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
 #   work-loop.sh store-branch
 #       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
 #       implement run does not support; stderr names the settings that work.
@@ -462,8 +465,8 @@ rendered_unit_result() {
         next
       }
       if ($0 ~ /^[ ]*───/) { assistant = 0; capture = ""; fence = ""; composer = 1; next }
-      if ($0 ~ /^(•|⏺)( |$)/) {
-        sub(/^(•|⏺) ?/, "")
+      if ($0 ~ /^(•|⏺|●)( |$)/) {
+        sub(/^(•|⏺|●) ?/, "")
         if (prompt) { seen = 0; prompt = 0 }
         assistant = 1; capture = ""; fence = ""; composer = 0
       }
@@ -1456,7 +1459,11 @@ candidates)
   ;;
 
 grant)
-  [ $# -eq 0 ] || usage
+  case $#:${1-} in
+    0:) key=append ;;
+    1:replace) key=replaceBody ;;
+    *) usage ;;
+  esac
   tmp=
   refuse() {
     [ -z "$tmp" ] || rm -f "$tmp"
@@ -1470,7 +1477,7 @@ grant)
     exit 1
   }
   resolver=$(dirname "$0")/resolve-config.sh
-  # The keys that select where the ACTIVE tracker's append lands — and only those.
+  # Include only the settings that select the active tracker's destination.
   dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
     + if $t == "local" then {dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}
       elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
@@ -1478,11 +1485,34 @@ grant)
       else {} end'
   working=$(sh "$resolver") || exit $?
   [ -n "$working" ] || refuse "the working tree has no config"
-  want=$(printf '%s' "$working" | jq -c "$dest") || refuse "the config names no destination"
-  case $(printf '%s' "$want" | jq -r 'if .tracker == "linear" and .workspace == null then "unnamed" else .tracker end') in
-  local | linear) ;;
-  unnamed) refuse "the config names no Linear workspace" ;;
-  *) refuse "the tracker takes no append" ;;
+  if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
+    refuse "the work skills are off"
+  fi
+  tracker=$(printf '%s' "$working" | jq -r '.work.tracker // .issue.tracker // empty') || unread "the tracker"
+  host=
+  case $key:$tracker in
+    append:local | append:linear | replaceBody:linear) ;;
+    replaceBody:github | replaceBody:gitlab)
+      origin=$(git remote get-url origin) || unread "the origin remote"
+      address=$(printf '%s' "$origin" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||; s|^[^@/]*@||')
+      case $origin in
+        http://* | https://*) host=${address%%/*}; project=${address#*/} ;;
+        ssh://* | git://*) host=${address%%/*}; host=${host%%:*}; project=${address#*/} ;;
+        *:*) host=${address%%:*}; project=${address#*:} ;;
+        *) refuse "origin does not name a forge project" ;;
+      esac
+      case $host:$project in ?*:?*/?*) ;; *) refuse "origin does not name a forge project" ;; esac
+      dest="$dest"' + {host: (.forgeHost // $host)}'
+      ;;
+    append:*) refuse "the tracker takes no append" ;;
+    *) refuse "the tracker takes no whole-body replacement" ;;
+  esac
+  want=$(printf '%s' "$working" | jq -c --arg host "$host" "$dest") || unread "the destination"
+  case $tracker in
+    linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
+      refuse "the config names no Linear workspace" ;;
+    github | gitlab) printf '%s' "$want" | jq -e --arg host "$host" '.host == $host' >/dev/null ||
+      refuse "the configured forge host differs from origin" ;;
   esac
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
@@ -1559,13 +1589,38 @@ grant)
       refuse "no config resolves at $rev"
     [ "$(sh "$resolver" --explain --repo "$gov" "$tmp" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
-    printf '%s' "$committed" | jq -e '.work.refine.append == true' > /dev/null 2>&1 ||
-      refuse "work.refine.append is not true at $rev"
-    printf '%s' "$committed" | jq -e --argjson want "$want" "($dest) == \$want" > /dev/null 2>&1 ||
+    printf '%s' "$committed" | jq -e --arg key "$key" '.work.refine[$key] == true' > /dev/null 2>&1 ||
+      refuse "work.refine.$key is not true at $rev"
+    printf '%s' "$committed" | jq -e --arg host "$host" --argjson want "$want" "($dest) == \$want" > /dev/null 2>&1 ||
       refuse "the config at $rev names another destination"
   done
   rm -f "$tmp"
   echo true
+  ;;
+
+pending-write)
+  [ $# -eq 2 ] || usage
+  case $1 in github:?* | gitlab:?* | linear:?* | local:?*) ;; *) usage ;; esac
+  case $2 in '' | *[!0-9a-f]*) usage ;; esac
+  case ${#2} in 40 | 64) ;; *) usage ;; esac
+  pending_error() { printf 'work-loop: pending write: %s\n' "$1" >&2; exit 1; }
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || pending_error 'cannot read the Git common directory'
+  issue=$(printf '%s' "$1" | git hash-object --stdin) || pending_error 'cannot hash the issue reference'
+  dir="$common/tituskirch-skills/work/refine-proposals/$issue/$2"
+  umask 077
+  mkdir -p "$dir" || pending_error 'cannot create the proposal directory'
+  scratch=$(mktemp -d "$dir/.pending.XXXXXXXX") || pending_error 'cannot stage the proposal'
+  trap 'rm -rf "$scratch"' EXIT
+  trap 'exit 1' HUP INT TERM
+  cat > "$scratch/append" && [ -s "$scratch/append" ] || pending_error 'empty or unreadable append bytes'
+  hash=$(git hash-object --no-filters "$scratch/append") || pending_error 'cannot hash the proposal'
+  mv "$scratch/append" "$scratch/$hash" && chmod 400 "$scratch/$hash" || pending_error 'cannot prepare the proposal file'
+  # A hard link publishes all bytes at once and cannot overwrite a prior proposal.
+  ln "$scratch/$hash" "$dir" 2>/dev/null || :
+  path="$dir/$hash"
+  [ -f "$path" ] && [ ! -L "$path" ] && [ "$(git hash-object --no-filters "$path")" = "$hash" ] ||
+    pending_error 'the published file is missing or failed hash verification'
+  jq -cn --arg path "$path" --arg hash "$hash" '{$path, $hash}'
   ;;
 
 store-branch)

@@ -40,7 +40,8 @@ A section this table does not name is still binding when the run reaches what it
 | `work.lock.staleAfter`         | the stale window in seconds, for the refine lock and a `refining` claim alike; default 14400                                                                                                               |
 | `work.linear.team`             | Linear team name, key or id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                     |
 | `work.local.dir`               | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                        |
-| `work.refine.append`           | the standing approval for the [autonomous mode](#autonomous-mode) to append its blocks; default `false`; read from the **committed, pushed** config only ([the grant](#the-write-and-its-approval))        |
+| `work.refine.append`           | grants native append in committed, pushed config, default `false` ([the grant](#the-write-and-its-approval))                                                                                               |
+| `work.refine.replaceBody`      | separately grants whole-body replacement in committed, pushed config, default `false`                                                                                                                      |
 | `forgeHost` (**root**)         | the host a forge tracker's CLI talks to; absent means derive it, never the forge's public host by assumption (`trackers/gitlab.md`)                                                                        |
 | `issue.language`               | the language of what is written into the issue; falls back to the root `language`                                                                                                                          |
 | `grillWith` (**root**)         | the interview skill of step 6 — [three states](#reading-grillwith--three-states-not-two)                                                                                                                   |
@@ -278,15 +279,11 @@ An **append** adds the block to the body as it stands at the moment of the write
 | `linear` | `save_issue` with the issue's `id` and an append `patch`                   | append, where the server offers the patch; a full `description` is a replacement |
 | `local`  | the issue file opened for appending, by `append` (`trackers/local.md`)     | append                                                                           |
 
-- **The autonomous mode writes only by append.** Where the tracker offers none — GitHub, GitLab, a Linear server without the append `patch` — it writes **nothing**, standing approval or not: the report carries the complete proposal and the pending write, and the verdict is `awaiting the write` (or `awaiting answers`). A call that rejects a body no longer at the revision it names would count as safe too, once a recipe here names one; none does.
-- **A re-read or read-back that fails is an error**, never an empty, unmoved or confirmed body: before the write nothing is written, after it no approved command is printed.
-- **An append is bound to the revision read.** Compare immediately before it. Moved → write nothing and report the pending write built on what now stands; attended, rebuild the preview and ask again. Then read back: the text has to be that revision followed by exactly the block. Text that landed in between is kept, but the block was not built on it: the report names that text and prints no approved command, and the verdict is `awaiting the write`, for a next pass to reconcile.
-- **An attended write may be a replacement**, since a human confirms it, bound to the revision the preview was built from:
-  1. **Keep that revision byte for byte**, as the read returned it, and build the new text as that revision followed by the block.
-  2. **Re-read immediately before the write** and compare byte for byte. **Moved → write nothing**, rebuild the preview on the new text and ask again.
-  3. **Write, then read back.** The body has to equal what was sent. Where the tracker keeps the body's history (GitHub's `userContentEdits`), the revision before the run's own has to be the one it read. Any other was a concurrent edit the write replaced: the report says so and prints that revision in full, so a human can restore it.
+**Bind the write to the revision read.** Save the body bytes and build the exact payload once (blank line and blocks). For replacement, send the saved body plus the payload. Compare the live body byte for byte immediately before writing. Autonomous replacement also checks the title-LF-body fingerprint from step 3. A change leaves the proposal pending against the saved revision. Attended, rebuild the preview and ask again.
 
-  An edit saved between steps 2 and 3 can still be lost on every forge, and the attended report says so.
+**Read back the body.** A native append is confirmed by the saved body plus the payload. If text landed before the block, keep it, report it and end `awaitingWrite`. For replacement, the body must match the text sent. If edit history is available, capture its position before the final compare, then find the run's edit and its predecessor. Print any replaced revision in full, or name the edit and why its text is unavailable. For attended replacements, warn that edits between compare and write can be lost.
+
+**Failed body reads end `error`.** The autonomous replacement grant accepts the lost-edit risk. For that write, a replaced concurrent edit, write or read-back failure, failed history read or body mismatch ends `error` with no brief recorded. Keep the proposal for reconciliation with the body and history before another attempt. Leave retries and restores to the operator. Write labels separately after confirmation.
 
 ## Report output
 
@@ -530,58 +527,39 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 ### The write and its approval
 
-**Writing to the body needs a standing approval that covers this write and its destination** — one of exactly two:
+**Use the tracker's native append where available.** An explicit request to append to the named issue or a true `work.refine.append` grants that operation. On GitHub, GitLab and Linear without an append patch, only the separate `work.refine.replaceBody` grant permits autonomous replacement. Asking for autonomous refinement or setting `attended: false` grants neither operation.
 
-- **The human's request explicitly authorizes appending to the named issue**: "refine #42 autonomously and append the result to it". A request to refine autonomously that does not mention the append is **no** such approval, and neither is `attended: false`.
-- **The committed `work.refine.append` is `true`**, for the destination this append goes to. Never read that key from the resolved config. Ask:
+```sh
+sh "$skill/templates/work-loop.sh" grant         # native append
+sh "$skill/templates/work-loop.sh" grant replace # whole-body replacement
+```
 
-  ```sh
-  sh "$skill/templates/work-loop.sh" grant # true | false; on false, stderr says why
-  ```
+**Read the grant through the command.** The key must be true for the same destination and profile at the governing commit on `origin` and the last fetched governing tips. On `local` this is the main store tree and its base, overlooking unpushed store-only commits. Linear must name its workspace. Forge replacements bind the issue to the project and host of `origin`. A working edit, unpushed commit or grant on a different remote is insufficient. `false` means pending, with the reason from stderr. A failed read is `error`. Both authorized writes follow [the revision check](#bound-to-the-revision-it-was-built-from), without preview or wait.
 
-  It reads the config **as committed and pushed**, under the profile this run resolved, and fetches nothing. The key has to be `true`, with the same destination, at the commit of the tree that governs the write — on `local` the **main** working tree, unpushed store commits on top of it aside, on Linear the tree the run is in — and at the last fetched `origin` tips, on `local` that of `pr.base`. An edit in the working tree, an unpushed commit, another remote or another store or workspace grants nothing. A Linear config has to **name** its workspace. On `false` the report carries the pending write and the reason printed.
+### Pending writes
 
-**With an approval, append both blocks** with the tracker's append, bound to the revision step 3 read ([how](#bound-to-the-revision-it-was-built-from)). It changes no line a human wrote, rewrites no earlier pass's block and never accompanies a label change. It previews nothing and waits for nobody, on `local` too; a client may still ask for the command by its own permissions.
+The pass saves any complete, unwritten proposal against the original title-LF-body fingerprint. Keep the same payload for a replacement whose write could not be confirmed, so reconciliation has the bytes. A plan-only run prints the proposal and creates no file. Consensus workers leave publication to the coordinating pass.
 
-**Without an approval the run writes nothing and finishes.** Its report carries the **complete proposal**, both blocks exactly as they would be written, and the **pending write**: the exact command that would append them, printed, never run. A plan-only request ends the same way, approval or not.
+```sh
+sh "$skill/templates/work-loop.sh" pending-write "$issue" "$fingerprint" < "$append"
+```
 
-**No state of the implement or review loop is written, the approved label least of all.** No setting changes that: an empty question list is still the human's to approve.
+The command atomically publishes the exact append bytes, including separators. The issue-reference hash, revision fingerprint and append blob hash identify the immutable file. Later passes keep it even after `awaitingApproval`.
+
+Report the verified absolute `path` and blob `hash` returned by the command and carry that object in the refine unit result as `pendingWrite`. Use the same hash as `target.proposal` for questions found only in the pending append. If saving fails, omit `pendingWrite`, report the reason and the full proposal, and give the claim back. Keep the outcome and hash the original append bytes for the `Proposal` line and decision records.
 
 ### The autonomous report
 
-One report, rendered whole:
+Lead with what holds the issue and what was settled. Give the tracker, state, checks for prior work, the four standard questions, proposal, revision and verdict. For a pending write, give the exact command, full blocks and any verified file. Print an approval command only for a confirmed brief with no open question.
 
-```text
-refine-issue (autonomous) — #64 "Import contacts from a CSV file"
-  TL;DR    : one question holds it (OQ-1, failing rows); three choices settled as agent-decided.
-  tracker  : github
-  state    : no lifecycle label (candidate)
-  checks   : not already solved · no duplicate found
-  standard : errors       → open → OQ-1
-             concurrency  → repo rule: ContactStore serialises writers (CONTRIBUTING) — agent-decided entry
-             unpublished  → not applicable: nothing is staged or shown before the import finishes
-             terms        → repo rule: the Contact model and its docs page — agent-decided entry
-  settled  : 3 agent-decided (1 implementer-level, 2 citing a repo rule)
-  questions: OQ-1 When a row fails validation, skip it or reject the whole file?
-               a (recommended) skip the row, import the rest, list it · b reject the whole file
-  model    : suggested a mid-tier model — one module, one clear seam, no cross-cutting change (advice only)
-  records  : 1 — OQ-1 answerable · against revision 2026-12-03T09:12:44Z (blocks proposed, not in it)
-  written  : nothing — no standing approval (pending write below)
-  verdict  : awaiting answers (OQ-1)
-Pending write: gh issue edit 64 --body-file <the current body, then both blocks>
-Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to OQ-1
-```
-
-- **The TL;DR comes first**, two lines at most: what holds the issue, what was settled.
-- **A pending write prints both blocks in full** under its command.
-- **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. Nothing reads or enforces the line. The strongest tier also writes the [`Implement: hard`](#the-blocks-it-writes) entry.
+**The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. Nothing reads or enforces the line. The strongest tier also writes the [`Implement: hard`](#the-blocks-it-writes) entry.
 
 **Every collected question is also a [decision record](#decision-records)**, in one fenced `json` array under a `Decision records` heading after the report, approval to write or not. With no question the section is omitted, and agent-decided entries get no record.
 
 - **It names the question as its entry does**: `id` is the `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`.
 - **`dependsOn`** lists the ids of the questions whose answer this one waits on. With one of them unanswered the record is `pending`, otherwise `answerable`.
 - **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read (on `local`, see its **way back**), and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
-- **`target.proposal` only on a question that exists only in the pending append**: `git hash-object --stdin` over the exact blocks printed, which the report also prints as `Proposal` under the pending write. A question the body already holds carries none, even beside one that does. A written pass has none, and a pass with nothing to append prints no `Proposal`.
+- **`target.proposal` identifies a question that exists only in the pending append.** Use the exact append bytes' blob hash and print it as `Proposal` with the pending write. Omit it for questions the body holds.
 
 **The verdicts:**
 
@@ -636,26 +614,17 @@ Proposal: 3f1c0d9e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d — name it in an answer to O
 
 ### Starting the pair
 
-**Each worker is started through the root `launcher` from the launch table, and checked, as Launching a worker in `implement-issue`'s REFERENCE states** — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed the mode cannot run.
+**Use the root `launcher` and the launch table in `implement-issue`'s REFERENCE**, including its checks. The mode requires that skill and the exact configured pair, models, efforts and launcher. Both workers' valid results are required before writing.
 
-**Both are checked at step 1, once the config resolves and before the issue is read, locked or claimed** (under the queue only worker 2, the one the run starts): the launcher available, each client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass. **Under `builtin`** each worker is the host client's own spawn. So both have to be the host's client with a model and effort its spawn carries, and the run has to have that spawn itself, which a worker the host spawned has not. A pair across clients needs an external launcher.
+**Check before reading or claiming.** Direct runs resolve absolute paths for `hc`, `env` and both clients in the launch check. `builtin` requires both workers to match the host spawn's client, model and effort capabilities. Cross-client pairs need an external launcher.
 
-**Any failure ends the run** as `error`, naming the key, the value and what is missing, with nothing claimed or written. **Nothing is substituted**: not one worker for two, this session for a worker, another model or effort, or the `builtin` spawn for a missing launcher.
-
-**Every phase starts the worker afresh, with data handed over**: the issue reference, the **revision** step 3 read, its **role** (worker 1 or 2) and **phase**, the checkout, the profile the run resolved under, and after the first phase the results it answers, from the draft on with the sorted set. The prompt asks the client to run this skill on that issue **as a consensus worker** ([its rules](#as-a-consensus-worker)). Under `hc`: run, wait, read and close, as the queues do — a phase's terminal on its valid `Consensus result`, even in an incomplete consensus; the worker cases below keep it.
-
-**A worker that fails, waits for input, or returns no result, a malformed one or one for another issue or revision leaves the consensus incomplete**: the run **writes nothing**, gives its claim back, and ends `error` naming the worker and the phase. One worker's result alone is never written.
+**Start each phase afresh** via the launch table. Pass issue, revision, role, phase, checkout, profile and prior results as prompt data, with the sorted set from draft onward. Under `hc`, run, wait, read and close each valid result, even in an incomplete pass. Before each start, recheck executables, launch and checkout trust. An unusable path, failed check, worker failure, wait for input or missing or invalid result ends `error` without writing. Name the executable or worker, phase and reason, and give back any claim.
 
 ### Under the queue
 
-`refine-issue-queue` starts each issue's pass through the root `launcher` as `consensus[0]`, its prompt saying that it is worker 1 and coordinates the consensus pass. That run is both:
+The drain hands over its absolute paths for `hc`, `env` and both clients as data. The coordinator uses exactly those paths for the launch check and each worker 2 start, checking that they still point to executable files.
 
-- **As the run** it does what any queue worker's pass does: the profile check, the refine lock and the claim, steps 3 and 4, the write, the record and the `Unit result`.
-- **As worker 1** it refines, states on worker 2's points and drafts in its own session, under worker 1's rules, and counts as nothing more. It finishes its own refine phase **before** it reads worker 2's.
-- **It starts worker 2 alone**, through the same launcher and under the same profile. A worker 2 that cannot start or fails ends the pass as `error`, nothing written, the claim given back.
-- **It needs an external launcher.** Under `builtin` the drain reports the entry before its lock and starts no pass.
-
-A direct run starts both workers from the human's session.
+The coordinator counts only as `consensus[0]`. It checks the profile, takes the refine lock and claim, and owns the write, record and unit result. In its own session it finishes refining before reading worker 2's result, states on worker 2's points and drafts. It starts worker 2 with the same profile. A queue using `builtin` stops before its lock because the coordinator has no spawn of its own.
 
 ### The rounds
 

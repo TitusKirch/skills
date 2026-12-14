@@ -253,6 +253,22 @@ esac
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
   });
 
+  it('reads a result after Claude Code’s black-circle assistant marker', () => {
+    const transcript = [
+      '❯ Check the change',
+      '● Done.',
+      '  Unit result',
+      JSON.stringify(result)
+    ].join('\n');
+    const observed = observe(transcript);
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout), {
+      state: 'result',
+      wait,
+      result
+    });
+  });
+
   it('ignores a result inside a fenced example in the completed response', () => {
     const transcript = [
       '• Here is some Markdown:',
@@ -4583,6 +4599,7 @@ esac
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
 read_commit=$(git rev-parse HEAD)
 read=$(git hash-object --no-filters "$snapshot")
+issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
 set -e -- ready\n${filled}`
             ],

@@ -1491,6 +1491,11 @@
                 "recommend": "no",
                 "since": "0.31.0"
               }
+            },
+            "replaceBody": {
+              "type": "boolean",
+              "default": false,
+              "description": "Separate committed and pushed approval for autonomous refinement to replace an issue body on GitHub, GitLab, or Linear without native append. It permits sending the exact revision read followed by the proposed blocks and accepts the risk of overwriting an edit made between the last read and the write. The pass checks and reads back the revision, reports detected overwritten text, and never retries or rolls back an unconfirmed write. The append grant cannot authorize a replacement."
             }
           }
         },

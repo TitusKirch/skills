@@ -141,6 +141,89 @@ const local = {
   work: { refine: { append: true } }
 };
 
+it('a pushed whole-body grant is separate from the native append grant', () => {
+  const config = {
+    work: {
+      tracker: 'linear',
+      linear: { workspace: 'octo' },
+      refine: { append: true, replaceBody: false }
+    }
+  };
+  const r = repo(config);
+  const replacement = () => run(r.main, ['grant', 'replace']);
+  assert.equal(replacement().stdout, 'false\n');
+
+  r.write(r.main, {
+    work: { ...config.work, refine: { append: false, replaceBody: true } }
+  });
+  assert.equal(replacement().stdout, 'false\n', 'a local edit grants nothing');
+  r.commit(r.main, 'chore: grant the replacement');
+  assert.equal(
+    replacement().stdout,
+    'false\n',
+    'an unpushed commit grants nothing'
+  );
+  git(r.main, 'push', '-q');
+  assert.equal(replacement().stdout, 'true\n');
+  assert.equal(r.granted(r.main), 'granted=false');
+});
+
+it('binds a GitHub replacement grant to the forge of origin', () => {
+  const config = {
+    issue: { tracker: 'github' },
+    forgeHost: 'github.example',
+    work: { refine: { replaceBody: true } }
+  };
+  const r = repo(config);
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.example:octo/app.git');
+  const replacement = () => run(r.main, ['grant', 'replace']);
+  assert.equal(replacement().stdout, 'true\n');
+  git(
+    r.main,
+    'remote',
+    'set-url',
+    'origin',
+    'git@elsewhere.example:octo/app.git'
+  );
+  const result = replacement();
+  assert.equal(result.stdout, 'false\n');
+  assert.match(result.stderr, /configured forge host differs from origin/);
+});
+
+it('keeps exact pending append bytes under the common directory across passes', () => {
+  const r = repo(local);
+  const linked = join(r.base, 'linked');
+  git(r.main, 'worktree', 'add', '-q', '--detach', linked);
+  const revision = 'a'.repeat(40);
+  const issue = 'github:octo/app#42';
+  const bytes =
+    '\r\n\r\nDecided:\r\n\r\n- Keep the original line endings.\r\n\r\n';
+  const save = (cwd: string, proposal: string) => {
+    const result = run(cwd, ['pending-write', issue, revision], proposal);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout) as { path: string; hash: string };
+  };
+
+  const pending = save(linked, bytes);
+  assert.ok(pending.path.startsWith(join(r.main, '.git') + '/'));
+  assert.equal(readFileSync(pending.path, 'utf8'), bytes);
+  assert.equal(pending.hash, git(r.main, 'hash-object', pending.path));
+  assert.deepEqual(save(r.main, bytes), pending);
+  assert.notEqual(
+    save(r.main, '\n\nA different proposal.\n').path,
+    pending.path
+  );
+  assert.equal(readFileSync(pending.path, 'utf8'), bytes);
+
+  chmodSync(pending.path, 0o600);
+  writeFileSync(pending.path, 'different bytes');
+  const mismatch = run(r.main, ['pending-write', issue, revision], bytes);
+  assert.equal(mismatch.status, 1);
+  assert.equal(mismatch.stdout, '');
+  assert.match(mismatch.stderr, /hash verification/);
+  assert.equal(readFileSync(pending.path, 'utf8'), 'different bytes');
+});
+
 describe('the grant is read from the config that governs the destination', () => {
   it('grants a committed, pushed key on the main working tree', () => {
     const r = repo(local);
