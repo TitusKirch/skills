@@ -128,6 +128,265 @@ function githubIssuePage(
   };
 }
 
+describe('hc queue worker results', () => {
+  const issue = 'github:octo/app#42';
+  const result = {
+    version: 2,
+    station: 'review',
+    issue,
+    outcome: 'accepted',
+    recorded: null,
+    branch: 'ai/42-example',
+    pr: 'https://github.com/octo/app/pull/43',
+    head: '0123456789abcdef0123456789abcdef01234567',
+    round: 1,
+    questions: []
+  };
+  const wait = {
+    terminal: 't7',
+    ended: true,
+    reason: 'status',
+    status: 'done',
+    turn: 1,
+    children: []
+  };
+  const block = (value: unknown) =>
+    ['## Unit result', '```json', JSON.stringify(value, null, 2), '```'].join(
+      '\n'
+    );
+
+  function observe(
+    transcript: string,
+    {
+      waited = wait,
+      previous,
+      now = 100,
+      station = 'review',
+      readFails = false,
+      waitFails = false,
+      heartbeat = false
+    }: {
+      waited?: typeof wait;
+      previous?: unknown;
+      now?: number;
+      station?: string;
+      readFails?: boolean;
+      waitFails?: boolean;
+      heartbeat?: boolean;
+    } = {}
+  ) {
+    const args = ['worker-result', 't7', station, issue, '42'];
+    if (previous !== undefined) args.push(JSON.stringify(previous));
+    return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
+      date: `#!/bin/sh\necho ${now}\n`,
+      hc: `#!/bin/sh
+case "$*" in
+  'wait --json --timeout 15 t7')
+    ${waitFails ? 'exit 9' : ':'}
+    ${heartbeat ? `sh "${join(ROOT, 'scripts/worklock.sh')}" acquire review:42 worker 42 >/dev/null || exit 98` : ':'}
+    cat <<'WAIT'
+${JSON.stringify(waited)}
+WAIT
+    ;;
+  'read --json --lines 2000 t7' | 'read --json --lines 0 t7')
+    ${readFails ? 'exit 8' : ':'}
+    cat <<'READ'
+${JSON.stringify({ text: transcript, complete: true, how: 'history' })}
+READ
+    ;;
+  *) exit 99 ;;
+esac
+`
+    });
+  }
+
+  it('takes the last result from the completed response, ignoring the echoed prompt', () => {
+    const transcript = [
+      '› Follow these instructions:',
+      block({ ...result, outcome: 'skipped' }),
+      '• Checked the PR.',
+      block({ ...result, outcome: 'blocked' }),
+      block(result),
+      '────────────────────',
+      '› Find and fix a bug'
+    ].join('\n');
+    const observed = observe(transcript);
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout).result, result);
+  });
+
+  it('reports an incompatible last result at once, even after a valid one', () => {
+    for (const [last, reason] of [
+      [block({ ...result, version: 1 }), 'unsupported-version'],
+      [block({ ...result, version: undefined }), 'unsupported-version'],
+      [block({ ...result, issue: 'github:octo/app#99' }), 'conflicting-result'],
+      [block({ ...result, station: 'implement' }), 'conflicting-result'],
+      ['## Unit result\n```json\n{', 'malformed-result']
+    ]) {
+      const observed = observe(
+        ['❯ Check the change', '⏺ Done.', block(result), last].join('\n')
+      );
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(JSON.parse(observed.stdout), {
+        state: 'indeterminate',
+        wait,
+        reason
+      });
+    }
+  });
+
+  it('reads Claude’s rendered heading and a hash wrapped across screen lines', () => {
+    const wrapped = JSON.stringify(result, null, 2).replace(
+      result.head,
+      '0123456789abcdef0123\n    456789abcdef01234567'
+    );
+    const transcript = [
+      '❯ Check the change',
+      '⏺ Done.',
+      '  Unit result',
+      wrapped.replace(/^/gm, '  '),
+      '────────────────────',
+      '❯'
+    ].join('\n');
+    const observed = observe(transcript);
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout).result, result);
+  });
+
+  it('ignores a result inside a fenced example in the completed response', () => {
+    const transcript = [
+      '• Here is some Markdown:',
+      '````markdown',
+      '```text',
+      'example',
+      '```',
+      block(result),
+      '````'
+    ].join('\n');
+    const observed = observe(transcript);
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.equal(JSON.parse(observed.stdout).reason, 'missing-result');
+  });
+
+  it('requires a whole quiet window and starts it again when terminal output changes', () => {
+    const pending = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const poll = (text: string, now: number, previous?: unknown) => {
+      const observed = observe(text, { waited: pending, previous, now });
+      assert.equal(observed.status, 0, observed.stderr);
+      return JSON.parse(observed.stdout);
+    };
+    const first = poll('working', 100);
+    assert.equal(first.state, 'working');
+    assert.equal(poll('working', 159, first.observation).state, 'working');
+    const changed = poll('still working', 160, first.observation);
+    assert.equal(changed.state, 'working');
+    assert.equal(
+      poll('still working', 220, changed.observation).reason,
+      'silent'
+    );
+  });
+
+  it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const first = observe('working', { waited, heartbeat: true });
+    assert.equal(first.status, 0, first.stderr);
+    const previous = JSON.parse(first.stdout).observation;
+    const later = observe('working', {
+      waited,
+      heartbeat: true,
+      previous,
+      now: 161
+    });
+    assert.equal(later.status, 0, later.stderr);
+    assert.equal(JSON.parse(later.stdout).state, 'working');
+  });
+
+  it('keeps launcher failures separate from indeterminate results and preserves a witnessed exit', () => {
+    const waited = { ...wait, reason: 'exit', exit_code: 17 };
+    const exited = observe('❯ Unit result\n' + block(result), { waited });
+    assert.equal(exited.status, 0, exited.stderr);
+    assert.deepEqual(JSON.parse(exited.stdout), {
+      state: 'indeterminate',
+      wait: waited,
+      reason: 'missing-result'
+    });
+    const blocked = observe('', {
+      waited: { ...wait, status: 'blocked' },
+      readFails: true
+    });
+    assert.equal(blocked.status, 0, blocked.stderr);
+    assert.equal(JSON.parse(blocked.stdout).reason, 'waiting-for-input');
+    for (const [options, code] of [
+      [{ waitFails: true }, 9],
+      [{ readFails: true }, 8]
+    ] as const) {
+      const failed = observe('', options);
+      assert.equal(failed.status, code, failed.stderr);
+      assert.equal(failed.stdout, '');
+    }
+  });
+
+  it('checks station outcomes and decision records while allowing added fields', () => {
+    const decision = {
+      version: 1,
+      id: 'format',
+      question: 'Which format?',
+      options: [{ id: 'json', text: 'Use JSON.' }],
+      recommended: 'json',
+      dependsOn: [],
+      status: 'answerable',
+      target: { type: 'issue', ref: issue, revision: '2026-12-01T12:00:00Z' },
+      answer: null
+    };
+    const refined = {
+      ...result,
+      station: 'refine',
+      outcome: 'awaitingAnswers',
+      recorded: 'awaitingApproval',
+      branch: null,
+      pr: null,
+      head: null,
+      round: null,
+      questions: [decision],
+      added: true
+    };
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    for (const value of [refined, implemented]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: value.station
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(JSON.parse(observed.stdout).result, value);
+    }
+    for (const value of [
+      { ...refined, round: 1 },
+      { ...refined, outcome: 'accepted' },
+      { ...refined, questions: [{ ...decision, recommended: 'csv' }] },
+      { ...refined, questions: [{ ...decision, answer: { option: 'json' } }] }
+    ]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: 'refine'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
+    }
+  });
+});
+
 describe('review-issue reads CI against what was expected, never the first green', () => {
   interface Row {
     workflow: string;
@@ -4148,7 +4407,8 @@ describe('a printed helper command runs from the repository being worked on', ()
   const RUN = ['resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
-    "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1";
+    "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
+    "address=t7 station=implement issue='github:o/r#7' ref=7";
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {
@@ -4208,7 +4468,14 @@ describe('a printed helper command runs from the repository being worked on', ()
       ['hasIssuesEnabled', [githubIssuePage([])]],
       ['', [[]]]
     ]),
-    ...forge('glab', [['', [[]]]])
+    ...forge('glab', [['', [[]]]]),
+    hc: `#!/bin/sh
+case "$*" in
+  'wait --json --timeout 15 t7') echo '{"terminal":"t7","reason":"exit","ended":true,"turn":1,"exit_code":0}' ;;
+  'read --json --lines 2000 t7') echo '{"complete":true,"text":""}' ;;
+  *) exit 99 ;;
+esac
+`
   };
 
   /** Every fenced block and inline command of a skill that calls a script it ships. */
