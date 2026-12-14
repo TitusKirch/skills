@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { after, test, type TestContext } from 'node:test';
 
 const script = fileURLToPath(
-  new URL('../skills/docs/write-docs/templates/brand.py', import.meta.url)
+  new URL('../skills/docs/build-brand/templates/brand.py', import.meta.url)
 );
 interface FontSource {
   npm: string;
@@ -30,9 +30,9 @@ const { font: fontSource } = JSON.parse(
     'utf8'
   )
 ) as { font: FontSource };
-const fontOverride = process.env.WRITE_DOCS_BRAND_FONT;
+const fontOverride = process.env.BUILD_BRAND_FONT;
 const fontArgs = fontOverride ? ['--font', fontOverride] : [];
-const fixtureRoot = mkdtempSync(join(tmpdir(), 'write-docs-brand-font-'));
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'build-brand-font-'));
 after(() => rmSync(fixtureRoot, { force: true, recursive: true }));
 
 function cachePath(root: string) {
@@ -110,7 +110,7 @@ print(json.dumps(svg(ET.parse(Path(sys.argv[1])).getroot())))
 `;
 
 function fixture(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-'));
+  const root = mkdtempSync(join(tmpdir(), 'build-brand-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
 
   function python(...args: string[]) {
@@ -373,7 +373,7 @@ test(
 );
 
 test('rejects CFF OpenType fonts with an actionable diagnostic', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-cff-'));
+  const root = mkdtempSync(join(tmpdir(), 'build-brand-cff-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   writeFileSync(join(root, 'font.ttf'), 'OTTO');
   const config = join(root, 'brand.json');
@@ -384,7 +384,7 @@ test('rejects CFF OpenType fonts with an actionable diagnostic', (t) => {
 });
 
 test('rejects a local font override with the wrong SHA-256 before reading glyph data', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-sha-'));
+  const root = mkdtempSync(join(tmpdir(), 'build-brand-sha-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const override = join(root, 'font.ttf');
   writeFileSync(override, 'arbitrary bytes');
@@ -482,7 +482,7 @@ with mock:
 `;
 
 test('rejects a response that differs from npm integrity before writing the cache', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-integrity-'));
+  const root = mkdtempSync(join(tmpdir(), 'build-brand-integrity-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const config = fixture(t).config({
     segments: [{ text: 'T', color: 'text' }]
@@ -500,7 +500,7 @@ test(
   'reuses verified cache files offline and repairs a corrupt cache',
   withFont,
   (t) => {
-    const root = mkdtempSync(join(tmpdir(), 'write-docs-brand-cache-'));
+    const root = mkdtempSync(join(tmpdir(), 'build-brand-cache-'));
     t.after(() => rmSync(root, { force: true, recursive: true }));
     const cached = cachePath(root);
     const content = readFileSync(font);

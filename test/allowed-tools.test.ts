@@ -295,7 +295,10 @@ const TAUGHT_AS_REJECTED: Record<string, string> = {
  * that starts driving something must say so, and one that drives nothing cannot be quietly
  * handed a grant.
  */
-const NO_BASH: Record<string, string> = {};
+const NO_BASH: Record<string, string> = {
+  'docs/build-brand':
+    'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks'
+};
 
 /**
  * The skill files this reader takes commands from.

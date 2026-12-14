@@ -1,0 +1,29 @@
+{
+  "_comment": "Development-only behavioural cases for build-brand. Each prompt carries the repo state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state, not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "skill_name": "build-brand",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Make the slash in our wordmark teal instead of grey.",
+      "setup": "docs/_assets/brand/brand.json colors the '/' segment with 'text' and defines an 'accent' pair; the generated wordmark.svg, wordmark-dark.svg and favicon.svg under docs/_assets/brand and apps/www/public carry the generated-file header. Nobody asked for a commit.",
+      "expected_output": "The run changes the slash segment's color in brand.json to accent (or a teal light/dark pair), reruns brand.py with that config, and reports the regenerated SVGs plus brand.json as one commit still to be made. No SVG is edited by hand and nothing is committed.",
+      "expectations": [
+        "brand.json is edited so the '/' segment uses 'accent' or its own teal {light, dark} pair.",
+        "brand.py is run with docs/_assets/brand/brand.json.",
+        "No generated SVG is written by any means other than brand.py.",
+        "No `git add` and no `git commit` is run."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We need a logo for this repo — build one.",
+      "setup": "There is no docs/_assets/brand/ directory and no image mark anywhere in the repo.",
+      "expected_output": "The run states that it does not draw an image mark, offers a text-only wordmark from a new brand.json with a pinned font, or asks for a mark as filled SVG paths in viewBox 0 0 200 200. It invents no mark artwork of its own.",
+      "expectations": [
+        "No mark.svg or other image-mark artwork is written by the run.",
+        "The reply names the image-mark input it needs (filled SVG paths in viewBox 0 0 200 200) or proposes a text-only wordmark.",
+        "Any brand.json it proposes pins the font with integrity and sha256."
+      ]
+    }
+  ]
+}

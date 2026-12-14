@@ -644,6 +644,11 @@ const authorityClass: Record<
       "the queues' reports and an accepting verdict's record — whose verdict counts is review-issue's author-authority rule, named"
   },
   // NONE — reads only its own repo or session; no third-party text to judge.
+  'docs/build-brand': {
+    tier: 'none',
+    reason:
+      "the repo's own brand.json, marks and pinned font — no third-party text"
+  },
   'docs/compact-readme': {
     tier: 'none',
     reason: "the repo's own README — no third-party text"
