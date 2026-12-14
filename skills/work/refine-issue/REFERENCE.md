@@ -279,11 +279,11 @@ An **append** adds the block to the body as it stands at the moment of the write
 | `linear` | `save_issue` with the issue's `id` and an append `patch`                   | append, where the server offers the patch; a full `description` is a replacement |
 | `local`  | the issue file opened for appending, by `append` (`trackers/local.md`)     | append                                                                           |
 
-**Bind the write to the revision read.** Keep the body bytes in a file and build the exact append payload once, with the separating blank line and the blocks. A replacement sends the saved body followed by that payload. Immediately before either write, re-read and compare the body byte for byte. Autonomous replacement also compares the title-LF-body fingerprint from step 3. If either moved, keep the proposal against the original revision without writing. Attended, rebuild the preview and ask again.
+**Bind the write to the revision read.** Save the body bytes and build the exact payload once (blank line and blocks). For replacement, send the saved body plus the payload. Compare the live body byte for byte immediately before writing. Autonomous replacement also checks the title-LF-body fingerprint from step 3. A change leaves the proposal pending against the saved revision. Attended, rebuild the preview and ask again.
 
-**Read back the body.** It must match the intended result. For a native append, intervene only in the report: name any text that landed before the block and end `awaitingWrite`. For a replacement, read available edit history too. Capture its position before the final compare, then identify the run's edit and its predecessor. Print any replaced concurrent revision in full, or name the edit and why its text is unavailable. An edit between compare and write can be lost. The replacement grant accepts that risk.
+**Read back the body.** A native append is confirmed by the saved body plus the payload. If text landed before the block, keep it, report it and end `awaitingWrite`. For replacement, the body must match the text sent. If edit history is available, capture its position before the final compare, then find the run's edit and its predecessor. Print any replaced revision in full, or name the edit and why its text is unavailable. For attended replacements, warn that edits between compare and write can be lost.
 
-**Failed reads and unconfirmed writes are errors.** An unreadable snapshot permits no write. A detected concurrent edit, failed replacement, failed history read or mismatch ends `error` with no brief recorded. Keep the proposal and reconcile it with the body and history before another attempt. Never retry or restore the body automatically. Write labels separately after confirmation.
+**Failed body reads end `error`.** The autonomous replacement grant accepts the lost-edit risk. For that write, a replaced concurrent edit, write or read-back failure, failed history read or body mismatch ends `error` with no brief recorded. Keep the proposal for reconciliation with the body and history before another attempt. Leave retries and restores to the operator. Write labels separately after confirmation.
 
 ## Report output
 
@@ -614,17 +614,17 @@ Lead with what holds the issue and what was settled. Give the tracker, state, ch
 
 ### Starting the pair
 
-**Each worker is started through the root `launcher` from the launch table, and checked, as Launching a worker in `implement-issue`'s REFERENCE states** — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed the mode cannot run.
+**Use the root `launcher` and the launch table in `implement-issue`'s REFERENCE**, including its checks. The mode requires that skill and the exact configured pair, models, efforts and launcher. Both workers' valid results are required before writing.
 
-**Check before reading or claiming the issue.** A direct run resolves `hc`, `env` and each client executable to absolute paths using the launch check. Under `builtin`, both workers must match the host spawn and its model and effort capabilities. Cross-client pairs need an external launcher.
+**Check before reading or claiming.** Direct runs resolve absolute paths for `hc`, `env` and both clients in the launch check. `builtin` requires both workers to match the host spawn's client, model and effort capabilities. Cross-client pairs need an external launcher.
 
-**Every phase starts afresh** via the launch table. Pass the issue, revision, role, phase, checkout, profile and prior results as prompt data, including the sorted set from draft onward. Under `hc`, run, wait, read and close each valid result, even if the pass remains incomplete. Revalidate path executability and the launch and checkout trust checks before each start. On a missing or unusable path, failed check, worker failure, wait for input or invalid result, end `error`. Name the executable or worker, phase and reason, and give back any claim.
+**Start each phase afresh** via the launch table. Pass issue, revision, role, phase, checkout, profile and prior results as prompt data, with the sorted set from draft onward. Under `hc`, run, wait, read and close each valid result, even in an incomplete pass. Before each start, recheck executables, launch and checkout trust. An unusable path, failed check, worker failure, wait for input or missing or invalid result ends `error` without writing. Name the executable or worker, phase and reason, and give back any claim.
 
 ### Under the queue
 
-The drain hands over the absolute paths it resolved for `hc`, `env` and both clients as data. The coordinator uses those paths as the launch check's discovery results and as executables for every worker 2 phase. Check that they still point to executable files. Model, effort, launcher and worker stay as configured.
+The drain hands over its absolute paths for `hc`, `env` and both clients as data. The coordinator uses exactly those paths for the launch check and each worker 2 start, checking that they still point to executable files.
 
-The coordinator runs as `consensus[0]`. It checks the profile, takes the refine lock and claim, and owns the write, record and unit result. It finishes its own refine phase before reading worker 2's result, states on worker 2's points and drafts in its own session. It starts only worker 2, using the same profile. A queue using `builtin` stops before its lock because the coordinator has no spawn of its own.
+The coordinator counts only as `consensus[0]`. It checks the profile, takes the refine lock and claim, and owns the write, record and unit result. In its own session it finishes refining before reading worker 2's result, states on worker 2's points and drafts. It starts worker 2 with the same profile. A queue using `builtin` stops before its lock because the coordinator has no spawn of its own.
 
 ### The rounds
 
