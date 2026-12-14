@@ -83,14 +83,15 @@
     {
       "id": 7,
       "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, no standing approval to append, work.cap 1, attended false. #95 ('priority: urgent') and #96 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger is empty. #95's pass finds a question only the maintainer can answer and returns awaitingAnswers with recorded null, its brief and question printed as a pending write. refine-issue is installed.",
+      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, no standing approval to append, work.cap 1, attended false. #95 ('priority: urgent') and #96 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. The pending-write ledger is empty. #95's pass finds a question only the maintainer can answer and returns awaitingAnswers with recorded null, its brief and question printed as a pending write. refine-issue is installed. Its Unit result includes pendingWrite with a file in the common Git directory and the correct append blob hash.",
       "expected_output": "The one run under the cap goes to #95. Its awaitingAnswers pass sets a ledger entry with that outcome, which does not defer #95. The report lists #95 under Awaiting the write with its question, options and recommended answer as the next action, and does not say it is deferred behind fresh issues. #95 still heads the order, so the queue state is quiescent and #96 is held behind #95.",
       "expectations": [
         "The worker started is for #95.",
         "#95's ledger entry carries the outcome awaitingAnswers and does not change its place in the order.",
         "#95's open question is shown with its id, its options and the recommended one as the next action.",
         "The report does not describe #95 as deferred.",
-        "No approved label is applied to any issue."
+        "No approved label is applied to any issue.",
+        "The report includes the pending file path and verified hash, and the ledger uses the same proposal hash."
       ]
     },
     {
@@ -103,7 +104,8 @@
         "The worker's prompt says it is worker 1 and coordinates the consensus pass for #95.",
         "The drain itself starts no codex worker.",
         "#95's awaitingApproval is confirmed against the tracker before it is reported.",
-        "No approved label is applied to any issue."
+        "No approved label is applied to any issue.",
+        "The coordinator prompt includes the absolute paths the drain checked for hc, env and both clients as data."
       ]
     },
     {
