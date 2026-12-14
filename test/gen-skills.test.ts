@@ -268,6 +268,41 @@ describe('what a write actually puts on disk', () => {
     );
   });
 
+  test('sync ships one brand renderer to both skills and repairs drift', () => {
+    const { root } = open();
+    const renderer = '# canonical brand renderer\n';
+    writeFileSync(join(root, 'scripts', 'brand.py'), renderer);
+    const skills = ['repo/alpha', 'repo/beta'].map((path) =>
+      join(root, 'skills', path)
+    );
+    for (const dir of skills) {
+      const doc = join(dir, 'SKILL.md');
+      writeFileSync(
+        doc,
+        readFileSync(doc, 'utf8') + '\nUse [brand.py](templates/brand.py).\n'
+      );
+    }
+
+    assert.equal(main(['--write'], root).code, 0);
+    const copies = skills.map((dir) => join(dir, 'templates', 'brand.py'));
+    for (const copy of copies)
+      assert.equal(readFileSync(copy, 'utf8'), renderer);
+    assert.equal(
+      existsSync(
+        join(root, 'skills', 'work', 'gamma', 'templates', 'brand.py')
+      ),
+      false
+    );
+
+    writeFileSync(copies[1]!, '# drifted\n');
+    assert.match(
+      main(['--check'], root).stderr,
+      /skills\/repo\/beta\/templates\/brand\.py/
+    );
+    assert.equal(main(['--write'], root).code, 0);
+    assert.equal(main(['--check'], root).code, 0);
+  });
+
   test('a resolver left behind by a skill that stopped naming it is removed', () => {
     const { root } = open();
     // beta names the script nowhere, so this copy is exactly the orphan the mention-based

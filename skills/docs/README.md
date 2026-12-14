@@ -6,6 +6,7 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 - **[build-brand](./build-brand/SKILL.md)** — Builds wordmark SVGs and a favicon from brand.json.
 - **[compact-readme](./compact-readme/SKILL.md)** — Slims down an existing overstuffed README without losing information.
+- **[design-brand](./design-brand/SKILL.md)** — Explores and previews text wordmarks and favicons for a human to choose.
 - **[prune-adrs](./prune-adrs/SKILL.md)** — Migrates an overgrown or foreign decision log onto write-adr's rules, rewriting every reference by script.
 - **[record-demo](./record-demo/SKILL.md)** — Creates and maintains reproducible README or docs terminal-demo GIFs from VHS tapes.
 - **[write-adr](./write-adr/SKILL.md)** — Writes and supersedes architecture decision records in docs/99.adr/ — short, rare, append-only.
