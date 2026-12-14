@@ -63,9 +63,17 @@ Every `contributing` section starts with `development` (local setup, commands an
 
 In reconcile, rename clear equivalents of these four contributing pages, update incoming doc links and append the old routes to `redirectFrom`. Preview the redirects in the plan. Other slug variants are Decide findings when a rename would move a URL.
 
+## Agent installation
+
+A repo ships agent skills when the documented released ref distributes at least one user-installable skill. Exclude development-only or client-local skills (`.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.opencode/`), fixtures, examples and repos that only consume skills.
+
+- **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. Use tabs or code groups in duxt and one labelled code block in portable Markdown. Show a single path without tabs. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
+- **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use `duxt.landing` in duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
+- **Reconcile.** For a skills-shipping repo, report missing agent setup, missing verified variants or differing update or invoke instructions, and a missing landing line or link. Distinguish confirmed omissions from unverified commands and inaccessible homepage config. Leave prose and site config untouched.
+
 ## Locales
 
-A tree can be maintained in more than one language. [`docs.language`](#config) is the **default locale** — the tree at the source root, with **no folder of its own** — and [`docs.locales`](#config) names the **additional** ones, each a folder directly inside `docs/`:
+[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a folder directly inside it.
 
 ```text
 docs/
@@ -80,15 +88,13 @@ docs/
       1.installation.md
 ```
 
-**Locale roots** hold whole trees. Skip them when checking section slugs, subject folders and catalogue gaps. Give them no numeric prefix.
+Skip locale roots when checking section slugs, subject folders and catalogue gaps. Locale roots have no numeric prefix. Omit them when `docs.locales` is absent.
 
-Maintain and translate each locale listed in `docs.locales` during scaffold, add/edit and reconcile. An absent key keeps the tree single-locale.
+**Regenerate listed locales from source** during scaffold, add/edit and reconcile. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
 
-**Regenerate every listed locale from the default tree.** Keep section numbering, index files, structure and kebab-case paths identical so the renderer can resolve translations. Translate titles, descriptions, body text and visible captions, alt text and Mermaid labels. Follow the [shared/variant policy](#media) for media.
+Make corrections in the source or `docs.instructions` so they survive regeneration. Exempt generated drift and missing translations from gap findings. Until regeneration, the renderer uses its documented locale fallback chain.
 
-A sweep rewrites translations when the source changes, including ADR renderings in each locale. Put corrections in the source page or in `docs.instructions`, since edits to generated pages disappear on the next sweep. Generated structural drift and missing translations are exempt from gap findings. Until the next sweep the renderer follows its documented language chain, typically base language, configured fallback and then the untranslated source.
-
-The default-locale ADR log in `99.adr/` stays append-only. Preserve record IDs, filenames and `status` verbatim in translations. For a locale sourced from another repo, leave both the consuming site's source config and the remote tree to their owners.
+Keep the source ADR log append-only and preserve IDs, filenames and `status` in translations. Leave external locale trees and their source config to their owners.
 
 ## Media
 
@@ -315,9 +321,9 @@ Before a scaffold or reconcile, look for tests or checks that read `docs/`, and 
 | `docs.locales`      | the **additional** locale trees to maintain and translate, each a folder inside the source (`docs/de-DE/`); absent → single-locale, unchanged ([Locales](#locales))                     |
 | `docs.instructions` | free-text guidance for generated docs (tone, house conventions) — additive preference only, never overrides the docs format or guardrails                                               |
 
-**`docs.language` and `docs.locales` answer different questions**, so a multilingual repo sets both: the first names the locale living at the source root, the second the folders beside it. The default locale is therefore **never** listed in `docs.locales` — it has no folder to name, and listing it would ask for `docs/en-GB/` alongside the root tree it already is. The schema cannot catch that (`docs.language` may be `match` or a `{ title, body }` object), so it is a rule the skill holds: on finding the default locale in the list, say so and drop it rather than scaffolding the duplicate tree.
+Set both locale keys for multilingual docs. If `docs.locales` lists the resolved default locale, report and drop that entry to avoid a duplicate tree.
 
-`language` is a shared root key; `docs.*` is this skill's section (`commit.*`/`pr.*`/`issue.*` belong to the other skills). `match` mirrors the repo/source language. `docs.instructions` mirrors `commit.instructions` / `pr.instructions` / `issue.instructions` — additive wording guidance that never overrides the docs format or guardrails. Set `docs` to `false` (instead of an object) to opt the repo out entirely — the skill then **stops with a "disabled" notice** instead of falling back; an _absent_ block still falls back to defaults/detection. Full schema: the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
+`match` uses the repo/source language. `docs.instructions` adds wording guidance within the format and guardrails. `docs: false` stops with a disabled notice. An absent block uses detection and defaults. See the [config schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -329,7 +335,7 @@ locales=$(printf '%s' "$resolved" | jq -er '.docs.locales // [] | .[]' 2>/dev/nu
 instructions=$(printf '%s' "$resolved" | jq -er '.docs.instructions // empty' 2>/dev/null) || instructions=
 ```
 
-This skill keeps **no cache** — unlike the commit/PR/issue skills, its only input is the live `docs/` tree.
+This skill keeps no cache.
 
 <skills-config>
 
