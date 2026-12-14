@@ -93,9 +93,22 @@ export default defineAppConfig({
       demo: {
         tabs: [
           {
-            label: 'Work loop guide',
-            to: '/guides/run-the-ai-work-loop',
-            icon: 'lucide:book-open'
+            label: 'Install a skill',
+            terminal: [
+              {
+                command: `pnpm dlx skills add \\
+  TitusKirch/skills \\
+  --skill write-readme \\
+  --agent codex --yes`
+              },
+              { output: 'Selected 1 skill: write-readme' },
+              { output: 'Installation complete' },
+              { output: '✓ write-readme (copied)' },
+              { output: '  → ./.agents/skills/write-readme' },
+              { command: 'cd .agents/skills/write-readme' },
+              { command: "sed -n '/^name: /p' SKILL.md" },
+              { output: 'name: write-readme' }
+            ]
           }
         ]
       },
@@ -201,7 +214,7 @@ gh api "$issue/timeline" --jq '
         {
           title: 'Run one issue or a queue',
           description:
-            'Work on a specific issue or drain the queue of approved work.',
+            'Run approved work from GitHub, GitLab, Linear, or committed issue files.',
           icon: 'lucide:list-ordered'
         },
         {
@@ -215,33 +228,6 @@ gh api "$issue/timeline" --jq '
           description:
             'Use dedicated skills for READMEs, architecture decisions, dependencies, and releases.',
           icon: 'lucide:wrench'
-        }
-      ],
-      highlightsTitle: 'Fit the tools you use',
-      highlights: [
-        {
-          title: 'Track issues in GitHub, GitLab, Linear, or local files',
-          icon: 'lucide:git-branch'
-        },
-        {
-          title: 'Install individual skills with skills.sh',
-          icon: 'lucide:package'
-        },
-        {
-          title: 'Preview changes before applying them',
-          icon: 'lucide:file-check'
-        },
-        {
-          title: 'Park an issue with a hold label',
-          icon: 'lucide:pause'
-        },
-        {
-          title: 'Set queue concurrency per machine',
-          icon: 'lucide:list-filter'
-        },
-        {
-          title: 'Report on work loop outcomes',
-          icon: 'lucide:history'
         }
       ]
     }
