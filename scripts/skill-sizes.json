@@ -1,5 +1,5 @@
 {
-  "total": 2121545,
+  "total": 2131100,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/release": 22603,
@@ -132,6 +132,10 @@
     "docs/compact-readme": {
       "skillMd": 7800,
       "markdown": 12734
+    },
+    "docs/design-brand": {
+      "skillMd": 2015,
+      "markdown": 9555
     },
     "docs/prune-adrs": {
       "skillMd": 9828,

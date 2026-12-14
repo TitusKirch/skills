@@ -156,6 +156,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  */
 const PLAN_CARRIERS = [
   'docs/compact-readme',
+  'docs/design-brand',
   'docs/prune-adrs',
   'docs/write-adr',
   'docs/write-agent-instructions',
@@ -341,7 +342,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      32,
+      33,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -652,6 +653,10 @@ const authorityClass: Record<
   'docs/compact-readme': {
     tier: 'none',
     reason: "the repo's own README — no third-party text"
+  },
+  'docs/design-brand': {
+    tier: 'none',
+    reason: 'the session’s proposals and operator-supplied colour data'
   },
   'docs/record-demo': {
     tier: 'none',

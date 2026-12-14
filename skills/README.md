@@ -91,6 +91,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
 - [`issue`](work/issue/REFERENCE.md#config) — `language`, `issue.*`
 - [`refine-issue`](work/refine-issue/REFERENCE.md#config) — `language`, `issue.language`, `work.*`, `agents`, `launcher`
+- [`design-brand`](docs/design-brand/REFERENCE.md#config) — `agents.design-brand`, `launcher`, `attended`
 - [`release`](repo/release/REFERENCE.md#config) — `language`, `release.*`, `pr.base`
 - [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `mergeDeps.*`
 - [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `work.queueBranch`, `mergeDeps.gitlab.bot` (owns no section of its own)
@@ -134,6 +135,8 @@ So the config contract is written once in [`scripts/config-block.md`](../scripts
 **The work loops' lock ships the same way, as a script.** [`scripts/worklock.sh`](../scripts/worklock.sh) is copied to `templates/` in the skills that take a lock — the work-loop units and their queues, and `supervise-repo` for its upkeep — and the lock spec (`scripts/worklock-block.md`) names its calls instead of printing a recipe. A lock is three operations that have to be exactly right, and a client that checks every command before it runs refuses them spelled out: the quoting cannot be checked ahead of time, and a write under `.git/` counts as an edit of a sensitive file. One call of one script is a command it can check.
 
 **The work loops' fixed procedures ship the same way.** [`scripts/work-loop.sh`](../scripts/work-loop.sh) is copied to `templates/` in the three units and their queues: the selections, the approved revision, the worker choice, the feedback mode, the queue base, an issue's commit range, the kept work, the review's counts, limits, gate size, CI wait and hint routing, and refinement's candidates, append grant and `local` writes, one command each. `test/work-loop-recipes.test.ts` and `test/refine-issue-recipes.test.ts` run them.
+
+**The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
 
 **One exception, and what earns it.** A skill that cannot **run** alone — it names a required sibling and verifies that sibling is installed before any state change — may name that sibling's `REFERENCE` for a contract instead of mirroring it. The two queue skills are the case: `implement-issue-queue` checks for `implement-issue` and `review-issue-queue` for `review-issue`, both before the lock, so no path reaches the config contract or the lock spec with the worker absent. They name both rather than carry either in a `SKILL.md` with no `REFERENCE.md` to keep it out of the unconditional load path. **Installable alone is untouched** — nothing they ship points out of their folder, the resolver included, and `test/isolation.test.ts` still enforces it. Naming a skill is not linking to a path.
 

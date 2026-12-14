@@ -418,6 +418,9 @@
         "refine-issue": {
           "$ref": "#/$defs/refineAgentEntry"
         },
+        "design-brand": {
+          "$ref": "#/$defs/designBrandAgentEntry"
+        },
         "merge-deps": {
           "$ref": "#/$defs/stepAgentEntry"
         },
@@ -520,6 +523,28 @@
           "items": false,
           "default": [2, 2],
           "description": "[cross, check], default [2, 2]. A point still disputed after the cross rounds, or an agreed entry the check still disputes after the check rounds, goes to the human; any other draft the last check does not accept leaves the pass incomplete, with nothing written."
+        }
+      }
+    },
+    "designBrandAgentEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["consensus"],
+      "properties": {
+        "consensus": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/worker"
+          },
+          "description": "Two workers that independently propose and cross-critique brand.json variants through the root launcher."
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Maximum cross-critique rounds before design-brand reports its shortlist and disagreements."
         }
       }
     },
