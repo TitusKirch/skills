@@ -1,5 +1,86 @@
 # Changelog
 
+## [0.38.0](https://github.com/TitusKirch/skills/compare/v0.37.1...v0.38.0) (2026-12-14)
+
+
+### Features
+
+* **docs:** expand the skills landing page ([#449](https://github.com/TitusKirch/skills/issues/449)) ([8b45043](https://github.com/TitusKirch/skills/commit/8b45043ebe73a37d943ccec90ddb0ede2ecfab39))
+* **docs:** polish the skills landing page ([#452](https://github.com/TitusKirch/skills/issues/452)) ([26b6e21](https://github.com/TitusKirch/skills/commit/26b6e21c06d4f2780c39f361e15cf13639837fe6))
+* **docs:** show a skill install in the landing hero ([#455](https://github.com/TitusKirch/skills/issues/455)) ([fc5c0e1](https://github.com/TitusKirch/skills/commit/fc5c0e11ca7e43cc4c4a59e17fe1963c42332083))
+* **write-docs:** color favicon characters with faviconSegments ([#447](https://github.com/TitusKirch/skills/issues/447)) ([64ab1e2](https://github.com/TitusKirch/skills/commit/64ab1e2b042bc355bba1d92334544b5142a1b184))
+* **write-docs:** define duxt homepage rules ([#448](https://github.com/TitusKirch/skills/issues/448)) ([45fd1b0](https://github.com/TitusKirch/skills/commit/45fd1b09bbc23f582d84effefa3996f03d9ecea2))
+* **write-docs:** generate wordmarks from a mark and real font outlines ([#445](https://github.com/TitusKirch/skills/issues/445)) ([d9ded67](https://github.com/TitusKirch/skills/commit/d9ded67f2e47ad549d78d8a2d5fd92cc500c1957))
+* **write-docs:** never set duxt.since.hideOlder ([#458](https://github.com/TitusKirch/skills/issues/458)) ([e659713](https://github.com/TitusKirch/skills/commit/e659713136f1db9708f41bd9c14d53872d7d9abd))
+* **write-docs:** refine duxt demos and feature grids ([#454](https://github.com/TitusKirch/skills/issues/454)) ([5c080ee](https://github.com/TitusKirch/skills/commit/5c080eeae5a9384240683806aa0df48ab261089f))
+* **write-docs:** refine duxt homepage layout rules ([#451](https://github.com/TitusKirch/skills/issues/451)) ([958df82](https://github.com/TitusKirch/skills/commit/958df8261b1d07c8e292dc92fdb599e8a672c4c2))
+
+
+### Bug Fixes
+
+* **docs:** drop the since hideOlder override ([#457](https://github.com/TitusKirch/skills/issues/457)) ([68d477e](https://github.com/TitusKirch/skills/commit/68d477e01340b234a1660a9a2e7cbf5ec6fd4257))
+* **docs:** update duxt to 0.23.0 ([#450](https://github.com/TitusKirch/skills/issues/450)) ([dd3cc4c](https://github.com/TitusKirch/skills/commit/dd3cc4cc0d5d8757da3c125bc01aadea9388f71d))
+* **docs:** update duxt to 0.24.0 ([#453](https://github.com/TitusKirch/skills/issues/453)) ([d254eb9](https://github.com/TitusKirch/skills/commit/d254eb98a8296164648b898e9d4b152119214943))
+* **docs:** update duxt to 0.24.1 ([#456](https://github.com/TitusKirch/skills/issues/456)) ([52ed3e5](https://github.com/TitusKirch/skills/commit/52ed3e56d92ba7e5a25aa46c46dc2c859706f660))
+* **docs:** update duxt to 0.25.0 ([#459](https://github.com/TitusKirch/skills/issues/459)) ([336ed53](https://github.com/TitusKirch/skills/commit/336ed53d56dd6d036c2780b1cb5ca510e758f308))
+
+## [0.37.1](https://github.com/TitusKirch/skills/compare/v0.37.0...v0.37.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** update duxt to 0.22.1 ([#442](https://github.com/TitusKirch/skills/issues/442)) ([3785c91](https://github.com/TitusKirch/skills/commit/3785c914be6c93d39204b7417e530d0bf176520c))
+
+## [0.37.0](https://github.com/TitusKirch/skills/compare/v0.36.2...v0.37.0) (2026-12-12)
+
+
+### Features
+
+* **docs:** brand and version the documentation site ([#440](https://github.com/TitusKirch/skills/issues/440)) ([376f34b](https://github.com/TitusKirch/skills/commit/376f34bf8e3597519c91f8225bd36a55f0f83cd7))
+* **write-docs:** cover duxt comparison, badges and release lines ([#438](https://github.com/TitusKirch/skills/issues/438)) ([71dfcc6](https://github.com/TitusKirch/skills/commit/71dfcc6378736f9ae0273d710856fb1d12c5e36c))
+
+
+### Bug Fixes
+
+* name gpt-6.3-astra in the model examples ([801a2b0](https://github.com/TitusKirch/skills/commit/801a2b0e2fe15ee721616ab43c3bb9983abe8cd8))
+* name gpt-6.3-astra in the model examples ([#436](https://github.com/TitusKirch/skills/issues/436)) ([e6d9018](https://github.com/TitusKirch/skills/commit/e6d90183b465bdba4168e9f3fea450be2521b36b))
+
+## [0.36.2](https://github.com/TitusKirch/skills/compare/v0.36.1...v0.36.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** update duxt to 0.21.0 ([52dc250](https://github.com/TitusKirch/skills/commit/52dc250974a3395a5a7b741126c9a96634c7c022))
+* **docs:** update duxt to 0.21.0 ([#434](https://github.com/TitusKirch/skills/issues/434)) ([0c8dd58](https://github.com/TitusKirch/skills/commit/0c8dd583c65c1f4d6b335fb369f9261a0e375163))
+* **write-docs:** explain every partial comparison mark ([90359fc](https://github.com/TitusKirch/skills/commit/90359fca9fa76f965a0903bdf6d26e8ac927cd38))
+
+## [0.36.1](https://github.com/TitusKirch/skills/compare/v0.36.0...v0.36.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **write-docs:** keep comparison cells to their marks ([db32f31](https://github.com/TitusKirch/skills/commit/db32f31b10dd96820ccfb148c8c8d210891e9f9c))
+* **write-docs:** keep comparison cells to their marks ([#430](https://github.com/TitusKirch/skills/issues/430)) ([221da26](https://github.com/TitusKirch/skills/commit/221da26e2ec2e3f80d90900042fed1d9dbe62336))
+
+## [0.36.0](https://github.com/TitusKirch/skills/compare/v0.35.0...v0.36.0) (2026-12-11)
+
+
+### Features
+
+* **docs:** open sections at their first page ([408ad30](https://github.com/TitusKirch/skills/commit/408ad30822e24c5b53bfb7170cb2a3c2728ed6c6))
+* **docs:** open sections at their first page ([#428](https://github.com/TitusKirch/skills/issues/428)) ([59579ee](https://github.com/TitusKirch/skills/commit/59579ee5fdfe9af18b5160b568345124173daf4e))
+* **docs:** publish upcoming documentation on main pushes ([ff80ef2](https://github.com/TitusKirch/skills/commit/ff80ef2d451989ee613042137f89de4b399007d3))
+* **docs:** publish upcoming documentation on main pushes ([#425](https://github.com/TitusKirch/skills/issues/425)) ([560ac28](https://github.com/TitusKirch/skills/commit/560ac281e2056ab3481ba587417aca9a07f3a3a5))
+* **write-docs:** redirect a duxt section to its first page instead of an overview ([cc61fc2](https://github.com/TitusKirch/skills/commit/cc61fc2f0f485725cf2dd730ebf989e9a6af3867))
+* **write-docs:** redirect a duxt section to its first page instead of an overview ([#426](https://github.com/TitusKirch/skills/issues/426)) ([fcf0661](https://github.com/TitusKirch/skills/commit/fcf06617cc83484fdbcf3c4f1633df68f20c181f))
+* **write-docs:** section comparison pages, two landing actions and upcoming docs ([5f9dc4d](https://github.com/TitusKirch/skills/commit/5f9dc4d1ed9939ee8298460864460d3a7ba4b239))
+* **write-docs:** section comparison pages, two landing actions and upcoming docs ([#423](https://github.com/TitusKirch/skills/issues/423)) ([fe3f410](https://github.com/TitusKirch/skills/commit/fe3f410edcdd4914062d1158459dc5b1bccccd05))
+
+
+### Bug Fixes
+
+* **write-docs:** keep comparison notes focused ([588a0d4](https://github.com/TitusKirch/skills/commit/588a0d4ac40f4a3c1b92ff212c7e4af1f15c07e7))
+
 ## [0.35.0](https://github.com/TitusKirch/skills/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 
