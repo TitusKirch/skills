@@ -33,7 +33,8 @@
     },
     "verifyRefs": {
       "$ref": "#/$defs/verifyRefs",
-      "description": "The Git refs this repo's checks read (origin/dev, origin/main), for a gate whose tests look at history. Every skill that runs the gate carries them into its runner, where HEAD is the source under test and each ref is there under its full name with its whole history, in a repository of its own. They are carried as last fetched: the runner fetches nothing, and a ref that does not resolve makes the gate unavailable, never a run without it. Absent, null or empty → the runner holds no Git metadata. It lives at the root, beside verify, because it says what that command needs."
+      "x-repoLocalLayer": true,
+      "description": "The Git refs this repo's checks read (origin/dev, origin/main). The committed value is the shared default. The repo-local file can supply or replace the list. Every gate carries the effective refs as last fetched, with full names and history. Each ref must resolve or the gate is unavailable. An absent, null or empty effective list yields a snapshot without Git metadata."
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
@@ -268,7 +269,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Named execution-context overlays. Any layer may define them — the global file, the committed config, the repo-local file — and definitions merge by name in that order; a fragment in a private layer may set only the keys marked x-privateLayer, like the layer itself. Selected by the TITUSKIRCH_SKILLS_PROFILE environment variable, falling back to \"ci\" when CI is set to a truthy value, then to the repo-local defaultProfile, then to the global one, and to no profile otherwise. The selected profile is deep-merged onto the merged layers, once and last, and the profiles key is dropped from the result: objects merge recursively, arrays and scalars are replaced rather than concatenated, and an explicit null sets null rather than deleting a key. An unset name, or a CI-detected \"ci\" or a private default no layer defines, resolves to the base config unchanged; an explicit TITUSKIRCH_SKILLS_PROFILE naming no defined profile is an error (resolver exit 11). Profiles do not nest."
+      "description": "Named execution-context overlays. Definitions merge by name in global, committed, then repo-local order. Private profile fragments follow their file's layer rules: x-privateLayer in either private file, and x-repoLocalLayer in the repo-local file. Selected by TITUSKIRCH_SKILLS_PROFILE, then truthy CI for \"ci\", then the repo-local defaultProfile, then the global one. The selected profile overlays the merged layers once and last: objects merge recursively, arrays and scalars replace, and explicit null sets null. With no selected profile or an undefined implicit profile, the base config applies. An explicit undefined TITUSKIRCH_SKILLS_PROFILE is an error (exit 11). Profiles do not nest or appear in resolved output."
     },
     "defaultProfile": {
       "type": "string",
@@ -1613,6 +1614,7 @@
         },
         "verifyRefs": {
           "$ref": "#/$defs/verifyRefs",
+          "x-repoLocalLayer": true,
           "description": "The Git refs the gate reads, overlaid for this execution context — null or an empty list carries none. Same shape and meaning as the root key; replaces the base array wholesale."
         },
         "verifyTiers": {

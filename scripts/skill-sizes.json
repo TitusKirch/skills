@@ -1,5 +1,5 @@
 {
-  "total": 2131100,
+  "total": 2129834,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/release": 22603,
@@ -17,7 +17,7 @@
     "plan-block.md": 1818,
     "result-block.md": 13694,
     "tldr-block.md": 2199,
-    "verify-block.md": 15064,
+    "verify-block.md": 14847,
     "worklock-block.md": 16066
   },
   "skills": {
@@ -166,8 +166,8 @@
       "markdown": 29739
     },
     "meta/configure-tituskirch-skills": {
-      "skillMd": 13106,
-      "markdown": 58014
+      "skillMd": 12680,
+      "markdown": 56965
     },
     "meta/report-skill-friction": {
       "skillMd": 5248,
