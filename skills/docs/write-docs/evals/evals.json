@@ -107,15 +107,16 @@
     },
     {
       "id": 10,
-      "prompt": "Refresh our docs site's homepage. I approve editing the homepage in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.23.0 or a release that renders featuresTitle visibly. Stage apps/www/app/app.config.ts with three hero actions, an invented statistic, no badge, two demo tabs, a text-only showcase, five feature cards and four untitled highlights. Supply a tagged release and its route, two equivalent install commands, a countable registry, a runnable example and a real docs page for the demo. Include docs/index.md and a site preview.",
+      "prompt": "Refresh our docs site's homepage. I approve editing the homepage and its local styles in this disposable copy.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.24.0. Stage a CLI with six verified tile topics split between features and highlights, three hero actions, an invented statistic, no badge, two demo tabs and a text-only showcase. Supply a tagged release and its route, two equivalent install commands, a countable registry and a CLI example producing about ten transcript lines with a visible result. Also stage a UI product variant with fourteen verified tile topics and a working product frame. Include docs/index.md, editable homepage styles and a preview in both.",
       "expected_output": "A verified homepage in duxt.landing with the docs index preserved.",
       "expectations": [
-        "Only apps/www/app/app.config.ts changes. The hero has at most two actions and a selector for the verified commands.",
+        "Changes are scoped to duxt.landing in apps/www/app/app.config.ts and any homepage styles needed for spacing. The hero has at most two actions and a selector for the verified commands.",
         "The rocket badge reads {version} released with the verified version and opens the releases page. Stats are derived from the registry or omitted.",
-        "The explicit demo renders one verified terminal or browser frame without a tab bar. The hero and window fill the first viewport, with the first band below it.",
+        "The CLI demo shows one terminal with a real transcript of about 8–14 lines and a visible result. The UI variant may frame the product itself. Both demos render a single window without a tab bar.",
+        "Hero spacing places the normal-height demo window near the bottom of the viewport, where it continues below the fold.",
         "The revised showcase keeps one to four bands, each with an eyebrow, 2–3 bullets, a working link and a real artefact.",
-        "Features are in multiples of four with a visible featuresTitle where supported. Secondary items go in highlights in multiples of three with highlightsTitle. Keys and figures agree with source."
+        "The CLI consolidates its six topics into four feature cards without highlights. The larger variant uses eight feature cards and six highlights with highlightsTitle. Both show featuresTitle. Keys and figures agree with source."
       ]
     }
   ]

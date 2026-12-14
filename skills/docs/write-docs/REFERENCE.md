@@ -168,13 +168,13 @@ Copy from the portable template and apply render-mode rules on copy. The format 
 
 ### Comparison pages
 
-Use a `##` heading and table per area. On duxt 0.21+, set `type: comparison` and wrap the headings and their tables in one `::comparison` block for a shared sticky header. Repeat identical column headers in each table. Use multiple blocks only when the tools or columns differ. Leave a blank line before the closing `::`. On older releases follow the resolved component's layout.
+Use a `##` heading and table per area. In duxt 0.21+, set `type: comparison` and wrap them in one `::comparison` for a shared sticky header. Repeat identical column headers. Split blocks only when tools or columns differ. Leave a blank line before closing `::`. Follow the resolved layout on older releases.
 
-Show Yes, No or Partly in data cells. Verify marks and notes against project docs or code and drop unverifiable rows. Explain every Partly in a short note such as `:partly[Requires a plugin.]` in duxt. Reserve Yes/No notes for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
+Use Yes, No or Partly in cells. Verify marks and notes against project docs or code. Drop unverifiable rows. Explain each Partly briefly, e.g. `:partly[Requires a plugin.]` in duxt. Note Yes/No only for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
 
 ## Status marker
 
-A lightweight lifecycle signal in the page body (not frontmatter, never required, no emoji). Place a note callout right under the H1:
+Put an optional status note callout directly below the H1. Omit emoji.
 
 ```markdown
 > [!NOTE]
@@ -185,30 +185,31 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 ## Render mode
 
-In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title supplies the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve source `rootLinks` for exact paths in uneditable legacy Markdown.
+In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title is the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve `rootLinks` for exact paths in uneditable legacy Markdown.
 
-Give duxt sections `.navigation.yml` with `title` and `icon` and pages an `icon`. Omit section indexes. Since 0.19 section URLs open the first sidebar page, normally ordered by numeric prefixes. Keep `docs/index.md` and the ADR log index. Report legacy indexes with their destinations and preserve them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`.
+Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes and where they resolve. Keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`.
 
-Check fields against the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve recognized fields in reconcile. For contributing slug migrations and approved moves, put unprefixed old paths in `redirectFrom` and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for a shorter outline, `search: false` to omit a page from search and LLM text exports, and `.draft.md` for dev-only pages.
+Check fields in the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve known fields in reconcile. For contributing slug migrations and approved moves, set `redirectFrom` to unprefixed old paths and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for shorter outlines, `search: false` to omit pages from search and LLM text exports, and `.draft.md` for dev-only pages.
 
-The [catalogue](#section-catalogue), [presets](#presets), [routing](SKILL.md#route-a-topic) and [ADR contract](#architecture-decision-records) apply in both modes.
+[Catalogue](#section-catalogue), [presets](#presets), [routing](SKILL.md#route-a-topic) and [ADR rules](#architecture-decision-records) apply in both modes.
 
 ### duxt site config
 
-With `docs.render: duxt`, plan these `duxt` settings in `app.config.ts` when scaffolding. Check the release's SEO and Versions guides.
+With `docs.render: duxt`, plan `duxt` settings in `app.config.ts` at scaffold. Check the release's SEO and Versions guides.
 
 - Use [brand assets](#branding) for the wordmark and verified hex `ogImage.accent`. Set `ogImage.theme` to match (`dark` default or `light`).
-- For versioned manuals, recommend an explicit `repo`, `releases: { select: 'line' }` and `status: 'upcoming'` on the actual development branch in `refs`. This keeps the newest release per major from 1.0 and per minor below 1.0. Use `tagComponent` for component tags. Verify tags and URL retention before proposing a migration. Default to a release and use only project-declared statuses elsewhere.
-- With both sections present, list the ADR log via `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` selects another path and `false` lists records. Deploy on main pushes and releases.
+- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` and `status: 'upcoming'` on the development branch in `refs`. This keeps the newest release per major from 1.0 and per minor below. Use `tagComponent` for component tags. Verify tags and URL retention before proposing migration. Default to a release. Use other statuses only if the project declares them.
+- With both sections present, list the ADR log via `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` picks another path and `false` lists records. Deploy on main pushes and releases.
 
-In reconcile, report missing social-card branding and applicable release-line or upcoming settings in accessible config. Exclude config edits and respect deliberate branding and version policies. For docs-only sources, name settings needed in the consuming site.
+In reconcile, report missing social-card branding and applicable release-line or upcoming settings in accessible config. Exclude config edits, respect branding and version policies, and name required site settings for docs-only sources.
 
-Set `duxt.landing` in `apps/www/app/app.config.ts` for `/` and keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
+Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
 
-- Start with a hero, up to two actions (prefer Get started and a key page such as Compare tools), and a `command` selector. Top it with a `{version} released` badge with a rocket icon and a link to releases.
-- Use only verifiable `stats`, derived where possible. Set `demo` explicitly to one terminal or browser frame without a tab bar. Size the hero and window to fill the first viewport and keep the first band below it.
+- Start with a hero, up to two actions (prefer Get started and a key page such as Compare tools), and a `command` selector. Top it with a `{version} released` rocket badge linking to releases. Use verifiable `stats`, derived where possible.
+- Set `demo` explicitly to one window without a tab bar. Use a terminal for CLIs and libraries, showing a real transcript of about 8–14 lines with a visible result. Reserve browser frames for products that are themselves websites or UIs.
+- Keep the window at its normal height. Use hero spacing to start it near the bottom of the first viewport so it continues past the fold.
 - Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real artefact (code, terminal or frame).
-- Use `features` in multiples of four with a visible `featuresTitle` where supported. Put secondary items in `highlights` in multiples of three with `highlightsTitle`.
+- Keep tiles in one `features` grid of four or eight, with a visible `featuresTitle` where supported. Add `highlights` only with eight feature cards and at least six more points. Use a multiple of three with `highlightsTitle`.
 - Verify every command, key and figure against code.
 
 ### duxt components
