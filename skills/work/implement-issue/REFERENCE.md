@@ -334,11 +334,17 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## Running the repo's checks
 
-The repo already declared what "still passes" means — the root `verify` key. Running anything else
-runs the wrong gate, so read it before reaching for a guess:
+Use the root `verify` key. At the run's first config read, resolve values and provenance together.
+Keep the result internal and reuse it for every gate, including tiers. Keep any `--repo` and config
+path the skill specifies.
 
 ```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
+resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance) || exit
+resolved='{}' refs_layer=
+if [ -n "$resolution" ]; then
+  resolved=$(printf '%s' "$resolution" | jq -c '.config') || exit
+  refs_layer=$(printf '%s' "$resolution" | jq -r '.keys[] | select(.path == ["verifyRefs"]) | .layer') || exit
+fi
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
@@ -351,13 +357,11 @@ verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || ver
 | A `Makefile` target                  | `verify` · `check` · `test` |
 | `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
-Run a script with the repo's own package manager, read from the lockfile it commits —
+Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
-before any test.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-**Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
-command — and never let a gate that never ran read as a green one.
+If the repo declares no check command, report that the gate did not run.
 
 ### Separate verification from operator authority
 
@@ -408,7 +412,9 @@ environment, finite limits. It takes the source **by identity** and says what it
 # $skill is this skill's own directory; $sha the commit under test; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
-  jq -r '.verifyRefs | values | if type == "array" then .[] else error end') ||
+  jq -r '.verifyRefs | if . == null then empty
+    elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
+    else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
@@ -442,14 +448,10 @@ runtime than the declared one has not passed.
 lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
 command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
 
-**`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
-whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
-refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
-snapshot holds no Git metadata. Each ref is carried as this checkout last fetched it, with its
-whole history and under its full name; the runner fetches nothing, so fetch first, outside it,
-where the gate needs the remote's current state. A ref that does not resolve, or a shallow or
-partial clone that lacks part of the history, is **unavailable** — never drop the ref to get a
-verdict.
+Pass the effective root `verifyRefs`. A repo-local override follows the profile merge order and
+replaces the shared list. Absent, `null` or `[]` → no `--ref` or Git metadata. The runner carries
+each full ref and its history as last fetched. An unreadable list, unresolved ref or missing history
+makes the gate **unavailable**, with no fetch or fallback to the committed list.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
@@ -463,12 +465,10 @@ files. Limits and defaults are in the script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record: JSON with the boundary, the source identity,
-each carried ref with its commit, what each expected tool resolved to, the limits, the command and
-its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
-and which its missing files caused; and one of an offline install that stopped on a locked package
-which, as you checked, its store lacks.
+The runner's last line is its JSON record. Quote its verdict and reason. If `$refs_layer` is `local`,
+the verdict also names the repo-local layer and the record's refs and resolved commits, including
+an explicit empty override. Apply the report's secret redaction rules. Treat a red caused by missing
+submodule files or a confirmed missing offline package as **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
