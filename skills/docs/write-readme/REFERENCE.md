@@ -19,7 +19,7 @@ Pick one and use it consistently across the README's `# {emoji} {name}` and any 
 
 ## Section emoji catalogue
 
-These are the **prescribed** emojis for recurring sections. Use the same emoji for the same kind of section across all kirchDev READMEs — readers should be able to find "Versioning" by scanning for 🛣️ without reading the heading.
+Use these section emojis consistently across kirchDev READMEs.
 
 | Section                                    | Emoji | Notes                                                                          |
 | :----------------------------------------- | :---: | :----------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ These are the **prescribed** emojis for recurring sections. Use the same emoji f
 
 **Order & merging:** Installation / Quick start lead (before Features) so a reader reaches the install command fast; an optional **Why / Problem** block sits between the hook and Installation. Installation + Quick start may be merged into one **Install & run** section — this keeps a write-readme scaffold and a `compact-readme` pass in agreement.
 
-If you need a section that's not in the catalogue, pick a sensible emoji and **report it in the gap report** — a `write-readme` run never edits this table itself. The run happens in the **target** repo while the catalogue ships with the skill, so there is no "same PR" the entry could land in; a human folds it into the catalogue here, in `TitusKirch/skills`, and the next README then stays consistent.
+For a section outside the catalogue, choose an emoji and report it as a gap. The maintainer updates this table in `TitusKirch/skills`, separately from work in the target repo.
 
 ## Feature-bullet emojis
 
@@ -183,13 +183,15 @@ Always follow the hook with **one** plain sentence summarising the value (no lis
 
 ## Closing footer (mandatory)
 
-Copy the Versioning and License blocks from [the template](templates/README.template.md). Its comments cover release-please, release-me, linking a changelog alone and omitting Versioning. Use the template's licence and holder only where the repo's licence file names them.
+Use `## 🎨 Assets & Branding` when the repo has `docs/_assets/brand/brand.json`, a logo or a wordmark. Start from the [template](templates/README.template.md). Link the wordmark and any image mark, disclose any AI-generated artwork, call out provisional art and name the Geist lettering. Link the Branding page for details, using the docs site's URL when published. Without a Branding page, list both variants, colors, font and license (Geist, SIL OFL 1.1) and the rebuild command here. Report missing inputs as gaps.
+
+Follow the template for Versioning (release-please, release-me, changelog only or omit) and use the licence and holder named by the repo's licence file.
 
 ## Hosted docs links
 
-Use the declared `docs.url` as the Documentation link. Inspect repository files only. Add a section link where it helps and the repo establishes the published target through an existing site link or an absolute doc path under its declared `docs.render`. Preserve the site's published path prefix where the repo establishes one. With no proven section target, use the main link alone.
+Use `docs.url` for Documentation. Verify target paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
 
-Read the current README and candidate docs pages before replacing existing detail. Check that the fact appears on a published page, including any caveats. A local file or unpublished draft alone gives readers no published destination.
+Before moving a README fact, verify it and its caveats on a published docs page. Local files and unpublished drafts do not qualify.
 
 ## Config
 
@@ -289,5 +291,5 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Multiple code blocks in the hook section.
 - ❌ Centered everything — only the hero block is centered.
 - ❌ Plain `>` blockquotes for warnings — use GitHub `> [!IMPORTANT]` callouts.
-- ❌ Reordering Versioning / License away from the end.
+- ❌ Moving Assets & Branding, Versioning or License out of the footer order.
 - ❌ Inventing a new emoji for a section that already has one in the catalogue.

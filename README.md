@@ -231,6 +231,10 @@ PRs welcome — branch off `dev` and target `dev`. Conventional Commits required
 
 The full workflow is in [`CONTRIBUTING.md`](CONTRIBUTING.md), the disclosure process in [`SECURITY.md`](SECURITY.md), and why things are shaped the way they are in [`docs/99.adr/`](docs/99.adr/index.md).
 
+## 🎨 Assets & Branding
+
+The [wordmark](docs/_assets/brand/wordmark.svg) pairs an [AI-generated image mark](docs/_assets/brand/mark.svg) (placeholder artwork) with lettering set in Geist. See the [Branding page](https://tituskirch-skills.duxt.page/main/contributing/branding) for details.
+
 ## 🛣️ Versioning
 
 [Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md).

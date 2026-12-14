@@ -2,7 +2,7 @@
 name: write-readme
 metadata:
   summary: Generates project READMEs in the kirchDev house style.
-description: Generates project READMEs in the kirchDev house style — centered hero header with emoji + bold tagline, a one-liner code-snippet hook, feature bullets with prescribed section emojis, and standardized closing sections (Versioning, License). kirchDev-specific — use when the user asks to write, draft, scaffold, or regenerate a README.md for a kirchDev / IT-Dienstleistungen Titus Kirch repository, or when starting a new repo of that owner that needs its top-level README. Not for another owner's repository, and not for editing arbitrary unrelated READMEs.
+description: Generates project READMEs in the kirchDev house style — centered hero header with emoji + bold tagline, a one-liner code-snippet hook, feature bullets with prescribed section emojis, and standardized branding, versioning and license sections. kirchDev-specific — use when the user asks to write, draft, scaffold, or regenerate a README.md for a kirchDev / IT-Dienstleistungen Titus Kirch repository, or when starting a new repo of that owner that needs its top-level README. Not for another owner's repository, and not for editing arbitrary unrelated READMEs.
 allowed-tools:
   - Read
   - Write
@@ -19,15 +19,15 @@ allowed-tools:
 
 ## Quick start
 
-1. **Read the repo first.** Take the name and description from the manifest and the hook from a working example. Resolve [config](REFERENCE.md#config) before choosing sections. Ask only for editorial choices the repo and request leave open, such as a missing tagline, the hero emoji or which hook leads.
-2. Fill [the template](templates/README.template.md), using the relevant sections in order and the prescribed emoji. Follow [Hosted docs](#hosted-docs) when `docs.url` is set.
-3. Show the draft before writing. Confirm optional sections where they apply. In unattended runs use [the write rules](REFERENCE.md#config) and report any open editorial choices.
+1. Read the manifest for name and description, find a working hook and resolve [config](REFERENCE.md#config). Ask only about open editorial choices such as a missing tagline, hero emoji or hook.
+2. Fill [the template](templates/README.template.md) in order with the prescribed emojis. Use [Hosted docs](#hosted-docs) when `docs.url` is set.
+3. Preview the draft and confirm applicable optional sections. For unattended runs, follow [the write rules](REFERENCE.md#config) and report open editorial choices.
 
 ## Hosted docs
 
-Keep the hero, tagline, applicable badges, one short runnable hook, install essentials under `📦 Install & run`, and `**[📚 Documentation](<docs.url>)**` on its own line under the badges. Add a one-line contribution-guide link when the project accepts contributions and has a guide. Placeholder or AI-assisted artwork gets `🎨 Assets & branding` before it: one sentence on the mark, a `[!NOTE]` saying so, and the docs' branding link. Then Versioning and License.
+Docs stand on their own, and the README may link to them. Keep the hero, tagline, applicable badges, a runnable hook and `📦 Install & run`. Put `**[📚 Documentation](<docs.url>)**` under the badges. Link an existing contribution guide if contributions are welcome. Use the footer order below.
 
-Omit Quick start, Features, option tables, configuration reference, guides, FAQ and counts of what the repo holds, including collapsed copies. When regenerating a README, keep each still-accurate fact without a published docs destination in its shortest usable form and report what's missing. Use [the hosted link rules](REFERENCE.md#hosted-docs-links) before replacing any detail.
+Keep Quick start, Features, options, configuration reference, guides, FAQ and repo counts in hosted docs, including collapsed copies. Retain accurate facts without a published home in their shortest usable form and report missing destinations. Check the [link rules](REFERENCE.md#hosted-docs-links) first.
 
 ## Canonical structure without hosted docs
 
@@ -41,8 +41,9 @@ Omit Quick start, Features, option tables, configuration reference, guides, FAQ 
 | 6   | Features           |    ✨     | Always — bullet list, each bullet `**{emoji} Title** — body.`         |
 | 7   | Domain sections    |  varies   | As many as needed; pick emoji from the catalogue in REFERENCE.md.     |
 | 8   | Contributing       |    🤝     | If the repo accepts external PRs.                                     |
-| 9   | Versioning         |    🛣️     | Name the detected release tool, else link CHANGELOG.md, else omit.    |
-| 10  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
+| 9   | Assets & Branding  |    🎨     | When the repo has branding assets, before Versioning and License.     |
+| 10  | Versioning         |    🛣️     | Name the detected release tool, else link CHANGELOG.md, else omit.    |
+| 11  | License            |    📄     | Where the repo has a licence — link to LICENSE + the holder it names. |
 
 > [!NOTE]
 > **Installation / Quick start lead, then Features**, so a reader reaches the install command fast. One merged **Install & run** section is fine; `compact-readme` produces it.
@@ -55,7 +56,7 @@ Omit Quick start, Features, option tables, configuration reference, guides, FAQ 
 - **Feature bullets**: `- **{emoji} Title** — sentence.` Emojis act as scannable column-1 indicators.
 - **Tables**: left-aligned (`| :--- |`).
 - **Callouts**: use `> [!TIP]`, `> [!IMPORTANT]`, `> [!NOTE]` — never plain blockquotes.
-- **Never mirror a file the repo already ships** — `package.json` scripts, a schema's options, an `.env.example`, a workflow. Show the few values a newcomer needs and link the file; a copy goes stale silently.
+- **Link existing manifests, schemas, env examples and workflows.** Show only the values a newcomer needs.
 - **Closing sections** follow the [template](templates/README.template.md) and [footer rules](REFERENCE.md#closing-footer-mandatory). Read the release tool and changelog from the repo. Use the licence and holder in its licence file. If there is no licence file, omit the section and report the gap.
 - **Another owner's repo is not this skill's.** The house style is one owner's. Asked for a README where the licence, the remote or the manifest names somebody else → say so before writing, and write it only on a yes — then without the house footer's holder, and without a Versioning block the repo does not back.
 
@@ -108,11 +109,11 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Guardrails
 
 - **Confirm the draft before writing.** Unattended, show the draft and write only when [git can restore it](REFERENCE.md#config).
-- **Keep the generated README attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL. A README is the project's front door, not a record of who wrote it.
+- **Omit README authoring attribution**, including agent names, generation footers and session URLs.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.
 
 ## Reference
 
-- **Open it the moment a hero, a section, a feature bullet or a badge needs its house-style value.** Every one of them is a catalogue lookup, never a choice a run makes for itself — a guessed emoji or an invented badge colour is exactly the drift this skill exists to prevent: [REFERENCE.md](REFERENCE.md).
-- **Copy this first and fill it in place** — the canonical section order is already in it: [templates/README.template.md](templates/README.template.md).
+- Look up hero, section and feature emojis and badge colors in [REFERENCE.md](REFERENCE.md).
+- Start from [the template](templates/README.template.md) for the canonical order.
