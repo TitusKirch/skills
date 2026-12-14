@@ -22,7 +22,7 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
-- Read the live tree. Resolve [preset, language, locales and render mode](REFERENCE.md#config).
+- Read the live tree and resolve [docs config](REFERENCE.md#config). Check for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
 - With `docs.render: duxt`, follow the [resolved release](REFERENCE.md#duxt-components) for components and badges. See [site config](REFERENCE.md#duxt-site-config) for scaffold, homepage edits and reconcile.
 
@@ -42,8 +42,8 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 ## Write and verify a page
 
-- Start with a short introduction, then the minimal runnable example before the first task heading. Show a command once, from a released ref: equivalent variants share one set of tabs, with no copy in prose or a block above; different workflows get their own sections. Use headings that say what to do. Carry one realistic example and consistent names through the page and its neighbors.
-- Check every default, flag, command and configuration key against current code, the shipped schema, help or config before writing it. Leave an unverifiable claim out and name it in the plan and final report. Link each fact's canonical owner from other pages. Generated option tables belong with their generator. Link to the schema, `--help` or config and show options by example on the page.
+- After a short introduction, show the smallest runnable example before the first task heading. Show each released command once, except for the [agent landing line](REFERENCE.md#agent-installation). Group equivalent variants and give distinct workflows their own task headings. Carry one realistic example and consistent names across related pages.
+- Verify defaults, flags, commands and keys against current code, their shipped schema, help or config. Omit unverifiable claims and name them in the plan and final report. Link each fact's canonical page, and link to the schema, `--help` or config. Show options by example and keep generated tables with their generator.
 - Follow [Google's documentation style](https://developers.google.com/style/), the glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown and verified callouts in duxt. Omit internal symbols, release history, checklists and stock counts. Keep or offer a [comparison page](REFERENCE.md#comparison-pages) where it helps readers choose by capability and behavior. Omit version numbers from comparisons.
 - Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Omit emojis and authoring attribution.
 
@@ -51,7 +51,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 1. Resolve `docs.preset` or detect by primary consumption: invoked CLI, imported package, used UI app or backend service, or applied infrastructure. Ask where signals genuinely tie. Start with the [preset's sections](REFERENCE.md#presets).
 2. Drop sections that would only redirect to another docs page, schema or shipped reference. Give the reasons in the plan.
-3. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a channel available at the documented version and state the status of the others. On confirmation, scaffold the landing page and [section structure](REFERENCE.md#tree-shape) for the mode. Number the retained sections contiguously and mirror them under each configured locale.
+3. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a released channel and state the others' status. On confirmation, scaffold the landing and [sections](REFERENCE.md#tree-shape) for the mode. Number sections contiguously and mirror them across locales.
 
 ## Add or edit a page
 
@@ -62,8 +62,8 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 ## Reconcile
 
 1. Read the whole live tree and resolve render mode before building the diff. Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
-2. Run the [prose lint](REFERENCE.md#prose-lint) on the default locale. Report each finding with its page and evidence, plus feature pages split across guide, concept and reference, missing first runs, a how-to's `## Checklist` even when another heading follows, stock counts, duplication, secrets, and media findings. Keep these report-only; migrating them is separate work.
-3. Show the plan and diff. On confirmation, apply structure and frontmatter fixes inside `docs/`. Keep default-locale prose untouched. Regenerate listed locale trees from the resulting default tree, including ADR translations with their IDs and status intact. Locale structural drift is handled by regeneration. Keep shared media in place and report missing translations of required media.
+2. Run [prose lint](REFERENCE.md#prose-lint) on the default locale. Report findings with paths and evidence, including split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Changes to these need separate work.
+3. Show the plan and diff. On confirmation, fix structure and frontmatter inside `docs/`. Preserve default-locale prose. Regenerate listed locales, preserving ADR IDs and status. Keep shared media in place and report missing required translations of media.
 
 <skills-plan>
 
