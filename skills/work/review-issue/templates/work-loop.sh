@@ -607,7 +607,7 @@ observe_working_worker() {
     output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
       .text | split("\n") as $lines
       | $lines[:- $rows] + ($lines[-$rows:]
-        | (map(test("^ *[›❯]( |$)")) | rindex(true)) as $prompt
+        | (map(test("^ *[›❯]([ \u00a0]|$)")) | rindex(true)) as $prompt
         | .[:($prompt // length)]
         | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[*✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
         | (map(test("[^ \t\r]")) | rindex(true)) as $last

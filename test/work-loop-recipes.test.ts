@@ -185,7 +185,8 @@ describe('hc queue worker results', () => {
       readFails = false,
       waitFails = false,
       heartbeat = false,
-      history
+      history,
+      rows = 3
     }: {
       waited?: typeof wait;
       previous?: unknown;
@@ -195,6 +196,7 @@ describe('hc queue worker results', () => {
       waitFails?: boolean;
       heartbeat?: boolean;
       history?: string;
+      rows?: number;
     } = {}
   ) {
     const args = ['worker-result', 't7', station, issue, '42'];
@@ -218,7 +220,7 @@ case "$*" in
 ${JSON.stringify(waited)}
 WAIT
     ;;
-  'get --json t7') echo '{"address":"t7","rows":3}' ;;
+  'get --json t7') echo '{"address":"t7","rows":${rows}}' ;;
   'read --json --lines 2000 t7')
     ${readFails ? 'exit 8' : ':'}
     cat <<'READ'
@@ -478,6 +480,37 @@ esac
     );
     assert.equal(changed.state, 'working');
     assert.equal(changed.observation.since, 161);
+  });
+
+  it('counts committed Claude Code output above the composer in an unfilled viewport', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const screen = (lines: string[]) =>
+      [
+        '❯ Run the checks',
+        ...lines,
+        '✢ Lollygagging… (1m · ↓ 12.8k tokens)',
+        '────────────────────',
+        '❯\u00a0',
+        '────────────────────',
+        '  ⏵⏵ bypass permissions on (shift+tab to cycle)'
+      ].join('\n');
+    const options = { waited, history: '', rows: 12 };
+    const first = observe(screen(['● Running checks']), options);
+    assert.equal(first.status, 0, first.stderr);
+    const changed = observe(screen(['● Running checks', '● Lint passed']), {
+      ...options,
+      now: 160,
+      previous: JSON.parse(first.stdout).observation
+    });
+    assert.equal(changed.status, 0, changed.stderr);
+    const { state, observation } = JSON.parse(changed.stdout);
+    assert.equal(state, 'working');
+    assert.equal(observation.since, 160);
   });
 
   it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {
