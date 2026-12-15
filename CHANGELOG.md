@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.41.0](https://github.com/TitusKirch/skills/compare/v0.40.0...v0.41.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **implement-issue:** remove queue-branch mode ([#492](https://github.com/TitusKirch/skills/issues/492))
+
+### Features
+
+* **implement-issue:** remove queue-branch mode ([#492](https://github.com/TitusKirch/skills/issues/492)) ([3f1e0b2](https://github.com/TitusKirch/skills/commit/3f1e0b20a19e8ac818558c3f65a5e584aefb345e))
+
+
+### Bug Fixes
+
+* **implement-issue:** measure worker silence from scrollback ([#485](https://github.com/TitusKirch/skills/issues/485)) ([bc87c2e](https://github.com/TitusKirch/skills/commit/bc87c2e2d36b20de12391135a69893eab20cc537))
+* **implement-issue:** preserve worker results and scrollback ([#490](https://github.com/TitusKirch/skills/issues/490)) ([fa01174](https://github.com/TitusKirch/skills/commit/fa0117421c7bfc7cb6f861a1e901c3c1c64ecae8))
+* **refine-issue:** validate pending writes in unit results ([#484](https://github.com/TitusKirch/skills/issues/484)) ([2746737](https://github.com/TitusKirch/skills/commit/274673717d8c635a4296b56bbca1cb6150c9e5b6))
+* **review-issue:** recognize GitLab late CI lease cleanup ([#483](https://github.com/TitusKirch/skills/issues/483)) ([2b67684](https://github.com/TitusKirch/skills/commit/2b6768429caee71ba4c3d83da2f8e761b6c9dd01))
+* **skills:** close review-issue and refine-issue hints ([#489](https://github.com/TitusKirch/skills/issues/489)) ([f35f247](https://github.com/TitusKirch/skills/commit/f35f247097be007a4938685e536b46419dac7920))
+
 ## [0.40.0](https://github.com/TitusKirch/skills/compare/v0.39.0...v0.40.0) (2026-12-15)
 
 
