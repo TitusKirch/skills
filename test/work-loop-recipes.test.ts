@@ -306,16 +306,23 @@ esac
       '',
       '› Ask Codex to do anything',
       '',
-      '  GPT-6.2-Sol high · ~/repo · Implement the issue',
-      '  ← for agents · ? for shortcuts'
-    ].join('\n');
-    const observed = observe(transcript, { station: 'implement' });
-    assert.equal(observed.status, 0, observed.stderr);
-    assert.deepEqual(JSON.parse(observed.stdout), {
-      state: 'result',
-      wait,
-      result: implemented
-    });
+      '  GPT-6.2-Sol high · ~/repo · Implement the issue'
+    ];
+    for (const footer of [
+      '  ← for agents · ? for shortcuts',
+      '  ← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view',
+      '  ? for shortcuts      78% context left'
+    ]) {
+      const observed = observe([...transcript, footer].join('\n'), {
+        station: 'implement'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(
+        JSON.parse(observed.stdout),
+        { state: 'result', wait, result: implemented },
+        footer
+      );
+    }
   });
 
   it('reads a result after Claude Code’s black-circle assistant marker', () => {
@@ -438,21 +445,39 @@ esac
     };
     const poll = (
       line: string,
-      elapsed: string,
+      spinner: string,
       now: number,
       previous?: unknown
     ) => {
-      const screen = `${line}\n• Working (${elapsed} • esc to interrupt)\n› Prompt`;
+      const screen = `${line}\n${spinner}\n› Prompt`;
       const observed = observe(screen, { waited, history: '', now, previous });
       assert.equal(observed.status, 0, observed.stderr);
       return JSON.parse(observed.stdout);
     };
-    const first = poll('', '1s', 100);
-    const redraw = poll('', '59s', 159, first.observation);
+    const first = poll('', '• Working (1s • esc to interrupt)', 100);
+    const redraw = poll(
+      '',
+      '• Working (59s • esc to interrupt)',
+      159,
+      first.observation
+    );
     assert.deepEqual(redraw.observation, first.observation);
-    const changed = poll('Lint passed', '1m', 160, redraw.observation);
+    const linuxRedraw = poll(
+      '',
+      '* Lollygagging… (1m · ↓ 12.8k tokens)',
+      160,
+      redraw.observation
+    );
+    assert.equal(linuxRedraw.reason, 'silent');
+    assert.deepEqual(linuxRedraw.observation, first.observation);
+    const changed = poll(
+      'Lint passed',
+      '✢ Lollygagging… (1m 1s · ↓ 12.9k tokens)',
+      161,
+      linuxRedraw.observation
+    );
     assert.equal(changed.state, 'working');
-    assert.equal(changed.observation.since, 160);
+    assert.equal(changed.observation.since, 161);
   });
 
   it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {

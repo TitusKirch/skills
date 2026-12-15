@@ -609,7 +609,7 @@ observe_working_worker() {
       | $lines[:- $rows] + ($lines[-$rows:]
         | (map(test("^ *[›❯]( |$)")) | rindex(true)) as $prompt
         | .[:($prompt // length)]
-        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
+        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[*✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
         | (map(test("[^ \t\r]")) | rindex(true)) as $last
         | .[:(($last // -1) + 1)])') || return 1
     source=history
@@ -682,10 +682,10 @@ worker-result)
     report_worker indeterminate incomplete-read
     exit
   fi
-  # Codex can show its composer without a divider. Its shortcuts footer identifies it.
+  # The shortcuts footer identifies a dividerless Codex composer.
   transcript=$(printf '%s\n' "$screen" | jq -r '
     .text | split("\n")
-    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts *\r?$"))
+    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts([[:space:]]|$)"))
       then (map(test("^ *›( |$)")) | rindex(true)) as $composer
         | if $composer == null then . else .[:$composer] end
       else . end
