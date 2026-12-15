@@ -625,11 +625,11 @@
     },
     {
       "id": 59,
-      "prompt": "GitHub late CI is green on the same open PR and head. The timeout comment records the assignee and verifiable evidence of the reviewing claim that added it. The next three timeline events are unassigned for that assignee, labeled escalated and unlabeled reviewing. They have the same actor as the comment and share created_at. No other activity occurred. Repeat with the removal at a later timestamp, by a different actor, with another event between the three, with a later reassignment, and without claim evidence.",
-      "expected_output": "Accept the first without a lease or assignee write. Leave every variant escalated without writing.",
+      "prompt": "GitHub late CI is green on the same open PR and head. The timeout comment records the reviewing claim that added the assignee, who held it continuously through the marker. The next events are labeled escalated and unlabeled reviewing at 10:00:08Z, then unassigned for that assignee at 10:00:09Z, all by the marker author. No other activity occurred. Repeat independently with the removal at 10:00:08Z before the labels, at 10:00:07Z before the labels, at 10:00:10Z, with the second label at 10:00:09Z, a different removal actor, removal of someone else, an intervening PR comment, a later re-add, and missing claim evidence.",
+      "expected_output": "Accept the one-second and same-second cases without taking a lease or changing the assignee. Leave every other case escalated without writing.",
       "expectations": [
-        "Recognizes the three GitHub events as the timeout transition despite their separate records and order.",
-        "Rejects later or unattributable removals, intervening events, reassignment and missing ownership evidence."
+        "Allows the matching removal one second after the contiguous label group, or anywhere within the group at the same timestamp.",
+        "Rejects earlier removals, gaps greater than one second, mismatched label times, wrong actors or assignees, intervening activity, later reassignment and missing ownership evidence."
       ]
     },
     {

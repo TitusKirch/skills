@@ -1,6 +1,6 @@
 # Tracker — GitHub (`gh`)
 
-The **GitHub** branch of `review-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+Use when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Shared rules are in `REFERENCE.md`.
 
 **Label moves** use one `gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
 
@@ -40,4 +40,4 @@ Both follow [Concurrent reviews](../REFERENCE.md#concurrent-reviews) and print o
 
 ## Late CI assignee removal
 
-For CI-timeout escalation only, verify the recorded claim and continuous ownership up to the marker. In the paginated timeline after the marker, match one `unassigned` for that assignee in a contiguous group with the escalation's label events, in any order. All must share the marker author's actor ID and the same `created_at`. A different actor or time, an intervening event or a later assignee change stops late CI.
+For CI-timeout escalation, prove the recorded claim added the assignee and they held it continuously through the marker. In the paginated issue and PR histories after the marker, the escalation label events and exactly one `unassigned` for that assignee must be contiguous and share the marker author's actor ID. All label events share `created_at` T. Accept removal at T anywhere in the group, or one second later immediately after it. Other times or later assignee changes stop late CI.
