@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.42.0](https://github.com/TitusKirch/skills/compare/v0.41.0...v0.42.0) (2026-12-15)
+
+
+### Features
+
+* **write-docs:** require three verified duxt hero stats ([#496](https://github.com/TitusKirch/skills/issues/496)) ([adda12b](https://github.com/TitusKirch/skills/commit/adda12b2ec5b3c29413b38028e7872ce6ba897e9))
+
+
+### Bug Fixes
+
+* **review-issue:** allow GitHub late-CI assignee skew ([#497](https://github.com/TitusKirch/skills/issues/497)) ([ccb06fb](https://github.com/TitusKirch/skills/commit/ccb06fbb4d7ac3fcd71052c5ca8870c63b31a7f5))
+
 ## [0.41.0](https://github.com/TitusKirch/skills/compare/v0.40.0...v0.41.0) (2026-12-15)
 
 
