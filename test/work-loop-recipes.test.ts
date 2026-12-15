@@ -184,7 +184,8 @@ describe('hc queue worker results', () => {
       station = 'review',
       readFails = false,
       waitFails = false,
-      heartbeat = false
+      heartbeat = false,
+      history
     }: {
       waited?: typeof wait;
       previous?: unknown;
@@ -193,10 +194,20 @@ describe('hc queue worker results', () => {
       readFails?: boolean;
       waitFails?: boolean;
       heartbeat?: boolean;
+      history?: string;
     } = {}
   ) {
     const args = ['worker-result', 't7', station, issue, '42'];
     if (previous !== undefined) args.push(JSON.stringify(previous));
+    const historyRead =
+      history === undefined && !waited.ended
+        ? { text: transcript, complete: false, how: 'screen' }
+        : {
+            text:
+              history === undefined ? transcript : `${history}\n${transcript}`,
+            complete: true,
+            how: 'history'
+          };
     return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
       date: `#!/bin/sh\necho ${now}\n`,
       hc: `#!/bin/sh
@@ -208,10 +219,17 @@ case "$*" in
 ${JSON.stringify(waited)}
 WAIT
     ;;
-  'read --json --lines 2000 t7' | 'read --json --lines 0 t7')
+  'get --json t7') echo '{"address":"t7","rows":3}' ;;
+  'read --json --lines 2000 t7')
     ${readFails ? 'exit 8' : ':'}
     cat <<'READ'
-${JSON.stringify({ text: transcript, complete: true, how: 'history' })}
+${JSON.stringify(historyRead)}
+READ
+    ;;
+  'read --json --lines 0 t7')
+    ${readFails ? 'exit 8' : ':'}
+    cat <<'READ'
+${JSON.stringify({ text: transcript, complete: true, how: 'screen' })}
 READ
     ;;
   *) exit 99 ;;
@@ -327,6 +345,63 @@ esac
     );
   });
 
+  it('reports hung Codex and Claude workers as silent while their live status redraws', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    for (const [before, after] of [
+      [
+        '◐ Working (59s • esc to interrupt)',
+        '◓ Working (1m 59s • esc to interrupt)'
+      ],
+      ['✻ Thinking… (59s · ↓ 84 tokens)', '✽ Thinking… (1m 59s · ↓ 96 tokens)']
+    ]) {
+      const history = 'Running checks';
+      const first = observe(`${before}\n\n› Prompt`, { waited, history });
+      assert.equal(first.status, 0, first.stderr);
+      const previous = JSON.parse(first.stdout).observation;
+      const later = observe(`${after}\n\n› Prompt`, {
+        waited,
+        history,
+        now: 160,
+        previous
+      });
+      assert.equal(later.status, 0, later.stderr);
+      assert.deepEqual(JSON.parse(later.stdout), {
+        state: 'indeterminate',
+        wait: waited,
+        reason: 'silent',
+        observation: previous
+      });
+    }
+  });
+
+  it('starts a new quiet window when a row enters native scrollback', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const screen = 'Working…\n\n› Prompt';
+    const first = observe(screen, { waited, history: 'Running checks' });
+    assert.equal(first.status, 0, first.stderr);
+    const previous = JSON.parse(first.stdout).observation;
+    const changed = observe(screen, {
+      waited,
+      history: 'Running checks\nLint passed',
+      now: 160,
+      previous
+    });
+    assert.equal(changed.status, 0, changed.stderr);
+    const { state, observation } = JSON.parse(changed.stdout);
+    assert.equal(state, 'working');
+    assert.equal(observation.since, 160);
+  });
+
   it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {
     const waited = {
       ...wait,
@@ -334,17 +409,28 @@ esac
       ended: false,
       status: 'working'
     };
-    const first = observe('working', { waited, heartbeat: true });
+    const screen = 'Working…\n\n› Prompt';
+    const history = 'Running checks';
+    const first = observe(screen, { waited, history, heartbeat: true });
     assert.equal(first.status, 0, first.stderr);
     const previous = JSON.parse(first.stdout).observation;
-    const later = observe('working', {
+    const later = observe(screen, {
       waited,
+      history,
       heartbeat: true,
       previous,
       now: 161
     });
     assert.equal(later.status, 0, later.stderr);
     assert.equal(JSON.parse(later.stdout).state, 'working');
+    const released = observe(screen, {
+      waited,
+      history,
+      previous: JSON.parse(later.stdout).observation,
+      now: 162
+    });
+    assert.equal(released.status, 0, released.stderr);
+    assert.equal(JSON.parse(released.stdout).observation.since, 162);
   });
 
   it('keeps launcher failures separate from indeterminate results and preserves a witnessed exit', () => {

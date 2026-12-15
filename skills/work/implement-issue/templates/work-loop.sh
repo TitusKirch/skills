@@ -593,7 +593,22 @@ read_worker_screen() {
 }
 
 observe_working_worker() {
-  screen=$(read_worker_screen 0) || return "$?"
+  history=$(read_worker_screen 2000) || return "$?"
+  if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
+    terminal=$(hc get --json "$address") || return "$?"
+    rows=$(printf '%s\n' "$terminal" | jq -ser --arg address "$address" '
+      if length == 1 and (.[0] | .address == $address and
+        (.rows | type == "number" and . > 0 and floor == .))
+      then .[0].rows else error("invalid hc terminal size") end') || return 1
+    # hc appends the visible viewport to native scrollback, including the live status rows.
+    output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
+      .text | split("\n") | .[:- $rows]') || return 1
+    source=history
+  else
+    screen=$(read_worker_screen 0) || return "$?"
+    output=$(printf '%s\n' "$screen" | jq -c .text) || return 1
+    source=screen
+  fi
   lock_status=0
   lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
   case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
@@ -604,9 +619,8 @@ observe_working_worker() {
   now=$(date +%s) || return "$?"
   stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
   digest=$(
-    { printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp"
-      printf '%s\n' "$screen" | jq -r .text
-    } | git hash-object --stdin
+    printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
+      git hash-object --stdin
   ) || return "$?"
   observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
     {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now

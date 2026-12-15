@@ -725,17 +725,17 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Use `hc run --bg` in the assigned checkout, named and labelled with the issue and run id, never in another clone or on a remote machine. Repeat check 6 on that checkout before each start. If uncovered, end the run.
+Run `hc run --bg` in the assigned local checkout, naming and labelling the terminal with the issue and run id. Repeat check 6 before each start.
 
-Use hc's default parent for every start, including consensus and `maintain-repo` step workers, so notes reach the caller. A worktree changes only `--cwd`. Only queues or repeating drivers that must survive their parent use `--outlive-parent`. Without a caller terminal, report the top-level start. Name each terminal by address and name at launch and in the report.
+Keep hc's default parent so notes reach the caller, including for consensus and `maintain-repo` workers. A worktree changes only `--cwd`. Use `--outlive-parent` only for queues or recurring drivers that must survive the parent. Report each terminal's address and name at launch and on exit, including top-level starts.
 
-Run this for each unit worker, including a refine coordinator.
+Launch unit workers and refine coordinators in native scrollback. Add `--no-alt-screen` to the Codex argv. For Claude Code, put `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` in the launch `env` before the executable. Then poll each worker:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
 ```
 
-Give the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each call waits at most 15 seconds. On `state: working`, refresh the drain locks and pass the returned `observation` JSON, if present, as a fifth argument to the next call for that worker. The helper uses terminal output and the issue lock to measure a whole `work.lock.staleAfter` of silence. `indeterminate` gives a `reason`, including an incompatible unit-result version or a worker waiting for input. A failed command gives no verdict. In successful calls `wait` preserves hc's exit evidence. Only a witnessed exit with exit status or signal permits witnessed-exit recovery.
+Use the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each wait lasts at most 15 seconds. On `working`, refresh the drain locks and pass the returned `observation`, if any, as the worker's fifth argument next time. Native scrollback rows and issue-lock changes restart the `work.lock.staleAfter` window. Without native history, use the visible screen. `indeterminate` includes a reason. A failed command gives no verdict. `wait` preserves hc's evidence. Recovery requires a witnessed exit with status or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
