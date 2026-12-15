@@ -9,7 +9,7 @@ The **Linear** branch of `review-issue` — reached when `work.tracker` (falling
 
 Every later call of the run goes to that one server, and its workspace `id` keys the catalog cache (**Catalog cache** in `implement-issue`'s REFERENCE).
 
-**The lease sets the label only**, via `save_issue`: `work.linear.states` has no `reviewing` mapping, so the workflow state stays as it is. **A verdict writes its label and, where `work.linear.states` maps the step, that state with it**:
+Update the immutable issue `id` in one `save_issue`. Include `assignee` to fill an empty slot or use `null` for [lease cleanup](../REFERENCE.md#lease-assignee). Omit the field to preserve the assignee. Re-read all affected fields. The lease has no state mapping. A verdict uses these mappings:
 
 | Verdict             | State                                                                                  |
 | :------------------ | :------------------------------------------------------------------------------------- |

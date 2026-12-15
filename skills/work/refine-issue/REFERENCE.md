@@ -402,6 +402,14 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **Every exit explicitly releases this run's locks.** A sequential drain keeps its tree lock across workers. A command's trap would release its lock at once.
 
+### Lease assignee
+
+The unit or reconcile ending `implementing` or `reviewing` clears the assignment that lease added. This covers hand-offs (confirmations included), verdicts, returns and reclaims. Without a lease, preserve assignees.
+
+1. **On claim**, read assignees before writing. Add the runner only if absent and the tracker can preserve existing assignees. Confirm the label and assignment and retain the before and after assignees and evidence of the addition in the claim write.
+2. **At exit**, under the issue lock (and the store lock on local), re-read the claim, assignees and assignment history. Clear only the assignment proven to have been added by this claim and still in effect. Preserve later assignments, including a re-add of the same account. Reconcile needs the original write's evidence or complete tracker history tying the assignment to it. A login, claim actor, age or lifecycle proof alone is insufficient. If ownership is uncertain, preserve and report the assignment. Leave existing leftovers for the maintainer.
+3. **Write and read back** the lifecycle and assignees together where one write is supported. Failed write or read-back → `error` with the last confirmed state. Never reverse a landed transition or retry the assignee change alone.
+
 **A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 
 | Held              | Action                                                                                                                                                                           |

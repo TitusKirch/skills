@@ -2,7 +2,7 @@
 
 The **GitHub** branch of the work loop — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-- **Lifecycle** — labels are flat (`ai: approved` …), and GitHub ignores their case: `AI: Approved` is the same label. Flip with `gh issue edit <n> --add-label <x> --remove-label <y>`, assign with `--add-assignee`.
+- **Lifecycle** — labels are case-insensitive. Use one `gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input <json-file>` for the label move and any [lease assignment change](../REFERENCE.md#lease-assignee). Build `labels` from the fresh issue, preserving unrelated labels. Include `assignees` only when changing it, preserving every other login. Read back the issue and check paginated events for intervening assignments. Separate label and assignee events alone do not prove a common write on recovery.
 - **Dependencies** — `blockedBy` / `parent`, GraphQL-only (see **Dependency ordering** in `REFERENCE.md`).
 - **Mutex** — the `mutex: <group>` label convention (GitHub has no order-free relation); read straight off the labels `gh issue list --json …,labels` already returns, so it costs no extra call (**Parallel-batch mutex** in `REFERENCE.md`).
 - **Eligible** — `sh "$skill/templates/work-loop.sh" select` (**Selection query** in `REFERENCE.md`).
