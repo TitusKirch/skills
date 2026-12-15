@@ -132,7 +132,7 @@ Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `
 
 **End every controlled exit with exactly one version 2 result**, including previews, skips and
 failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
-Emit all ten keys in the shape below. Never emit version 1 or any other shape. A crash emits nothing.
+Emit every key in the shape below. A crash emits nothing.
 
 ```json
 {
@@ -141,6 +141,7 @@ Emit all ten keys in the shape below. Never emit version 1 or any other shape. A
   "issue": "github:octo/app#42",
   "outcome": "accepted",
   "recorded": null,
+  "pendingWrite": null,
   "branch": "ai/42-review-unit-result",
   "pr": "https://github.com/octo/app/pull/43",
   "head": "9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e",
