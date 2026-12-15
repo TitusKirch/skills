@@ -1084,7 +1084,7 @@ List hint ids in that comment. If clearing the lease assignment, record the assi
 2. **Same head** — the PR head matches the marker's full SHA.
 3. **Timeout only** — the issue's newest verdict comment is that escalation and carries the marker.
 4. **No intervening activity** — read both histories after the comment for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes. Ignore check results. The first lifecycle transition adds `escalated`, which still stands, and removes `reviewing`, or `awaitingReview` where `reviewing` is off. Where both are off it adds `escalated` alone.
-   Count removal of the proven lease assignment in the escalation write as part of that transition. Use the [GitHub recipe](trackers/github.md#late-ci-assignee-removal) for its separate events. Other assignee events stop the late result.
+   Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](trackers/github.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
    On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
