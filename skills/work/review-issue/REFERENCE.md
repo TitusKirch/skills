@@ -1084,7 +1084,7 @@ List hint ids in that comment. If clearing the lease assignment, record the assi
 2. **Same head** — the PR head matches the marker's full SHA.
 3. **Timeout only** — the issue's newest verdict comment is that escalation and carries the marker.
 4. **No intervening activity** — read both histories after the comment for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes. Ignore check results. The first lifecycle transition adds `escalated`, which still stands, and removes `reviewing`, or `awaitingReview` where `reviewing` is off. Where both are off it adds `escalated` alone.
-   Count removal of the proven lease assignment in the escalation write as part of that transition. Use the [GitHub recipe](trackers/github.md#late-ci-assignee-removal) for its separate events. Other assignee events stop the late result.
+   Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](trackers/github.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
    On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
@@ -1339,6 +1339,7 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
   "issue": "github:octo/app#42",
   "outcome": "awaitingReview",
   "recorded": null,
+  "pendingWrite": null,
   "branch": "dev",
   "pr": null,
   "head": "9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e",
@@ -1347,22 +1348,23 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
 }
 ```
 
-**Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
-no open question is an empty array. Fields may be added within a version; removing a key, or
-changing the meaning or name of a key or value, is a new version.
+**Emit every key.** Use `null` for inapplicable fields and `[]` for no questions. Readers treat an
+absent `pendingWrite` as `null` in older version 2 results. The other ten keys are required.
+Adding a field can keep the version. Removing, renaming or redefining a key or value requires a new one.
 
-| Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
-| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`   | `2`.                                                                                                                                                                                                                                                                                                                                                                                           |
-| `station`   | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                       |
-| `issue`     | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                               |
-| `outcome`   | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                                                                                                                                                                 |
-| `recorded`  | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                                                                                                                                                              |
-| `branch`    | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                               |
-| `pr`        | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                                                                                                                                                               |
-| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                               |
-| `round`     | Every entry into review, the count `review-issue` compares to `hardCap`, read after the run's own transition: the `awaitingReview` label additions in the tracker's events; the `## AI review — round N` headings in a `local` issue file; the review's `changes-requested` verdicts on the artifact where the `awaitingReview` label is off. `null` for `refine`, or where it cannot be read. |
-| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                                                                                                                                                         |
+| Key            | Holds                                                                                                                                                                                                                                                       |
+| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`      | `2`.                                                                                                                                                                                                                                                        |
+| `station`      | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                    |
+| `issue`        | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                            |
+| `outcome`      | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                              |
+| `recorded`     | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                           |
+| `pendingWrite` | A verified proposal reference ([Pending write](#pending-write)), or `null`.                                                                                                                                                                                 |
+| `branch`       | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                            |
+| `pr`           | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                            |
+| `head`         | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                            |
+| `round`        | Count compared to `hardCap`, read after the transition. Count `awaitingReview` label additions, `## AI review — round N` headings on `local`, or `changes-requested` verdicts on the artifact when that label is off. `null` for `refine` or if unreadable. |
+| `questions`    | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                      |
 
 **A version 1 result** has other names for four outcomes: `reviewRequested`, `ready`, `needsHuman` and
 `done` are version 2's `awaitingReview`, `approved`, `escalated` and `accepted`. Each version's values
@@ -1405,6 +1407,14 @@ A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief st
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.
 
+### Pending write
+
+Only `refine` outcomes `awaitingWrite`, `awaitingAnswers` and `error` can carry the `{path, hash}`
+object the `pending-write` helper prints after saving and verifying the append. `path` is an
+absolute path and `hash` is the append bytes' lowercase Git blob hash (40 or 64 hex digits).
+`null` means the run left no verified pending file, including a failed save or verification. All
+other outcomes and every `implement` and `review` result carry `null`. The reference grants no write.
+
 ### Open questions
 
 **Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
@@ -1416,12 +1426,9 @@ record also printed under a `Decision records` heading is the same, byte for byt
 ### A report, never state
 
 - **It goes to the final output only**, never to the tracker, a comment, a file or a label.
-- **A consumer reads the tracker instead where the block is missing, unparseable, of an unknown
-  `version`, short of a key, or breaks a rule of its version**: a key of the wrong type, a value outside
-  the vocabulary or not open to its station, an `implement` or `review` result whose `recorded` is not
-  `null`, a `refine` record beside an outcome other than `recommendReady` or `awaitingAnswers`, a `review`
-  head that breaks the rule above, a `refine` result with a `round`. The outcome is then unknown. A key
-  the consumer does not know breaks nothing.
+- **An absent, unparseable or invalid result leaves the outcome unknown.** Read the tracker instead.
+  An unknown version, a missing required key or a field that breaks its type, station or outcome
+  rules makes the result invalid. Readers ignore unknown keys.
 - **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.

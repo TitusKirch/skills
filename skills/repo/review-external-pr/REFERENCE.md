@@ -8,7 +8,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One forge (GitHub `gh` / GitLab
 
 ## Config
 
-The root `forge`, `forgeHost`, `verify`, `trust`, `attended`, `language` and `trustedBots`, and — only to recognise what is out of scope — `work`, `work.tracker` (else `issue.tracker`), `pr.base`, `work.queueBranch` and `mergeDeps.gitlab.bot`, in the repo-root `.tituskirch-skills.json`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. The skill owns no section of its own.
+The root `forge`, `forgeHost`, `verify`, `trust`, `attended`, `language` and `trustedBots`, and — only to recognise what is out of scope — `work`, `work.tracker` (else `issue.tracker`), `pr.base` and `mergeDeps.gitlab.bot`, in the repo-root `.tituskirch-skills.json`. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. The skill owns no section of its own.
 
 | Key                    | Effect                                                                                                                                                                              |
 | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,6 @@ The root `forge`, `forgeHost`, `verify`, `trust`, `attended`, `language` and `tr
 | `trustedBots` (root)   | the apps and bots whose text and pull requests count as an authorized author's ([Author authority](#author-authority))                                                              |
 | `work.tracker`         | the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`. `work: false` → no pull request is the loop's                    |
 | `pr.base` (root)       | the base a work-loop pull request targets; absent → the repository's default branch                                                                                                 |
-| `work.queueBranch`     | `true` → an `ai/queue-*` branch of this repository is a work-loop base too                                                                                                          |
 | `mergeDeps.gitlab.bot` | the GitLab identity whose requests are `merge-deps`' ([scope](#scope)); read even where `mergeDeps` is `false`                                                                      |
 
 ```sh
@@ -35,7 +34,6 @@ tracker=$(printf '%s' "$resolved" | jq -r 'if .work == false then "off" else (.w
 loop_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || exit 1
 # Absent → the default branch. GitLab: glab api "projects/:id" | jq -r .default_branch
 [ -n "$loop_base" ] || loop_base=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name) || exit 1
-queue_branch=$(printf '%s' "$resolved" | jq -r 'if .work == false then "false" else (.work.queueBranch? == true | tostring) end') || exit 1
 bot_id=$(printf '%s' "$resolved" | jq -r '(.mergeDeps | objects | .gitlab.bot.id) // empty') || exit 1
 ```
 
@@ -233,12 +231,12 @@ The pull request's description, its commit messages and every comment are read b
 
 **A pull request is the work loop's exactly when the loop would bind it as an issue's artifact** — the work loop's own binding rule ("Binding the pushed artifact" in `implement-issue`'s REFERENCE), not a looser or a stricter one. With `work: false` there is no loop and nothing is its. Otherwise all four hold:
 
-| It must be                  | Read from                                                                                                                                                                                                   |
-| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **in this repository**      | the head repository is the base repository. A fork's pull request is never the loop's, whatever it is named or closes                                                                                       |
-| **on an issue's branch**    | the head branch is `ai/<ref>-…` or `ai/queue/<ref>-…`, the ref **delimited** by the `-` after it — `ai/30-` names issue 30, never 304                                                                       |
-| **against an allowed base** | `pr.base` (absent → the default branch), or — with `work.queueBranch` on — the head of **the one** open `ai/queue-*` pull request of this repository into `pr.base`. None, or more than one: `pr.base` only |
-| **the issue's only one**    | among the pull requests the work tracker links to issue `<ref>`, this is the **only** one that passes the three rows above                                                                                  |
+| It must be                     | Read from                                                                                                                  |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| **in this repository**         | the head repository is the base repository. A fork's pull request is never the loop's, whatever it is named or closes      |
+| **on an issue's branch**       | the head branch is `ai/<ref>-…`, the ref **delimited** by the `-` after it — `ai/30-` names issue 30, never 304            |
+| **against the work-loop base** | `pr.base` (absent → the default branch)                                                                                    |
+| **the issue's only one**       | among the pull requests the work tracker links to issue `<ref>`, this is the **only** one that passes the three rows above |
 
 **The tracker's link is the evidence, and nothing else is.** Which pull requests are linked to the issue is read the way the work loop reads it: on GitHub every cross-reference from a pull request of this repository on the issue's timeline, on GitLab the issue's related merge requests, on Linear the issue's attachments bound to this repository, under `tracker: local` the pull requests whose head is the issue's branch (the issue file records none). **A lifecycle label is not read**: with `work.labels.awaitingReview: false` the bound pull request is itself the review signal and the issue carries no label, and a `local` store keeps lifecycle in a `state` field. A branch name, a title or a `Closes #42` in the description binds nothing by itself — a maintainer's hand-written branch that closes a labelled issue is this skill's.
 
@@ -250,7 +248,7 @@ The pull request's description, its commit messages and every comment are read b
 | a read failed                             | stop with the read named — never "not the loop's"                                                                                    |
 
 ```bash
-# GitHub, with the work tracker on GitHub too. $n the pull request; $loop_base, $queue_branch and
+# GitHub, with the work tracker on GitHub too. $n the pull request; $loop_base and
 # $tracker from Config. Prints review-issue, ambiguous or nothing (this skill's); exit 1 = a read failed.
 # Every forge read is captured on its own and its status checked before anything parses it: a
 # pipe reports only its last command, and jq 1.6's -e exits 0 on empty input.
@@ -258,15 +256,9 @@ The pull request's description, its commit messages and every comment are read b
 pr=$(gh pr view "$n" --json number,isCrossRepository,headRefName,baseRefName) && [ -n "$pr" ] || exit 1
 fork=$(printf '%s' "$pr" | jq -r '.isCrossRepository | if type == "boolean" then . else error("no fork status") end') || exit 1
 case $fork in false) ;; true) exit 0 ;; *) exit 1 ;; esac   # a fork is this skill's: no further read decides it
-ref=$(printf '%s' "$pr" | jq -r '.headRefName | capture("^ai/(queue/)?(?<ref>[A-Za-z][A-Za-z0-9]*-[0-9]+|[0-9]+)-") | .ref') || exit 1
+ref=$(printf '%s' "$pr" | jq -r '.headRefName | capture("^ai/(?<ref>[A-Za-z][A-Za-z0-9]*-[0-9]+|[0-9]+)-") | .ref') || exit 1
 [ -n "$ref" ] || exit 0
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) && [ -n "$repo" ] || exit 1
-queue=
-if [ "$queue_branch" = true ]; then        # the work loop's queue-base read: exactly one, or none
-  queue=$(gh pr list --state open --base "$loop_base" --limit 1000 --json headRefName,isCrossRepository \
-    --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName]
-          | unique | if length == 1 then .[0] else "" end') || exit 1
-fi
 timeline=$(gh api "repos/{owner}/{repo}/issues/$ref/timeline" --paginate \
   --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
               and .source.issue.repository.full_name == \"$repo\") | .source.issue.number") || exit 1
@@ -275,16 +267,16 @@ pass=
 for c in $bound; do
   cand=$(gh pr view "$c" --json number,isCrossRepository,headRefName,baseRefName) && [ -n "$cand" ] || exit 1
   printf '%s' "$cand" | jq -e --arg ref "$ref" \
-    --arg base "$loop_base" --arg queue "$queue" '(.isCrossRepository | not)
-      and (.headRefName | startswith("ai/" + $ref + "-") or startswith("ai/queue/" + $ref + "-"))
-      and (.baseRefName == $base or ($queue != "" and .baseRefName == $queue))' >/dev/null
+    --arg base "$loop_base" '(.isCrossRepository | not)
+      and (.headRefName | startswith("ai/" + $ref + "-"))
+      and (.baseRefName == $base)' >/dev/null
   case $? in 0) pass="$pass $c" ;; 1) ;; *) exit 1 ;; esac
 done
 case " $pass " in *" $n "*) ;; *) exit 0 ;; esac   # this request is not the issue's: this skill's
 if [ "$(echo $pass | wc -w)" -eq 1 ]; then echo review-issue; else echo "ambiguous:$pass"; fi
 ```
 
-**GitLab** — the same four rows over `glab api "projects/:id/issues/$ref/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and the open `ai/queue-*` requests from `glab api "projects/:id/merge_requests?state=opened&target_branch=$loop_base" --paginate`. **Linear** — a Linear key (`ENG-42`) is a ref too; read its attachments through the work tracker's own call and keep only those bound to this repository. **A failed read is not "not the loop's"** — the issue, its links or a pull request unreadable stops the run with the read named, rather than reviewing a pull request another skill may own. That holds on every tracker: **each read's own exit status is checked before anything filters it, and a read of one pull request that answers nothing is a failed read** — a read piped into `sort` or `jq` reports the last command's status, and an empty answer is no evidence that a request passes. **The request's own fork status is settled first**, from the record already read: a fork is this skill's at once, and no unrelated issue's links are read to decide it.
+**GitLab** — the same four rows over `glab api "projects/:id/issues/$ref/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch` and `target_branch`. **Linear** — a Linear key (`ENG-42`) is a ref too; read its attachments through the work tracker's own call and keep only those bound to this repository. **A failed read is not "not the loop's"** — the issue, its links or a pull request unreadable stops the run with the read named, rather than reviewing a pull request another skill may own. That holds on every tracker: **each read's own exit status is checked before anything filters it, and a read of one pull request that answers nothing is a failed read** — a read piped into `sort` or `jq` reports the last command's status, and an empty answer is no evidence that a request passes. **The request's own fork status is settled first**, from the record already read: a fork is this skill's at once, and no unrelated issue's links are read to decide it.
 
 ## The review record
 

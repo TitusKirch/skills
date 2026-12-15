@@ -23,9 +23,6 @@
 #   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       One bounded wait: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait is hc's report, including any exit.
-#   work-loop.sh queue-base <pr.base>
-#       The base a queued pull request opens against. Two or more queue branches open: pr.base,
-#       and `ambiguous` with their names on stderr.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -580,6 +577,9 @@ unit_result_problem() {
       and (.head == null or (.head | sha))
       and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
       and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
+      and (.pendingWrite == null or (
+        .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
+        and (.pendingWrite | type == "object" and (.path | type == "string" and startswith("/")) and (.hash | sha))))
       and station_fields) then ""
     else "invalid-result" end
   '
@@ -593,7 +593,28 @@ read_worker_screen() {
 }
 
 observe_working_worker() {
-  screen=$(read_worker_screen 0) || return "$?"
+  history=$(read_worker_screen 2000) || return "$?"
+  if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
+    terminal=$(hc get --json "$address") || return "$?"
+    rows=$(printf '%s\n' "$terminal" | jq -ser --arg address "$address" '
+      if length == 1 and (.[0] | .address == $address and
+        (.rows | type == "number" and . > 0 and floor == .))
+      then .[0].rows else error("invalid hc terminal size") end') || return 1
+    # Keep committed rows still in the viewport. Only the viewport has live UI to strip.
+    output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
+      .text | split("\n") as $lines
+      | $lines[:- $rows] + ($lines[-$rows:]
+        | (map(test("^ *[›❯]([ \u00a0]|$)")) | rindex(true)) as $prompt
+        | .[:($prompt // length)]
+        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[*✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
+        | (map(test("[^ \t\r]")) | rindex(true)) as $last
+        | .[:(($last // -1) + 1)])') || return 1
+    source=history
+  else
+    screen=$(read_worker_screen 0) || return "$?"
+    output=$(printf '%s\n' "$screen" | jq -c .text) || return 1
+    source=screen
+  fi
   lock_status=0
   lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
   case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
@@ -604,9 +625,8 @@ observe_working_worker() {
   now=$(date +%s) || return "$?"
   stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
   digest=$(
-    { printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp"
-      printf '%s\n' "$screen" | jq -r .text
-    } | git hash-object --stdin
+    printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
+      git hash-object --stdin
   ) || return "$?"
   observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
     {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
@@ -659,7 +679,14 @@ worker-result)
     report_worker indeterminate incomplete-read
     exit
   fi
-  transcript=$(printf '%s\n' "$screen" | jq -r .text) || exit 1
+  # The shortcuts footer identifies a dividerless Codex composer.
+  transcript=$(printf '%s\n' "$screen" | jq -r '
+    .text | split("\n")
+    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts([[:space:]]|$)"))
+      then (map(test("^ *›( |$)")) | rindex(true)) as $composer
+        | if $composer == null then . else .[:$composer] end
+      else . end
+    | join("\n")') || exit 1
   if raw=$(printf '%s\n' "$transcript" | rendered_unit_result); then
     # Actual JSON newlines in strings are escaped. A physical line break inside a quoted
     # token is terminal wrapping, with the continuation indented by the renderer.
@@ -922,42 +949,6 @@ worker)
     elif .hard then {start: "hard", worker: .hard}
     else {hold: "the approved brief carries Implement: hard and agents.implement-issue names no hard worker"}
     end'
-  ;;
-
-queue-base)
-  base=${1-}
-  [ -n "$base" ] || usage
-  config
-  forge=$(forge) || exit 1
-  # A fork can push a branch of that name; its request is not a queue.
-  case $forge in
-  github)
-    # No list reaches the limit: gh cuts before the filter, so a lower one could hide a second queue.
-    found=$(gh pr list --state open --base "$base" --limit 2147483647 --json headRefName,isCrossRepository \
-      --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || exit 1
-    ;;
-  gitlab)
-    target=$(jq -nr --arg b "$base" '$b | @uri') || exit 1
-    found=$(gitlab_rows "projects/:id/merge_requests?state=opened&target_branch=$target&per_page=100") || exit 1
-    found=$(printf '%s' "$found" | jq -c '[.[] | select(.source_project_id == .target_project_id and (.source_branch | startswith("ai/queue-"))) | .source_branch] | unique') || exit 1
-    ;;
-  *)
-    echo "work-loop: no queue lookup for forge '$forge'" >&2
-    exit 1
-    ;;
-  esac
-  case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
-  1) printf '%s' "$found" | jq -r '.[0]' ;;
-  0) printf '%s\n' "$base" ;;
-  '' | unreadable)
-    echo "work-loop: the open requests could not be read" >&2
-    exit 1
-    ;;
-  *)
-    printf '%s' "$found" | jq -r '"ambiguous: " + join(" ")' >&2
-    printf '%s\n' "$base"
-    ;;
-  esac
   ;;
 
 issue-range)

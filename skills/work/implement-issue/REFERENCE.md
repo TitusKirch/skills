@@ -11,7 +11,6 @@ Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-iss
 | on a forge (`github`, `gitlab`)                 | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
 | `worktree` mode                                 | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
 | `branch:<name>` mode                            | [Branch strategy](#branch-strategy), [The shared-branch gate lock](#the-shared-branch-gate-lock), [Dependency ordering](#dependency-ordering)                                                  |
-| `work.queueBranch` on                           | [Queue branch](#queue-branch)                                                                                                                                                                  |
 | changing code                                   | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
 | reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
 | a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker)              |
@@ -42,7 +41,6 @@ A section this table does not name is still binding when the run reaches what it
     "concurrency": 3,
     "branch": "worktree",
     "parallel": false,
-    "queueBranch": false,
     "feedback": "pr",
     "labels": {
       "approved": "ai: approved",
@@ -85,7 +83,6 @@ A section this table does not name is still binding when the run reaches what it
 | `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                                   |
 | `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                                     |
 | `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                                             |
-| `work.queueBranch`                        | cut a `worktree` drain's branches under `ai/queue/` and aim their PRs at an open `ai/queue-<hash>`; **opt-in, default `false`** — [Queue branch](#queue-branch)                                    |
 | `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                           |
 | `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
 | `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
@@ -664,13 +661,13 @@ Two root keys say how a **drain** starts each fresh worker and what it runs. Onl
 
 ### The launch table
 
-The queue builds every start from this table alone. Each row names the client version it was checked on; re-check it when the client changes.
+Build each hc start from this table. Re-check the row when the client changes.
 
-| `client`   | Start, as argv                                                               | Model                     | Effort                                                                                                           | Checked on          |
-| :--------- | :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
-| `claude`   | `claude --model <model> --effort <effort> <prompt>`                          | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                              | Claude Code 2.1.337 |
-| `codex`    | `codex --no-daemon -m <model> -c model_reasoning_effort="<effort>" <prompt>` | `-m`, as written          | `-c model_reasoning_effort`: a level that model lists under `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
-| `opencode` | none a queue can use — below                                                 | `-m`, as `provider/model` | `--variant`, provider-specific                                                                                   | OpenCode 1.18.30    |
+| `client`   | Start, as argv                                                                                 | Model                     | Effort                                                                                                      | Checked on          |
+| :--------- | :--------------------------------------------------------------------------------------------- | :------------------------ | :---------------------------------------------------------------------------------------------------------- | :------------------ |
+| `claude`   | `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>` | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                         | Claude Code 2.1.337 |
+| `codex`    | `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`   | `-m`, as written          | `-c model_reasoning_effort`: a level under the model's `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
+| `opencode` | none a queue can use — below                                                                   | `-m`, as `provider/model` | `--variant`, provider-specific                                                                              | OpenCode 1.18.30    |
 
 - A flag whose value the worker string leaves out is left out with it.
 - `--no-daemon` is not optional: without it Codex runs its commands outside the terminal the launcher started (hc 0.1.23).
@@ -688,7 +685,7 @@ An entry naming another client, a value the host's spawn does not carry, or any 
 
 **The prompt carries data, not commands.** It asks the client to run the skill by name on one issue and hands over the **issue reference**, the **skill**, the **checkout**, the drain's **run id**, the **worker run id** it minted for this start ([why](#a-worker-seen-to-end)) and the **profile** the drain's config resolved under (or none), plus that a queue started it, so the worker prints no undecided-feature lines. It is one argv element, never part of a shell string.
 
-**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's login environment, so the start's argv begins `env TITUSKIRCH_SKILLS_PROFILE=<profile>`; a `builtin` worker shares the drain's environment. Before any lock the worker compares the profile its own resolver's `--explain` reports with the one it was given. A difference, or a config that does not resolve, stops it as `error` with nothing locked, leased or written.
+**The worker checks the drain's profile before claiming.** With `hc`, start with one `env` and add `TITUSKIRCH_SKILLS_PROFILE=<profile>` alongside any assignment in the row. A `builtin` worker inherits the drain's environment. Before any lock, a mismatched `--explain` profile or failed config resolution stops the worker as `error`.
 
 ### Before any issue is claimed
 
@@ -725,17 +722,17 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Use `hc run --bg` in the assigned checkout, named and labelled with the issue and run id, never in another clone or on a remote machine. Repeat check 6 on that checkout before each start. If uncovered, end the run.
+Run `hc run --bg` in the assigned local checkout, naming and labelling the terminal with the issue and run id. Repeat check 6 before each start.
 
-Use hc's default parent for every start, including consensus and `maintain-repo` step workers, so notes reach the caller. A worktree changes only `--cwd`. Only queues or repeating drivers that must survive their parent use `--outlive-parent`. Without a caller terminal, report the top-level start. Name each terminal by address and name at launch and in the report.
+Keep hc's default parent so notes reach the caller, including for consensus and `maintain-repo` workers. A worktree changes only `--cwd`. Use `--outlive-parent` only for queues or recurring drivers that must survive the parent. Report each terminal's address and name at launch and on exit, including top-level starts.
 
-Run this for each unit worker, including a refine coordinator.
+Start unit workers and refine coordinators from the launch table, then poll:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
 ```
 
-Give the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each call waits at most 15 seconds. On `state: working`, refresh the drain locks and pass the returned `observation` JSON, if present, as a fifth argument to the next call for that worker. The helper uses terminal output and the issue lock to measure a whole `work.lock.staleAfter` of silence. `indeterminate` gives a `reason`, including an incompatible unit-result version or a worker waiting for input. A failed command gives no verdict. In successful calls `wait` preserves hc's exit evidence. Only a witnessed exit with exit status or signal permits witnessed-exit recovery.
+Pass the `hc run` address, tracker-qualified issue and issue-lock ref. Each wait lasts up to 15 seconds. On `working`, refresh the drain locks and pass any returned `observation` as the fifth argument next time. Committed output, including rows still in the viewport, and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` includes a reason. A failed command gives no verdict. `wait` preserves hc's evidence. Recovery requires a witnessed exit with status or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
@@ -864,8 +861,8 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 **Before using a pull request, bind it:**
 
 - Its head and base are in this repository.
-- Its head starts with `ai/<ref>-` or `ai/queue/<ref>-`, including the delimiter.
-- Its base is `pr.base` or the head of the single open `ai/queue-*` PR under [`queueBranch`](#queue-branch).
+- Its head starts with `ai/<ref>-`, including the delimiter.
+- Its base is `pr.base`.
 - Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
@@ -884,7 +881,7 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 
 - **GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
 - **Linear** — [bind the attachment](trackers/linear.md#binding-an-attached-github-pr) first, then query only its validated number in the bound repository (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`) and apply the four conditions.
-- **`local`** — the pull request whose head is the issue's branch where the repo has a forge, else the issue's commits.
+- **`local`** — where the repo has a forge, bind the pull request from the issue’s branch using the same four conditions. Otherwise use the issue’s commits.
 
 **A commit is this issue's** (`branch:<name>`, where no pull request exists) when its footer carries the issue's reference line:
 
@@ -976,7 +973,7 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 
 <a id="finding-the-kept-work"></a>**The next claim finds the kept work** and builds on it against the new brief, fresh or re-work alike, never discarding it unasked:
 
-- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>` or `ai/queue/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
+- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
   - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → **stop before any tracker write** and report the holder; a self-selected issue is skipped. Another worktree is no way out, since a branch is checked out in one tree only.
   - **None does →** check the branch out at step 5, in the tree already locked.
 - **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref only **after** the push that publishes them has landed.
@@ -1329,34 +1326,6 @@ From the coordinating checkout, run `sh "$skill/templates/work-loop.sh" worktree
 
 Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove` without force removes ignored files and preserves the branch. Release the issue lock, then any remaining tree lock. On success Git removes the tree lock with the checkout metadata. Report paths and reasons separately from the hand-off or verdict.
 
-### Queue branch
-
-**`work.queueBranch: true` groups a `worktree` drain's pull requests behind one shared branch.** Default **`false`**; **inert under `branch:<name>`**. It changes the branch's name and the PR's base, and nothing else:
-
-| `work.queueBranch` | worker branch           | grouped by the repo's workflow    |
-| :----------------- | :---------------------- | :-------------------------------- |
-| `false` (default)  | `ai/<ref>-<slug>`       | no                                |
-| `true`             | `ai/queue/<ref>-<slug>` | yes, wherever the workflow exists |
-
-**The target repo's own workflow owns the queue branch** `ai/queue-<hash>` (a hyphen, not a slash): it cuts it when it sees the first `ai/queue/` head, opens its PR into `pr.base`, retargets worker PRs onto it and lands it. The branch prefix is its only signal. The drain makes no such branch, writes to none and **lands nothing**: no merge, no fast-forward, no bypass-capable credential.
-
-**The mode binds to the issue, not to the round.** A re-work keeps its existing branch and PR, so switching profiles changes only what the **next** issue does.
-
-**Resolve the base immediately before opening each issue PR**, never once per drain, since the branch can appear mid-drain:
-
-```sh
-base=$(sh "$skill/templates/work-loop.sh" queue-base <pr.base>)
-```
-
-| Open `ai/queue-*` PRs of this repo into `pr.base` | The issue PR's base                                |
-| :------------------------------------------------ | :------------------------------------------------- |
-| exactly one                                       | that PR's head branch                              |
-| none                                              | `pr.base` — no error, carry on                     |
-| more than one (`ambiguous` on stderr)             | `pr.base`, **and named in the report**             |
-| the list could not be read (non-zero exit)        | none: **stop before opening the PR** and report it |
-
-**The CI saving is the repo's to make**: it exists only where the repo's workflows do not run for a PR against `ai/queue-*`. Never promise it.
-
 ### Rebase conflicts
 
 `push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
@@ -1411,13 +1380,13 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 
 | A's state                                                                                                                    | Satisfied?                     |
 | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority, or as below      | **yes**, under either strategy |
+| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
 | `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
 | **worked earlier in this run**                                                                                               | **`branch:<name>` only**       |
 | **closed** with neither of the above                                                                                         | **no**                         |
 | anything else                                                                                                                | **no**                         |
 
-Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. **Here its base may also be an `ai/queue-*` branch whose own pull request is no longer open**: merged there with authority, A has landed once `git merge-base --is-ancestor <merge commit> origin/<pr.base>`, freshly fetched, exits 0. That commit is `mergeCommit` of `gh pr view --json`, on GitLab the first one set of `merge_commit_sha`, `squash_commit_sha` and `sha`. No such commit, or any other exit → **no**. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
+Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
 **An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
 
@@ -1667,6 +1636,7 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
   "issue": "github:octo/app#42",
   "outcome": "awaitingReview",
   "recorded": null,
+  "pendingWrite": null,
   "branch": "dev",
   "pr": null,
   "head": "9f2c4e1a7b3d5f6e8a0c2b4d6f8e0a1c3b5d7f9e",
@@ -1675,22 +1645,23 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
 }
 ```
 
-**Every key is present on every result.** A scalar that does not apply is `null`, never left out, and
-no open question is an empty array. Fields may be added within a version; removing a key, or
-changing the meaning or name of a key or value, is a new version.
+**Emit every key.** Use `null` for inapplicable fields and `[]` for no questions. Readers treat an
+absent `pendingWrite` as `null` in older version 2 results. The other ten keys are required.
+Adding a field can keep the version. Removing, renaming or redefining a key or value requires a new one.
 
-| Key         | Holds                                                                                                                                                                                                                                                                                                                                                                                          |
-| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`   | `2`.                                                                                                                                                                                                                                                                                                                                                                                           |
-| `station`   | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                                                                                                                                                       |
-| `issue`     | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                                                                                                                                                               |
-| `outcome`   | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                                                                                                                                                                 |
-| `recorded`  | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                                                                                                                                                              |
-| `branch`    | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                                                                                                                                                               |
-| `pr`        | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                                                                                                                                                               |
-| `head`      | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                                                                                                                                                               |
-| `round`     | Every entry into review, the count `review-issue` compares to `hardCap`, read after the run's own transition: the `awaitingReview` label additions in the tracker's events; the `## AI review — round N` headings in a `local` issue file; the review's `changes-requested` verdicts on the artifact where the `awaitingReview` label is off. `null` for `refine`, or where it cannot be read. |
-| `questions` | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                                                                                                                                                         |
+| Key            | Holds                                                                                                                                                                                                                                                       |
+| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`      | `2`.                                                                                                                                                                                                                                                        |
+| `station`      | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                    |
+| `issue`        | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                            |
+| `outcome`      | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                              |
+| `recorded`     | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                           |
+| `pendingWrite` | A verified proposal reference ([Pending write](#pending-write)), or `null`.                                                                                                                                                                                 |
+| `branch`       | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                            |
+| `pr`           | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                            |
+| `head`         | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                            |
+| `round`        | Count compared to `hardCap`, read after the transition. Count `awaitingReview` label additions, `## AI review — round N` headings on `local`, or `changes-requested` verdicts on the artifact when that label is off. `null` for `refine` or if unreadable. |
+| `questions`    | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                      |
 
 **A version 1 result** has other names for four outcomes: `reviewRequested`, `ready`, `needsHuman` and
 `done` are version 2's `awaitingReview`, `approved`, `escalated` and `accepted`. Each version's values
@@ -1733,6 +1704,14 @@ A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief st
 not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
 the record from the outcome. A record that did not read back makes the run an `error`.
 
+### Pending write
+
+Only `refine` outcomes `awaitingWrite`, `awaitingAnswers` and `error` can carry the `{path, hash}`
+object the `pending-write` helper prints after saving and verifying the append. `path` is an
+absolute path and `hash` is the append bytes' lowercase Git blob hash (40 or 64 hex digits).
+`null` means the run left no verified pending file, including a failed save or verification. All
+other outcomes and every `implement` and `review` result carry `null`. The reference grants no write.
+
 ### Open questions
 
 **Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
@@ -1744,12 +1723,9 @@ record also printed under a `Decision records` heading is the same, byte for byt
 ### A report, never state
 
 - **It goes to the final output only**, never to the tracker, a comment, a file or a label.
-- **A consumer reads the tracker instead where the block is missing, unparseable, of an unknown
-  `version`, short of a key, or breaks a rule of its version**: a key of the wrong type, a value outside
-  the vocabulary or not open to its station, an `implement` or `review` result whose `recorded` is not
-  `null`, a `refine` record beside an outcome other than `recommendReady` or `awaitingAnswers`, a `review`
-  head that breaks the rule above, a `refine` result with a `round`. The outcome is then unknown. A key
-  the consumer does not know breaks nothing.
+- **An absent, unparseable or invalid result leaves the outcome unknown.** Read the tracker instead.
+  An unknown version, a missing required key or a field that breaks its type, station or outcome
+  rules makes the result invalid. Readers ignore unknown keys.
 - **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.

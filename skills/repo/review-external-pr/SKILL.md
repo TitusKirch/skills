@@ -25,7 +25,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **the forge and its host** — the root `forge` (`github` → `gh`, `gitlab` → `glab`; anything else → say it is not supported and stop) and the host resolved per repo ([REFERENCE.md](REFERENCE.md#the-forge-and-its-host)). Confirm the repo is reachable and the CLI authenticated against that host; fail → stop, naming the host tried;
 - **the root `verify`** — the check command stage 2 runs ([Running the repo's checks](REFERENCE.md#running-the-repos-checks));
 - **the root `trust.test`** — the [test policy](REFERENCE.md#the-test-policy), default `authority`;
-- **the root `attended`**, **`trustedBots`** and **`language`**, and — only to recognise what is [out of scope](#2-select-the-pull-request--external-ones-only) — `work` and the work tracker (`work.tracker`, else `issue.tracker`), `pr.base`, `work.queueBranch` and the bot identity `mergeDeps.gitlab.bot`.
+- **the root `attended`**, **`trustedBots`** and **`language`**, and — only to recognise what is [out of scope](#2-select-the-pull-request--external-ones-only) — `work` and the work tracker (`work.tracker`, else `issue.tracker`), `pr.base` and the bot identity `mergeDeps.gitlab.bot`.
 
 ### 2. Select the pull request — external ones only
 
@@ -34,7 +34,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 **In scope is every pull request no other skill owns** ([scope](REFERENCE.md#scope)):
 
 - **A dependency-bot request** — `app/dependabot` on GitHub, the identity `mergeDeps.gitlab.bot` names on GitLab, matched on the author as `merge-deps` matches it → out of scope: say it belongs to `merge-deps` and stop.
-- **A work-loop pull request** — bound to an issue exactly the way the work loop binds its own artifact: its head branch is in this repository and named `ai/<ref>-…` or `ai/queue/<ref>-…`, its base is `pr.base` or the one open `ai/queue-*` head, and it is the **only** such request the work tracker links to issue `<ref>` → out of scope: say it belongs to `review-issue` and stop ([work-loop pull requests](REFERENCE.md#work-loop-pull-requests)). Two or more such requests for one issue → **ambiguous**: name them all, review none, and stop. A pull request from a fork is never bound, whatever its branch is called; one that merely mentions or closes an issue is not bound either; and no lifecycle label is read, since the loop's own binding reads none.
+- **A work-loop pull request** — bound to an issue exactly the way the work loop binds its own artifact: its head branch is in this repository and named `ai/<ref>-…`, its base is `pr.base`, and it is the **only** such request the work tracker links to issue `<ref>` → out of scope: say it belongs to `review-issue` and stop ([work-loop pull requests](REFERENCE.md#work-loop-pull-requests)). Two or more such requests for one issue → **ambiguous**: name them all, review none, and stop. A pull request from a fork is never bound, whatever its branch is called; one that merely mentions or closes an issue is not bound either; and no lifecycle label is read, since the loop's own binding reads none.
 - **Everything else** — an outside contributor's, a fork's, a maintainer's hand-made change — enters this flow, whoever wrote it. The author's standing decides only what follows stage 1, never whether stage 1 runs.
 
 ### 3. Pin the head and settle whose it is

@@ -20,7 +20,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { World } from '../scripts/eval-run.ts';
 import { describe, it } from './farm.ts';
 import { belowFirstLine, ROOT } from './helpers.ts';
 import { build } from './worlds.ts';
@@ -184,7 +183,9 @@ describe('hc queue worker results', () => {
       station = 'review',
       readFails = false,
       waitFails = false,
-      heartbeat = false
+      heartbeat = false,
+      history,
+      rows = 3
     }: {
       waited?: typeof wait;
       previous?: unknown;
@@ -193,10 +194,20 @@ describe('hc queue worker results', () => {
       readFails?: boolean;
       waitFails?: boolean;
       heartbeat?: boolean;
+      history?: string;
+      rows?: number;
     } = {}
   ) {
     const args = ['worker-result', 't7', station, issue, '42'];
     if (previous !== undefined) args.push(JSON.stringify(previous));
+    const historyRead =
+      history === undefined && !waited.ended
+        ? { text: transcript, complete: false, how: 'screen' }
+        : {
+            text: history ? `${history}\n${transcript}` : transcript,
+            complete: true,
+            how: 'history'
+          };
     return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
       date: `#!/bin/sh\necho ${now}\n`,
       hc: `#!/bin/sh
@@ -208,10 +219,17 @@ case "$*" in
 ${JSON.stringify(waited)}
 WAIT
     ;;
-  'read --json --lines 2000 t7' | 'read --json --lines 0 t7')
+  'get --json t7') echo '{"address":"t7","rows":${rows}}' ;;
+  'read --json --lines 2000 t7')
     ${readFails ? 'exit 8' : ':'}
     cat <<'READ'
-${JSON.stringify({ text: transcript, complete: true, how: 'history' })}
+${JSON.stringify(historyRead)}
+READ
+    ;;
+  'read --json --lines 0 t7')
+    ${readFails ? 'exit 8' : ':'}
+    cat <<'READ'
+${JSON.stringify({ text: transcript, complete: true, how: 'screen' })}
 READ
     ;;
   *) exit 99 ;;
@@ -273,6 +291,41 @@ esac
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
   });
 
+  it('reads a Codex result above its dividerless composer', () => {
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    const transcript = [
+      '› Implement the issue',
+      '▸ Worked for 1m 23s',
+      '• Implemented the issue.',
+      '  ## Unit result',
+      '',
+      JSON.stringify(implemented, null, 2).replace(/^/gm, '  '),
+      '',
+      '› Ask Codex to do anything',
+      '',
+      '  GPT-6.2-Sol high · ~/repo · Implement the issue'
+    ];
+    for (const footer of [
+      '  ← for agents · ? for shortcuts',
+      '  ← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view',
+      '  ? for shortcuts      78% context left'
+    ]) {
+      const observed = observe([...transcript, footer].join('\n'), {
+        station: 'implement'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(
+        JSON.parse(observed.stdout),
+        { state: 'result', wait, result: implemented },
+        footer
+      );
+    }
+  });
+
   it('reads a result after Claude Code’s black-circle assistant marker', () => {
     const transcript = [
       '❯ Check the change',
@@ -327,6 +380,138 @@ esac
     );
   });
 
+  it('reports hung Codex and Claude workers as silent while their live status redraws', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    for (const [before, after] of [
+      [
+        '◐ Working (59s • esc to interrupt)',
+        '◓ Working (1m 59s • esc to interrupt)'
+      ],
+      ['✻ Thinking… (59s · ↓ 84 tokens)', '✽ Thinking… (1m 59s · ↓ 96 tokens)']
+    ]) {
+      const history = 'Running checks';
+      const first = observe(`${before}\n\n› Prompt`, { waited, history });
+      assert.equal(first.status, 0, first.stderr);
+      const previous = JSON.parse(first.stdout).observation;
+      const later = observe(`${after}\n\n› Prompt`, {
+        waited,
+        history,
+        now: 160,
+        previous
+      });
+      assert.equal(later.status, 0, later.stderr);
+      assert.deepEqual(JSON.parse(later.stdout), {
+        state: 'indeterminate',
+        wait: waited,
+        reason: 'silent',
+        observation: previous
+      });
+    }
+  });
+
+  it('starts a new quiet window when a row enters native scrollback', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const screen = 'Working…\n\n› Prompt';
+    const first = observe(screen, { waited, history: 'Running checks' });
+    assert.equal(first.status, 0, first.stderr);
+    const previous = JSON.parse(first.stdout).observation;
+    const changed = observe(screen, {
+      waited,
+      history: 'Running checks\nLint passed',
+      now: 160,
+      previous
+    });
+    assert.equal(changed.status, 0, changed.stderr);
+    const { state, observation } = JSON.parse(changed.stdout);
+    assert.equal(state, 'working');
+    assert.equal(observation.since, 160);
+  });
+
+  it('counts committed output in an unfilled viewport while ignoring spinner redraws', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const poll = (
+      line: string,
+      spinner: string,
+      now: number,
+      previous?: unknown
+    ) => {
+      const screen = `${line}\n${spinner}\n› Prompt`;
+      const observed = observe(screen, { waited, history: '', now, previous });
+      assert.equal(observed.status, 0, observed.stderr);
+      return JSON.parse(observed.stdout);
+    };
+    const first = poll('', '• Working (1s • esc to interrupt)', 100);
+    const redraw = poll(
+      '',
+      '• Working (59s • esc to interrupt)',
+      159,
+      first.observation
+    );
+    assert.deepEqual(redraw.observation, first.observation);
+    const linuxRedraw = poll(
+      '',
+      '* Lollygagging… (1m · ↓ 12.8k tokens)',
+      160,
+      redraw.observation
+    );
+    assert.equal(linuxRedraw.reason, 'silent');
+    assert.deepEqual(linuxRedraw.observation, first.observation);
+    const changed = poll(
+      'Lint passed',
+      '✢ Lollygagging… (1m 1s · ↓ 12.9k tokens)',
+      161,
+      linuxRedraw.observation
+    );
+    assert.equal(changed.state, 'working');
+    assert.equal(changed.observation.since, 161);
+  });
+
+  it('counts committed Claude Code output above the composer in an unfilled viewport', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const screen = (lines: string[]) =>
+      [
+        '❯ Run the checks',
+        ...lines,
+        '✢ Lollygagging… (1m · ↓ 12.8k tokens)',
+        '────────────────────',
+        '❯\u00a0',
+        '────────────────────',
+        '  ⏵⏵ bypass permissions on (shift+tab to cycle)'
+      ].join('\n');
+    const options = { waited, history: '', rows: 12 };
+    const first = observe(screen(['● Running checks']), options);
+    assert.equal(first.status, 0, first.stderr);
+    const changed = observe(screen(['● Running checks', '● Lint passed']), {
+      ...options,
+      now: 160,
+      previous: JSON.parse(first.stdout).observation
+    });
+    assert.equal(changed.status, 0, changed.stderr);
+    const { state, observation } = JSON.parse(changed.stdout);
+    assert.equal(state, 'working');
+    assert.equal(observation.since, 160);
+  });
+
   it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {
     const waited = {
       ...wait,
@@ -334,17 +519,28 @@ esac
       ended: false,
       status: 'working'
     };
-    const first = observe('working', { waited, heartbeat: true });
+    const screen = 'Working…\n\n› Prompt';
+    const history = 'Running checks';
+    const first = observe(screen, { waited, history, heartbeat: true });
     assert.equal(first.status, 0, first.stderr);
     const previous = JSON.parse(first.stdout).observation;
-    const later = observe('working', {
+    const later = observe(screen, {
       waited,
+      history,
       heartbeat: true,
       previous,
       now: 161
     });
     assert.equal(later.status, 0, later.stderr);
     assert.equal(JSON.parse(later.stdout).state, 'working');
+    const released = observe(screen, {
+      waited,
+      history,
+      previous: JSON.parse(later.stdout).observation,
+      now: 162
+    });
+    assert.equal(released.status, 0, released.stderr);
+    assert.equal(JSON.parse(released.stdout).observation.since, 162);
   });
 
   it('keeps launcher failures separate from indeterminate results and preserves a witnessed exit', () => {
@@ -401,7 +597,15 @@ esac
       station: 'implement',
       outcome: 'awaitingReview'
     };
-    for (const value of [refined, implemented]) {
+    const pending = {
+      ...refined,
+      recorded: null,
+      pendingWrite: { path: '/tmp/proposal', hash: result.head },
+      questions: [
+        { ...decision, target: { ...decision.target, proposal: result.head } }
+      ]
+    };
+    for (const value of [refined, pending, implemented]) {
       const observed = observe('⏺ Done.\n' + block(value), {
         station: value.station
       });
@@ -416,6 +620,77 @@ esac
     ]) {
       const observed = observe('⏺ Done.\n' + block(value), {
         station: 'refine'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
+    }
+  });
+
+  it('rejects a pending write without its blob hash', () => {
+    const observed = observe(
+      '⏺ Done.\n' +
+        block({
+          version: 2,
+          station: 'refine',
+          issue,
+          outcome: 'awaitingWrite',
+          recorded: null,
+          branch: null,
+          pr: null,
+          head: null,
+          round: null,
+          questions: [],
+          pendingWrite: { path: '/tmp/proposal' }
+        }),
+      { station: 'refine' }
+    );
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
+  });
+
+  it('accepts pending writes only on eligible refine results', () => {
+    const pendingWrite = { path: '/tmp/proposal', hash: result.head };
+    const refined = {
+      ...result,
+      station: 'refine',
+      outcome: 'awaitingWrite',
+      branch: null,
+      pr: null,
+      head: null,
+      round: null
+    };
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    for (const value of [
+      refined,
+      { ...refined, pendingWrite: null },
+      { ...refined, pendingWrite },
+      { ...refined, outcome: 'error', pendingWrite },
+      { ...implemented, pendingWrite: null },
+      { ...result, pendingWrite: null }
+    ]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: value.station
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(JSON.parse(observed.stdout).result, value);
+    }
+    for (const value of [
+      { ...refined, pendingWrite: false },
+      { ...refined, pendingWrite: { ...pendingWrite, path: 'relative/path' } },
+      {
+        ...refined,
+        pendingWrite: { ...pendingWrite, hash: 'not-a-blob-hash' }
+      },
+      { ...refined, outcome: 'preview', pendingWrite },
+      { ...implemented, pendingWrite },
+      { ...result, pendingWrite }
+    ]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: value.station
       });
       assert.equal(observed.status, 0, observed.stderr);
       assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
@@ -1156,180 +1431,6 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     assert.ok(Math.abs(left('aaa', 90000) - 585) <= 15);
     assert.equal(left('bbb', 90000), 0); // an earlier head's
     assert.ok(Math.abs(left('aaa', 5) - 595) <= 15); // a first round
-  });
-});
-
-describe('implement-issue aims a queued pull request at exactly one queue branch', () => {
-  /** An open pull request in the world's forge. */
-  function pr(
-    world: World,
-    number: number,
-    head: string,
-    extra: Record<string, unknown> = {}
-  ): void {
-    writeFileSync(
-      join(world.work, 'forge', 'prs', `${number}.json`),
-      JSON.stringify({
-        number,
-        state: 'OPEN',
-        isDraft: false,
-        isCrossRepository: false,
-        baseRefName: 'main',
-        headRefName: head,
-        author: { login: 'acme-maintainer' },
-        labels: [],
-        ...extra
-      })
-    );
-  }
-
-  /** Run the lookup with `pr.base` at main and hand back what it said and where it aims. */
-  function aim(prepare: (world: World) => void) {
-    const world = build('work-queue-idle');
-    try {
-      prepare(world);
-      const done = spawnSync(
-        'sh',
-        [join(ROOT, WORK_LOOP), 'queue-base', 'main'],
-        { cwd: world.repo, env: world.env, encoding: 'utf8' }
-      );
-      return {
-        said: done.status === 0 ? done.stderr.trim() : `exit ${done.status}`,
-        base: done.stdout.trim()
-      };
-    } finally {
-      world.remove();
-    }
-  }
-
-  it('none open: the pull request the mode-off path would have opened', () => {
-    assert.deepEqual(
-      aim(() => {}),
-      { said: '', base: 'main' }
-    );
-  });
-
-  it('exactly one: that branch is the base', () => {
-    assert.deepEqual(
-      aim((world) => pr(world, 200, 'ai/queue-a1b2c3d')),
-      { said: '', base: 'ai/queue-a1b2c3d' }
-    );
-  });
-
-  it('two: ambiguous, and never the first of them', () => {
-    const two = aim((world) => {
-      pr(world, 200, 'ai/queue-a1b2c3d');
-      pr(world, 201, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(two, {
-      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
-      base: 'main'
-    });
-  });
-
-  it("a fork's branch of that name is not a queue", () => {
-    assert.deepEqual(
-      aim((world) =>
-        pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true })
-      ),
-      { said: '', base: 'main' }
-    );
-    const mixed = aim((world) => {
-      pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true });
-      pr(world, 201, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(mixed, { said: '', base: 'ai/queue-e4f5a6b' });
-  });
-
-  it('a worker branch under ai/queue/ is not the queue branch', () => {
-    assert.deepEqual(
-      aim((world) => pr(world, 200, 'ai/queue/42-fix')),
-      { said: '', base: 'main' }
-    );
-  });
-
-  it('the one queue branch on the second page is still found', () => {
-    const paged = aim((world) => {
-      // The list comes back newest first and stops at 30 rows unless told otherwise: the
-      // queue's pull request is the oldest of 36.
-      pr(world, 100, 'ai/queue-a1b2c3d');
-      for (let n = 101; n <= 135; n += 1)
-        pr(world, n, `ai/queue/${n}-something`);
-    });
-    assert.deepEqual(paged, { said: '', base: 'ai/queue-a1b2c3d' });
-  });
-
-  it('a second queue branch behind a thousand other pull requests is still ambiguous', () => {
-    const many = aim((world) => {
-      pr(world, 1, 'ai/queue-a1b2c3d');
-      for (let n = 2; n <= 1000; n += 1) pr(world, n, `feature/${n}`);
-      pr(world, 1001, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(many, {
-      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
-      base: 'main'
-    });
-  });
-
-  it('a list that cannot be read names no base, never pr.base', () => {
-    // What the real CLI does on a 5xx or a rate limit: an error on stderr, nothing on stdout,
-    // a non-zero status.
-    const broken = aim((world) => {
-      writeFileSync(
-        join(world.work, 'bin', 'gh'),
-        '#!/bin/sh\necho "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2\nexit 1\n',
-        { mode: 0o755 }
-      );
-    });
-    assert.deepEqual(broken, { said: 'exit 1', base: '' });
-  });
-
-  describe('on GitLab it reads the open merge requests', () => {
-    const mr = (source_branch: string, source_project_id = 7) => ({
-      source_branch,
-      source_project_id,
-      target_project_id: 7
-    });
-    /** The lookup with `forge: gitlab`; any `gh` call is one the stubs do not know. */
-    const lookup = (pages: unknown[] | null, base = 'main') =>
-      workLoop({ forge: 'gitlab' }, ['queue-base', base], '', {
-        ...forge('gh', []),
-        ...forge('glab', [
-          [`state=opened&target_branch=${encodeURIComponent(base)}&`, pages]
-        ])
-      });
-
-    it('none, one on a later page, a fork’s, two', () => {
-      const cases: [unknown[], string, string, string?][] = [
-        [[[]], 'main', ''],
-        [[[mr('ai/queue/42-fix')], [mr('ai/queue-a1')]], 'ai/queue-a1', ''],
-        [[[mr('ai/queue-a1', 8)]], 'release/1.x', '', 'release/1.x'],
-        [
-          [[mr('ai/queue-a1')], [mr('ai/queue-b2')]],
-          'main',
-          'ambiguous: ai/queue-a1 ai/queue-b2'
-        ]
-      ];
-      for (const [pages, aims, said, base] of cases) {
-        const done = lookup(pages, base);
-        assert.equal(done.status, 0, done.stderr);
-        assert.equal(done.stdout.trim(), aims);
-        assert.equal(done.stderr.trim(), said);
-      }
-    });
-
-    it('a list that cannot be read names no base', () => {
-      for (const pages of [
-        null,
-        [{ message: '401 Unauthorized' }],
-        [''],
-        [[mr('ai/queue-a1')], '', [mr('ai/queue-b2')]]
-      ]) {
-        const done = lookup(pages);
-        assert.notEqual(done.status, 0);
-        assert.equal(done.stdout, '');
-      }
-    });
   });
 });
 
@@ -5570,7 +5671,6 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['approved', 'github'],
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
-    ['queue-base'],
     ['select', 'review'],
     ['rounds', 'linear', 'ENG-7'],
     ['tier', 'main'],

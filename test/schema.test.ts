@@ -371,11 +371,6 @@ describe('the concurrency bound beside the run cap', () => {
   });
 });
 
-// The queue branch is the one work mode that strands its output when the repo it
-// runs in cannot land it: issue PRs pile up on `ai/queue-<hash>` and nothing ever
-// merges them without the fast-forward workflow. So the gate has to be opt-in in
-// the schema itself — absent must stay valid and must mean off, or every config
-// written before the key existed would silently acquire the mode.
 // A declined feature is written as an explicit false, so a feature key whose on-value
 // is an object (a schedule) has to accept false beside it; and the catalogue version
 // the last offer showed is recorded once, at the root, so the next run can tell an
@@ -402,38 +397,6 @@ describe('recording feature decisions', () => {
     rejects(
       { profiles: { ci: { featuresOffered: '0.31.0' } } },
       'the marker belongs to the base config only'
-    );
-  });
-});
-
-describe('the queue-branch gate', () => {
-  test('it is optional, and a boolean when present', () => {
-    accepts({ work: { branch: 'worktree' } }, 'absent — the mode stays off');
-    accepts(
-      { work: { branch: 'worktree', queueBranch: true } },
-      'the opt-in the key exists for'
-    );
-    accepts(
-      { work: { branch: 'worktree', queueBranch: false } },
-      'written out explicitly, which is also the default'
-    );
-  });
-
-  test('it is a gate, not a branch name', () => {
-    rejects({ work: { queueBranch: 'ai/queue-abc' } }, 'not a branch string');
-    rejects({ work: { queueBranch: 'true' } }, 'not a boolean-ish string');
-    rejects({ work: { queueBranch: 1 } }, 'not a number');
-    rejects({ work: { queueBranch: null } }, 'not null');
-  });
-
-  test('it can be overlaid in a profile, like every other work key', () => {
-    accepts(
-      { profiles: { ci: { work: { queueBranch: true } } } },
-      'profile queueBranch fragment'
-    );
-    rejects(
-      { profiles: { ci: { work: { queueBranch: 'yes' } } } },
-      'the type still applies inside a profile'
     );
   });
 });
