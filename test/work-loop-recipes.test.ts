@@ -185,7 +185,8 @@ describe('hc queue worker results', () => {
       readFails = false,
       waitFails = false,
       heartbeat = false,
-      history
+      history,
+      rows = 3
     }: {
       waited?: typeof wait;
       previous?: unknown;
@@ -195,6 +196,7 @@ describe('hc queue worker results', () => {
       waitFails?: boolean;
       heartbeat?: boolean;
       history?: string;
+      rows?: number;
     } = {}
   ) {
     const args = ['worker-result', 't7', station, issue, '42'];
@@ -203,8 +205,7 @@ describe('hc queue worker results', () => {
       history === undefined && !waited.ended
         ? { text: transcript, complete: false, how: 'screen' }
         : {
-            text:
-              history === undefined ? transcript : `${history}\n${transcript}`,
+            text: history ? `${history}\n${transcript}` : transcript,
             complete: true,
             how: 'history'
           };
@@ -219,7 +220,7 @@ case "$*" in
 ${JSON.stringify(waited)}
 WAIT
     ;;
-  'get --json t7') echo '{"address":"t7","rows":3}' ;;
+  'get --json t7') echo '{"address":"t7","rows":${rows}}' ;;
   'read --json --lines 2000 t7')
     ${readFails ? 'exit 8' : ':'}
     cat <<'READ'
@@ -289,6 +290,41 @@ esac
     const observed = observe(transcript);
     assert.equal(observed.status, 0, observed.stderr);
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
+  });
+
+  it('reads a Codex result above its dividerless composer', () => {
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    const transcript = [
+      '› Implement the issue',
+      '▸ Worked for 1m 23s',
+      '• Implemented the issue.',
+      '  ## Unit result',
+      '',
+      JSON.stringify(implemented, null, 2).replace(/^/gm, '  '),
+      '',
+      '› Ask Codex to do anything',
+      '',
+      '  GPT-6.2-Sol high · ~/repo · Implement the issue'
+    ];
+    for (const footer of [
+      '  ← for agents · ? for shortcuts',
+      '  ← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view',
+      '  ? for shortcuts      78% context left'
+    ]) {
+      const observed = observe([...transcript, footer].join('\n'), {
+        station: 'implement'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(
+        JSON.parse(observed.stdout),
+        { state: 'result', wait, result: implemented },
+        footer
+      );
+    }
   });
 
   it('reads a result after Claude Code’s black-circle assistant marker', () => {
@@ -395,6 +431,81 @@ esac
       history: 'Running checks\nLint passed',
       now: 160,
       previous
+    });
+    assert.equal(changed.status, 0, changed.stderr);
+    const { state, observation } = JSON.parse(changed.stdout);
+    assert.equal(state, 'working');
+    assert.equal(observation.since, 160);
+  });
+
+  it('counts committed output in an unfilled viewport while ignoring spinner redraws', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const poll = (
+      line: string,
+      spinner: string,
+      now: number,
+      previous?: unknown
+    ) => {
+      const screen = `${line}\n${spinner}\n› Prompt`;
+      const observed = observe(screen, { waited, history: '', now, previous });
+      assert.equal(observed.status, 0, observed.stderr);
+      return JSON.parse(observed.stdout);
+    };
+    const first = poll('', '• Working (1s • esc to interrupt)', 100);
+    const redraw = poll(
+      '',
+      '• Working (59s • esc to interrupt)',
+      159,
+      first.observation
+    );
+    assert.deepEqual(redraw.observation, first.observation);
+    const linuxRedraw = poll(
+      '',
+      '* Lollygagging… (1m · ↓ 12.8k tokens)',
+      160,
+      redraw.observation
+    );
+    assert.equal(linuxRedraw.reason, 'silent');
+    assert.deepEqual(linuxRedraw.observation, first.observation);
+    const changed = poll(
+      'Lint passed',
+      '✢ Lollygagging… (1m 1s · ↓ 12.9k tokens)',
+      161,
+      linuxRedraw.observation
+    );
+    assert.equal(changed.state, 'working');
+    assert.equal(changed.observation.since, 161);
+  });
+
+  it('counts committed Claude Code output above the composer in an unfilled viewport', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const screen = (lines: string[]) =>
+      [
+        '❯ Run the checks',
+        ...lines,
+        '✢ Lollygagging… (1m · ↓ 12.8k tokens)',
+        '────────────────────',
+        '❯\u00a0',
+        '────────────────────',
+        '  ⏵⏵ bypass permissions on (shift+tab to cycle)'
+      ].join('\n');
+    const options = { waited, history: '', rows: 12 };
+    const first = observe(screen(['● Running checks']), options);
+    assert.equal(first.status, 0, first.stderr);
+    const changed = observe(screen(['● Running checks', '● Lint passed']), {
+      ...options,
+      now: 160,
+      previous: JSON.parse(first.stdout).observation
     });
     assert.equal(changed.status, 0, changed.stderr);
     const { state, observation } = JSON.parse(changed.stdout);
