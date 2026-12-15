@@ -94,7 +94,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`design-brand`](docs/design-brand/REFERENCE.md#config) — `agents.design-brand`, `launcher`, `attended`
 - [`release`](repo/release/REFERENCE.md#config) — `language`, `release.*`, `pr.base`
 - [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `mergeDeps.*`
-- [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `work.queueBranch`, `mergeDeps.gitlab.bot` (owns no section of its own)
+- [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `mergeDeps.gitlab.bot` (owns no section of its own)
 - [`prune-branches`](repo/prune-branches/REFERENCE.md#config) — `language`, `pr.base`, `pruneBranches.*`
 - [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs` (owns no section of its own)
 - [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)

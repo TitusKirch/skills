@@ -457,7 +457,7 @@ describe('a skill keyed under its old name', () => {
 // has to know how jq spells a missing value.
 describe('--get reads one key', () => {
   const config = {
-    work: { branch: 'branch:dev', cap: 0, queueBranch: false, feedback: null },
+    work: { branch: 'branch:dev', cap: 0, parallel: false, feedback: null },
     commit: { scopeVocab: ['api', 'web app'], scopes: [] },
     agents: { 'review-issue': { run: 'codex:x@high' } },
     release: false
@@ -484,11 +484,11 @@ describe('--get reads one key', () => {
   });
 
   test('false is an answer, and only an absent or null key takes the default', () => {
-    assert.equal(get('work.queueBranch', '--default', 'true'), 'false\n');
+    assert.equal(get('work.parallel', '--default', 'true'), 'false\n');
     assert.equal(get('release', '--default', 'on'), 'false\n');
     assert.equal(get('work.labels.approved', '--default', 'ai: x'), 'ai: x\n');
     assert.equal(get('work.feedback', '--default', 'issue'), 'issue\n');
-    assert.equal(get('work.parallel'), '', 'no default prints nothing');
+    assert.equal(get('work.concurrency'), '', 'no default prints nothing');
   });
 
   test('a key below a section that is off is absent, not an error', () => {

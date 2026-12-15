@@ -27,7 +27,6 @@ Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, a 
 Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated.
 
 - **Start at [REFERENCE.md](REFERENCE.md)'s [reading map](REFERENCE.md#reading-this-file)**. Open the one tracker recipe that applies: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).
-- **An undecided feature gets one line, nothing more.** Where, under `work.branch: worktree`, `work.queueBranch` is **unset**, print once: _"`work.queueBranch` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by a queue, print none.**
 - **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or a config that does not resolve → stop as `error`, nothing locked or claimed ([launching a worker](REFERENCE.md#launching-a-worker)).
 - **Under `tracker: local`, then run** `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → the same stop, with its message ([why](trackers/local.md#which-tree-is-the-tracker)).
 
@@ -77,7 +76,7 @@ Heartbeat both locks at each step. After hand-off or blocking, release the issue
 
 A tree that has turned dirty since step 4 → take the way back. Then per `work.branch` ([branch strategy](REFERENCE.md#branch-strategy)):
 
-- **`worktree`** — a fresh branch off the fetched `pr.base`: `ai/<ref>-<slug>`, or `ai/queue/<ref>-<slug>` when [`work.queueBranch`](REFERENCE.md#queue-branch) is on. **An issue that already has a branch keeps it**, under either prefix. Install from the lockfile where nothing is installed.
+- **`worktree`** — a fresh branch off the fetched `pr.base`: `ai/<ref>-<slug>`. **An issue that already has a branch keeps it.** Install from the lockfile where nothing is installed.
 - **`branch:<name>`** — work on that shared branch; review happens [after the commits land](REFERENCE.md#review-after-land). Fetch, then `git merge --ff-only --no-overwrite-ignore origin/<name>`. Where it refuses, carry on as is. Then, where `ai/kept/<ref>` exists, put its work commits back on the branch's tip ([finding the kept work](REFERENCE.md#finding-the-kept-work)).
 
 ### 6. Implement
@@ -124,7 +123,7 @@ Until the **push** succeeds the issue stays `implementing`.
 5. **Under `branch:<name>`: check that every commit the push would publish is this issue's**, or a `local` tracker's store commit. Otherwise take the way back, never push it ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
-   - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`, or under [`work.queueBranch`](REFERENCE.md#queue-branch) what `queue-base` prints, resolved **here, per issue**. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
+   - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
 7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd). A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
 8. **Hand off** to `awaitingReview` with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 

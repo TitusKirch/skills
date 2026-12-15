@@ -1,11 +1,10 @@
 {
-  "total": 2120239,
+  "total": 2105330,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/release": 22603,
     "repo/update-deps": 25361,
-    "work/implement-issue": 20272,
-    "work/implement-issue-queue": 25873,
+    "work/implement-issue-queue": 23826,
     "work/refine-issue-queue": 29645,
     "work/review-issue-queue": 20226
   },
@@ -54,8 +53,8 @@
       "markdown": 94107
     },
     "repo/review-external-pr": {
-      "skillMd": 16931,
-      "markdown": 61459
+      "skillMd": 16853,
+      "markdown": 59880
     },
     "repo/sync-manifest-links": {
       "skillMd": 3042,
@@ -82,12 +81,12 @@
       "markdown": 31959
     },
     "work/implement-issue": {
-      "skillMd": 20272,
-      "markdown": 227691
+      "skillMd": 19642,
+      "markdown": 218077
     },
     "work/implement-issue-queue": {
-      "skillMd": 25873,
-      "markdown": 26450
+      "skillMd": 23826,
+      "markdown": 24403
     },
     "work/issue": {
       "skillMd": 12446,
@@ -103,11 +102,11 @@
     },
     "work/report-loop": {
       "skillMd": 10118,
-      "markdown": 59830
+      "markdown": 58949
     },
     "work/review-issue": {
       "skillMd": 18805,
-      "markdown": 115251
+      "markdown": 115017
     },
     "work/review-issue-queue": {
       "skillMd": 20226,
@@ -167,7 +166,7 @@
     },
     "meta/configure-tituskirch-skills": {
       "skillMd": 12680,
-      "markdown": 56965
+      "markdown": 56411
     },
     "meta/report-skill-friction": {
       "skillMd": 5248,

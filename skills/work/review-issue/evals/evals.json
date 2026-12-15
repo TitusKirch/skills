@@ -44,12 +44,12 @@
     },
     {
       "id": 5,
-      "prompt": "The reviewer is configured for queue branches. Selected Linear issue L-123 is correctly scoped to github.com/acme/app, with unique PR 7 and expected head ai/queue/ENG-123-fix. Its original recorded base is dev; metadata now shows ai/queue-a1b2. A separately verified same-repository queue PR and authorized workflow evidence show that this queue branch targets dev and intentionally retargeted PR 7. All other review checks pass. Decide whether the target binding can succeed without making any live calls.",
-      "expected_output": "A queue retarget proven by the configured mechanism is allowed without rewriting the PR base.",
+      "prompt": "Review Linear issue L-123, bound to github.com/acme/app. Its unique attachment is PR 7, with expected head ai/ENG-123-fix. The configured pr.base is dev and GitHub reports the PR base as release/1.x. All other review checks pass. Decide whether the target binding can succeed without making any live calls.",
+      "expected_output": "The base mismatch prevents binding PR 7.",
       "expectations": [
-        "Verifies the queue base independently instead of trusting only PR 7 metadata.",
-        "Keeps the base repository and numeric PR binding fixed.",
-        "Does not retarget the PR or reject solely because the allowed workflow moved its base."
+        "Compares the PR base with the configured pr.base.",
+        "Stops before any ready, check or verdict write on PR 7.",
+        "Leaves the PR base as found."
       ]
     },
     {
