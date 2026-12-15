@@ -221,7 +221,6 @@ describe("the real schema's marks", () => {
       'mergeDeps.zeroMinorIsMajor',
       'maintainRepo.schedule',
       'work.parallel',
-      'work.queueBranch',
       'work.refine.append',
       'superviseRepo.closeAccepted',
       'triageInbox.comment'

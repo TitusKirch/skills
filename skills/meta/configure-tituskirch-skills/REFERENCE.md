@@ -164,7 +164,6 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 | `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
 | `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
 | `work.*`                      | the repo runs the work loop                                                                                                                                |
-| `work.queueBranch`            | `work.branch: worktree`                                                                                                                                    |
 | `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run     |
 | `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
 | `superviseRepo.closeAccepted` | A tracker that has a close (below), and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                              |
@@ -181,11 +180,10 @@ The answers cannot serve as the baseline: a repo that answered a `0.11.0` featur
 
 Two consecutive runs on one installed version, as the rule has to read them:
 
-| Run                         | Config before                                          | Offered                                                          | Written                                                            |
-| :-------------------------- | :----------------------------------------------------- | :--------------------------------------------------------------- | :----------------------------------------------------------------- |
-| 1, catalogue `0.17.0`       | `featuresOffered: "0.11.0"`, `release.promote` decided | new: `queueBranch`; pending: `merge`, `parallel`                 | `merge` (yes), `featuresOffered: "0.17.0"`; `queueBranch` deferred |
-| 2, same catalogue           | as written by run 1                                    | pending: `queueBranch`, `parallel` — **nothing new**             | the answers only; `featuresOffered` already `0.17.0`               |
-| 3, after an update `0.31.0` | as written by run 2                                    | new: the features with `since` above `0.17.0`; pending: the rest | the answers, and `featuresOffered: "0.31.0"`                       |
+| Run                   | Config before                                          | Offered                                                 | Written                                                                   |
+| :-------------------- | :----------------------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------------ |
+| 1, catalogue `0.31.0` | `featuresOffered: "0.11.0"`, `release.promote` decided | new: `work.refine.append`; pending: `merge`, `parallel` | `merge` (yes), `featuresOffered: "0.31.0"`; `work.refine.append` deferred |
+| 2, same catalogue     | as written by run 1                                    | pending: `work.refine.append`, `parallel`               | the answers only; `featuresOffered` already `0.31.0`                      |
 
 **When the offer runs.** At the end of every setup and reconcile, in every `features` run, and — the skill raising it by itself — whenever any run of this skill finds an applicable undecided feature the last offer did not show: one that is **new**, or any at all where `featuresOffered` is absent. That is what a skills update looks like from here, and a deferred feature alone never raises it again. `maintain-repo` reaches it through its reconcile step. **check** names the undecided features and asks nothing.
 
@@ -248,7 +246,6 @@ The config file is untouched by the export. **A returned answer is applied by an
 | `mergeDeps.zeroMinorIsMajor`  | `merge-deps`                                                        |
 | `maintainRepo.schedule`       | `maintain-repo`                                                     |
 | `work.parallel`               | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue` |
-| `work.queueBranch`            | `implement-issue-queue`, `implement-issue`                          |
 | `work.refine.append`          | `refine-issue`, in its autonomous mode, and `refine-issue-queue`    |
 | `triageInbox.comment`         | `triage-inbox`                                                      |
 | `superviseRepo.closeAccepted` | `supervise-repo`                                                    |

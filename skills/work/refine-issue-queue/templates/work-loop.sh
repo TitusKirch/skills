@@ -23,9 +23,6 @@
 #   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       One bounded wait: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait is hc's report, including any exit.
-#   work-loop.sh queue-base <pr.base>
-#       The base a queued pull request opens against. Two or more queue branches open: pr.base,
-#       and `ambiguous` with their names on stderr.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -952,42 +949,6 @@ worker)
     elif .hard then {start: "hard", worker: .hard}
     else {hold: "the approved brief carries Implement: hard and agents.implement-issue names no hard worker"}
     end'
-  ;;
-
-queue-base)
-  base=${1-}
-  [ -n "$base" ] || usage
-  config
-  forge=$(forge) || exit 1
-  # A fork can push a branch of that name; its request is not a queue.
-  case $forge in
-  github)
-    # No list reaches the limit: gh cuts before the filter, so a lower one could hide a second queue.
-    found=$(gh pr list --state open --base "$base" --limit 2147483647 --json headRefName,isCrossRepository \
-      --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("ai/queue-"))) | .headRefName] | unique') || exit 1
-    ;;
-  gitlab)
-    target=$(jq -nr --arg b "$base" '$b | @uri') || exit 1
-    found=$(gitlab_rows "projects/:id/merge_requests?state=opened&target_branch=$target&per_page=100") || exit 1
-    found=$(printf '%s' "$found" | jq -c '[.[] | select(.source_project_id == .target_project_id and (.source_branch | startswith("ai/queue-"))) | .source_branch] | unique') || exit 1
-    ;;
-  *)
-    echo "work-loop: no queue lookup for forge '$forge'" >&2
-    exit 1
-    ;;
-  esac
-  case $(printf '%s' "$found" | jq -r 'if type == "array" then length else "unreadable" end' 2>/dev/null) in
-  1) printf '%s' "$found" | jq -r '.[0]' ;;
-  0) printf '%s\n' "$base" ;;
-  '' | unreadable)
-    echo "work-loop: the open requests could not be read" >&2
-    exit 1
-    ;;
-  *)
-    printf '%s' "$found" | jq -r '"ambiguous: " + join(" ")' >&2
-    printf '%s\n' "$base"
-    ;;
-  esac
   ;;
 
 issue-range)

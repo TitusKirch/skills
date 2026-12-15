@@ -11,7 +11,6 @@ Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-iss
 | on a forge (`github`, `gitlab`)                 | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
 | `worktree` mode                                 | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
 | `branch:<name>` mode                            | [Branch strategy](#branch-strategy), [The shared-branch gate lock](#the-shared-branch-gate-lock), [Dependency ordering](#dependency-ordering)                                                  |
-| `work.queueBranch` on                           | [Queue branch](#queue-branch)                                                                                                                                                                  |
 | changing code                                   | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
 | reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
 | a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker)              |
@@ -42,7 +41,6 @@ A section this table does not name is still binding when the run reaches what it
     "concurrency": 3,
     "branch": "worktree",
     "parallel": false,
-    "queueBranch": false,
     "feedback": "pr",
     "labels": {
       "approved": "ai: approved",
@@ -85,7 +83,6 @@ A section this table does not name is still binding when the run reaches what it
 | `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                                   |
 | `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                                     |
 | `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                                             |
-| `work.queueBranch`                        | cut a `worktree` drain's branches under `ai/queue/` and aim their PRs at an open `ai/queue-<hash>`; **opt-in, default `false`** — [Queue branch](#queue-branch)                                    |
 | `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                           |
 | `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
 | `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
@@ -864,8 +861,8 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 **Before using a pull request, bind it:**
 
 - Its head and base are in this repository.
-- Its head starts with `ai/<ref>-` or `ai/queue/<ref>-`, including the delimiter.
-- Its base is `pr.base` or the head of the single open `ai/queue-*` PR under [`queueBranch`](#queue-branch).
+- Its head starts with `ai/<ref>-`, including the delimiter.
+- Its base is `pr.base`.
 - Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
@@ -884,7 +881,7 @@ gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,ba
 
 - **GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
 - **Linear** — [bind the attachment](trackers/linear.md#binding-an-attached-github-pr) first, then query only its validated number in the bound repository (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`) and apply the four conditions.
-- **`local`** — the pull request whose head is the issue's branch where the repo has a forge, else the issue's commits.
+- **`local`** — where the repo has a forge, bind the pull request from the issue’s branch using the same four conditions. Otherwise use the issue’s commits.
 
 **A commit is this issue's** (`branch:<name>`, where no pull request exists) when its footer carries the issue's reference line:
 
@@ -976,7 +973,7 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 
 <a id="finding-the-kept-work"></a>**The next claim finds the kept work** and builds on it against the new brief, fresh or re-work alike, never discarding it unasked:
 
-- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>` or `ai/queue/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
+- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
   - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → **stop before any tracker write** and report the holder; a self-selected issue is skipped. Another worktree is no way out, since a branch is checked out in one tree only.
   - **None does →** check the branch out at step 5, in the tree already locked.
 - **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref only **after** the push that publishes them has landed.
@@ -1329,34 +1326,6 @@ From the coordinating checkout, run `sh "$skill/templates/work-loop.sh" worktree
 
 Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove` without force removes ignored files and preserves the branch. Release the issue lock, then any remaining tree lock. On success Git removes the tree lock with the checkout metadata. Report paths and reasons separately from the hand-off or verdict.
 
-### Queue branch
-
-**`work.queueBranch: true` groups a `worktree` drain's pull requests behind one shared branch.** Default **`false`**; **inert under `branch:<name>`**. It changes the branch's name and the PR's base, and nothing else:
-
-| `work.queueBranch` | worker branch           | grouped by the repo's workflow    |
-| :----------------- | :---------------------- | :-------------------------------- |
-| `false` (default)  | `ai/<ref>-<slug>`       | no                                |
-| `true`             | `ai/queue/<ref>-<slug>` | yes, wherever the workflow exists |
-
-**The target repo's own workflow owns the queue branch** `ai/queue-<hash>` (a hyphen, not a slash): it cuts it when it sees the first `ai/queue/` head, opens its PR into `pr.base`, retargets worker PRs onto it and lands it. The branch prefix is its only signal. The drain makes no such branch, writes to none and **lands nothing**: no merge, no fast-forward, no bypass-capable credential.
-
-**The mode binds to the issue, not to the round.** A re-work keeps its existing branch and PR, so switching profiles changes only what the **next** issue does.
-
-**Resolve the base immediately before opening each issue PR**, never once per drain, since the branch can appear mid-drain:
-
-```sh
-base=$(sh "$skill/templates/work-loop.sh" queue-base <pr.base>)
-```
-
-| Open `ai/queue-*` PRs of this repo into `pr.base` | The issue PR's base                                |
-| :------------------------------------------------ | :------------------------------------------------- |
-| exactly one                                       | that PR's head branch                              |
-| none                                              | `pr.base` — no error, carry on                     |
-| more than one (`ambiguous` on stderr)             | `pr.base`, **and named in the report**             |
-| the list could not be read (non-zero exit)        | none: **stop before opening the PR** and report it |
-
-**The CI saving is the repo's to make**: it exists only where the repo's workflows do not run for a PR against `ai/queue-*`. Never promise it.
-
 ### Rebase conflicts
 
 `push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
@@ -1411,13 +1380,13 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 
 | A's state                                                                                                                    | Satisfied?                     |
 | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority, or as below      | **yes**, under either strategy |
+| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
 | `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
 | **worked earlier in this run**                                                                                               | **`branch:<name>` only**       |
 | **closed** with neither of the above                                                                                         | **no**                         |
 | anything else                                                                                                                | **no**                         |
 
-Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. **Here its base may also be an `ai/queue-*` branch whose own pull request is no longer open**: merged there with authority, A has landed once `git merge-base --is-ancestor <merge commit> origin/<pr.base>`, freshly fetched, exits 0. That commit is `mergeCommit` of `gh pr view --json`, on GitLab the first one set of `merge_commit_sha`, `squash_commit_sha` and `sha`. No such commit, or any other exit → **no**. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
+Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
 **An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
 

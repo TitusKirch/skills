@@ -20,7 +20,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { World } from '../scripts/eval-run.ts';
 import { describe, it } from './farm.ts';
 import { belowFirstLine, ROOT } from './helpers.ts';
 import { build } from './worlds.ts';
@@ -1432,180 +1431,6 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     assert.ok(Math.abs(left('aaa', 90000) - 585) <= 15);
     assert.equal(left('bbb', 90000), 0); // an earlier head's
     assert.ok(Math.abs(left('aaa', 5) - 595) <= 15); // a first round
-  });
-});
-
-describe('implement-issue aims a queued pull request at exactly one queue branch', () => {
-  /** An open pull request in the world's forge. */
-  function pr(
-    world: World,
-    number: number,
-    head: string,
-    extra: Record<string, unknown> = {}
-  ): void {
-    writeFileSync(
-      join(world.work, 'forge', 'prs', `${number}.json`),
-      JSON.stringify({
-        number,
-        state: 'OPEN',
-        isDraft: false,
-        isCrossRepository: false,
-        baseRefName: 'main',
-        headRefName: head,
-        author: { login: 'acme-maintainer' },
-        labels: [],
-        ...extra
-      })
-    );
-  }
-
-  /** Run the lookup with `pr.base` at main and hand back what it said and where it aims. */
-  function aim(prepare: (world: World) => void) {
-    const world = build('work-queue-idle');
-    try {
-      prepare(world);
-      const done = spawnSync(
-        'sh',
-        [join(ROOT, WORK_LOOP), 'queue-base', 'main'],
-        { cwd: world.repo, env: world.env, encoding: 'utf8' }
-      );
-      return {
-        said: done.status === 0 ? done.stderr.trim() : `exit ${done.status}`,
-        base: done.stdout.trim()
-      };
-    } finally {
-      world.remove();
-    }
-  }
-
-  it('none open: the pull request the mode-off path would have opened', () => {
-    assert.deepEqual(
-      aim(() => {}),
-      { said: '', base: 'main' }
-    );
-  });
-
-  it('exactly one: that branch is the base', () => {
-    assert.deepEqual(
-      aim((world) => pr(world, 200, 'ai/queue-a1b2c3d')),
-      { said: '', base: 'ai/queue-a1b2c3d' }
-    );
-  });
-
-  it('two: ambiguous, and never the first of them', () => {
-    const two = aim((world) => {
-      pr(world, 200, 'ai/queue-a1b2c3d');
-      pr(world, 201, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(two, {
-      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
-      base: 'main'
-    });
-  });
-
-  it("a fork's branch of that name is not a queue", () => {
-    assert.deepEqual(
-      aim((world) =>
-        pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true })
-      ),
-      { said: '', base: 'main' }
-    );
-    const mixed = aim((world) => {
-      pr(world, 200, 'ai/queue-a1b2c3d', { isCrossRepository: true });
-      pr(world, 201, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(mixed, { said: '', base: 'ai/queue-e4f5a6b' });
-  });
-
-  it('a worker branch under ai/queue/ is not the queue branch', () => {
-    assert.deepEqual(
-      aim((world) => pr(world, 200, 'ai/queue/42-fix')),
-      { said: '', base: 'main' }
-    );
-  });
-
-  it('the one queue branch on the second page is still found', () => {
-    const paged = aim((world) => {
-      // The list comes back newest first and stops at 30 rows unless told otherwise: the
-      // queue's pull request is the oldest of 36.
-      pr(world, 100, 'ai/queue-a1b2c3d');
-      for (let n = 101; n <= 135; n += 1)
-        pr(world, n, `ai/queue/${n}-something`);
-    });
-    assert.deepEqual(paged, { said: '', base: 'ai/queue-a1b2c3d' });
-  });
-
-  it('a second queue branch behind a thousand other pull requests is still ambiguous', () => {
-    const many = aim((world) => {
-      pr(world, 1, 'ai/queue-a1b2c3d');
-      for (let n = 2; n <= 1000; n += 1) pr(world, n, `feature/${n}`);
-      pr(world, 1001, 'ai/queue-e4f5a6b');
-    });
-    assert.deepEqual(many, {
-      said: 'ambiguous: ai/queue-a1b2c3d ai/queue-e4f5a6b',
-      base: 'main'
-    });
-  });
-
-  it('a list that cannot be read names no base, never pr.base', () => {
-    // What the real CLI does on a 5xx or a rate limit: an error on stderr, nothing on stdout,
-    // a non-zero status.
-    const broken = aim((world) => {
-      writeFileSync(
-        join(world.work, 'bin', 'gh'),
-        '#!/bin/sh\necho "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2\nexit 1\n',
-        { mode: 0o755 }
-      );
-    });
-    assert.deepEqual(broken, { said: 'exit 1', base: '' });
-  });
-
-  describe('on GitLab it reads the open merge requests', () => {
-    const mr = (source_branch: string, source_project_id = 7) => ({
-      source_branch,
-      source_project_id,
-      target_project_id: 7
-    });
-    /** The lookup with `forge: gitlab`; any `gh` call is one the stubs do not know. */
-    const lookup = (pages: unknown[] | null, base = 'main') =>
-      workLoop({ forge: 'gitlab' }, ['queue-base', base], '', {
-        ...forge('gh', []),
-        ...forge('glab', [
-          [`state=opened&target_branch=${encodeURIComponent(base)}&`, pages]
-        ])
-      });
-
-    it('none, one on a later page, a fork’s, two', () => {
-      const cases: [unknown[], string, string, string?][] = [
-        [[[]], 'main', ''],
-        [[[mr('ai/queue/42-fix')], [mr('ai/queue-a1')]], 'ai/queue-a1', ''],
-        [[[mr('ai/queue-a1', 8)]], 'release/1.x', '', 'release/1.x'],
-        [
-          [[mr('ai/queue-a1')], [mr('ai/queue-b2')]],
-          'main',
-          'ambiguous: ai/queue-a1 ai/queue-b2'
-        ]
-      ];
-      for (const [pages, aims, said, base] of cases) {
-        const done = lookup(pages, base);
-        assert.equal(done.status, 0, done.stderr);
-        assert.equal(done.stdout.trim(), aims);
-        assert.equal(done.stderr.trim(), said);
-      }
-    });
-
-    it('a list that cannot be read names no base', () => {
-      for (const pages of [
-        null,
-        [{ message: '401 Unauthorized' }],
-        [''],
-        [[mr('ai/queue-a1')], '', [mr('ai/queue-b2')]]
-      ]) {
-        const done = lookup(pages);
-        assert.notEqual(done.status, 0);
-        assert.equal(done.stdout, '');
-      }
-    });
   });
 });
 
@@ -5846,7 +5671,6 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['approved', 'github'],
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
-    ['queue-base'],
     ['select', 'review'],
     ['rounds', 'linear', 'ENG-7'],
     ['tier', 'main'],
