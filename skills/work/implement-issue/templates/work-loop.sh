@@ -603,9 +603,15 @@ observe_working_worker() {
       if length == 1 and (.[0] | .address == $address and
         (.rows | type == "number" and . > 0 and floor == .))
       then .[0].rows else error("invalid hc terminal size") end') || return 1
-    # hc appends the visible viewport to native scrollback, including the live status rows.
+    # Keep committed rows still in the viewport. Only the viewport has live UI to strip.
     output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
-      .text | split("\n") | .[:- $rows]') || return 1
+      .text | split("\n") as $lines
+      | $lines[:- $rows] + ($lines[-$rows:]
+        | (map(test("^ *[›❯]( |$)")) | rindex(true)) as $prompt
+        | .[:($prompt // length)]
+        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
+        | (map(test("[^ \t\r]")) | rindex(true)) as $last
+        | .[:(($last // -1) + 1)])') || return 1
     source=history
   else
     screen=$(read_worker_screen 0) || return "$?"
@@ -676,7 +682,14 @@ worker-result)
     report_worker indeterminate incomplete-read
     exit
   fi
-  transcript=$(printf '%s\n' "$screen" | jq -r .text) || exit 1
+  # Codex can show its composer without a divider. Its shortcuts footer identifies it.
+  transcript=$(printf '%s\n' "$screen" | jq -r '
+    .text | split("\n")
+    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts *\r?$"))
+      then (map(test("^ *›( |$)")) | rindex(true)) as $composer
+        | if $composer == null then . else .[:$composer] end
+      else . end
+    | join("\n")') || exit 1
   if raw=$(printf '%s\n' "$transcript" | rendered_unit_result); then
     # Actual JSON newlines in strings are escaped. A physical line break inside a quoted
     # token is terminal wrapping, with the continuation indented by the renderer.

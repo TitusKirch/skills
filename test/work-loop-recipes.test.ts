@@ -203,8 +203,7 @@ describe('hc queue worker results', () => {
       history === undefined && !waited.ended
         ? { text: transcript, complete: false, how: 'screen' }
         : {
-            text:
-              history === undefined ? transcript : `${history}\n${transcript}`,
+            text: history ? `${history}\n${transcript}` : transcript,
             complete: true,
             how: 'history'
           };
@@ -289,6 +288,34 @@ esac
     const observed = observe(transcript);
     assert.equal(observed.status, 0, observed.stderr);
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
+  });
+
+  it('reads a Codex result above its dividerless composer', () => {
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    const transcript = [
+      '› Implement the issue',
+      '▸ Worked for 1m 23s',
+      '• Implemented the issue.',
+      '  ## Unit result',
+      '',
+      JSON.stringify(implemented, null, 2).replace(/^/gm, '  '),
+      '',
+      '› Ask Codex to do anything',
+      '',
+      '  GPT-6.2-Sol high · ~/repo · Implement the issue',
+      '  ← for agents · ? for shortcuts'
+    ].join('\n');
+    const observed = observe(transcript, { station: 'implement' });
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout), {
+      state: 'result',
+      wait,
+      result: implemented
+    });
   });
 
   it('reads a result after Claude Code’s black-circle assistant marker', () => {
@@ -400,6 +427,32 @@ esac
     const { state, observation } = JSON.parse(changed.stdout);
     assert.equal(state, 'working');
     assert.equal(observation.since, 160);
+  });
+
+  it('counts committed output in an unfilled viewport while ignoring spinner redraws', () => {
+    const waited = {
+      ...wait,
+      reason: 'timeout',
+      ended: false,
+      status: 'working'
+    };
+    const poll = (
+      line: string,
+      elapsed: string,
+      now: number,
+      previous?: unknown
+    ) => {
+      const screen = `${line}\n• Working (${elapsed} • esc to interrupt)\n› Prompt`;
+      const observed = observe(screen, { waited, history: '', now, previous });
+      assert.equal(observed.status, 0, observed.stderr);
+      return JSON.parse(observed.stdout);
+    };
+    const first = poll('', '1s', 100);
+    const redraw = poll('', '59s', 159, first.observation);
+    assert.deepEqual(redraw.observation, first.observation);
+    const changed = poll('Lint passed', '1m', 160, redraw.observation);
+    assert.equal(changed.state, 'working');
+    assert.equal(changed.observation.since, 160);
   });
 
   it('keeps waiting when the issue lock has a fresh heartbeat despite unchanged output', () => {

@@ -664,13 +664,13 @@ Two root keys say how a **drain** starts each fresh worker and what it runs. Onl
 
 ### The launch table
 
-The queue builds every start from this table alone. Each row names the client version it was checked on; re-check it when the client changes.
+Build each hc start from this table. Re-check the row when the client changes.
 
-| `client`   | Start, as argv                                                               | Model                     | Effort                                                                                                           | Checked on          |
-| :--------- | :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------- | :------------------ |
-| `claude`   | `claude --model <model> --effort <effort> <prompt>`                          | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                              | Claude Code 2.1.337 |
-| `codex`    | `codex --no-daemon -m <model> -c model_reasoning_effort="<effort>" <prompt>` | `-m`, as written          | `-c model_reasoning_effort`: a level that model lists under `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
-| `opencode` | none a queue can use — below                                                 | `-m`, as `provider/model` | `--variant`, provider-specific                                                                                   | OpenCode 1.18.30    |
+| `client`   | Start, as argv                                                                                 | Model                     | Effort                                                                                                      | Checked on          |
+| :--------- | :--------------------------------------------------------------------------------------------- | :------------------------ | :---------------------------------------------------------------------------------------------------------- | :------------------ |
+| `claude`   | `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>` | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                         | Claude Code 2.1.337 |
+| `codex`    | `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`   | `-m`, as written          | `-c model_reasoning_effort`: a level under the model's `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
+| `opencode` | none a queue can use — below                                                                   | `-m`, as `provider/model` | `--variant`, provider-specific                                                                              | OpenCode 1.18.30    |
 
 - A flag whose value the worker string leaves out is left out with it.
 - `--no-daemon` is not optional: without it Codex runs its commands outside the terminal the launcher started (hc 0.1.23).
@@ -688,7 +688,7 @@ An entry naming another client, a value the host's spawn does not carry, or any 
 
 **The prompt carries data, not commands.** It asks the client to run the skill by name on one issue and hands over the **issue reference**, the **skill**, the **checkout**, the drain's **run id**, the **worker run id** it minted for this start ([why](#a-worker-seen-to-end)) and the **profile** the drain's config resolved under (or none), plus that a queue started it, so the worker prints no undecided-feature lines. It is one argv element, never part of a shell string.
 
-**The worker runs under the drain's profile, and checks that before it claims anything.** An `hc` terminal starts in the hc core's login environment, so the start's argv begins `env TITUSKIRCH_SKILLS_PROFILE=<profile>`; a `builtin` worker shares the drain's environment. Before any lock the worker compares the profile its own resolver's `--explain` reports with the one it was given. A difference, or a config that does not resolve, stops it as `error` with nothing locked, leased or written.
+**The worker checks the drain's profile before claiming.** With `hc`, start with one `env` and add `TITUSKIRCH_SKILLS_PROFILE=<profile>` alongside any assignment in the row. A `builtin` worker inherits the drain's environment. Before any lock, a mismatched `--explain` profile or failed config resolution stops the worker as `error`.
 
 ### Before any issue is claimed
 
@@ -729,13 +729,13 @@ Run `hc run --bg` in the assigned local checkout, naming and labelling the termi
 
 Keep hc's default parent so notes reach the caller, including for consensus and `maintain-repo` workers. A worktree changes only `--cwd`. Use `--outlive-parent` only for queues or recurring drivers that must survive the parent. Report each terminal's address and name at launch and on exit, including top-level starts.
 
-Launch unit workers and refine coordinators in native scrollback. Add `--no-alt-screen` to the Codex argv. For Claude Code, put `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` in the launch `env` before the executable. Then poll each worker:
+Start unit workers and refine coordinators from the launch table, then poll:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
 ```
 
-Use the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each wait lasts at most 15 seconds. On `working`, refresh the drain locks and pass the returned `observation`, if any, as the worker's fifth argument next time. Native scrollback rows and issue-lock changes restart the `work.lock.staleAfter` window. Without native history, use the visible screen. `indeterminate` includes a reason. A failed command gives no verdict. `wait` preserves hc's evidence. Recovery requires a witnessed exit with status or signal.
+Pass the `hc run` address, tracker-qualified issue and issue-lock ref. Each wait lasts up to 15 seconds. On `working`, refresh the drain locks and pass any returned `observation` as the fifth argument next time. Committed output, including rows still in the viewport, and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` includes a reason. A failed command gives no verdict. `wait` preserves hc's evidence. Recovery requires a witnessed exit with status or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
