@@ -1,5 +1,5 @@
 {
-  "total": 2122182,
+  "total": 2121021,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/release": 22603,
@@ -15,7 +15,7 @@
     "decision-block.md": 15651,
     "forge-block.md": 5649,
     "plan-block.md": 1818,
-    "result-block.md": 14011,
+    "result-block.md": 12969,
     "tldr-block.md": 2199,
     "verify-block.md": 14847,
     "worklock-block.md": 17342
@@ -95,7 +95,7 @@
     },
     "work/refine-issue": {
       "skillMd": 19235,
-      "markdown": 109053
+      "markdown": 108934
     },
     "work/refine-issue-queue": {
       "skillMd": 29645,
