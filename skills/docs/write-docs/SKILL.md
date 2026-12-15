@@ -63,7 +63,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 1. Read the whole live tree and resolve render mode before building the diff. Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
 2. Run [prose lint](REFERENCE.md#prose-lint) on the default locale. Report findings with paths and evidence, including split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Changes to these need separate work.
-3. Show the plan and diff. On confirmation, fix structure and frontmatter inside `docs/`. Preserve default-locale prose. Regenerate listed locales, preserving ADR IDs and status. Keep shared media in place and report missing required translations of media.
+3. Preview the diff. On confirmation, apply the [scoped fixes](REFERENCE.md#reconcile-rules), regenerate listed locales with ADR IDs and status intact, and report missing localized media.
 
 <skills-plan>
 
