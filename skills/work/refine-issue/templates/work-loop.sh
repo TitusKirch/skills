@@ -20,6 +20,9 @@
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
+#   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#       One bounded wait: {state, wait, result?, reason?, observation?}.
+#       state is working | result | indeterminate; wait is hc's report, including any exit.
 #   work-loop.sh queue-base <pr.base>
 #       The base a queued pull request opens against. Two or more queue branches open: pr.base,
 #       and `ambiguous` with their names on stderr.
@@ -435,9 +438,253 @@ hint_input() {
   [ -n "$text" ] || usage
 }
 
+# hc supplies rendered terminal text. Only assistant turns can start a result; fenced
+# examples elsewhere and the client input box cannot. Keep the last heading even if empty.
+rendered_unit_result() {
+  awk '
+    function closes_object(line,    i, c) {
+      if (quoted) sub(/^[ \t]+/, "", line)
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (escaped) escaped = 0
+        else if (quoted && c == "\\") escaped = 1
+        else if (c == "\"") quoted = !quoted
+        else if (!quoted && c == "{") depth++
+        else if (!quoted && c == "}" && --depth == 0) return 1
+      }
+      return 0
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[ ]*(›|❯)( |$)/) {
+        if ($0 !~ /^[ ]*(›|❯)[ ]*$/) {
+          prompt = 1
+          if (!composer) seen = 0
+        }
+        assistant = 0; capture = ""; fence = ""
+        next
+      }
+      if ($0 ~ /^[ ]*───/) { assistant = 0; capture = ""; fence = ""; composer = 1; next }
+      if ($0 ~ /^(•|⏺|●)( |$)/) {
+        sub(/^(•|⏺|●) ?/, "")
+        if (prompt) { seen = 0; prompt = 0 }
+        assistant = 1; capture = ""; fence = ""; composer = 0
+      }
+      if (!assistant) next
+      marker = ""; info = ""
+      if (match($0, /^ {0,3}(```+|~~~+)/)) {
+        marker = substr($0, RSTART, RLENGTH)
+        sub(/^ +/, "", marker)
+        info = substr($0, RLENGTH + 1)
+        gsub(/^[ \t]+|[ \t]+$/, "", info)
+      }
+      if (fence != "") {
+        if (index(marker, fence) == 1 && info == "") {
+          if (capture == "fenced") complete = 1
+          fence = ""; capture = ""
+        } else if (capture == "fenced") candidate = candidate $0 "\n"
+        next
+      }
+      if (marker != "") {
+        fence = marker
+        capture = capture == "heading" && (info == "json" || info == "") ? "fenced" : ""
+        next
+      }
+      if ($0 ~ /^ {0,3}(#{1,6} +)?Unit result *$/) {
+        seen = 1; candidate = ""; complete = 0; capture = "heading"
+        next
+      }
+      if (capture == "heading" && $0 ~ /^[ ]*$/) next
+      if (capture == "heading" && $0 ~ /^[ ]*\{/) {
+        depth = quoted = escaped = 0
+        capture = "bare"
+      }
+      if (capture == "bare") {
+        candidate = candidate $0 "\n"
+        if (closes_object($0)) { complete = 1; capture = "" }
+      } else capture = ""
+    }
+    END {
+      if (!seen) exit 3
+      if (!complete) exit 4
+      printf "%s", candidate
+    }
+  '
+}
+
+report_worker() {
+  jq -cn --argjson wait "$waited" --arg state "$1" --arg reason "${2-}" \
+    --argjson observation "${observation:-null}" --argjson result "${result:-null}" '
+      {state: $state, wait: $wait}
+      + (if $reason == "" then {} else {reason: $reason} end)
+      + (if $observation == null then {} else {observation: $observation} end)
+      + (if $result == null then {} else {result: $result} end)'
+}
+
+unit_result_problem() {
+  jq -er --arg issue "$issue" --arg station "$station" '
+    def keys_present($keys):
+      type == "object" and (. as $object | all($keys[]; . as $key | $object | has($key)));
+    def word: type == "string" and length > 0;
+    def sha: type == "string" and test("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
+    def issue_ref:
+      type == "string" and test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$");
+    def strings_unique: type == "array" and all(.[]; word) and (unique | length) == length;
+    def decision_target:
+      type == "object" and (
+        .type == "issue" and (.ref | issue_ref) and (.revision | word) and
+          (if has("proposal") then .proposal | sha else true end)
+        or .type == "artifact" and (.path | word) and (.revision | sha)
+        or .type == "terminal"
+      );
+    def decision:
+      keys_present(["version","id","question","options","recommended","dependsOn","status","target","answer"])
+      and .version == 1 and (.id | word) and (.question | word)
+      and (.options | type == "array" and all(.[]; type == "object" and (.id | word) and (.text | word)))
+      and ([.options[].id] | strings_unique)
+      and (.recommended == null or (.recommended as $id | any(.options[]; .id == $id)))
+      and (.dependsOn | strings_unique)
+      and (.status == "answerable" or (.status == "pending" and (.dependsOn | length > 0)))
+      and (.target | decision_target) and .answer == null;
+    def outcome:
+      .outcome as $outcome |
+      (["preview","skipped","error"] + ({
+        implement: ["awaitingReview","changesRequested","approved","blocked","escalated","gateUnavailable"],
+        review: ["accepted","changesRequested","blocked","escalated","gateUnavailable"],
+        refine: ["recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking"]
+      }[.station])) | index($outcome) != null;
+    def station_fields:
+      if .station == "refine" then
+        .branch == null and .pr == null and .head == null and .round == null
+        and (.recorded == null or (.recorded == "awaitingApproval" and
+          (.outcome == "recommendReady" or .outcome == "awaitingAnswers")))
+        and (if .outcome == "awaitingAnswers" then (.questions | length > 0)
+             elif .outcome == "recommendReady" or .outcome == "awaitingWrite" then .questions == []
+             else true end)
+      else
+        .recorded == null
+        and (if .station == "review" and (.outcome == "accepted" or .outcome == "changesRequested")
+             then .head != null
+             elif .station == "implement" and (.outcome == "approved" or .outcome == "changesRequested")
+             then .head == null
+             else true end)
+      end;
+    if type != "object" then "malformed-result"
+    elif .version != 2 then "unsupported-version"
+    elif (keys_present(["version","station","issue","outcome","recorded","branch","pr","head","round","questions"]) | not)
+      then "invalid-result"
+    elif .station != $station or .issue != $issue then "conflicting-result"
+    elif (outcome
+      and (.branch == null or (.branch | word))
+      and (.pr == null or (.pr | type == "string" and test("^https?://[^/[:space:]]+/[^[:space:]]+$")))
+      and (.head == null or (.head | sha))
+      and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
+      and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
+      and station_fields) then ""
+    else "invalid-result" end
+  '
+}
+
+read_worker_screen() {
+  screen=$(hc read --json --lines "$1" "$address") || return "$?"
+  printf '%s\n' "$screen" | jq -sec '
+    if length == 1 and (.[0].text | type) == "string" and (.[0].complete | type) == "boolean"
+    then .[0] else error("invalid hc read response") end'
+}
+
+observe_working_worker() {
+  screen=$(read_worker_screen 0) || return "$?"
+  lock_status=0
+  lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
+  case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
+  config
+  window=$(printf '%s\n' "$resolved" | jq -er '
+    (if (.work | type) == "object" then .work.lock.staleAfter else null end) // 14400
+    | select(type == "number" and . > 0 and floor == .)') || return 1
+  now=$(date +%s) || return "$?"
+  stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
+  digest=$(
+    { printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp"
+      printf '%s\n' "$screen" | jq -r .text
+    } | git hash-object --stdin
+  ) || return "$?"
+  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
+    {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
+                        then $previous.since else $now end)}') || return 1
+  if [ "$lock_status" -ne 10 ] && printf '%s\n' "$observation" |
+    jq -e --argjson now "$now" --argjson window "$window" '$now - .since >= $window' >/dev/null
+  then
+    report_worker indeterminate silent
+  else
+    report_worker working
+  fi
+}
+
 verb=${1-}
 [ $# -eq 0 ] || shift
 case $verb in
+worker-result)
+  [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
+  address=$1 station=$2 issue=$3 lock_ref=$4
+  case $address in t[0-9a-z]*) case $address in *[!0-9a-z]*) usage ;; esac ;; *) usage ;; esac
+  case $station in implement | review | refine) ;; *) usage ;; esac
+  [ -n "$issue" ] && [ -n "$lock_ref" ] || usage
+  previous=$(printf '%s\n' "${5-null}" | jq -sc '
+    if length == 1 and (.[0] | . == null or (type == "object" and
+      (.hash | type == "string") and (.since | type == "number" and . >= 0 and floor == .)))
+    then .[0] else error("invalid previous observation") end
+  ') || exit 2
+  waited=$(hc wait --json --timeout 15 "$address") || exit "$?"
+  reason=$(printf '%s\n' "$waited" | jq -ser --arg address "$address" '
+    if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
+      and (.ended | type) == "boolean" and (.turn | type) == "number"
+      and (.reason != "exit" or .ended))
+    then .[0].reason else error("invalid hc wait response") end') || exit 1
+  status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
+  case $reason:$status in
+    message:*) observation=$previous report_worker working; exit ;;
+    exit:*) ;;
+    *:blocked) report_worker indeterminate waiting-for-input; exit ;;
+    *:error) report_worker indeterminate worker-error; exit ;;
+    status:done) ;;
+    status:idle)
+      if ! printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then
+        observe_working_worker; exit
+      fi ;;
+    timeout:* | not_started:* | status:working) observe_working_worker; exit ;;
+    *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
+  esac
+  screen=$(read_worker_screen 2000) || exit "$?"
+  if ! printf '%s\n' "$screen" | jq -e .complete >/dev/null; then
+    report_worker indeterminate incomplete-read
+    exit
+  fi
+  transcript=$(printf '%s\n' "$screen" | jq -r .text) || exit 1
+  if raw=$(printf '%s\n' "$transcript" | rendered_unit_result); then
+    # Actual JSON newlines in strings are escaped. A physical line break inside a quoted
+    # token is terminal wrapping, with the continuation indented by the renderer.
+    parsed=$(printf '%s\n' "$raw" | jq -Rsc '
+      . as $raw | try fromjson catch (
+        $raw | gsub("(?s)(?<token>\"(?:[^\"\\\\]|\\\\.)*\")"; .token | gsub("\n[ \t]*"; ""))
+        | fromjson
+      )
+    ' 2>/dev/null) ||
+      { report_worker indeterminate malformed-result; exit; }
+    problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
+    if [ -n "$problem" ]; then
+      report_worker indeterminate "$problem"
+    else
+      result=$parsed report_worker result
+    fi
+  else
+    case $? in
+      3) report_worker indeterminate missing-result ;;
+      4) report_worker indeterminate malformed-result ;;
+      *) exit 1 ;;
+    esac
+  fi
+  ;;
+
 skill)
   case ${1-} in
   resolveConflictsWith) default=resolving-merge-conflicts ;;

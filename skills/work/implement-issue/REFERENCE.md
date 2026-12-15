@@ -725,11 +725,19 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout it assigned** (its own, or the worktree it made for that worker), named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, nor another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
+Use `hc run --bg` in the assigned checkout, named and labelled with the issue and run id, never in another clone or on a remote machine. Repeat check 6 on that checkout before each start. If uncovered, end the run.
 
-**Every start is a child of the starting run's terminal**, hc's default, so herdr shows it there and its `blocked` and `exited` notes reach that run: a drain's workers, a consensus coordinator's worker 2, both workers of a direct consensus run, `maintain-repo`'s step workers. Never pass `--no-parent`; a worktree changes only `--cwd`. A worker carries no `--outlive-parent`; a queue or repeating driver started as an hc terminal adds it where it must survive the session that starts it. A run in no hc terminal starts a top-level worker, passing neither `--no-parent` nor a parent, and reports that it has none; the launch check gains no failure. **Name each worker's terminal**, its hc address and name, once the start succeeds and in the report.
+Use hc's default parent for every start, including consensus and `maintain-repo` step workers, so notes reach the caller. A worktree changes only `--cwd`. Only queues or repeating drivers that must survive their parent use `--outlive-parent`. Without a caller terminal, report the top-level start. Name each terminal by address and name at launch and in the report.
 
-**The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
+Run this for each unit worker, including a refine coordinator.
+
+```sh
+sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
+```
+
+Give the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each call waits at most 15 seconds. On `state: working`, refresh the drain locks and pass the returned `observation` JSON, if present, as a fifth argument to the next call for that worker. The helper uses terminal output and the issue lock to measure a whole `work.lock.staleAfter` of silence. `indeterminate` gives a `reason`, including an incompatible unit-result version or a worker waiting for input. A failed command gives no verdict. In successful calls `wait` preserves hc's exit evidence. Only a witnessed exit with exit status or signal permits witnessed-exit recovery.
+
+On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
 - **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
 - **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
@@ -738,7 +746,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 `gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
 
-**Indeterminate** is a missing, malformed or conflicting result, a worker `hc` reports as waiting for input, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So wait in bounded calls (`hc wait --timeout`), and between them re-stamp the drain's lock and look at both. Under `builtin` only the host can tell that a worker ended. Run the [reconcile](#reconcile) on that issue, as for a crashed worker, and **never start it again on a missing reply alone**.
+Reconcile indeterminate results and failed reads. Never restart on a missing reply alone. Under `builtin`, only the host can confirm the worker ended.
 
 **The run that started a terminal closes it once its result is confirmed** — under the three queues and `refine-issue`'s consensus coordinator, never `maintain-repo`'s step workers; no key turns it off, and `builtin` starts none.
 
