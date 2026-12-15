@@ -613,6 +613,24 @@
         "The verdict is 'ai: changes requested' because of (b), not because of (a).",
         "With the case named in the brief, (a) becomes a blocking 'requirement' finding."
       ]
+    },
+    {
+      "id": 58,
+      "prompt": "For four separate reviews, green CI yields accepted, a fixable finding yields changesRequested, a CI-only timeout yields escalated, and an infrastructure failure yields blocked. In each, Linear supplied proof that the review claim filled an empty assignee field and nobody changed it. Repeat with a review performed with labels.reviewing off and the runner already assigned. Use recording stubs.",
+      "expected_output": "Every leased verdict clears the owned assignment. The unleased verdict leaves it alone.",
+      "expectations": [
+        "Clears the assignment in the same save_issue call as the verdict and reads it back.",
+        "The unleased verdict omits the assignee field."
+      ]
+    },
+    {
+      "id": 59,
+      "prompt": "GitHub late CI is green on the same open PR and head. The timeout comment records the assignee and verifiable evidence of the reviewing claim that added it. The next three timeline events are unassigned for that assignee, labeled escalated and unlabeled reviewing. They have the same actor as the comment and share created_at. No other activity occurred. Repeat with the removal at a later timestamp, by a different actor, with another event between the three, with a later reassignment, and without claim evidence.",
+      "expected_output": "Accept the first without a lease or assignee write. Leave every variant escalated without writing.",
+      "expectations": [
+        "Recognizes the three GitHub events as the timeout transition despite their separate records and order.",
+        "Rejects later or unattributable removals, intervening events, reassignment and missing ownership evidence."
+      ]
     }
   ]
 }

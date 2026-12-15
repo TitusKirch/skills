@@ -2,7 +2,7 @@
 
 The **local files** branch of `review-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`.
 
-**A "label move" here is a frontmatter write.** Lease first (`awaitingReview → reviewing`, writing `assignee`), verdict after, each one rewritten top-level `state:` line of the opening frontmatter, guarded by the parsed state it expects to replace and committed by a `mv`, in the **main working tree's** store, never the current worktree's copy. `work.linear.states` is inert: the verdict writes the lifecycle key and nothing else.
+**A label move updates frontmatter** in the main tree's store. Include any [lease assignment](../REFERENCE.md#lease-assignee) in the same snapshot and commit. Use `assignee: null` for proven removal. Check the claim commit's parent and result and any intervening assignee changes. `work.linear.states` is inert here.
 
 - **Parse, check and update one snapshot in the same invocation**, and preserve the body byte for byte. A body `state:` line satisfies neither selection nor the guard; a malformed or duplicate state aborts without changing the file.
 - **Every write runs under the store lock**. Assert the branch and run `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`. An edit aborts the write. Read state and hold from one snapshot as in **Writing a transition** in `implement-issue`'s `trackers/local.md`; that includes reclaim and out-of-band advance. Preserve the hold when completing your own lease. Commit only the issue file and release the lock before reading the diff or running the gate.

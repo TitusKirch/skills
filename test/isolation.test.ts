@@ -104,6 +104,7 @@ const withTldrBlock = skillsWithTag('<skills-tldr>');
 const withForgeBlock = skillsWithTag('<skills-forge>');
 const withDecisionBlock = skillsWithTag('<skills-decision>');
 const withResultBlock = skillsWithTag('<skills-result>');
+const withReviewResult = skillsWithTag('<skills-result-review>');
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -156,6 +157,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  */
 const PLAN_CARRIERS = [
   'docs/compact-readme',
+  'docs/design-brand',
   'docs/prune-adrs',
   'docs/write-adr',
   'docs/write-agent-instructions',
@@ -341,7 +343,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      32,
+      33,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -652,6 +654,10 @@ const authorityClass: Record<
   'docs/compact-readme': {
     tier: 'none',
     reason: "the repo's own README — no third-party text"
+  },
+  'docs/design-brand': {
+    tier: 'none',
+    reason: 'the session’s proposals and operator-supplied colour data'
   },
   'docs/record-demo': {
     tier: 'none',
@@ -1228,6 +1234,7 @@ describe('the report a run ends with has to lead with its result', () => {
 describe('a unit result is one shape, not one per unit', () => {
   test('the tags on disk are exactly the roster', () => {
     assert.deepEqual(withResultBlock.sort(), [...RESULT_CARRIERS].sort());
+    assert.deepEqual(withReviewResult, ['work/review-issue']);
   });
 
   test('every unit that reports a result also carries the decision records its questions use', () => {

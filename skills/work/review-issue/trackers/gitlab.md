@@ -2,7 +2,7 @@
 
 The **GitLab** branch of `review-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-**Label moves** — `glab issue update <iid> --label … --unlabel …`, against the host resolved per repo (**The forge and its host** in `REFERENCE.md`), with `--assignee "+<user>"` on the lease, and `--assignee "-<user>"` where it is given back or reclaimed, if the claim added that user. A bare name replaces everyone. Which labels: **What the review writes** in `REFERENCE.md`.
+**Label moves** — use `glab issue update <iid> --label … --unlabel …` on the resolved host, with `--assignee "+<user>"` for a new assignment or `--assignee "-<user>"` for an exit under [Lease assignee](../REFERENCE.md#lease-assignee). Read back the label and assignees.
 
 **Approved revision** — what the requirements are when the description was changed after the label (**Author authority** in `REFERENCE.md`), on a first review and a re-review alike:
 

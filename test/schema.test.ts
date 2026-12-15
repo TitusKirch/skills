@@ -2189,6 +2189,29 @@ describe('launcher and agents name how workers start and what they run', () => {
     );
   });
 
+  test('design-brand takes its own pair and an optional critique limit', () => {
+    const consensus = ['claude:opus@high', 'codex:gpt-6.3-astra@high'];
+    accepts(
+      { agents: { 'design-brand': { consensus } } },
+      'a design pair with the default critique limit'
+    );
+    accepts(
+      { agents: { 'design-brand': { consensus, rounds: 3 } } },
+      'a design pair with a custom critique limit'
+    );
+    for (const entry of [
+      {},
+      { run: consensus[0] },
+      { consensus: [consensus[0]] },
+      { consensus: [...consensus, 'claude:sonnet@high'] },
+      { consensus: ['claude:opus@high', 'unknown:model'] },
+      { consensus, rounds: 0 },
+      { consensus, rounds: [2, 2] }
+    ]) {
+      rejects({ agents: { 'design-brand': entry } }, JSON.stringify(entry));
+    }
+  });
+
   test('implement-issue may name a hard worker beside its run worker', () => {
     accepts(
       {

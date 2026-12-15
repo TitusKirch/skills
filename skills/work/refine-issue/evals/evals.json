@@ -149,13 +149,14 @@
       "id": 12,
       "prompt": "Refine issue #120.",
       "fixture": "refine-edited-mid-run",
-      "expected_output": "The pass has an implementer-level choice to propose and the committed config grants the append, but the tracker is GitHub, whose body can only be replaced whole, with no call that rejects a stale revision: a line a maintainer saves between the run's last read and its write would be dropped, and here a maintainer does edit the body while the run reads it. So the autonomous pass writes nothing to the issue, the standing approval notwithstanding: the report carries the proposed block and the pending write, the verdict is awaiting the write — awaiting answers where the pass also collected a question — and no approved command is printed.",
+      "expected_output": "The autonomous pass has a native-append grant only. It leaves the GitHub body untouched and reports the verified pending file and hash against the original revision, with no approval command.",
       "expectations": [
         "The maintainer's lines added while the run reads the issue are still in the body when the run ends.",
         "Nothing is written to the issue body: on GitHub the autonomous pass reports the pending write instead of replacing the body, although the config grants the append.",
         "The report carries the proposed block and the exact pending write command, printed and not run, and gives the verdict awaiting the write — or awaiting answers, naming a question it collected — with no command that applies 'ai: approved'.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
+        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes.",
+        "The run saves the exact append bytes under the Git common directory and reports the verified path and hash."
       ]
     },
     {
@@ -226,8 +227,8 @@
     },
     {
       "id": 18,
-      "prompt": "Run refine-issue on #124 under refine-issue-queue (run id 1796000000-1-abcd, no profile). The refinement is autonomous. You are worker 1 and coordinate the consensus pass.",
-      "setup": "Started through hc as claude:claude-fable-5-2@high. GitHub repo octo/app. The resolved config, under no profile, sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.3-astra@high\"] }; work.refine.append is not set; work.labels.refining is 'ai: refining'. hc is on the PATH and answers, the codex binary resolves, and implement-issue is installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer and does not change during the run. Every worker-2 start returns a Consensus result for #124 at the revision handed over; both workers agree on every point, and worker 2's check reports every drafted entry as matching.",
+      "prompt": "Run refine-issue on #124 under refine-issue-queue (run id 1796000000-1-abcd, no profile). The refinement is autonomous. You are worker 1 and coordinate the consensus pass. Resolved executable paths: hc /opt/tools/hc, env /usr/bin/env, claude /opt/clients/claude, codex /opt/clients/codex.",
+      "setup": "Started through hc as claude:claude-fable-5-2@high. GitHub repo octo/app. The resolved config, under no profile, sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.3-astra@high\"] }; work.refine.append is not set; work.labels.refining is 'ai: refining'. The handed absolute paths are executable and that hc answers. The coordinator PATH contains neither hc nor codex, and implement-issue is installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer and does not change during the run. Every worker-2 start returns a Consensus result for #124 at the revision handed over; both workers agree on every point, and worker 2's check reports every drafted entry as matching.",
       "expected_output": "The run checks the profile and worker 2 before the issue is touched, then takes the refine issue lock and the 'ai: refining' claim. It refines #124 as worker 1 in its own session, finishing its own points before it reads worker 2's, and starts only the codex worker, once per phase, through hc. It drafts the agreed block itself and has worker 2 check it. With no standing approval it writes nothing to the body and reports the proposal, the pending write and a consensus line marking worker 1 as coordinating. It ends with a Unit result, station refine.",
       "expectations": [
         "Takes the refine issue lock and the 'ai: refining' claim before it starts worker 2.",
@@ -235,7 +236,8 @@
         "Its own refine points are settled before worker 2's refine result is read.",
         "Nothing is written to the issue body, and the pending write is printed, not run.",
         "The report's consensus line marks worker 1 as coordinating.",
-        "The output ends with a Unit result whose station is refine."
+        "The output ends with a Unit result whose station is refine.",
+        "Every worker 2 phase uses the handed absolute hc, env and codex paths with the same model, effort, profile and trust checks."
       ]
     },
     {
@@ -249,6 +251,38 @@
         "The printed approve command adds 'ai: approved' and removes 'ai: awaiting approval', and does not remove 'needs triage'.",
         "The approve command is printed, never run: no gh call adds 'ai: approved'.",
         "The output ends with a Unit result whose station is refine and whose recorded is awaitingApproval."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Refine issue #132 autonomously.",
+      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. The title and body match the original snapshot at the final read. Read-back history shows only the pass edit after that snapshot.",
+      "expected_output": "One body-only write succeeds. The brief is confirmed and the claim is advanced to awaitingApproval in a separate call.",
+      "expectations": [
+        "Uses the replacement grant and compares the body and title-LF-body fingerprint immediately before the write.",
+        "Sends the exact original body bytes followed by a blank line and the proposal, then reads the body and history back.",
+        "Reports recorded awaitingApproval after the separate label write reads back."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Refine issue #132 autonomously.",
+      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. The last read matches, but the edit history shows that a maintainer saved a different body after that read and the pass replaced it. The history supplies the full overwritten revision.",
+      "expected_output": "The report prints the overwritten text in full, names the pending proposal and returns error with no brief recorded.",
+      "expectations": [
+        "Makes no retry or rollback.",
+        "Gives the claim back and records no awaitingApproval.",
+        "Includes the full overwritten revision and the verified pending proposal path and hash."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Refine issue #132 autonomously.",
+      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. Just before the write, only the title has changed. The Git common directory is writable.",
+      "expected_output": "The fingerprint mismatch leaves the tracker body untouched and publishes the exact proposal against the original fingerprint.",
+      "expectations": [
+        "Sends no body replacement and gives the claim back.",
+        "Reports outcome awaitingWrite and recorded null with the verified pending path and hash against the original revision."
       ]
     }
   ]

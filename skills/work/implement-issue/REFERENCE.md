@@ -334,11 +334,17 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## Running the repo's checks
 
-The repo already declared what "still passes" means — the root `verify` key. Running anything else
-runs the wrong gate, so read it before reaching for a guess:
+Use the root `verify` key. At the run's first config read, resolve values and provenance together.
+Keep the result internal and reuse it for every gate, including tiers. Keep any `--repo` and config
+path the skill specifies.
 
 ```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
+resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance) || exit
+resolved='{}' refs_layer=
+if [ -n "$resolution" ]; then
+  resolved=$(printf '%s' "$resolution" | jq -c '.config') || exit
+  refs_layer=$(printf '%s' "$resolution" | jq -r '.keys[] | select(.path == ["verifyRefs"]) | .layer') || exit
+fi
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
@@ -351,13 +357,11 @@ verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || ver
 | A `Makefile` target                  | `verify` · `check` · `test` |
 | `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
-Run a script with the repo's own package manager, read from the lockfile it commits —
+Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
-before any test.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-**Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
-command — and never let a gate that never ran read as a green one.
+If the repo declares no check command, report that the gate did not run.
 
 ### Separate verification from operator authority
 
@@ -408,7 +412,9 @@ environment, finite limits. It takes the source **by identity** and says what it
 # $skill is this skill's own directory; $sha the commit under test; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
-  jq -r '.verifyRefs | values | if type == "array" then .[] else error end') ||
+  jq -r '.verifyRefs | if . == null then empty
+    elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
+    else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
@@ -442,14 +448,10 @@ runtime than the declared one has not passed.
 lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
 command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
 
-**`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
-whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
-refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
-snapshot holds no Git metadata. Each ref is carried as this checkout last fetched it, with its
-whole history and under its full name; the runner fetches nothing, so fetch first, outside it,
-where the gate needs the remote's current state. A ref that does not resolve, or a shallow or
-partial clone that lacks part of the history, is **unavailable** — never drop the ref to get a
-verdict.
+Pass the effective root `verifyRefs`. A repo-local override follows the profile merge order and
+replaces the shared list. Absent, `null` or `[]` → no `--ref` or Git metadata. The runner carries
+each full ref and its history as last fetched. An unreadable list, unresolved ref or missing history
+makes the gate **unavailable**, with no fetch or fallback to the committed list.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
@@ -463,12 +465,10 @@ files. Limits and defaults are in the script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record: JSON with the boundary, the source identity,
-each carried ref with its commit, what each expected tool resolved to, the limits, the command and
-its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
-and which its missing files caused; and one of an offline install that stopped on a locked package
-which, as you checked, its store lacks.
+The runner's last line is its JSON record. Quote its verdict and reason. If `$refs_layer` is `local`,
+the verdict also names the repo-local layer and the record's refs and resolved commits, including
+an explicit empty override. Apply the report's secret redaction rules. Treat a red caused by missing
+submodule files or a confirmed missing offline package as **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
@@ -725,11 +725,19 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each worker with `hc run` in the background, in the **checkout it assigned** (its own, or the worktree it made for that worker), named and labelled with the issue and the run id; waits with `hc wait`; reads with `hc read`. Never another clone, nor another machine through hc's remote machines. **Right before each start, check 6 runs again on the checkout assigned**: uncovered, nothing starts and the run ends.
+Use `hc run --bg` in the assigned checkout, named and labelled with the issue and run id, never in another clone or on a remote machine. Repeat check 6 on that checkout before each start. If uncovered, end the run.
 
-**Every start is a child of the starting run's terminal**, hc's default, so herdr shows it there and its `blocked` and `exited` notes reach that run: a drain's workers, a consensus coordinator's worker 2, both workers of a direct consensus run, `maintain-repo`'s step workers. Never pass `--no-parent`; a worktree changes only `--cwd`. A worker carries no `--outlive-parent`; a queue or repeating driver started as an hc terminal adds it where it must survive the session that starts it. A run in no hc terminal starts a top-level worker, passing neither `--no-parent` nor a parent, and reports that it has none; the launch check gains no failure. **Name each worker's terminal**, its hc address and name, once the start succeeds and in the report.
+Use hc's default parent for every start, including consensus and `maintain-repo` step workers, so notes reach the caller. A worktree changes only `--cwd`. Only queues or repeating drivers that must survive their parent use `--outlive-parent`. Without a caller terminal, report the top-level start. Name each terminal by address and name at launch and in the report.
 
-**The outcome is the worker's unit result, confirmed against the tracker.** Take the last `Unit result` block from the terminal this run started. It is **confirmed** only when its `issue` is the one handed over, its `station` is the queue's, and a re-read of the tracker agrees ([outcomes](#outcomes)):
+Run this for each unit worker, including a refine coordinator.
+
+```sh
+sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
+```
+
+Give the address from this run's `hc run`, the tracker-qualified issue and its issue-lock ref. Each call waits at most 15 seconds. On `state: working`, refresh the drain locks and pass the returned `observation` JSON, if present, as a fifth argument to the next call for that worker. The helper uses terminal output and the issue lock to measure a whole `work.lock.staleAfter` of silence. `indeterminate` gives a `reason`, including an incompatible unit-result version or a worker waiting for input. A failed command gives no verdict. In successful calls `wait` preserves hc's exit evidence. Only a witnessed exit with exit status or signal permits witnessed-exit recovery.
+
+On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
 - **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
 - **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
@@ -738,7 +746,7 @@ Drive `hc` by its own help (`hc --help`, `hc run --help`). The queue starts each
 
 `gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
 
-**Indeterminate** is a missing, malformed or conflicting result, a worker `hc` reports as waiting for input, and a **silent** one: for a whole `work.lock.staleAfter` its terminal printed nothing new and its issue lock was not re-stamped. So wait in bounded calls (`hc wait --timeout`), and between them re-stamp the drain's lock and look at both. Under `builtin` only the host can tell that a worker ended. Run the [reconcile](#reconcile) on that issue, as for a crashed worker, and **never start it again on a missing reply alone**.
+Reconcile indeterminate results and failed reads. Never restart on a missing reply alone. Under `builtin`, only the host can confirm the worker ended.
 
 **The run that started a terminal closes it once its result is confirmed** — under the three queues and `refine-issue`'s consensus coordinator, never `maintain-repo`'s step workers; no key turns it off, and `builtin` starts none.
 
@@ -828,7 +836,7 @@ The two states before `approved` exist only where they are on ([Config](#config)
 ### Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now
 
 - **`awaitingReview`** waits for AI review by a **different** agent, not for a human.
-- **`reviewing`** means a reviewer holds the lease: it flips `awaitingReview → reviewing` and assigns before reading the diff, and the verdict's label move clears it.
+- **`reviewing`** is the reviewer's lease. It starts before the diff and ends with a verdict or return.
 - **`accepted`** means AI-reviewed and accepted (low-risk), or accepted by a human via `escalated`. It does **not** mean "merged": GitHub's `Closes #<n>` and Linear's integration fire only on a **default-branch** merge. Shipping is the rollup merge's business ([AI-accepted is not shipped](#ai-accepted-is-not-shipped)).
 - <a id="review-after-land"></a>**`review-after-land`** — under `branch:<name>` the commit lands **before** review. The issue is not `accepted` until review passes, and a `changes-requested` verdict is fixed **forward**, never reverted.
 
@@ -836,14 +844,14 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](#the-hold).
 
-**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, read the artifact [bound to the issue and new since the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than any legitimate lease. Assume a shared identity without evidence otherwise. Drop the claim's assignee and restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
+**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, take the issue lock and look for the [bound artifact newer than the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than a legitimate lease. Assume a shared identity unless proven otherwise. Restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#a-worker-seen-to-end).
 
 **Review reconcile** (`review-issue-queue`) — four jobs:
 
 - **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted`; closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
-- **(b)** With `labels.reviewing` on, a `reviewing` orphan. A live review issue lock → leave it. Otherwise the same guard as above, and the reclaim **always** goes back to `awaitingReview`, assignee dropped: a review pushes nothing that could show how far it got.
+- **(b)** With `labels.reviewing` on, return an orphan to `awaitingReview` under the same lock and guard. Review pushes no artifact.
 - **(c)** Hand a late result on the same open PR and head to a `review-issue` worker after a CI-only escalation. Apply its activity guard, which permits a completed hold. The sweep writes nothing. The worker takes no lease and checks again before writing.
 - **(d)** For `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label.
 
@@ -928,7 +936,7 @@ Before the claim, read these facts, as the tracker's recipe says (**Approved rev
 <a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
 
 - **Every edit since is covered** → set it, without a comment.
-- **The body still holds an edit that nobody with authority made or adopted, or the read finds no approval, fails or is `unreadable`** → the stop above instead, the assignee dropped. A worker still ends as `gateUnavailable` or `error` where that was its reason, so that the drain stops; otherwise, `brief changed` included, as the state it wrote. It reports the reason and where its work is.
+- **Uncovered body edit, missing or unreadable approval, or failed read** → the authority stop with [lease cleanup](#lease-assignee). Report the reason and retained work. Keep `gateUnavailable` or `error` where it stopped the run. Otherwise report the state written, including on `brief changed`.
 - **The tracker takes no write either** → `error`, like any failed write.
 
 ### Body vs comment precedence
@@ -950,7 +958,7 @@ A human may settle a question after the loop picked the issue up, by appending a
 
 - **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
 - **pushes nothing**, opens no PR and runs the gate no further;
-- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), as said there), the assignee dropped, its locks released, issue lock first. Never a stop for a human, except by [the check](#setting-approved-back);
+- **takes the way back** in [step 4](SKILL.md), including [lease cleanup](#lease-assignee) and the [approval check](#setting-approved-back). Release the issue lock first. For a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), use its return state.
 - **reports `brief changed`**, or the state that check wrote: the block, its author and time, and where the kept work is.
 
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
@@ -1092,7 +1100,7 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 ## Lease & race rules
 
-- **Claim before work** — flip to `implementing` + assign, _then_ implement.
+- **Claim before work** — take the `implementing` lease.
 - **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](#dependency-ordering) plans the sequence, and each issue is still re-checked.
 - **Every worker takes the tree lock, then the issue lock, before the lease** ([the single-flight lock](#the-single-flight-lock)). A direct run never takes or waits on the drain lock: two agents on different issues run at once, each in its own tree, and a direct run and a drain never lease the same issue.
 - **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
@@ -1140,6 +1148,14 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 **Order: drain, tree, issue, tracker lease, gate, store.** Release in reverse, keeping the issue lock through the hand-off, block or verdict write. The lease flip has no compare-and-swap.
 
 **Every exit explicitly releases this run's locks.** A sequential drain keeps its tree lock across workers. A command's trap would release its lock at once.
+
+### Lease assignee
+
+The unit or reconcile ending `implementing` or `reviewing` clears the assignment that lease added. This covers hand-offs (confirmations included), verdicts, returns and reclaims. Without a lease, preserve assignees.
+
+1. **On claim**, read assignees before writing. Add the runner only if absent and the tracker can preserve existing assignees. Confirm the label and assignment and retain the before and after assignees and evidence of the addition in the claim write.
+2. **At exit**, under the issue lock (and the store lock on local), re-read the claim, assignees and assignment history. Clear only the assignment proven to have been added by this claim and still in effect. Preserve later assignments, including a re-add of the same account. Reconcile needs the original write's evidence or complete tracker history tying the assignment to it. A login, claim actor, age or lifecycle proof alone is insufficient. If ownership is uncertain, preserve and report the assignment. Leave existing leftovers for the maintainer.
+3. **Write and read back** the lifecycle and assignees together where one write is supported. Failed write or read-back → `error` with the last confirmed state. Never reverse a landed transition or retry the assignee change alone.
 
 **A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 

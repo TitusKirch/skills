@@ -38,6 +38,7 @@
     "./skills/work/triage-inbox",
     "./skills/docs/build-brand",
     "./skills/docs/compact-readme",
+    "./skills/docs/design-brand",
     "./skills/docs/prune-adrs",
     "./skills/docs/record-demo",
     "./skills/docs/write-adr",

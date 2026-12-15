@@ -246,6 +246,14 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **Every exit explicitly releases this run's locks.** A sequential drain keeps its tree lock across workers. A command's trap would release its lock at once.
 
+### Lease assignee
+
+The unit or reconcile ending `implementing` or `reviewing` clears the assignment that lease added. This covers hand-offs (confirmations included), verdicts, returns and reclaims. Without a lease, preserve assignees.
+
+1. **On claim**, read assignees before writing. Add the runner only if absent and the tracker can preserve existing assignees. Confirm the label and assignment and retain the before and after assignees and evidence of the addition in the claim write.
+2. **At exit**, under the issue lock (and the store lock on local), re-read the claim, assignees and assignment history. Clear only the assignment proven to have been added by this claim and still in effect. Preserve later assignments, including a re-add of the same account. Reconcile needs the original write's evidence or complete tracker history tying the assignment to it. A login, claim actor, age or lifecycle proof alone is insufficient. If ownership is uncertain, preserve and report the assignment. Leave existing leftovers for the maintainer.
+3. **Write and read back** the lifecycle and assignees together where one write is supported. Failed write or read-back → `error` with the last confirmed state. Never reverse a landed transition or retry the assignee change alone.
+
 **A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 
 | Held              | Action                                                                                                                                                                           |
@@ -322,11 +330,17 @@ sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn 
 
 ## Running the repo's checks
 
-The repo already declared what "still passes" means — the root `verify` key. Running anything else
-runs the wrong gate, so read it before reaching for a guess:
+Use the root `verify` key. At the run's first config read, resolve values and provenance together.
+Keep the result internal and reuse it for every gate, including tiers. Keep any `--repo` and config
+path the skill specifies.
 
 ```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
+resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance) || exit
+resolved='{}' refs_layer=
+if [ -n "$resolution" ]; then
+  resolved=$(printf '%s' "$resolution" | jq -c '.config') || exit
+  refs_layer=$(printf '%s' "$resolution" | jq -r '.keys[] | select(.path == ["verifyRefs"]) | .layer') || exit
+fi
 verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 ```
 
@@ -339,13 +353,11 @@ verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || ver
 | A `Makefile` target                  | `verify` · `check` · `test` |
 | `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
-Run a script with the repo's own package manager, read from the lockfile it commits —
+Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`: without one it stops
-before any test.
+`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-**Nothing detected is a finding, not a pass.** Report it in those words — the repo declares no check
-command — and never let a gate that never ran read as a green one.
+If the repo declares no check command, report that the gate did not run.
 
 ### Separate verification from operator authority
 
@@ -396,7 +408,9 @@ environment, finite limits. It takes the source **by identity** and says what it
 # $skill is this skill's own directory; $sha the commit under test; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
-  jq -r '.verifyRefs | values | if type == "array" then .[] else error end') ||
+  jq -r '.verifyRefs | if . == null then empty
+    elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
+    else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
 set --                                                      # --ref <ref> for each declared one
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
@@ -430,14 +444,10 @@ runtime than the declared one has not passed.
 lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same
 command, `sh -c '<frozen install> || exit; <gate>'`, the package store as `--input`.
 
-**`verifyRefs` says which Git history the gate reads, and every run passes exactly that.** A repo
-whose tests look at `origin/main` declares it once, at the root beside `verify`; no run works the
-refs out for itself or builds a repository by hand. Absent, `null` or empty → no `--ref`, and the
-snapshot holds no Git metadata. Each ref is carried as this checkout last fetched it, with its
-whole history and under its full name; the runner fetches nothing, so fetch first, outside it,
-where the gate needs the remote's current state. A ref that does not resolve, or a shallow or
-partial clone that lacks part of the history, is **unavailable** — never drop the ref to get a
-verdict.
+Pass the effective root `verifyRefs`. A repo-local override follows the profile merge order and
+replaces the shared list. Absent, `null` or `[]` → no `--ref` or Git metadata. The runner carries
+each full ref and its history as last fetched. An unreadable list, unresolved ref or missing history
+makes the gate **unavailable**, with no fetch or fallback to the committed list.
 
 The snapshot is written without running anything the checkout configures: no filter driver, no
 hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
@@ -451,12 +461,10 @@ files. Limits and defaults are in the script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-Its last line of output is the record: JSON with the boundary, the source identity,
-each carried ref with its commit, what each expected tool resolved to, the limits, the command and
-its exit status. **Quote the verdict and the reason from it in the report**; a green without its
-record is a claim. Two exceptions are treated as **unavailable**: a red whose reason names a submodule,
-and which its missing files caused; and one of an offline install that stopped on a locked package
-which, as you checked, its store lacks.
+The runner's last line is its JSON record. Quote its verdict and reason. If `$refs_layer` is `local`,
+the verdict also names the repo-local layer and the record's refs and resolved commits, including
+an explicit empty override. Apply the report's secret redaction rules. Treat a red caused by missing
+submodule files or a confirmed missing offline package as **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
@@ -529,7 +537,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 
 **On where the tracker has the label.** `sh "$skill/templates/work-loop.sh" label <tracker> reviewing` prints it, or `false` where it is switched off, or unset and missing on the tracker; on Linear, look the default `ai: reviewing` up among the team's labels. Name a missing one in the report, never create it. Where it is off, skip the lease and the reclaim entirely.
 
-Where it is a **string**: flip `awaitingReview → reviewing` **and assign** before reading the diff; the verdict moves the label off `reviewing`. An **orphan**, left by a reviewer that crashed, **always** returns to `awaitingReview`, since a review pushes no artifact. `review-issue-queue`'s reconcile reclaims it, behind the assignee/age guard, so that a live review in another clone is not cut off.
+Where it is a **string**, claim before reading the diff. The queue returns an orphan to `awaitingReview` under the assignee/age guard.
 
 **What it is worth depends on the tracker.** On a server tracker it is the claim another clone can see, so it **narrows** the race of two clones writing competing verdicts, and does not close it. **On `local` it buys nothing the review lock does not already give — leave it off.** The store is a directory inside the checkout, so a second clone sees no lease and writes its own verdict; neither the assignee/age guard nor the `assignee` field, which is only as distinct as the runner's git identity, settles that. Setting it there breaks nothing, and the reclaim still works within the checkout.
 
@@ -747,7 +755,7 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 
 **Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included, never a human's verdict on an `escalated` issue.
 
-**A routing write that does not land writes no verdict**: the issue goes back to `awaitingReview` (the lease and its assignee dropped), and the report names the writes that landed and the one that did not. The next review routes again under the **same** ids, and links what is already there.
+**A failed routing write** returns the lease to `awaitingReview` and reports which writes landed. The next review reuses the same ids and links existing writes.
 
 ### After acceptance — `followUp`
 
@@ -863,7 +871,7 @@ glab mr list --source-branch <branch> --all --output json
 - **Merged by someone with [authority](#author-authority)** → `accepted`: that merge is the acceptance. The comment comes first: it opens `AI review — accepted (head <sha>): …` with the request's full head at the merge, which `release` reads, and names who merged.
 - **Closed, unmerged** → a comment saying so, which a closed request still takes, then `blocked`.
 - **Merged by anyone else**, an app included → accepts nothing: review that head like an open one.
-- **A failed read** → no verdict: the issue stays in `awaitingReview`, or goes back to it (the lease and its assignee dropped), and the report says why.
+- **A failed read** → stay in or return to `awaitingReview` and report why.
 
 The comment is posted or reused like any verdict's ([feedback recipes](#feedback-recipes)), and routes no hint.
 
@@ -1060,23 +1068,24 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 
 ## A late CI result
 
-**A CI timeout is the one escalation a later fact can settle without a person.** The review had reached `accepted` and was only missing CI. The review queue's reconcile hands the result back to this unit (`review-issue-queue` step 2).
+The review queue's reconcile returns late CI to this unit only when CI had held up acceptance.
 
-**The escalation marks itself.** An `escalated` written because CI was **pending** or **missing** at the deadline, and for **no other reason**, carries this line verbatim, alone on its line, in the verdict comment:
+For an escalation solely because CI was **pending** or **missing** at the deadline, put this exact line in the verdict comment:
 
 ```text
 Escalation: CI timeout only — head <full SHA>
 ```
 
-Any other reason beside it leaves the line out. The same comment lists every hint the accept would have routed, by id.
+List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
 
 **Four conditions, each read under the review issue lock; one failing leaves the issue alone:**
 
-1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
-2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
-3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
-   On GitHub and Linear, disregard events for a **completed hold**. History must pair the effective hold's add and removal, and the hold must be absent now. The add may predate the marker. Check in order and count other changes in combined events. An active hold, unreadable history or unpaired event leaves the issue alone.
+1. **Same open, unmerged PR** — bound to the issue and carrying the escalation comment, or named in it under `feedback: issue`.
+2. **Same head** — the PR head matches the marker's full SHA.
+3. **Timeout only** — the issue's newest verdict comment is that escalation and carries the marker.
+4. **No intervening activity** — read both histories after the comment for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes. Ignore check results. The first lifecycle transition adds `escalated`, which still stands, and removes `reviewing`, or `awaitingReview` where `reviewing` is off. Where both are off it adds `escalated` alone.
+   Count removal of the proven lease assignment in the escalation write as part of that transition. Use the [GitHub recipe](trackers/github.md#late-ci-assignee-removal) for its separate events. Other assignee events stop the late result.
+   On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
@@ -1135,7 +1144,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 ## What the review writes
 
-1. On claim, where `labels.reviewing` is on: the **lease** label `reviewing` and the assignee. The review reconcile writes `awaitingReview` and drops the assignee when it reclaims an orphan.
+1. Where enabled, claim with `reviewing` and [record the assignment](#lease-assignee). Apply that rule on every verdict, return or reclaim.
 2. Before an `accepted` label, only what [`work.review.hints`](#where-hints-go) names: the hint list in the bound pull request's body, follow-up issues, entries in the one configured collection, and — attended, on a yes — the collection itself.
 3. One **verdict**: the comment, and one of `accepted`, `changesRequested`, `escalated`, `blocked`.
 

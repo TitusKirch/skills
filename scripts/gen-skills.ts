@@ -85,6 +85,7 @@ export interface Paths {
   worklock: string;
   verifyRun: string;
   workLoop: string;
+  brand: string;
   schema: string;
   configSkill: string;
   sizes: string;
@@ -110,6 +111,7 @@ export function paths(root: string): Paths {
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
     workLoop: join(root, 'scripts', 'work-loop.sh'),
+    brand: join(root, 'scripts', 'brand.py'),
     schema: join(root, 'tituskirch-skills.schema.json'),
     configSkill: join(root, 'skills', 'meta', 'configure-tituskirch-skills'),
     sizes: join(root, 'scripts', 'skill-sizes.json')
@@ -606,8 +608,8 @@ const WORKLOCK_PATH = 'templates/worklock.sh';
 const VERIFY_RUN_PATH = 'templates/verify-run.sh';
 // …and the work loops' fixed procedures, which the units and their queues run.
 const WORK_LOOP_PATH = 'templates/work-loop.sh';
-// Split one canonical source into ordered sections. All contracts share the same
-// marker validation; only verify composes its base and install sections.
+const BRAND_PATH = 'templates/brand.py';
+// Split one canonical source into ordered sections with shared marker validation.
 function sections(file: string, names: string[]): string[] {
   const raw = readText(file);
   const markers = names.map((name) => `<!-- ${name} -->`);
@@ -645,6 +647,20 @@ function contracts(p: Paths): Contract[] {
     'verify:base',
     'verify:isolated'
   ]);
+  const [result, review] = sections(p.resultBlock, [
+    'result:body',
+    'result:review'
+  ]);
+  const example = /^```json\n([\s\S]*?)^```$/m.exec(result as string)?.[1];
+  if (!example)
+    throw new Error(`${p.resultBlock}: missing JSON result example`);
+  const reviewExample = {
+    ...JSON.parse(example),
+    station: 'review',
+    outcome: 'accepted',
+    branch: 'ai/42-review-unit-result',
+    pr: 'https://github.com/octo/app/pull/43'
+  };
   return [
     {
       label: 'authority',
@@ -660,14 +676,23 @@ function contracts(p: Paths): Contract[] {
         variant('verify-isolated', `${base}\n\n${install}`)
       ]
     },
+    {
+      label: 'result',
+      variants: [
+        variant('result', result as string),
+        variant(
+          'result-review',
+          `${review}\n\n\`\`\`json\n${JSON.stringify(reviewExample, null, 2)}\n\`\`\``
+        )
+      ]
+    },
     ...(
       [
         ['worklock', p.worklockBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
-        ['decision', p.decisionBlock],
-        ['result', p.resultBlock]
+        ['decision', p.decisionBlock]
       ] as const
     ).map(([label, file]) => ({
       label,
@@ -707,19 +732,12 @@ function syncContracts(
     {
       mention: RESOLVER_PATH,
       name: 'resolve-config.sh',
-      body: readText(p.resolver)
+      source: p.resolver
     },
-    { mention: WORKLOCK_PATH, name: 'worklock.sh', body: readText(p.worklock) },
-    {
-      mention: VERIFY_RUN_PATH,
-      name: 'verify-run.sh',
-      body: readText(p.verifyRun)
-    },
-    {
-      mention: WORK_LOOP_PATH,
-      name: 'work-loop.sh',
-      body: readText(p.workLoop)
-    }
+    { mention: WORKLOCK_PATH, name: 'worklock.sh', source: p.worklock },
+    { mention: VERIFY_RUN_PATH, name: 'verify-run.sh', source: p.verifyRun },
+    { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
+    { mention: BRAND_PATH, name: 'brand.py', source: p.brand }
   ];
   const mirrored = contracts(p);
 
@@ -781,11 +799,14 @@ function syncContracts(
         }
         continue;
       }
-      if (documents.read(target) !== script.body) {
+      const body = documents.read(script.source);
+      if (body === undefined)
+        throw new Error(`${script.source}: missing template source`);
+      if (documents.read(target) !== body) {
         stale.push(`skills/${skill.path}/templates/${script.name}`);
         writes.push(() => {
           mkdirSync(join(dir, 'templates'), { recursive: true });
-          writeFileSync(target, script.body);
+          writeFileSync(target, body);
         });
       }
     }

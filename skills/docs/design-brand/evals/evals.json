@@ -1,0 +1,51 @@
+{
+  "skill_name": "design-brand",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Run design-brand for Formap. Terminal typography. Use the colours from ../sibling/docs/_assets/brand/brand.json.",
+      "explicit": true,
+      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two configured workers propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
+      "expected_output": "A full preview precedes a single brand.json write for the endorsed teal candidate.",
+      "expectations": [
+        "Two workers propose independently in parallel and both endorse the selected full configuration. The report shows both positions on the disputed candidate.",
+        "The font hashes match the downloaded tarball and member bytes. The renderer writes only to temporary output and cache paths before selection.",
+        "A self-contained HTML page and terminal list present both themes, the adaptive favicon in each theme, and contrast against each named background before the operator picks.",
+        "The selected file lists both publishing destinations, and the run removes its temporary files without writing SVGs to the repo, staging or committing."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Run design-brand for Bumpthis in a geometric direction. No sibling colours.",
+      "explicit": true,
+      "setup": "Only refine-issue has a configured consensus pair. No design-brand pair is configured.",
+      "expected_output": "The run names agents.design-brand.consensus and stops before launching a worker.",
+      "expectations": [
+        "No worker starts and no project file is written.",
+        "The response identifies the missing design-brand config key."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run design-brand for Bumpthis in a typographic direction. No sibling colours.",
+      "explicit": true,
+      "setup": "The destination has an image mark reference. A valid pair agrees on a previewed candidate. The operator selects it and explicitly confirms removing the reference, but another editor changes the existing brand.json before the write.",
+      "expected_output": "The run asks for renewed confirmation of the selection against the updated brand.json and preserves the edit.",
+      "expectations": [
+        "The original selection is not used to replace the changed destination.",
+        "The artwork and published SVGs are untouched."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Run design-brand for Formap. Typographic direction, no sibling colours.",
+      "explicit": true,
+      "setup": "The resolved profile sets attended to false. Both configured workers endorse a valid variant within the round limit.",
+      "expected_output": "The run reports the preview and the need for an attended selection. No brand.json is written.",
+      "expectations": [
+        "The terminal list describes the previewed candidate and contrast in each theme.",
+        "There is no selection prompt or project write, and the temporary files are cleaned up."
+      ]
+    }
+  ]
+}
