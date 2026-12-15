@@ -625,11 +625,11 @@
     },
     {
       "id": 59,
-      "prompt": "A late CI result is green on the same open draft's reviewed head. Its only escalation was CI timeout. Issue history proves the same update removed the reviewing label, applied escalated and cleared the assignment that reviewing claim added. No other activity occurred. Compare an otherwise identical history where an assignee was removed in a later standalone update.",
-      "expected_output": "Accept the first with no lease or assignee write; leave the second escalated and unwritten.",
+      "prompt": "GitHub late CI is green on the same open PR and head. The timeout comment records the assignee and verifiable evidence of the reviewing claim that added it. The next three timeline events are unassigned for that assignee, labeled escalated and unlabeled reviewing. They have the same actor as the comment and share created_at. No other activity occurred. Repeat with the removal at a later timestamp, by a different actor, with another event between the three, with a later reassignment, and without claim evidence.",
+      "expected_output": "Accept the first without a lease or assignee write. Leave every variant escalated without writing.",
       "expectations": [
-        "Treats proven lease removal in the escalation write as part of that transition.",
-        "A later or unattributable assignee event fails the late CI guard."
+        "Recognizes the three GitHub events as the timeout transition despite their separate records and order.",
+        "Rejects later or unattributable removals, intervening events, reassignment and missing ownership evidence."
       ]
     }
   ]

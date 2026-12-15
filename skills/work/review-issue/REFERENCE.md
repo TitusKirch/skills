@@ -1068,24 +1068,24 @@ Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs
 
 ## A late CI result
 
-**A CI timeout is the one escalation a later fact can settle without a person.** The review had reached `accepted` and was only missing CI. The review queue's reconcile hands the result back to this unit (`review-issue-queue` step 2).
+The review queue's reconcile returns late CI to this unit only when CI had held up acceptance.
 
-**The escalation marks itself.** An `escalated` written because CI was **pending** or **missing** at the deadline, and for **no other reason**, carries this line verbatim, alone on its line, in the verdict comment:
+For an escalation solely because CI was **pending** or **missing** at the deadline, put this exact line in the verdict comment:
 
 ```text
 Escalation: CI timeout only — head <full SHA>
 ```
 
-Other reasons omit the marker. In the same comment list the hints by id and, if clearing the lease assignment, identify it with its claim evidence.
+List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
 
 **Four conditions, each read under the review issue lock; one failing leaves the issue alone:**
 
-1. **The same pull request, open and unmerged** — the one bound to the issue, and the one the escalation comment was written on (or about, under `feedback: issue`).
-2. **The same head** — the PR's head SHA equals the full SHA in the marker line.
-3. **The timeout was the sole reason** — the issue's newest verdict comment is that escalation and carries the marker line.
-4. **No intervening activity** — after the marker comment, check the issue and PR histories for comments, label or assignee changes, body edits, reviews, pushes, closes and draft changes. Check results alone do not count. The first lifecycle transition must be the escalation itself and `escalated` must still stand. That transition adds `escalated` and removes the resolved `reviewing` label, or `awaitingReview` where `reviewing` is off, or adds `escalated` alone where both are off.
-   Count proven removal of the review lease's assignment as part of the escalation write. Evidence must tie both the assignment to that lease and its removal to that write. Other assignee events, including later changes or ambiguous removals, stop the late result.
-   On GitHub and Linear, disregard a **completed hold** whose add and removal pair in history and which is absent now. The add may predate the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
+1. **Same open, unmerged PR** — bound to the issue and carrying the escalation comment, or named in it under `feedback: issue`.
+2. **Same head** — the PR head matches the marker's full SHA.
+3. **Timeout only** — the issue's newest verdict comment is that escalation and carries the marker.
+4. **No intervening activity** — read both histories after the comment for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes. Ignore check results. The first lifecycle transition adds `escalated`, which still stands, and removes `reviewing`, or `awaitingReview` where `reviewing` is off. Where both are off it adds `escalated` alone.
+   Count removal of the proven lease assignment in the escalation write as part of that transition. Use the [GitHub recipe](trackers/github.md#late-ci-assignee-removal) for its separate events. Other assignee events stop the late result.
+   On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
