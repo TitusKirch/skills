@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.40.0](https://github.com/TitusKirch/skills/compare/v0.39.0...v0.40.0) (2026-12-15)
+
+
+### Features
+
+* **build-brand:** size wordmarks by the font's line box ([1323b5d](https://github.com/TitusKirch/skills/commit/1323b5d3b83a3630bb1caa708ccfcd73d9cdbbd3))
+* **configure-tituskirch-skills:** allow repo-local verifyRefs ([#467](https://github.com/TitusKirch/skills/issues/467)) ([ce944b1](https://github.com/TitusKirch/skills/commit/ce944b1e1c3f820e889bd14c243c8bdacccb193a))
+* **design-brand:** add brand exploration skill ([#468](https://github.com/TitusKirch/skills/issues/468)) ([b5b04b0](https://github.com/TitusKirch/skills/commit/b5b04b0636f8adf17b30cb07bc81a2fb7f005ba8))
+* **refine-issue:** hand off worker paths and pending writes ([#476](https://github.com/TitusKirch/skills/issues/476)) ([209e772](https://github.com/TitusKirch/skills/commit/209e7729b1f83285dd5a8c067988b2e2d2c6fbff))
+* **review-issue-queue:** collect unit results from hc workers ([#477](https://github.com/TitusKirch/skills/issues/477)) ([db7f717](https://github.com/TitusKirch/skills/commit/db7f71706b9a93ef81d22043359d4d215f32c298))
+* **write-docs:** document agent installs by client ([#475](https://github.com/TitusKirch/skills/issues/475)) ([bf08a2a](https://github.com/TitusKirch/skills/commit/bf08a2a8d1979c1450aecf48f4aeea0d3390a872))
+
+
+### Bug Fixes
+
+* **review-issue:** clear owned assignees when leases end ([#478](https://github.com/TitusKirch/skills/issues/478)) ([2ad3028](https://github.com/TitusKirch/skills/commit/2ad3028600a7609eeef963b52f9edddba91e4eb1))
+* **review-issue:** emit version 2 unit results ([#474](https://github.com/TitusKirch/skills/issues/474)) ([2848f98](https://github.com/TitusKirch/skills/commit/2848f98abeed345bbf70ec60bd6a5350da328ddb))
+
 ## [0.39.0](https://github.com/TitusKirch/skills/compare/v0.38.0...v0.39.0) (2026-12-14)
 
 
