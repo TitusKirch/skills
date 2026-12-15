@@ -323,6 +323,31 @@ test(
 );
 
 test(
+  'gives text with and without descenders one glyph size at equal height',
+  withFont,
+  (t) => {
+    const brand = fixture(t);
+    const sizes = ['nun', 'gun'].map((text, index) => {
+      const svg = brand
+        .build({ segments: [{ text, color: 'text' }] }, `line-${index}`)
+        .svg('wordmark.svg');
+      assert.equal(svg.attrs.height, '20');
+      const [, top = NaN, , height = NaN] = attribute(svg, 'viewBox')
+        .split(' ')
+        .map(Number);
+      return { top, height, scale: matrix(paths(svg)[0])[0] };
+    });
+    const [plain, descending] = sizes;
+    assert.ok(plain && descending);
+    near(plain.height, descending.height);
+    near(plain.top, descending.top);
+    near(plain.scale, descending.scale);
+    // From the fixture: a-z reach from g's -162 up to i's 722, cap height 710.
+    near(plain.height, ((722 + 162) * 20) / 710);
+  }
+);
+
+test(
   'derives favicon artwork from the accented span, faviconText or faviconSegments',
   withFont,
   (t) => {
