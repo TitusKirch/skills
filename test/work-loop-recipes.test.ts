@@ -487,7 +487,15 @@ esac
       station: 'implement',
       outcome: 'awaitingReview'
     };
-    for (const value of [refined, implemented]) {
+    const pending = {
+      ...refined,
+      recorded: null,
+      pendingWrite: { path: '/tmp/proposal', hash: result.head },
+      questions: [
+        { ...decision, target: { ...decision.target, proposal: result.head } }
+      ]
+    };
+    for (const value of [refined, pending, implemented]) {
       const observed = observe('⏺ Done.\n' + block(value), {
         station: value.station
       });
@@ -502,6 +510,77 @@ esac
     ]) {
       const observed = observe('⏺ Done.\n' + block(value), {
         station: 'refine'
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
+    }
+  });
+
+  it('rejects a pending write without its blob hash', () => {
+    const observed = observe(
+      '⏺ Done.\n' +
+        block({
+          version: 2,
+          station: 'refine',
+          issue,
+          outcome: 'awaitingWrite',
+          recorded: null,
+          branch: null,
+          pr: null,
+          head: null,
+          round: null,
+          questions: [],
+          pendingWrite: { path: '/tmp/proposal' }
+        }),
+      { station: 'refine' }
+    );
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');
+  });
+
+  it('accepts pending writes only on eligible refine results', () => {
+    const pendingWrite = { path: '/tmp/proposal', hash: result.head };
+    const refined = {
+      ...result,
+      station: 'refine',
+      outcome: 'awaitingWrite',
+      branch: null,
+      pr: null,
+      head: null,
+      round: null
+    };
+    const implemented = {
+      ...result,
+      station: 'implement',
+      outcome: 'awaitingReview'
+    };
+    for (const value of [
+      refined,
+      { ...refined, pendingWrite: null },
+      { ...refined, pendingWrite },
+      { ...refined, outcome: 'error', pendingWrite },
+      { ...implemented, pendingWrite: null },
+      { ...result, pendingWrite: null }
+    ]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: value.station
+      });
+      assert.equal(observed.status, 0, observed.stderr);
+      assert.deepEqual(JSON.parse(observed.stdout).result, value);
+    }
+    for (const value of [
+      { ...refined, pendingWrite: false },
+      { ...refined, pendingWrite: { ...pendingWrite, path: 'relative/path' } },
+      {
+        ...refined,
+        pendingWrite: { ...pendingWrite, hash: 'not-a-blob-hash' }
+      },
+      { ...refined, outcome: 'preview', pendingWrite },
+      { ...implemented, pendingWrite },
+      { ...result, pendingWrite }
+    ]) {
+      const observed = observe('⏺ Done.\n' + block(value), {
+        station: value.station
       });
       assert.equal(observed.status, 0, observed.stderr);
       assert.equal(JSON.parse(observed.stdout).reason, 'invalid-result');

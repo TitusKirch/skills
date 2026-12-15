@@ -1,26 +1,32 @@
 # Tracker — GitLab (`glab`)
 
-The **GitLab** branch of `review-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+**Label moves** use one `glab issue update <iid> --label … --unlabel …` on the resolved host. Include `--assignee "+<user>"` on claim or `--assignee "-<user>"` on exit per [Lease assignee](../REFERENCE.md#lease-assignee). Read back labels and assignees.
 
-**Label moves** — use `glab issue update <iid> --label … --unlabel …` on the resolved host, with `--assignee "+<user>"` for a new assignment or `--assignee "-<user>"` for an exit under [Lease assignee](../REFERENCE.md#lease-assignee). Read back the label and assignees.
-
-**Approved revision** — what the requirements are when the description was changed after the label (**Author authority** in `REFERENCE.md`), on a first review and a re-review alike:
+**Approved revision** on every review:
 
 ```sh
 sh "$skill/templates/work-loop.sh" approved gitlab <iid> review
 ```
 
-The claim took the label off, so this reads the last time `approved` was added, whether or not it was removed since; never added, the first changes-requested label. An approval withdrawn before the claim is not looked for: `implement-issue` claims only under a standing label. The first line is the approval, the second every change of the description since:
+This reads the last `approved` addition, or the first changes-requested label if none, including labels since removed by the claim. The first line is the approval, the second all later description edits.
 
-- **`approved: none`** → neither opening label was ever added: `escalated`, with a comment saying that no approval was found. With `labels.approved: false` it is the normal answer and escalates nothing.
-- **An empty list** on the second line → the description is the requirement.
-- **A change since by someone below Developer** → GitLab does not hand back the earlier description on every instance, so there is usually no approved revision to read: `escalated`, never a review against the newer text.
-- **A non-zero exit** is a failed read, not a verdict.
+- **`approved: none`** → escalate and comment that no approval was found, except when `labels.approved: false`.
+- **Empty edit list** → use the current description.
+- **Edit by someone below Developer** → escalate if GitLab cannot show the approved description. Apply [Author authority](../REFERENCE.md#author-authority).
+- **Non-zero exit** → failed read.
 
-**Hint follow-ups** — only the one write the kind's checked route names (**The committed value is the approval** in `REFERENCE.md`), by the rules of [Concurrent reviews](../REFERENCE.md#concurrent-reviews). Read with the two commands below, which print every page or fail; check the status **before** handing the output to `jq`: piped straight in, a failed read looks like no match.
+**Hint follow-ups** use the single write the checked route approves under [Concurrent reviews](../REFERENCE.md#concurrent-reviews). Check the paginated reads' exit status before parsing with `jq`.
 
-- **`issue`** — look through every open issue, `sh "$skill/templates/work-loop.sh" open-issues`, never a list capped at a limit, for the `Hint id: <id>` line. One match is linked. None → `glab issue create`, with the repo's `needsTriage` label where it names one and never a lifecycle label, then look again.
-- **`collect`** — check that the collection is open, then look through its description and every note, `sh "$skill/templates/work-loop.sh" notes <iid>`, system notes dropped. One match is linked, reported as `checked` or `unchecked`, so that the verdict can say a ticked hint came back. None → add the entry as a note of its own with `glab issue note <iid> -m …`, never by rewriting the description, then look again.
-- **Never `/duplicate`, close or delete** to settle a duplicate: keep and report every match.
+- **`issue`** — search `sh "$skill/templates/work-loop.sh" open-issues` for `Hint id: <id>`. Link one match. With none, use `glab issue create` with configured `needsTriage` and no lifecycle label, then search again.
+- **`collect`** — confirm the collection is open. Search its description and `sh "$skill/templates/work-loop.sh" notes <iid>`, excluding system notes. Link one match and report `checked` or `unchecked`. With none, use `glab issue note <iid> -m …` and search again.
+- Keep and report every duplicate. Skip `/duplicate`, close and delete.
 
-**The merge request's hint list** (`onDone: list`) is a `## Review hints` section of its description, rewritten in place with `glab mr update`, everything outside it kept.
+**`onDone: list`** replaces only the merge request description's `## Review hints` section via `glab mr update`.
+
+## Late CI assignee removal
+
+Read every page of `projects/:id/issues/<iid>/resource_label_events` with `glab api --paginate` on the resolved host, and of the issue's notes with `sh "$skill/templates/work-loop.sh" notes <iid>`. Keep system notes. The claim record must prove the lease added that assignee. Verify continuous assignment from claim to marker, with no assignee changes in between.
+
+After the marker, the escalation label events and one `system: true` note removing exactly that assignee must form a contiguous group in any order. Each event's `user.id` and the note's `author.id` must match the marker author's ID. All group members must have equal `created_at` values, with zero tolerance.
+
+An ambiguous identity or event order, unreadable history, unproven removal, other assignee note or intervening issue or merge request activity stops late CI. Leave the issue and marker as they stand.

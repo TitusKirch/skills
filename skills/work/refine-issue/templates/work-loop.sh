@@ -580,6 +580,9 @@ unit_result_problem() {
       and (.head == null or (.head | sha))
       and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
       and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
+      and (.pendingWrite == null or (
+        .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
+        and (.pendingWrite | type == "object" and (.path | type == "string" and startswith("/")) and (.hash | sha))))
       and station_fields) then ""
     else "invalid-result" end
   '
