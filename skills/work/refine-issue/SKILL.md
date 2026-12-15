@@ -148,7 +148,7 @@ The names in brackets are the autonomous mode's. [Its report](REFERENCE.md#the-a
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 
-**Every exit ends with the unit result** — one versioned JSON object under a `Unit result` heading, after the report and any `Decision records`, the last thing in the output, and never written to the tracker ([format](REFERENCE.md#unit-result)). `station` is `refine`. The outcome is a recommendation, never a transition: `recommendReady`, `awaitingAnswers` (still open), `awaitingWrite`, `notWorthWorking`, `skipped` (an issue in the loop, an authority stop), `preview` (plan-only) or `error`. `recorded` is `awaitingApproval` where that record was written and read back, else `null`. `branch`, `pr`, `head` and `round` are `null`, and `questions` holds the decision records the report prints.
+**End every exit with the [unit result](REFERENCE.md#unit-result).** Print one versioned JSON object under `Unit result` after the report and any `Decision records`. Keep it off the tracker. Use `station: refine`. Outcomes report recommendations or stops: `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped`, `preview` or `error`. Set `recorded` to `awaitingApproval` after confirming that state and `pendingWrite` to the verified proposal path and hash after saving it. Otherwise these fields are `null`. Use `null` for `branch`, `pr`, `head` and `round`, and put the reported decision records in `questions`.
 
 <skills-plan>
 

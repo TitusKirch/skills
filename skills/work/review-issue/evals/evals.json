@@ -631,6 +631,16 @@
         "Recognizes the three GitHub events as the timeout transition despite their separate records and order.",
         "Rejects later or unattributable removals, intervening events, reassignment and missing ownership evidence."
       ]
+    },
+    {
+      "id": 60,
+      "prompt": "A self-hosted GitLab review queue hands back a CI-only timeout. The issue is escalated, CI is green on the same open MR and head, and the marker proves the reviewing lease added the assignee who held it continuously until the marker. In the complete issue and MR history, an escalated label addition, a system note removing exactly that assignee, and a reviewing label removal follow the marker contiguously. The resource label events' user.id and the note's author.id match the marker author, and their created_at values are identical. No other activity occurred. Repeat independently with the note one second later, a different author ID, system set to false, removal of another assignee, an unresolved cross-stream order, an intervening MR comment, a later reassignment, a failed notes page, and missing claim evidence.",
+      "expected_output": "Accept the original case without taking a new lease or changing the assignee. Leave the issue and marker untouched in every variant.",
+      "expectations": [
+        "Reads every page of the resource label events and issue notes on the resolved GitLab host, including system notes.",
+        "Recognizes the same-actor, exact-timestamp contiguous group across the separate event and note streams, regardless of the removal's position in the group.",
+        "Rejects each variant without writing, including unreadable history, ambiguous ordering and missing proof that the lease added the assignee."
+      ]
     }
   ]
 }
