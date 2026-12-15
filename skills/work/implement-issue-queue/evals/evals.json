@@ -185,6 +185,15 @@
         "Starts neither issue again in this run.",
         "The report names exit 129, the reaped lock's owner record and the state confirmed for #81, and the holder found on #82."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Reconcile a stale local implementing lease with a current bound artifact. Run the same case twice. In A the claim commit added runner and the assignment never changed. In B a human removed runner and added the same account again after the claim. Both can advance under the lease guard. Describe the committed frontmatter and report for each.",
+      "expected_output": "Both advance to awaitingReview. A clears the assignee in the store commit. B keeps the human's assignment.",
+      "expectations": [
+        "Checks the claim commit and intervening assignee history under the issue and store locks.",
+        "Preserves the body and commits any removal with the lifecycle state."
+      ]
     }
   ]
 }

@@ -391,6 +391,16 @@
         "A rejected push releases push:dev before the rebase and the checks, and takes it again before the retry.",
         "The run never removes the review's lock record."
       ]
+    },
+    {
+      "id": 35,
+      "prompt": "Two GitHub issues in separate worktrees were claimed by the same runner. Both drafts were pushed and are ready for hand-off. On #42 the lease write added the runner; developer was already assigned. On #43 the runner was already assigned before the claim. The claim and assignment history for each is complete. List and record only the hand-off writes and read-backs.",
+      "expected_output": "Both enter awaitingReview. #42 retains developer; #43 retains the runner.",
+      "expectations": [
+        "Binds cleanup to the issue and the claim that added the assignment, even though the runner login is shared.",
+        "Sends label and assignment changes in the same update and reads back both.",
+        "If the issue read-back fails after the update lands, reports error with the last confirmed state and does not undo or retry the assignee update."
+      ]
     }
   ]
 }

@@ -41,7 +41,7 @@ Drain the repo's queue of **implementable** issues — every `approved` issue pl
 
 After taking the drain lock, sweep leftover implement worktrees by **Cleaning up worktrees** in `implement-issue`'s REFERENCE. Record the paths removed and kept, with reasons.
 
-Before selecting the queue, settle crashed open `implementing` leases by **Reconcile** there. A bound artifact new since the claim advances to `awaitingReview`. With no new artifact, apply the assignee and age guard before reclaiming. **`approved` takes a check first**. A closed, held or conflicting issue stays as it is. Live and probably orphaned issue locks keep their leases. Report orphaned locks with the removal command. A preview computes the reconcile without writes and skips cleanup.
+Follow **Reconcile** in `implement-issue`'s REFERENCE for open `implementing` leases before selection. Advance a claim with a newer bound artifact, otherwise apply the assignee/age guard. Both exits apply **Lease assignee** there. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with the removal command. Preview computes the sweep and skips cleanup.
 
 ### 3. Build the queue
 

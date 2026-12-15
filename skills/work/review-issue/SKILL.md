@@ -51,7 +51,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-**Lease before reading the diff**, where [`reviewing` is on](REFERENCE.md#the-reviewing-lease) and this is a regular review. Flip `awaitingReview → reviewing`, assign the runner and [bind a launched worker's claim](REFERENCE.md#a-worker-seen-to-end). The verdict clears `reviewing`, or `awaitingReview` when running with the issue lock alone.
+**Lease before the diff** on a regular review where [`reviewing` is on](REFERENCE.md#the-reviewing-lease). Flip `awaitingReview → reviewing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 ### 5. Gather the work
 
@@ -122,7 +122,7 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
 - on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
 
-Before posting, check for a duplicate ([recipe](REFERENCE.md#feedback-recipes)). After confirming the verdict and before releasing the review issue lock, [clean up any runner checkout](REFERENCE.md#cleaning-up-a-runner-checkout).
+Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
 **Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
 

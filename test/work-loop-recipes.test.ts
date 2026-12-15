@@ -28,6 +28,26 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
+describe('lease assignee on a successful implement and review', () => {
+  it('routes both successful transitions through the same lease-exit rule', () => {
+    const implement = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
+    const review = readFileSync(
+      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+      'utf8'
+    );
+    const handoff = implement.match(/^8\. \*\*Hand off\*\*.*$/m)?.[0];
+    const verdict = review
+      .split('\n## What the review writes\n')[1]
+      ?.split('\n## ')[0];
+    assert.ok(handoff && verdict);
+    assert.deepEqual(
+      [handoff, verdict].map((step) => step.includes('#lease-assignee')),
+      [true, true],
+      'the hand-off and terminal verdict must both apply the cleanup rule'
+    );
+  });
+});
+
 /** A resolved config as the repo's committed file, for a command that reads it there. */
 function configured(dir: string, config: unknown): void {
   writeFileSync(

@@ -836,7 +836,7 @@ The two states before `approved` exist only where they are on ([Config](#config)
 ### Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now
 
 - **`awaitingReview`** waits for AI review by a **different** agent, not for a human.
-- **`reviewing`** means a reviewer holds the lease: it flips `awaitingReview → reviewing` and assigns before reading the diff, and the verdict's label move clears it.
+- **`reviewing`** is the reviewer's lease. It starts before the diff and ends with a verdict or return.
 - **`accepted`** means AI-reviewed and accepted (low-risk), or accepted by a human via `escalated`. It does **not** mean "merged": GitHub's `Closes #<n>` and Linear's integration fire only on a **default-branch** merge. Shipping is the rollup merge's business ([AI-accepted is not shipped](#ai-accepted-is-not-shipped)).
 - <a id="review-after-land"></a>**`review-after-land`** — under `branch:<name>` the commit lands **before** review. The issue is not `accepted` until review passes, and a `changes-requested` verdict is fixed **forward**, never reverted.
 
@@ -844,14 +844,14 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](#the-hold).
 
-**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, read the artifact [bound to the issue and new since the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than any legitimate lease. Assume a shared identity without evidence otherwise. Drop the claim's assignee and restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
+**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, take the issue lock and look for the [bound artifact newer than the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than a legitimate lease. Assume a shared identity unless proven otherwise. Restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#a-worker-seen-to-end).
 
 **Review reconcile** (`review-issue-queue`) — four jobs:
 
 - **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted`; closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
-- **(b)** With `labels.reviewing` on, a `reviewing` orphan. A live review issue lock → leave it. Otherwise the same guard as above, and the reclaim **always** goes back to `awaitingReview`, assignee dropped: a review pushes nothing that could show how far it got.
+- **(b)** With `labels.reviewing` on, return an orphan to `awaitingReview` under the same lock and guard. Review pushes no artifact.
 - **(c)** Hand a late result on the same open PR and head to a `review-issue` worker after a CI-only escalation. Apply its activity guard, which permits a completed hold. The sweep writes nothing. The worker takes no lease and checks again before writing.
 - **(d)** For `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label.
 
@@ -936,7 +936,7 @@ Before the claim, read these facts, as the tracker's recipe says (**Approved rev
 <a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
 
 - **Every edit since is covered** → set it, without a comment.
-- **The body still holds an edit that nobody with authority made or adopted, or the read finds no approval, fails or is `unreadable`** → the stop above instead, the assignee dropped. A worker still ends as `gateUnavailable` or `error` where that was its reason, so that the drain stops; otherwise, `brief changed` included, as the state it wrote. It reports the reason and where its work is.
+- **Uncovered body edit, missing or unreadable approval, or failed read** → the authority stop with [lease cleanup](#lease-assignee). Report the reason and retained work. Keep `gateUnavailable` or `error` where it stopped the run. Otherwise report the state written, including on `brief changed`.
 - **The tracker takes no write either** → `error`, like any failed write.
 
 ### Body vs comment precedence
@@ -958,7 +958,7 @@ A human may settle a question after the loop picked the issue up, by appending a
 
 - **keeps everything it made, where no other issue can publish it.** Under `worktree`, the branch, its commits and its worktree stay. Under `branch:<name>`, the unpushed work commits move to `ai/kept/<ref>` ([below](#kept-work-on-a-shared-branch)). Nothing is discarded, and nothing on the remote is rewound;
 - **pushes nothing**, opens no PR and runs the gate no further;
-- **takes the way back** of [step 4](SKILL.md): the label it was claimed from (after a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), as said there), the assignee dropped, its locks released, issue lock first. Never a stop for a human, except by [the check](#setting-approved-back);
+- **takes the way back** in [step 4](SKILL.md), including [lease cleanup](#lease-assignee) and the [approval check](#setting-approved-back). Release the issue lock first. For a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), use its return state.
 - **reports `brief changed`**, or the state that check wrote: the block, its author and time, and where the kept work is.
 
 <a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
@@ -1100,7 +1100,7 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 ## Lease & race rules
 
-- **Claim before work** — flip to `implementing` + assign, _then_ implement.
+- **Claim before work** — take the `implementing` lease.
 - **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](#dependency-ordering) plans the sequence, and each issue is still re-checked.
 - **Every worker takes the tree lock, then the issue lock, before the lease** ([the single-flight lock](#the-single-flight-lock)). A direct run never takes or waits on the drain lock: two agents on different issues run at once, each in its own tree, and a direct run and a drain never lease the same issue.
 - **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
@@ -1148,6 +1148,14 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 **Order: drain, tree, issue, tracker lease, gate, store.** Release in reverse, keeping the issue lock through the hand-off, block or verdict write. The lease flip has no compare-and-swap.
 
 **Every exit explicitly releases this run's locks.** A sequential drain keeps its tree lock across workers. A command's trap would release its lock at once.
+
+### Lease assignee
+
+The unit or reconcile ending `implementing` or `reviewing` clears the assignment that lease added. This covers hand-offs (confirmations included), verdicts, returns and reclaims. Without a lease, preserve assignees.
+
+1. **On claim**, read assignees before writing. Add the runner only if absent and the tracker can preserve existing assignees. Confirm the label and assignment and retain the before and after assignees and evidence of the addition in the claim write.
+2. **At exit**, under the issue lock (and the store lock on local), re-read the claim, assignees and assignment history. Clear only the assignment proven to have been added by this claim and still in effect. Preserve later assignments, including a re-add of the same account. Reconcile needs the original write's evidence or complete tracker history tying the assignment to it. A login, claim actor, age or lifecycle proof alone is insufficient. If ownership is uncertain, preserve and report the assignment. Leave existing leftovers for the maintainer.
+3. **Write and read back** the lifecycle and assignees together where one write is supported. Failed write or read-back → `error` with the last confirmed state. Never reverse a landed transition or retry the assignee change alone.
 
 **A held lock is not waited on**, except the gate lock and the store lock, which is seconds old: retry that one for about a minute, then stop and report.
 

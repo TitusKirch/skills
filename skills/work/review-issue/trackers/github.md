@@ -2,7 +2,7 @@
 
 The **GitHub** branch of `review-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-**Label moves** — `gh issue edit <n> --add-label … --remove-label …`, with `--add-assignee` on the lease and `--remove-assignee` where it is given back or reclaimed. Which labels: **What the review writes** in `REFERENCE.md`.
+**Label moves** use one `gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input <json-file>`. Preserve unrelated `labels` from the fresh issue. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee), preserving other logins. Read both fields back and check paginated history. Separate events alone cannot prove a common write on recovery.
 
 **Approved revision** — what the requirements are when the body was edited after the label (**Author authority** in `REFERENCE.md`), on a first review and a re-review alike:
 
