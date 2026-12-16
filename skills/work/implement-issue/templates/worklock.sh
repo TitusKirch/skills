@@ -184,18 +184,56 @@ case $window in '' | *[!0-9]*) window=14400 ;; esac
 
 holder() { sed -n 's/^run=//p' "$owner" 2>/dev/null | head -n 1; }
 
+hc_core() {
+  core_status=$(hc server status --json 2>/dev/null) || return 1
+  printf '%s\n' "$core_status" | jq -ber '.core.id | strings | select(test("^[a-zA-Z0-9_-]+$"))' 2>/dev/null
+}
+
+hc_terminal() {
+  terminal_status=$(hc get --json "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$terminal_status" | jq -ber --arg address "$1" --arg state "$2" '
+    select(.address == $address and .state == $state) | .created_ms | numbers' 2>/dev/null
+}
+
+record_terminal() {
+  case $name in gate:* | push:*) return ;; esac
+  case ${HC_TERMINAL_ID-} in t?*) ;; *) return ;; esac
+  case $HC_TERMINAL_ID in *[!a-z0-9]*) return ;; esac
+  core=$(hc_core) && created=$(hc_terminal "$HC_TERMINAL_ID" live) &&
+    printf 'terminal=%s\ncore=%s\ncreated=%s\n' "$HC_TERMINAL_ID" "$core" "$created"
+}
+
 stamp() {
   {
     printf 'host=%s\nrun=%s\nissue=%s\nrefreshed=%s\n' "$(uname -n)" "$run" "$issue" "$(date +%s)"
     [ -z "$since" ] || printf 'since=%s\n' "$since"
     [ -z "${1-}" ] || printf 'claim=%s\n' "$1"
+    [ -z "$terminal_record" ] || printf '%s\n' "$terminal_record"
   } >"$owner.tmp" && mv "$owner.tmp" "$owner"
 }
 
-# Judge a lock that exists: `held` (10) inside the window, `orphaned` (11) past it.
+record_field() { printf '%s\n' "$record" | sed -n "s/^$1=//p" | head -n 1; }
+
+finished_owner() {
+  case $name in gate:* | push:*) return 1 ;; esac
+  terminal=$(record_field terminal)
+  case $terminal in t?*) ;; *) return 1 ;; esac
+  case $terminal in *[!a-z0-9]*) return 1 ;; esac
+  core=$(record_field core)
+  created=$(record_field created)
+  [ -n "$core" ] && [ -n "$created" ] && [ -n "$(record_field run)" ] &&
+    [ "$(record_field host)" = "$(uname -n)" ] &&
+    [ "$(hc_core)" = "$core" ] &&
+    [ "$(hc_terminal "$terminal" finished)" = "$created" ] &&
+    [ "$(hc_core)" = "$core" ] &&
+    [ "$(cat "$owner" 2>/dev/null)" = "$record" ]
+}
+
 judge() {
   now=$(date +%s)
-  at=$(sed -n 's/^refreshed=//p' "$owner" 2>/dev/null | head -n 1)
+  record=$(cat "$owner" 2>/dev/null)
+  at=$(record_field refreshed)
+  cause=
   case $at in
   '' | *[!0-9]*)
     if [ -e "$owner" ]; then
@@ -205,14 +243,22 @@ judge() {
       at=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo "$now")
     fi
     ;;
+  *) if [ $((now - at)) -le "$window" ] && finished_owner; then
+       cause="hc terminal $terminal finished"
+     fi ;;
   esac
   age=$((now - at))
-  if [ "$age" -le "$window" ]; then verdict=held; status=10; else verdict=orphaned; status=11; fi
+  if [ "$age" -le "$window" ] && [ -z "$cause" ]; then
+    verdict=held; status=10
+  else
+    verdict=orphaned; status=11
+  fi
   echo "$verdict"
   echo "path=$lock"
-  [ -f "$owner" ] && cat "$owner"
+  [ -z "$record" ] || printf '%s\n' "$record"
   echo "age=$age"
   echo "window=$window"
+  [ -z "$cause" ] || echo "cause=$cause"
   [ "$verdict" = orphaned ] && echo "remove=rm -rf '$lock'   # a person's call, never a run's"
   return "$status"
 }
@@ -264,6 +310,11 @@ fi
 
 # Preserve when a push began to wait across re-stamps.
 since=$(field since)
+terminal_record=
+
+keep_terminal() {
+  terminal_record=$(sed -n '/^terminal=/p; /^core=/p; /^created=/p' "$owner" 2>/dev/null)
+}
 
 case $verb:$name in
 judge:gate:* | judge:push:*)
@@ -359,10 +410,12 @@ acquire)
   # A failed mkdir is contention only while the lock is there. Where it is not, the second try
   # tells a lock released in between from a directory this run cannot write.
   if mkdir "$lock" 2>/dev/null || { [ ! -d "$lock" ] && why=$(mkdir "$lock" 2>&1); }; then
+    terminal_record=$(record_terminal)
     stamp || exit 2
     echo acquired
   elif [ "$(holder)" = "$run" ]; then
     # This run already holds it — a step repeated, not a second run.
+    keep_terminal
     stamp "$(field claim)" || exit 2
     echo acquired
   elif [ -d "$lock" ]; then
@@ -383,6 +436,7 @@ heartbeat)
       echo "worklock: claim already recorded for $name" >&2
       exit 2
     fi
+    keep_terminal
     stamp "${5-$claim}" || exit 2
     echo refreshed
   else
