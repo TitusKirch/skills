@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.1](https://github.com/TitusKirch/skills/compare/v0.42.0...v0.42.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **refine-issue-queue:** report finished lock owners ([#501](https://github.com/TitusKirch/skills/issues/501)) ([4021214](https://github.com/TitusKirch/skills/commit/402121438ca1a2c6893ddd42e613db8316fcf897))
+
 ## [0.42.0](https://github.com/TitusKirch/skills/compare/v0.41.0...v0.42.0) (2026-12-15)
 
 
