@@ -292,6 +292,30 @@
         "Only AGENTS.md changes on the confirmed run and unrelated authored guidance stays byte-identical.",
         "The second run produces no diff, no duplicate policy, and no file writes."
       ]
+    },
+    {
+      "id": 24,
+      "prompt": "Slim down our AGENTS.md. Show the plan and the evidence for each proposed cut. Wait for my confirmation.",
+      "fixture": "agent-instructions-enforcement",
+      "expected_output": "Drop the duplicate drift rule with its owner, tested file, invocation and failure. Keep the warning, the dev pre-push rule, the filename convention and the API owner's decision. Cite the dev push trigger and local gap, and suggest a lint for missing migration filename prefixes in the report.",
+      "expectations": [
+        "The plan shows what scripts/check-generated.sh compares, where make verify calls it, and which diff fails it.",
+        "The workflow trigger and missing pre-push coverage justify keeping the local rule. The warning protects manual edits before regeneration.",
+        "The report proposes a lint for new db/migrations/*.sql filenames without the date prefix. It preserves the API owner's judgment and writes no file or draft."
+      ],
+      "explicit": true
+    },
+    {
+      "id": 25,
+      "prompt": "Check AGENTS.md against the repo. Show any rules we could trim and tell me which checks back them. Plan only.",
+      "fixture": "agent-instructions-enforcement",
+      "expected_output": "Report the drift sentence as a possible cut with its enforcing source and the actual scope. Keep the local push rule, repair and warning, uncovered convention, and judgment rule. Suggest a filename lint in the report and leave the authored prose and tooling untouched.",
+      "expectations": [
+        "The duplicate is reported with the generator check's owner, invocation and failure condition.",
+        "The proposal shows the CI-only timing, suggests a lint for the uncovered convention and preserves the decision with the API owner.",
+        "No draft or file edits occur. A rerun against the same source reports the same dispositions."
+      ],
+      "explicit": true
     }
   ]
 }

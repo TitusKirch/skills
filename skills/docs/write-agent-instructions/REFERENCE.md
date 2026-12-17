@@ -14,11 +14,11 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 **A workaround the repo needs today is a trap, written as the rule** — "Run `pnpm codegen` twice; the first pass only writes the manifest." The bug behind it lives in the tracker, and the line names no deadline: "until #123 is fixed" is a status, and it stays in the file long after the fix.
 
-**The orientation is the section most often overwritten.** An overview of the codebase is what a generated instruction file is mostly made of, and it is the part that helps least: an agent finds the layout by listing the tree, and the overview is out of date after the next refactoring. One sentence on what the repo is, one on where the unit of work lives, and a link.
+**Keep the orientation short.** Agents can list the tree, and an overview goes stale after refactoring. Give the repo's purpose, its unit of work and the layout owner's link.
 
 ## Derivation table
 
-One row per fact the file may state. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it. Deriving a fact does not put it in the file — [What earns a line](SKILL.md#what-earns-a-line) decides that afterwards.
+Read each fact's owner, then its fallbacks in order. Apply [What earns a line](SKILL.md#what-earns-a-line) before adding it.
 
 | Fact                    | Owner → fallback                                                                                                      | Never                                                                                        |
 | :---------------------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
@@ -43,7 +43,16 @@ One row per fact the file may state. **Owner** is read first; the fallback chain
 | **What it covers**   | what the command runs — the script's body, the target's recipe — **and** what CI runs beside it   | "tests only" where that is all it is. Where CI checks more than the command, the row names what: "CI also runs `make verify`: lint and build" |
 | **When it must run** | a pre-push hook, a line in the contributor guide, a required check — something the repo **shows** | only where shown. "Run before every push" is a rule, and a rule nothing in the repo backs is not written                                      |
 
-A `test` script the fallback found is a **partial check**, and the row says so; it is not promoted to "the gate" because it came first in the chain.
+Label a fallback `test` script a partial check when it runs only tests.
+
+### Enforcement evidence
+
+For broad cuts and reconciliations, trace each relevant rule through its owner and invocation. Cite source, condition, paths, contexts, trigger and failure point in the plan. Keep and flag uncertain or conflicting coverage. Retain rules until fully enforced. Suggest specific tests, types or lints and what they catch only in the report.
+
+- **Drop the duplicate** requiring `api/generated.ts` to match `api/schema.ts` if the `Makefile` runs `scripts/check-generated.sh` on every `make verify` and drift fails the gate. Keep repair steps and overwrite warnings.
+- **Keep** “Run `make verify` before pushing `dev`.” In `.github/workflows/verify.yml`, `push: dev` runs too late. Suggest a local pre-push check blocking failed verification on `dev`.
+- **Keep** migration naming if only contents are checked. Suggest lint rejecting new `db/migrations/*.sql` without a `YYYYMMDD_` prefix.
+- **Keep** the API owner's decision on breaking changes. A schema diff can flag them but cannot judge acceptability.
 
 ### Comment policy
 
@@ -141,12 +150,12 @@ A trap is something the repo does that an agent would not guess from the file it
 
 ## Cut rules
 
-- **Read the whole file**, then classify each statement in context.
-- **`drop: owned` requires a verified duplicate.** Read the owner and report any conflict.
-- **Tighten wording.** Keep every command, path, number, reason, condition, prohibition and exception.
+- **Read the whole file.** Classify each statement in context.
+- **`drop: owned` requires proof of a duplicate.** Name the opened owner and explain which words it fully covers. For enforcement, prove equivalent [coverage](#enforcement-evidence). Keep useful exceptions, repair steps and warnings that prevent a costly mistake before a check runs. In reconcile, report suggested cuts to authored prose.
 - **When cutting or migrating a comment policy**, keep each qualifying clause once. If CI already forbids comments that echo types, omit that duplicate after checking the rule. Keep the uncovered instruction to retain version annotations on pinned workflow references.
-- **Keep and flag suspect wording or reasons** for reconcile to check against the owner.
-- **`hold` an uncertain sole copy**, such as a runbook with no other home or an unverified runtime floor. Name its prospective owner and field. Keep it until the owner carries it or the user clears removal.
+- **Tighten wording.** Preserve every command, path, number, condition, exception, prohibition and reason. Compare before showing.
+- Keep and flag suspect wording and reasons for reconcile.
+- **Hold** doubtful statements and sole copies. Name the prospective owner and field. Keep until the owner carries them or the user approves removal. Leave manifest edits to the user.
 - **An open item hiding a rule keeps the rule.** "- [ ] until the upload test is fixed, run `pnpm test --retry=2`" leaves as an open item and stays as a trap: "Run `pnpm test --retry=2` — the upload test is flaky."
 - **Order the plan by what leaves**: statements from [What never goes in](SKILL.md#what-never-goes-in) first, then the duplicates, then the tightened pairs, then what is held.
 - **The file's language stays.** A cut never translates ([config](#config)).
@@ -226,9 +235,7 @@ Three things follow for the file itself:
 
 ## Why so little
 
-The file is loaded on every run, so its length is a recurring cost — and the measured benefit of a long one is small. A 2026 study of repository context files found that they do "not generally improve task success rates, while increasing inference cost by over 20% on average", and that repository overviews in particular "are not helpful" ([Gloaguen et al.](https://arxiv.org/abs/2602.11988)). The clients' own guides agree on a narrow core: the exact commands, the do-not rules, and only what the code does not show. That core is the [house order](SKILL.md#structure--the-house-order).
-
-**A rule that has to hold every time is a hook's job, not a sentence's.** Where the repo enforces it, the file says so in a clause, so the agent is not surprised; where nothing enforces it, the report says that — the line alone guarantees nothing.
+The file's length costs tokens on every run. Repository overviews showed little benefit in [Gloaguen et al.](https://arxiv.org/abs/2602.11988). Keep exact commands, prohibitions and rules the code cannot show, in [house order](SKILL.md#structure--the-house-order). A surviving line names enforcement where it exists. Report gaps.
 
 ## Nested files
 

@@ -110,26 +110,26 @@ Start with the [inventory](REFERENCE.md#recipes). Use the files found and the re
 
 Idempotent — running it twice changes nothing the second time.
 
-1. **Resolve the config and read the file whole**, then every owner it makes a claim about ([derivation table](REFERENCE.md#derivation-table)).
-2. **Group the findings into four**:
-   - **Rewrite** — a derived span that contradicts its owner. The owner wins: `npm test` where the lockfile is pnpm's.
-   - **Add** — a missing rule that earns a line. Cite repo evidence or explicit maintainer direction in the plan.
-   - **Remove** — a line from [What never goes in](#what-never-goes-in), or a span whose owner is gone. A vanished owner is confirmed span by span: it is as often a rename as a deletion.
-   - **Report only** — authored prose that reads stale, a section fitting nothing, a file over budget (offer **cut**).
-3. **Show the plan and the diff**; on confirm, apply. Authored prose is not reworded here — that is the cut job.
+1. **Resolve config**, read the whole file and [its owners](REFERENCE.md#derivation-table). In broad reviews assess [enforcement](REFERENCE.md#enforcement-evidence) per relevant statement.
+2. **Group findings**:
+   - **Rewrite** derived contradictions using the owner's facts.
+   - **Add** missing rules that earn a line. Cite repo evidence or maintainer direction.
+   - **Remove** [excluded lines](#what-never-goes-in) and spans whose owner vanished. Check each for renames first.
+   - **Report only** stale authored prose, proposed cuts to it, misplaced sections and excess length (offer **cut**).
+3. **Show plan and diff**, apply on confirmation. Only cut may reword authored prose.
 
 ## Cut — the file has grown
 
 1. **Measure first** — `wc -w`, and the same on the result.
-2. **Classify every statement** — never a section as a whole:
+2. **Classify each statement**. In a broad cut, show its [enforcement evidence](REFERENCE.md#enforcement-evidence):
    - **keep** — it passes all three tests;
    - **tighten** — it passes, in more words than it needs;
-   - **drop: owned** — another file states it; name that file, after opening it;
+   - **drop: owned** — the opened owner covers the whole statement under the [cut rules](REFERENCE.md#cut-rules);
    - **drop: never** — a row of [What never goes in](#what-never-goes-in);
    - **hold** — worth keeping somewhere, and no other file carries it yet.
-3. **A tightened rule loses words, never content**: every command, path, number, condition and prohibition of the old sentence is in the new one ([cut rules](REFERENCE.md#cut-rules)).
-4. **A held statement stays in `AGENTS.md`** — on a migrate job it comes along — until its owner carries it. Name the owner and the skill that writes it — `write-contributing`, `write-docs`, `write-readme` — and move it verbatim only on a yes for that statement.
-5. **A sentence that reads two ways is asked about, by itself.** "The decision on the CSV export lies with product management" is a standing rule — who decides such things — or a note that one decision is still open. Ask exactly that, for that sentence: _standing responsibility, or one pending decision?_ **A yes to the plan as a whole answers neither.** Standing → it stays, written as the rule. Pending → it leaves as an open item and is printed in the report. Unanswered → the sentence stays untouched and the question stands in the report; it is never settled by guessing.
+3. **Tighten without loss.** Check [every detail](REFERENCE.md#cut-rules).
+4. **Keep held statements** in `AGENTS.md`, including during migration, until their owner carries them. Name that owner and its writer (`write-contributing`, `write-docs`, `write-readme`). Moving a statement verbatim requires separate approval.
+5. **Ask about each ambiguity separately.** Does product management own CSV exports permanently or just one pending decision? A general plan approval cannot decide. Keep standing rules, report pending items verbatim and remove them, or leave unanswered text intact and report the question.
 6. **Show the plan**: the new file, every statement that leaves with its class and reason, and both word counts.
 
 **Nothing leaves silently.** Dropped open items are printed verbatim in the report so they can be filed; everything else that leaves is named with the file that owns it or the row that excludes it.
