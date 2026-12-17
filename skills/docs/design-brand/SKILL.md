@@ -13,10 +13,10 @@ allowed-tools:
 
 1. **Resolve the pair.** Read [Config and launching](REFERENCE.md#config) and validate the dedicated consensus entry and launcher before either start.
 2. **Get the brief.** Take the project name and a direction: typographic, terminal/monospace or geometric type. All three use characters, colour and a font. Take sibling colours as hex values, an explicit empty list or from operator-named `brand.json` paths. Ask for missing brief inputs when attended. Snapshot the destination.
-3. **Explore with two models.** Start both in parallel and run [proposal and critique](REFERENCE.md#proposal-and-critique). Report both positions on disputed variants. With no shortlist, offer another exploration.
+3. **Explore with two models.** Start both in parallel for [proposal and critique](REFERENCE.md#proposal-and-critique). Compare approaches where the choice matters. Report disputed positions and offer another exploration if no candidate qualifies.
 4. **Preview.** Follow [Validation and preview](REFERENCE.md#validation-and-preview). Print the temporary HTML path and full terminal list before asking for a pick.
 5. **Get a selection.** Wait for an explicit candidate ID in an attended run. If it drops an existing image mark reference, require explicit confirmation of that removal with the selection. If unattended or cancelled, report that no selection was written.
-6. **Write once.** Follow [Selection and write](REFERENCE.md#selection-and-write). Report the path and offer `build-brand` as an optional next step. If absent, give the path for a later build. Leave artwork, generated SVGs, staging and commits alone. Clean up on every exit.
+6. **Write once.** Follow [Selection and write](REFERENCE.md#selection-and-write). Report the path and offer `build-brand` if installed. Keep artwork, SVGs and Git untouched. Clean up on every exit.
 
 <skills-plan>
 
