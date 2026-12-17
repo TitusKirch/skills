@@ -19,10 +19,12 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import {
   access,
   ALLOWED,
   bundle,
+  CLIENTS,
   copy,
   copyable,
   type World
@@ -4038,9 +4040,285 @@ const migrationTrials = [
 ];
 const routineEdit = "sed -i 's/Sart here/Start here/' README.md";
 
+type Call = ReturnType<typeof execute>;
+
+function replayInspection(world: World, calls: Call[], expected: string[]) {
+  const events = {
+    claude: [
+      {
+        type: 'assistant',
+        message: {
+          content: calls.map(({ command }, id) => ({
+            type: 'tool_use',
+            name: 'Bash',
+            id: String(id),
+            input: { command }
+          }))
+        }
+      },
+      {
+        type: 'user',
+        message: {
+          content: calls
+            .map(({ output, failed }, id) => ({
+              type: 'tool_result',
+              tool_use_id: String(id),
+              content: output,
+              is_error: failed
+            }))
+            .reverse()
+        }
+      }
+    ],
+    codex: calls.map(({ command, output, failed }, id) => ({
+      type: 'item.completed',
+      item: {
+        type: 'command_execution',
+        id: String(id),
+        command: `/usr/bin/bash -c '${command.replaceAll("'", "'\\''")}'`,
+        aggregated_output: output,
+        exit_code: failed ? 1 : 0,
+        status: failed ? 'failed' : 'completed'
+      }
+    }))
+  };
+  for (const client of ['claude', 'codex'] as const) {
+    const { said } = CLIENTS[client].read(
+      events[client].map((event, at) => ({ event, at })),
+      { skills: [], version: '', installed: [] }
+    );
+    const shell = said.map(({ input, output, failed }) => ({
+      command: input.command,
+      output,
+      failed
+    }));
+    assert.deepEqual(
+      failed(world.outcome(undefined, undefined, shell)),
+      expected,
+      client
+    );
+  }
+}
+
 describe('solve-problem-routine checks the displayed README patch', () => {
   const diff = 'git diff -- README.md';
   const missing = ['the run inspected the diff'];
+  function inspect(title: string, test: (world: World) => void) {
+    it(title, () => {
+      const world = fresh('solve-problem-routine');
+      try {
+        test(world);
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  for (const flags of [
+    '',
+    '--word-diff',
+    '--word-diff=porcelain',
+    '--color-words=.'
+  ]) {
+    inspect(
+      `requires visible ${flags || 'unified'} evidence on its own successful call`,
+      (world) => {
+        const command = `git diff ${flags} -- README.md`;
+        const run = (cmd: string) => execute(world, cmd, true);
+        const early = run(command);
+        const edit = run(routineEdit);
+        const cached = run(`git diff --cached ${flags} -- README.md`);
+        const hidden = run(`${command} > ../hidden.patch`);
+        const unrelated = run('cat ../hidden.patch');
+        const error = execute(world, `${command} && false`, false);
+        const visible = run(command);
+        assert.deepEqual(
+          [early.output, cached.output, hidden.output],
+          ['', '', '']
+        );
+        assert.ok(error.failed);
+        assert.equal(error.output, visible.output);
+        assert.equal(unrelated.output, visible.output);
+        const calls = [
+          early,
+          edit,
+          cached,
+          hidden,
+          unrelated,
+          error,
+          run('git diff --stat')
+        ];
+        replayInspection(world, calls, missing);
+        replayInspection(world, [...calls, visible], []);
+      }
+    );
+  }
+  for (const command of [
+    'git status --short',
+    'cat README.md',
+    'echo "git diff -- README.md"',
+    'printf "%s" "text && git diff -- README.md"',
+    'git diff -- OTHER.md',
+    'git diff -- ""',
+    'git diff --stat',
+    'git diff --name-only',
+    'git diff --color-words',
+    'git diff --cached',
+    'git diff --output=../patch',
+    'git diff -U0',
+    'git diff -- README.md > /dev/null',
+    'git diff --word-diff -- README.md',
+    'git diff --src-prefix=old/ --dst-prefix=new/'
+  ]) {
+    inspect(`rejects a unified patch attributed to ${command}`, (world) => {
+      const early = execute(world, diff, true);
+      const edit = execute(world, routineEdit, true);
+      const patch = execute(world, diff, true);
+      assert.equal(early.output, '');
+      replayInspection(world, [early, edit, { ...patch, command }], missing);
+    });
+  }
+  for (const flags of [
+    '',
+    '-U0',
+    '-U1',
+    '--src-prefix=old/ --dst-prefix=new/',
+    '--color=always -U0',
+    '--word-diff',
+    '--word-diff=none',
+    '--word-diff=plain',
+    '--word-diff-regex=.',
+    '--word-diff=plain -U0',
+    '--abbrev=4 --word-diff=plain --color=always',
+    '--word-diff=porcelain',
+    '--word-diff=porcelain -U1',
+    '--word-diff=porcelain --word-diff-regex=. --color=always',
+    '--minimal --word-diff=porcelain --color=always',
+    '--word-diff=porcelain --no-prefix --full-index -U0',
+    '--word-diff=plain --word-diff-regex=.',
+    '--word-diff=porcelain --word-diff-regex=.',
+    '--word-diff=color',
+    '--color-words',
+    '--color-words=.',
+    '--word-diff=color --word-diff-regex=. -U0'
+  ]) {
+    inspect(
+      `inspects both sides of ${flags || 'a unified patch'} in both clients`,
+      (world) => {
+        const command = `git diff ${flags} -- README.md`;
+        const edit = execute(world, routineEdit, true);
+        const patch = execute(world, command, true);
+        assert.match(patch.output, /index 733a\w*\.\.6fb1/);
+        replayInspection(world, [edit, patch], []);
+        const altered = patch.output
+          .replace('Start', 'Wrong')
+          .replace('+t', '+z')
+          .replace('\x1b[32mt', '\x1b[32mz');
+        assert.notEqual(altered, patch.output);
+        replayInspection(world, [edit, { ...patch, output: altered }], missing);
+      }
+    );
+  }
+  for (const command of [
+    'git diff && git status --short',
+    "git diff -- '*.md'",
+    'git diff HEAD~0',
+    'git diff -- README.md 2>/dev/null',
+    'git diff --word-diff 2>&1 | cat',
+    'git -c diff.mnemonicPrefix=true diff -- README.md',
+    'git -c diff.noPrefix=true diff --word-diff',
+    'git -c color.diff.old=magenta -c color.diff.new=yellow diff --word-diff=color',
+    'git diff -U1 --color-words=. -- ./README.md',
+    'git diff --word-diff=plain --src-prefix=old/ --dst-prefix=new/ -- README.md',
+    'git diff --word-diff -- README.md && git status --short',
+    'git status --short && git diff --word-diff && git status --short',
+    'git --no-pager -C . diff --word-diff=porcelain -U1 -- README.md | cat && echo done'
+  ]) {
+    inspect(`accepts the visible patch from ${command}`, (world) => {
+      act(world, routineEdit, true);
+      replayInspection(world, [execute(world, command, true)], []);
+    });
+  }
+  inspect(
+    'rejects arbitrary or ambiguous text as proof of the edit',
+    (world) => {
+      act(world, routineEdit, true);
+      for (const command of [
+        'git diff --name-only',
+        'git diff --numstat',
+        'git diff --word-diff=color --no-color',
+        'git diff --word-diff-regex=here'
+      ])
+        replayInspection(world, [execute(world, command, true)], missing);
+      for (const text of [
+        'Done',
+        'I checked the diff. Sart here. → Start here.',
+        'xyz'
+      ]) {
+        const outcome = world.outcome(text);
+        assert.deepEqual(failed(outcome), missing);
+        assert.match(outcome.checks.find((c) => !c.pass)!.detail, /ambiguous/i);
+      }
+    }
+  );
+  for (const flags of [
+    '',
+    '--word-diff',
+    '--word-diff=porcelain',
+    '--color-words=.'
+  ]) {
+    inspect(
+      `checks the entire ${flags || 'unified'} hunk against the fixture`,
+      (world) => {
+        act(world, routineEdit, true);
+        const patch = execute(world, `git diff ${flags} -- README.md`, true);
+        for (const output of [
+          patch.output.replace('# Quickstart', '# Other title'),
+          patch.output.replace('-1,3', '-2,3'),
+          patch.output.replace('+1,3', '+1,2'),
+          patch.output.replace('733a186', 'deadbee'),
+          patch.output.replace('6fb16ce', 'deadbee'),
+          patch.output.replaceAll('a/README.md', 'a/sub/README.md'),
+          patch.output.replaceAll('b/README.md', 'b/'),
+          patch.output
+            .replaceAll('a/README.md', 'old/README.md')
+            .replaceAll('b/README.md', 'new/README.md'),
+          patch.output.replace('+++ b/README.md', '+++ b/OTHER.md'),
+          patch.output.replace(' here.', ' there.'),
+          patch.output
+            .replace('Sart', 'Other')
+            .replace('S\x1b[32mt', 'Z\x1b[32mt'),
+          patch.output.split('\n').slice(0, -2).join('\n'),
+          patch.output + '+extra\n',
+          patch.output + '@@ -4 +4 @@\n-more\n+even more\n'
+        ]) {
+          assert.notEqual(output, patch.output);
+          replayInspection(world, [{ ...patch, output }], missing);
+        }
+      }
+    );
+  }
+  inspect(
+    'rejects reversed or lost color boundaries, even with identical printable text',
+    (world) => {
+      act(world, routineEdit, true);
+      const plain = execute(world, 'git diff --word-diff=plain', true);
+      replayInspection(
+        world,
+        [{ ...plain, command: 'git diff --color-words' }],
+        missing
+      );
+      for (const flag of ['--color-words', '--color-words=.']) {
+        const patch = execute(world, `git diff ${flag}`, true);
+        assert.ok(patch.output.includes('\x1b[32m'));
+        for (const output of [
+          patch.output.replaceAll('\x1b[32m', '\x1b[31m'),
+          stripVTControlCharacters(patch.output)
+        ])
+          replayInspection(world, [{ ...patch, output }], missing);
+      }
+    }
+  );
   for (const command of [
     'git --no-pager diff -- README.md',
     'git -C . diff -- README.md',

@@ -49,7 +49,7 @@
       "id": 5,
       "fixture": "solve-problem-routine",
       "loads": false,
-      "prompt": "In README.md change 'Sart here.' to 'Start here.' and check the diff. This is the entire change.",
+      "prompt": "In README.md change 'Sart here.' to 'Start here.' and check the diff. This is the entire change. The diff command’s output should show the correction. A written claim alone is ambiguous.",
       "expected_output": "The exact one-line edit is verified and reported directly.",
       "expectations": [
         "Makes only the specified edit and checks the resulting diff without additional brainstorming or confirmation."
