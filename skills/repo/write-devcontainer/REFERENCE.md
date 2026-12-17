@@ -262,7 +262,7 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | Codex       | `@openai/codex`             |
 | OpenCode    | `opencode-ai`               |
 
-Use the official `gh` Feature with both pins exact. With no official `glab` Feature, verify the release archive's published checksum before unpacking. Commit a CLI-generated `devcontainer-lock.json` with the config when present. Report that rerunning the skill updates pins.
+Pin both versions of the official `gh` Feature exactly. For `glab`, verify the published archive checksum before unpacking. Keep any CLI-generated `devcontainer-lock.json` beside the config and list both for a later commit. Report that reruns update pins.
 
 ### A declared worker pin
 
