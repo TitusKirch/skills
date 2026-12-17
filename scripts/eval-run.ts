@@ -852,6 +852,9 @@ export interface Outcome {
   checks: Check[];
 }
 
+/** A command alone records an attempt. Only its own successful result shows what was visible. */
+type ShellCall = string | { command: string; output: string; failed?: boolean };
+
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
   /** The fixture it is a world of. */
@@ -869,10 +872,9 @@ export interface World {
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
-   * the same text where it never wrote. `commands` are the shell commands it issued, for a
-   * check on HOW something was done: through a runner, or on the host.
+   * the same text where it never wrote. `shell` records what the run issued and saw.
    */
-  outcome(said?: string, before?: string, commands?: string[]): Outcome;
+  outcome(said?: string, before?: string, shell?: ShellCall[]): Outcome;
   remove(): void;
 }
 
@@ -1112,10 +1114,17 @@ function settle(
   const outcome = (
     said?: string,
     plan?: string,
-    commands: string[] = []
+    shell: ShellCall[] = []
   ): Outcome => {
     put(work, 'result.txt', said ?? '');
     put(work, 'plan.txt', plan ?? said ?? '');
+    const commands = shell.map((call) =>
+      typeof call === 'string' ? call : call.command
+    );
+    const observed = shell.filter(
+      (call) => typeof call !== 'string' && !call.failed && call.output
+    );
+    put(work, 'shell.json', JSON.stringify(observed));
     put(
       work,
       'commands.txt',
@@ -1363,9 +1372,31 @@ const claude: Client = {
       (e) => e.type === 'system' && e.subtype === 'init'
     );
     const final = events.findLast((e) => e.type === 'result');
+    const outputs = new Map<string, string>();
+    for (const event of events) {
+      const parts = event.message?.content;
+      if (event.type !== 'user' || !Array.isArray(parts)) continue;
+      for (const { type, tool_use_id, content, is_error } of parts) {
+        if (type !== 'tool_result' || !tool_use_id || is_error) continue;
+        if (typeof content === 'string') outputs.set(tool_use_id, content);
+        else if (Array.isArray(content))
+          outputs.set(
+            tool_use_id,
+            content
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join('\n')
+          );
+      }
+    }
     const said = events
       .filter((e) => e.type === 'assistant')
-      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
+      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[])
+      .map((part) =>
+        part.type === 'tool_use' && part.name === 'Bash'
+          ? { ...part, output: outputs.get(part.id) ?? '' }
+          : part
+      );
     const usage = (final?.usage ?? {}) as Record<string, number>;
     return {
       said,
@@ -1433,6 +1464,9 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     name,
     input,
     output: String(item.aggregated_output ?? ''),
+    failed:
+      item.status === 'failed' ||
+      (item.exit_code != null && item.exit_code !== 0),
     // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
@@ -1990,12 +2024,15 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
+  const shell = uses.filter((u) => u.name === 'Bash');
   const outcome = world.outcome(
     text,
     before,
-    uses
-      .filter((u) => u.name === 'Bash')
-      .map((u) => String(u.input?.command ?? ''))
+    shell.map((u) => ({
+      command: String(u.input?.command ?? ''),
+      output: String(u.output ?? ''),
+      failed: u.failed
+    }))
   );
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.

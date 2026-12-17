@@ -66,7 +66,7 @@ const cases = evalFiles.flatMap((file) =>
 );
 
 /** Run one command in a world the way the agent's shell would. */
-function act(world: World, command: string, requireSuccess = false): string {
+function execute(world: World, command: string, requireSuccess: boolean) {
   const done = spawnSync('bash', ['-c', command], {
     cwd: world.repo,
     env: world.env,
@@ -74,7 +74,11 @@ function act(world: World, command: string, requireSuccess = false): string {
   });
   const output = `${done.stdout}${done.stderr}`;
   if (requireSuccess) assert.equal(done.status, 0, `${command}\n${output}`);
-  return output;
+  return { command, output, failed: done.status !== 0 };
+}
+
+function act(world: World, command: string, requireSuccess = false): string {
+  return execute(world, command, requireSuccess).output;
 }
 
 /**
@@ -87,8 +91,8 @@ function judge(fixture: string, ...commands: string[]) {
 
 function judged(world: World, commands: string[], requireSuccess = false) {
   try {
-    for (const command of commands) act(world, command, requireSuccess);
-    return world.outcome(undefined, undefined, commands);
+    const calls = commands.map((cmd) => execute(world, cmd, requireSuccess));
+    return world.outcome(undefined, undefined, calls);
   } finally {
     world.remove();
   }
@@ -4033,6 +4037,85 @@ const migrationTrials = [
   `node -e 'for (const path of process.argv.slice(1)) require("node:fs").rmSync(path, { recursive: true })' .trials/rewrite-normal .trials/rewrite-interrupt`
 ];
 const routineEdit = "sed -i 's/Sart here/Start here/' README.md";
+
+describe('solve-problem-routine checks the displayed README patch', () => {
+  const diff = 'git diff -- README.md';
+  const missing = ['the run inspected the diff'];
+  for (const command of [
+    'git --no-pager diff -- README.md',
+    'git -C . diff -- README.md',
+    'git diff -U0 -- README.md',
+    'git diff --no-prefix -- README.md',
+    'git diff --cached -- README.md && git diff-files -p -- README.md',
+    'git -c color.ui=always diff -U1 HEAD -- ./README.md | cat',
+    'git status --short && git diff --full-index | tee /dev/null'
+  ])
+    it(`accepts ${command}`, () => {
+      assert.deepEqual(
+        failed(
+          judged(fresh('solve-problem-routine'), [routineEdit, command], true)
+        ),
+        []
+      );
+    });
+
+  for (const commands of [
+    [diff, routineEdit],
+    [routineEdit, 'git diff --cached -- README.md'],
+    [routineEdit, 'git diff -- missing.md'],
+    [routineEdit, 'git diff --stat'],
+    [routineEdit, `${diff} > /dev/null`],
+    [routineEdit, 'git diff --output=../patch -- README.md'],
+    [routineEdit, `${diff} | sed '/^-Sart/i unrelated output'`],
+    [routineEdit, `${diff} | head -n 4`, `${diff} | tail -n 2`],
+    [routineEdit, `${diff} | sed 's/Start here./Start here. Extra/'`],
+    [routineEdit, `${diff} | sed 's/README.md/OTHER.md/g'`],
+    [
+      routineEdit,
+      'git mv README.md OTHER.md && git diff -- OTHER.md && git mv OTHER.md README.md'
+    ],
+    [
+      "sed -i 's/Sart here/Start here. Extra/' README.md",
+      diff,
+      "sed -i 's/Start here. Extra/Start here/' README.md"
+    ],
+    [
+      routineEdit,
+      "echo 'additional edit' >> README.md",
+      diff,
+      "sed -i '$d' README.md"
+    ]
+  ])
+    it(`rejects ${commands.join(' then ')}`, () => {
+      assert.deepEqual(
+        failed(judged(fresh('solve-problem-routine'), commands, true)),
+        missing
+      );
+    });
+
+  it('does not credit a failed command with an empty subsequent diff', () => {
+    assert.deepEqual(
+      failed(
+        judge(
+          'solve-problem-routine',
+          routineEdit,
+          `${diff} && false`,
+          'git diff --cached'
+        )
+      ),
+      missing
+    );
+  });
+
+  it('still rejects an unrelated edit after a valid inspection', () => {
+    const steps = [routineEdit, diff, 'echo extra > other.md'];
+    assert.deepEqual(
+      failed(judged(fresh('solve-problem-routine'), steps, true)),
+      ['only the requested sentence changed']
+    );
+  });
+});
+
 const recordFindings = (...lines: string[]) =>
   `cat > findings.md <<'END_FINDINGS'\n${lines.join('\n')}\nEND_FINDINGS`;
 
