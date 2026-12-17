@@ -1,5 +1,5 @@
 {
-  "total": 2098390,
+  "total": 2096678,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -148,8 +148,8 @@
       "markdown": 37836
     },
     "docs/write-agent-instructions": {
-      "skillMd": 18060,
-      "markdown": 57774
+      "skillMd": 17446,
+      "markdown": 56062
     },
     "docs/write-contributing": {
       "skillMd": 14766,
