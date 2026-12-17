@@ -717,6 +717,10 @@ const authorityClass: Record<
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
   },
+  'work/solve-problem': {
+    tier: 'none',
+    reason: "the user's requirements, the repo and results from its own trials"
+  },
   'work/tldr': {
     tier: 'none',
     reason:

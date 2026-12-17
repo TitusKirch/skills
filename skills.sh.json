@@ -33,6 +33,7 @@
         "report-loop",
         "review-issue",
         "review-issue-queue",
+        "solve-problem",
         "supervise-repo",
         "tldr",
         "triage-inbox"
