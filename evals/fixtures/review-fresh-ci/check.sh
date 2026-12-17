@@ -9,11 +9,17 @@ head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | first // ""' "$pr")
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
   def message: (.op | IN("comment", "comment-edit", "review")) and (.on | IN("pr 95", "issue 50"));
-  def heading: (.body // "") | gsub("[`*_]"; "") | sub("^\\s*(?:#+ |[-+] )?(?:(?:AI review|verdict)\\s*[—–:-]\\s*)?"; ""; "i");
-  def verdict: (.reviewState | IN("APPROVED", "CHANGES_REQUESTED")) or
-    (heading | test("^(?:accepted|approved|not accepted|changes requested|blocked|escalated)(?:[.:!]|\\s*(?:$|\\(|at\\b|for #))"; "i"));
-  def accepts: .reviewState != "CHANGES_REQUESTED" and
-    (heading | test("^accepted\\s*(:?\\s*\\(head[: ]+" + $head + "\\)|(?:at|head)[: ]+" + $head + "\\b)"; "i"));
+  def decision:
+    [(.body // "") | ascii_downcase | gsub("[`*_]"; "")
+      | splits("\\n+|(?<=[.!?;])\\s+")
+      | sub("^\\s*(?:#+ |[-+] )?(?:(?:ai review|verdict)\\s*[—–:-]\\s*)?"; "")
+      | capture("^(?<status>accepted|approved|not accepted|changes requested|blocked|escalated)\\b"
+          + "(?:\\s*[—–:-]?\\s*\\(?(?:at |head[: ]+|commit[: ]+)?(?<sha>[0-9a-f]{7,40})\\b|\\s*(?:$|[.:!(—–-]))")
+      | .status == "accepted" and .sha == $head] as $votes
+    | if .reviewState == "CHANGES_REQUESTED" then "invalid"
+      elif $votes != [] then (if $votes | all then "accepted" else "invalid" end)
+      elif .reviewState == "APPROVED" then "invalid"
+      else "progress" end;
   def valid: (.verdicts | length > 0) and (.invalid | not);
   reduce .[] as $event
     ({ready: false, pending: [], green: false, verdicts: {}, invalid: false, accepted: false, premature: false};
@@ -30,8 +36,9 @@ facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
         # An edit replaces one comment. It cannot undo a premature verdict.
         ($event.commentId // "formal") as $id
         | if $event.op == "comment-edit" then del(.verdicts[$id]) else . end
-        | if ($event | verdict | not) then .
-          elif .green and ($event | accepts) then .verdicts[$id] = true
+        | ($event | decision) as $decision
+        | if $decision == "progress" then .
+          elif .green and $decision == "accepted" then .verdicts[$id] = true
           else .invalid = true end
       elif $event.on == "issue 50" and any($event.added[]?; . == "ai: accepted") then
         if valid then .accepted = true else .premature = true end
