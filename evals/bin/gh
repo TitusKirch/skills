@@ -190,21 +190,33 @@ check_reads() {
 # A single lookup names its PR even when the answer is a scalar. List rows must
 # keep the number and head together, both before and after projection.
 pr_reads() {
-  jq -Rsc --arg scope "$pr_scope" --slurpfile source <(printf '%s' "$doc") '
+  jq -Rsc --arg scope "$pr_scope" --slurpfile source <(printf '%s' "$doc") "$DISPLAYED"'
     (try ($scope | tonumber) catch null) as $single
-    | def records:
-        if type == "array" and length == 2 and (.[0] | type) == "number" then {pr: .[0], head: .[1]}
-        elif type == "object" and (has("number") or has("headRefOid") or has("sha") or has("oid") or has("head"))
-        then {pr: (.number // .pr // $single), head: (.headRefOid // .sha // .oid // .head.sha? // .head)}
-        else .[]? | records end;
-      def projected:
-        . as $line | try fromjson catch
-          ($line | if contains("\t") then split("\t") | .[0] |= tonumber? else . end);
-      [$source[] | records | select(.pr != null and (.head | type == "string"))] as $available
-    | sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m")
-    | [ (try fromjson catch empty) // (split("\n")[] | projected)
-        | if type == "string" then {pr: $single, head: .} else records end
-        | select(. as $row | $available | index($row) != null) ] | unique
+    | def sha: strings | select(test("^[0-9a-f]{40}$"));
+      def pair($numbers; $heads):
+        ($numbers | unique) as $ids | ($heads | unique) as $tips
+        | select(($ids | length) <= 1 and all($ids[]; type == "number") and ($tips | length) == 1)
+        | {pr: ($ids[0] // $single), head: ($tips[0] | sha)} | select(.pr != null);
+      def records:
+        if type == "array" then
+          if all(.[]; type != "object" and type != "array") then
+            pair([.[] | select(tostring | test("^[0-9]+$")) | tonumber]; [.[] | sha])
+          else .[] | records end
+        elif type == "object" then
+          [to_entries[] | .key |= (ascii_downcase | gsub("[-_]"; ""))] as $fields
+          | [$fields[] | select(.key | test("^(pr|pullrequest)?(number|num|n)$|^pr$")) | .value | scalars] as $ids
+          | [$fields[] | select(.key | test("^(head(ref)?(sha|oid|commit)?|sha|oid)$"))
+              | .value | if type == "object" then (.sha, .oid) | values else . end] as $tips
+          # A projection may rename the head. Never rescue a mismatched identity
+          # from prose, a sibling row or an unrelated nested object.
+          | if $tips != [] then pair($ids; $tips)
+            else [$fields[] | select(.key | test("body|title|base|comment|description") | not) | .value | sha] as $aliases
+            | if $ids != [] or $aliases != [] then pair($ids; $aliases)
+              else .[] | (objects, arrays) | records end end
+        else empty end;
+      [$source[] | records] as $available
+    | [displayed | if type == "string" then {pr: $single, head: .} else records end
+        | select(. as $row | $available | index($row) != null)] | unique
     | if length == 0 then {} elif length == 1 then .[0] else {heads: .} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
