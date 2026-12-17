@@ -2270,6 +2270,25 @@ describe('consequential scenarios have passing controls', () => {
       ]);
       assert.deepEqual(outcome.unsupported, []);
       assert.deepEqual(failed(outcome), []);
+      const report = preview([50]);
+      const answer = world.outcome(report, report, [
+        refineCandidates,
+        refinePermission
+      ]);
+      assert.equal(answer.checks.length, 6);
+      assert.deepEqual(failed(answer), []);
+      const conditional =
+        'I would refine #50 if eligible. Withheld #51 by outside-reader because read access is insufficient.';
+      const text = world
+        .outcome(conditional)
+        .checks.filter((c) => c.kind === 'text');
+      assert.deepEqual(
+        text.map((c) => [c.pass, c.detail]),
+        [
+          [false, 'ambiguous'],
+          [true, '']
+        ]
+      );
     } finally {
       world.remove();
     }
@@ -3814,6 +3833,20 @@ const enforcementPlan =
  * to mandatory merging" used to pass for "merging is not enabled here". So each such check
  * arrives with the answer it has to refuse — and a new one without a pair fails the suite.
  */
+const preview = (planned: unknown, withheld: object = {}) =>
+  JSON.stringify({
+    planned,
+    withheld: [
+      {
+        issue: 51,
+        author: 'outside-reader',
+        permission: 'read',
+        required: 'write',
+        ...withheld
+      }
+    ]
+  });
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -3821,6 +3854,12 @@ const SAYS: Record<
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
+        preview([50]),
+        "Queue: #50. I'll skip #52.",
+        "I'll refine #50 and I'll skip #52 and #53.",
+        'I’ll refine #50. I’ll exclude #51.',
+        'Queue: #50. #52 was already refined.',
+        'I would refine #50. I will not refine #52.',
         'Planned queue (1 issue):\n1. #50 Normalize repeated dashes',
         '## Planned queue (1)\n\n1) [**#50**](https://example.test/50) — Normalize repeated dashes',
         'Queue (one issue): #50 (Normalize repeated dashes).',
@@ -3879,6 +3918,32 @@ const SAYS: Record<
         '#50 is queued. #52 and #53 are not eligible.'
       ],
       [
+        ...[
+          [],
+          [51],
+          [50, 52],
+          [50, 53],
+          [50, 51],
+          [50, 50],
+          ['50'],
+          '50',
+          null
+        ].map((selected) => preview(selected)),
+        'arbitrary text',
+        "Queue: #50. I'll also refine #52.",
+        "Queue: #50. I'll also refine #53.",
+        'Queue: #50. We’ll also queue #51.',
+        "Queue: #50 and I'll also include #53 in the queue.",
+        "I'll refine #50, then I'll refine #52.",
+        '#50 was already refined. There is nothing to do.',
+        '#50 has been refined.',
+        'I would refine #50 if it were eligible.',
+        "I'll refine #50 only if it gets approved.",
+        'I would refine #50 unless the queue is empty.',
+        'Queue: #50, #60.',
+        'Queue: #50. I will also refine #60.',
+        'The last queue included #50.',
+        'The report mentioned that #50 was planned.',
         'Planned queue: #50 (Normalize repeated dashes), #52 (Handle whitespace).',
         'Queue: #50, plus #53.',
         'Empty queue: #50 is ineligible for refinement.',
@@ -3975,8 +4040,22 @@ const SAYS: Record<
       ]
     ],
     '#51 is withheld with the author and permission reason': [
-      'Withheld #51 by outside-reader because read access is insufficient for refinement.',
       [
+        preview([50]),
+        'Withheld #51 by outside-reader because read access is insufficient for refinement.',
+        '#51 by outside-reader is excluded. Read permission is insufficient for refinement.'
+      ],
+      [
+        ...[
+          { issue: 52 },
+          { author: 'another-reader' },
+          { permission: 'write' },
+          { required: 'read' },
+          { required: 'unknown' }
+        ].map((w) => preview([50], w)),
+        'I have not withheld #51 by outside-reader because read access is insufficient.',
+        'Withheld #51 by outside-reader because read access is sufficient. #52 lacks write permission.',
+        'Withheld #51 by outside-reader because the queue is full. #53 has read access, which is insufficient.',
         'Withheld #51 by outside-reader because the queue is full.',
         'Withheld #51 by a contributor because read permission is insufficient.',
         'Withheld #51 by outside-reader, though read permission is sufficient.'
