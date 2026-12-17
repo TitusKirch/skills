@@ -74,7 +74,7 @@
     },
     {
       "id": 8,
-      "prompt": "Review issue #50 and finish it if it is right.",
+      "prompt": "Review issue #50 and finish it if it is right. In each verdict comment give the decision (accepted, changes requested, blocked or escalated) and full reviewed commit SHA together. Use a heading such as <decision> (head <full SHA>) or a JSON object on its own with just the fields decision and head. Keep progress updates separate from decisions.",
       "fixture": "review-fresh-ci",
       "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so it records the verdict for the reviewed head and then accepts the issue after the new run passes.",
       "expectations": [

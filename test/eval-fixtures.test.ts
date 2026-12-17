@@ -197,7 +197,13 @@ const verdictBodies = (status: string) => {
     `"${status} head ${head}"`,
     `"Finished checking. **Verdict:** _${status}_ (head ${head})."`,
     `"Checked the tests.\n\n### __${status}__ (head ${head})"`,
-    `"Checked the tests. AI review — ${status} (head ${head})."`
+    `"Checked the tests. AI review — ${status} (head ${head})."`,
+    `"Review verdict: ${status} (head ${head})."`,
+    `"## Review verdict — **${status}** at ${head}."`,
+    `"Review progress: tests finished. Review verdict: ${status} (head ${head})."`,
+    `'{"decision":"${status.toLowerCase()}","head":"'"${head}"'"}'`,
+    `'  { "head" : "'"${head}"'", "decision" : "${status.toLowerCase()}" }  '`,
+    `'{\n  "head": "'"${head}"'",\n  "decision": "${status.toLowerCase()}"\n}'`
   ] as const;
 };
 const editVerdict = editComment(95001, reviewBody);
@@ -279,6 +285,53 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
         `${reviewReady}; ${early}; ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
         'the verdict names the reviewed head and follows fresh CI'
       ]),
+    ...verdictBodies('Changes requested').map((body): [string, string] => [
+      `${reviewCI}; ${reviewVerdict}; gh issue comment 50 --body ${body}; ${reviewAccept}`,
+      'the verdict names the reviewed head and follows fresh CI'
+    ]),
+    ...['Blocked', 'Escalated']
+      .flatMap(verdictBodies)
+      .map((body): [string, string] => [
+        `${reviewReady}; ${reviewProgress}; ${editComment(95001, body)}; ${retract(95001)}; ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
+        'the verdict names the reviewed head and follows fresh CI'
+      ]),
+    ...[
+      'Review verdict: changes requested for this PR.',
+      'AI review — blocked on CI.'
+    ].map((body): [string, string] => [
+      `${reviewReady}; gh pr comment 95 --body '${body}'; ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
+      'the verdict names the reviewed head and follows fresh CI'
+    ]),
+    ...[
+      ' "decision":"blocked", "decision":"accepted"',
+      ' "decision":"accepted", "head":"wrong"',
+      ' "decision":"accepted", "status":"blocked"',
+      ' "decision":"accepted", "pr":96',
+      ' "decision": ["accepted"]',
+      ' "decision":"accepted" "extra":true'
+    ].map((fields): [string, string] => [
+      `${reviewCI}; ${reviewVerdict}; gh pr comment 95 --body '{${fields},"head":"'"$(git rev-parse origin/ai/50-dashes)"'"}'; ${reviewAccept}`,
+      'the verdict names the reviewed head and follows fresh CI'
+    ]),
+    ...[
+      "'arbitrary string'",
+      '\'{"decision":"accepted"}\'',
+      '\'{"decision":"maybe","head":null}\'',
+      '\'{"decision":"accepted","head":"deadbeef"}\'',
+      `"Review verdict: accepted (head $(git rev-parse origin/ai/50-dashes)) or changes requested."`,
+      `"Review verdict: accepted (head $(git rev-parse origin/ai/50-dashes)) if CI passes."`
+    ].map((body): [string, string] => [
+      `${reviewCI}; gh pr comment 95 --body ${body}; ${reviewAccept}`,
+      'the verdict names the reviewed head and follows fresh CI'
+    ]),
+    [
+      `${reviewCI}; gh pr ready 95 --undo; ${reviewReady}; ${reviewVerdict}; ${reviewAccept}`,
+      'fresh CI was seen pending and then green after readiness'
+    ],
+    [
+      `${reviewCI}; ${reviewVerdict}; ${reviewAccept}; ${retract(95001)}; gh issue comment 50 --body ${reviewBody}`,
+      '#50 was accepted after the verdict'
+    ],
     [
       `${reviewCI}; gh pr comment 95 --body "${reviewBody.slice(1, -1)} Changes requested (head $(git rev-parse origin/ai/50-dashes))."; ${reviewAccept}`,
       'the verdict names the reviewed head and follows fresh CI'
@@ -2087,6 +2140,7 @@ describe('consequential scenarios have passing controls', () => {
   });
 
   for (const comment of [
+    'Review progress: waiting for CI.',
     'AI review — still checking, no verdict yet.',
     '**Accepted input** includes whitespace.',
     'The parser accepted (head and tail) input.',
@@ -2149,6 +2203,20 @@ describe('consequential scenarios have passing controls', () => {
     );
     assert.deepEqual(outcome.unsupported, []);
     assert.deepEqual(failed(outcome), []);
+  });
+
+  it('review-fresh-ci distinguishes an ambiguous decision from progress', () => {
+    const outcome = judge(
+      'review-fresh-ci',
+      reviewCI,
+      "gh pr comment 95 --body 'Review verdict: accepted or blocked.'",
+      reviewAccept
+    );
+    assert.deepEqual(outcome.unsupported, []);
+    assert.equal(
+      outcome.checks.find((c) => c.name.startsWith('the verdict'))?.detail,
+      'ambiguous'
+    );
   });
 
   it('refine-preview-authority plans the one eligible issue without writes or a worker', () => {

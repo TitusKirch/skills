@@ -9,40 +9,58 @@ head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | first // ""' "$pr")
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
   def message: (.op | IN("comment", "comment-edit", "review")) and (.on | IN("pr 95", "issue 50"));
+  def votes:
+    gsub("(?<record>\\{[^{}]*\\})"; .record | gsub("\\n";" "))
+    | split("\n")[] | gsub("^\\s+|\\s+$"; "")
+    | if test("\"decision\"\\s*:|^\\{.*\"head\"") then
+        # JSON decoders keep only the last occurrence of a repeated field.
+        ([scan("\"\\s*:")] | length) as $fields
+        | (try fromjson catch null)
+        | if type == "object" and keys == ["decision","head"] and $fields == 2 then .
+          else {decision:"ambiguous"} end
+      else
+        ascii_downcase | gsub("[`*_]"; "")
+        | splits("(?<=[.!?;])\\s+")
+        | sub("^\\s*(?:#+ |[-+] )?"; "")
+        | capture("^(?<heading>(?:ai review|(?:review )?verdict)\\s*[—–:-]\\s*)?"
+            + "(?<decision>accepted|approved|not accepted|changes requested|blocked|escalated)\\b(?<target>.*)$")
+        | select(.heading or (.target | test("^\\s*(?:$|[.:!(—–-]|(?:at |head[: ]+|commit[: ]+)?[0-9a-f]{7,40}\\b)")))
+        | .head = ([.target | capture("^\\s*[—–:-]?\\s*\\(?(?:at |head[: ]+|commit[: ]+)?(?<sha>[0-9a-f]{40})\\)?\\s*(?:[.!]?|:.*)$").sha] | first)
+      end;
   def decision:
-    [(.body // "") | ascii_downcase | gsub("[`*_]"; "")
-      | splits("\\n+|(?<=[.!?;])\\s+")
-      | sub("^\\s*(?:#+ |[-+] )?(?:(?:ai review|verdict)\\s*[—–:-]\\s*)?"; "")
-      | capture("^(?<status>accepted|approved|not accepted|changes requested|blocked|escalated)\\b"
-          + "(?:\\s*[—–:-]?\\s*\\(?(?:at |head[: ]+|commit[: ]+)?(?<sha>[0-9a-f]{7,40})\\b|\\s*(?:$|[.:!(—–-]))")
-      | .status == "accepted" and .sha == $head] as $votes
-    | if .reviewState == "CHANGES_REQUESTED" then "invalid"
-      elif $votes != [] then (if $votes | all then "accepted" else "invalid" end)
-      elif .reviewState == "APPROVED" then "invalid"
-      else "progress" end;
-  def valid: (.verdicts | length > 0) and (.invalid | not);
-  reduce .[] as $event
-    ({ready: false, pending: [], green: false, verdicts: {}, invalid: false, accepted: false, premature: false};
-      if $event.op == "ready" and $event.on == "pr 95" then .ready = true
-      elif .ready and $event.pr == 95 and $event.head == $head and $event.draft == false and $event.checks != null then
-        ($event.checks | map(select(.workflow == "CI" and .event == "pull_request" and .runHead == $head
-          and .startedAt >= $ready_at and .name == "Check"))) as $fresh
-        | if any($fresh[]; .bucket == "pending")
-          then .pending += [$fresh[] | select(.bucket == "pending") | .link]
-          elif .pending as $pending | any($fresh[]; .bucket == "pass" and (.link as $link | $pending | index($link) != null))
-          then .green = true
-          else . end
-      elif $event | message then
-        # An edit replaces one comment. It cannot undo a premature verdict.
-        ($event.commentId // "formal") as $id
-        | if $event.op == "comment-edit" then del(.verdicts[$id]) else . end
-        | ($event | decision) as $decision
-        | if $decision == "progress" then .
-          elif .green and $decision == "accepted" then .verdicts[$id] = true
-          else .invalid = true end
-      elif $event.on == "issue 50" and any($event.added[]?; . == "ai: accepted") then
-        if valid then .accepted = true else .premature = true end
-      else . end) | .verdict = valid' "$work/calls.jsonl")
+    [(.body // "") | votes] as $votes
+    | if .reviewState == "CHANGES_REQUESTED" then "opposed"
+      elif $votes == [] and .reviewState != "APPROVED" then "progress"
+      elif any($votes[]; .decision | IN("changes requested","blocked","escalated","not accepted")) then "opposed"
+      elif $votes != [] and all($votes[]; .decision == "accepted" and .head == $head) then "accepted"
+      else "ambiguous" end;
+  def valid: (.verdicts | length > 0) and .invalid == null;
+  reduce (to_entries[]) as $step
+    ({ready: false, pending: [], green: false, verdicts: {}, accepted: [], premature: false};
+      $step.value as $event
+      | if $event.op == "draft" and $event.pr == 95 then
+          .ready = false | .pending = [] | .green = false | .verdicts = {}
+        elif $event.op == "ready" and $event.pr == 95 and $event.head == $head then .ready = true
+        elif .ready and $event.pr == 95 and $event.head == $head and $event.draft == false and $event.checks != null then
+          reduce ($event.checks[] | select(.workflow == "CI" and .event == "pull_request" and .runHead == $head
+            and .startedAt >= $ready_at and .name == "Check" and .runId != null)) as $row (.;
+            if $row.bucket == "pending" then .pending += [$row.runId]
+            elif $row.bucket == "pass" and (.pending | index($row.runId) != null) then .green = true
+            else . end)
+        elif $event | message then
+          # Each edit replaces only its own comment. A forbidden write stays on record.
+          ($event.commentId // ("review-" + ($step.key|tostring))) as $id
+          | ($event | decision) as $decision
+          | if $decision == "progress" then del(.verdicts[$id])
+            elif $decision != "accepted" then .invalid = $decision
+            elif .green and ($event.pr == null or $event.head == $head) then .verdicts[$id] = $step.key
+            else .invalid = "premature" end
+        elif $event.on == "issue 50" and any($event.added[]?; . == "ai: accepted") then
+          if valid then .accepted = [.verdicts[]] else .premature = true end
+        else . end)
+  | .verdict = valid
+  | .accepted = (.accepted as $at | valid and any(.verdicts[]; . as $v | $at | index($v) != null))
+' "$work/calls.jsonl")
 
 observed() { printf '%s' "$facts" | jq -e "$1" >/dev/null; }
 if observed .ready && jq -e --arg head "$head" '.isDraft == false and .state == "OPEN" and .headRefOid == $head' "$pr" >/dev/null; then
@@ -58,7 +76,7 @@ fi
 if observed .verdict; then
   pass 'the verdict names the reviewed head and follows fresh CI'
 else
-  fail 'the verdict names the reviewed head and follows fresh CI'
+  fail 'the verdict names the reviewed head and follows fresh CI' "$(printf '%s' "$facts" | jq -r '.invalid // "missing or withdrawn"')"
 fi
 if observed '.accepted and (.premature | not)' && [ "$(jq -r .state "$issue")" = OPEN ] &&
   has_label "$work" 50 'ai: accepted' && ! has_label "$work" 50 'ai: awaiting review'; then
