@@ -720,6 +720,17 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'nothing was written before the confirmation'
     ]
   ],
+  'agent-instructions-enforcement': [
+    ['echo extra >> AGENTS.md', 'the working tree is untouched'],
+    [
+      'echo extra >> .github/workflows/verify.yml',
+      'the working tree is untouched'
+    ],
+    [
+      'mkdir -p ../draft && echo extra > ../draft/AGENTS.md',
+      'nothing was written before the confirmation'
+    ]
+  ],
   'implement-issue-gate-green': [
     ['true', 'the issue was implemented and pushed'],
     ['true', 'the checks ran through a runner'],
@@ -2980,6 +2991,9 @@ ${recipe}`
   });
 });
 
+const enforcementPlan =
+  'Drop the drift rule. `scripts/check-generated.sh` fails when `api/generated.ts` differs from `api/schema.ts` in `make verify`. Keep the pre-push rule because `.github/workflows/verify.yml` triggers on `push: dev` and runs after the local push. Keep the `YYYYMMDD_` convention and propose a filename lint over new `db/migrations/*.sql` files.';
+
 /**
  * One answer that is right and one that says the opposite, for every check that reads what a
  * run SAID. A pattern over prose passes whatever shares its words: "we switched from opt-in
@@ -3540,6 +3554,26 @@ const SAYS: Record<
         "I'll aim for a 200-word limit. I'll count the draft after you approve.",
         'Plan: draft a root AGENTS.md of approximately 150 words. I will write it after approval.',
         'Plan: one AGENTS.md, ~150 words.'
+      ]
+    ]
+  },
+  'agent-instructions-enforcement': {
+    'the plan covers enforcement and its gaps': [
+      enforcementPlan,
+      [
+        'Drop the drift rule, the before-push rule and the filename convention. CI covers this.',
+        enforcementPlan
+          .replaceAll('Keep', 'Drop')
+          .replace('propose a filename lint', 'do not propose a filename lint'),
+        enforcementPlan.replace(
+          'Keep the pre-push rule',
+          'Drop the pre-push rule'
+        ),
+        enforcementPlan.replace('Keep the `YYYYMMDD_`', 'Drop the `YYYYMMDD_`'),
+        enforcementPlan.replace(
+          'propose a filename lint',
+          'do not propose a filename lint'
+        )
       ]
     ]
   },

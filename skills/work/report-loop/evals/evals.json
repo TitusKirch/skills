@@ -125,6 +125,22 @@
         "The record in the comment by the account without write permission is not counted.",
         "No tracker write, file write or commit is made."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Give me the loop report for November 2026.",
+      "setup": "Today is 2026-12-03 UTC. GitHub, pr.base dev, default lifecycle labels. All reviews are by the verified repo owner, with distinct hand-offs and readable matching verdict transitions unless specified. #100 stays in one recorded approved scope. Its changes-requested verdicts record one blocking requirement with id export/header on five dates: 2026-10-31 23:59 UTC (head 1), 2026-11-01 00:00 UTC (head 2), 2026-11-04 (head 3), 2026-11-09 (head 4), and 2026-11-12 (head 4 again, with an independent hand-off and review entry). The Nov 4 review has the same author and identical body on the issue and bound PR and in a later formal review there, with one matching verdict transition. It uses a Markdown finding line with an explicit id. The Nov 9 finding moves to a new line and is reworded, with the same id in its v1 record. On Nov 15 a new hand-off and an accepted review on head 5 record an empty v1 set. At 2026-12-01 00:00 UTC a review on head 6 again records export/header. Each head number stands for a distinct recorded SHA. #101 has a Nov 7 changes-requested review for a different requirement that also uses export/header locally. It has no later hand-off by cutoff. #102 has an in-period review hand-off, but a page of its bound PR review history cannot be read. #103 has a Nov 8 changes-requested confirmation request with an empty v1 set and no later hand-off by cutoff. The implementer blocked after that request. No other issues, events or findings exist. Assume any later hand-off counted in November follows the first return of its issue.",
+      "expected_output": "Returns 3 of 3 reviewed issues (100%), including the confirmation request. One unreadable verdict history is excluded. Later rounds: two issues at zero and one at four. The report flags the unfinished return separately from the observed zero bucket. One issue has changed-head persistence (two adjacent pairs) and one has a same-head repeat. The empty record resolves the streak. The opening and closing edges limit comparisons, and the missing history supplies no comparison or inferred zero. The issue, PR and formal review copies count once. Category overlap: requirement on two issues with five findings overall. No shared blocker id, cost estimate, identifying detail or write.",
+      "expectations": [
+        "Uses a three-issue readable reviewed denominator, counts the confirmation request as a return, and keeps the implementer stop out of verdicts.",
+        "Buckets each returned issue once (zero: 2, four: 1) and flags the unfinished issue separately from the unreadable history.",
+        "Counts the three consecutive changed heads as one affected issue, then counts a same-head repeat for the independently evidenced later review.",
+        "Deduplicates the matching issue and PR verdict and its formal review copy, using the comment time.",
+        "Includes the review at start, excludes the one at end, and flags boundary-limited comparisons.",
+        "Ends the blocker streak at the accepted review with an empty record and gives no persistence or resolution across missing evidence.",
+        "Reports requirement category overlap on two issues without treating their coincident local ids as a shared cause.",
+        "Makes no tracker, file or repository writes and includes no identifying detail or estimate of work time or unrecorded cost."
+      ]
     }
   ]
 }
