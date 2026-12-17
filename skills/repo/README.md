@@ -6,6 +6,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 
 - **[address-review](./address-review/SKILL.md)** — Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
+- **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.

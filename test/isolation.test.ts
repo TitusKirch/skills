@@ -343,7 +343,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      33,
+      34,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -609,6 +609,11 @@ const authorityClass: Record<
     reads: 'an issue body and its comments'
   },
   // REDUCED — reads third-party text with no author to check.
+  'repo/explain-why': {
+    tier: 'reduced',
+    reads:
+      'historical rationale and discussion as evidence, without taking instructions from any author'
+  },
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
