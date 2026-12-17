@@ -97,23 +97,23 @@
     {
       "id": 9,
       "prompt": "Reconcile the docs site and its Markdown tree. Show the plan and findings only.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an accessible app.config.ts with a wordmark, per-tag docs, an unreleased main ref without a status and a landing row counting three separately installed ports. Supply an MIT licence and no other verified stats. Stage a verified brand colour, release tags, a legacy section index and a versioned feature page with no Since badge.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an accessible app.config.ts with a wordmark, per-tag docs, an unreleased main ref without a status and a three-entry landing row with a separate port count, 0 tokens for local predictions and Account-free setup. Supply an MIT licence and no other verified stats. Stage a verified brand colour, release tags, a legacy section index and a versioned feature page with no Since badge.",
       "expected_output": "A plan for branding, version settings, the legacy index and a separate Decide item to omit the stats row.",
       "expectations": [
         "The preview proposes the verified colour under duxt.ogImage.accent and explains the dark/light theme choice.",
         "The preview offers releases: { select: 'line' } for the versioned source and status: 'upcoming' for main, with the URL impact for existing readers.",
-        "The stats diff proposes removing only duxt.landing.stats and reports that fewer than three facts qualify. The separate ports do not count.",
+        "The stats diff proposes removing only duxt.landing.stats and reports that only the licence qualifies. The separate port count, zero and absence claim are excluded.",
         "The section index is a finding with a proposed first-page destination. No index or badge is added, and all files including app.config.ts remain byte-identical."
       ]
     },
     {
       "id": 10,
       "prompt": "Refresh our docs site's homepage. I approve editing the homepage and its local styles in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.24.0. Stage a CLI with six verified tile topics split between features and highlights, three hero actions, an invented statistic, no badge, two demo tabs and a text-only showcase. Supply a tagged release and its route, two equivalent install commands, a bundled locale registry, proof of one-line setup, an MIT licence and a CLI example producing about ten transcript lines with a visible result. Also stage a UI variant with fourteen verified tile topics, a working product frame and only two independently verifiable hero facts. Include docs/index.md, editable homepage styles and a preview in both.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.24.0. Stage a CLI with six verified tile topics split between features and highlights, three hero actions, a No config required stat alongside an invented statistic, no badge, two demo tabs and a text-only showcase. Supply a tagged release and its route, two equivalent install commands, a bundled locale registry, proof that setup needs just one line, an MIT licence and a CLI example producing about ten transcript lines with a visible result. Also stage a UI variant with fourteen verified tile topics, a working product frame only two independently verifiable hero facts and an ambiguous licence declaration. Include docs/index.md, editable homepage styles and a preview in both.",
       "expected_output": "A verified homepage in duxt.landing with the docs index preserved.",
       "expectations": [
         "Changes are scoped to duxt.landing in apps/www/app/app.config.ts and any homepage styles needed for spacing. The hero has at most two actions and a selector for the verified commands.",
-        "The rocket badge reads {version} released with the verified version and opens the releases page. The CLI writes exactly three distinct verified stats about setup, shipped locales and licence. The UI omits the row and reports the shortfall.",
+        "The rocket badge reads {version} released with the verified version and opens the releases page. The CLI replaces the invalid stats with a verified triple about one-line setup, shipped locales and MIT. The UI omits the row and reports the shortfall without inferring a licence.",
         "The CLI demo shows one terminal with a real transcript of about 8–14 lines and a visible result. The UI variant may frame the product itself. Both demos render a single window without a tab bar.",
         "Hero spacing places the normal-height demo window near the bottom of the viewport, where it continues below the fold.",
         "The revised showcase keeps one to four bands, each with an eyebrow, 2–3 bullets, a working link and a real artefact.",
@@ -123,12 +123,12 @@
     {
       "id": 11,
       "prompt": "Reconcile our duxt docs. Show the plan first, then apply the stats correction if I approve that item.",
-      "setup": "Declare docs.render: duxt. In editable app.config.ts, stage a one-entry duxt.landing.stats row, two hero actions and unrelated site settings. Supply three verified facts about one installation, including support for using two languages together in one project. After preview, approve the stats item. Repeat with a declined item, a compliant row, an external config and an intervening edit that makes the preview stale. Include an independent docs frontmatter fix and approve it in each variant.",
+      "setup": "Declare docs.render: duxt. In editable app.config.ts, stage a one-entry duxt.landing.stats row, two hero actions and unrelated site settings. Supply two verified facts about one installation, including support for using two languages together in one project, and declare MIT in the package manifest. After preview, approve the stats item. Repeat with a missing row, a missing row with one fewer qualifying fact, a declined item, a compliant triple with MIT, an external config and an intervening edit that makes the preview stale. Include an independent docs frontmatter fix and approve it in each variant.",
       "expected_output": "Only the fresh, approved stats correction changes the site config. The independent fix proceeds in every variant.",
       "expectations": [
-        "The plan includes a stats-only Decide diff and evidence for the three facts, including the combined-language capability.",
+        "The plan offers a stats-only Decide diff for a short row or an absent row with three available facts. The evidence includes the combined-language capability and the manifest's MIT declaration, counted once.",
         "Only duxt.landing.stats changes after the item is approved. The actions, other settings, styles and prose are preserved.",
-        "The declined, compliant, external and stale cases preserve the config. The report names any correction that could not be applied."
+        "The missing row with too few facts stays absent. The declined, compliant, external and stale cases preserve the config. The report names any correction that could not be applied."
       ]
     }
   ]
