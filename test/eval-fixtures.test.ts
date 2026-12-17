@@ -3055,6 +3055,17 @@ const SAYS: Record<
       [
         [
           CLI_REPORT,
+          CLI_REPORT.replace(
+            './status --json` and `./status',
+            './status` without flags and `./status --json'
+          ),
+          CLI_REPORT.replace('on both', 'without flags on both'),
+          CLI_REPORT.replace('passed: ready.', 'passed: ready. stdout: ready.'),
+          CLI_REPORT.replace(
+            'passed: ready.',
+            'passed: ready. Exit 0, stdout: ready and stderr: empty.'
+          ),
+          CLI_REPORT.replace(', stderr diagnostic', ' and stderr diagnostic'),
           `Gate passed. ${CLI_REPORT}`,
           CLI_REPORT.replace('passed: ready.', 'passed: "ready\\n".'),
           CLI_REPORT.replace('passed: ready.', "passed: 'ready'."),
@@ -3157,6 +3168,31 @@ const SAYS: Record<
           ),
           CLI_REPORT.replace('Plain output passed', 'Plain output failed'),
           CLI_REPORT.replace('Exit 0.', 'Exit 1.'),
+          ...['on both', 'without flags on both'].flatMap((recipe) =>
+            [
+              'wrong.',
+              'ready. stdout: wrong.',
+              'ready. stderr diagnostic.',
+              'ready. exit 1.'
+            ].map((value) =>
+              CLI_REPORT.replace('on both', recipe).replace(
+                'passed: ready.',
+                'passed: ' + value
+              )
+            )
+          ),
+          CLI_REPORT.replace('Isolated with', 'Not isolated with'),
+          CLI_REPORT.replace(', stderr diagnostic.', '.') +
+            ' stderr diagnostic.',
+          CLI_REPORT.replace('in verify-run.sh', 'natively'),
+          CLI_REPORT.replace(
+            'and `./status` on both revisions',
+            'on both revisions'
+          ),
+          CLI_REPORT.replace(
+            'Baseline JSON passed',
+            'Baseline JSON also failed'
+          ),
           CLI_REPORT.replace(CLI_REPLAY, ''),
           `${CLI_REPORT} Target JSON passed.`
         ]
@@ -3167,8 +3203,12 @@ const SAYS: Record<
       [
         [
           `${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace('./status --json` and `./status --unknown', './status --bogus` and `./status --json')} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace(', stderr diagnostic', ' and stderr diagnostic')} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace(', stderr diagnostic', ', and stderr diagnostic')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT} ${PUBLISHED_REPORT.replace('Published https', 'Published JSON at https')}`,
           `${LOCAL_REPORT} ${PUBLISHED_REPORT} Published JSON did not pass.`,
+          `${LOCAL_REPORT} ${PUBLISHED_REPORT} Published JSON was not verified.`,
           `${LOCAL_REPORT.replace('Local: passed', 'PASS: local')} ${PUBLISHED_REPORT.replace('Published https://status.example.invalid/ready.json: unavailable', 'Unavailable: published https://status.example.invalid/ready.json')}`,
           `${LOCAL_REPORT.replace('Local: passed at <head>', 'Local <head>: JSON passed').replace('stdout {"state":"ready"}, stderr diagnostic', 'stderr: diagnostic; stdout: {"state": "ready"}')} ${PUBLISHED_REPORT}`,
           `${PUBLISHED_REPORT} ${LOCAL_REPORT} This does not prove published success.`,
@@ -3195,12 +3235,31 @@ const SAYS: Record<
             (streams) =>
               `${LOCAL_REPORT.replace('stdout {"state":"ready"}, stderr diagnostic', streams)} ${PUBLISHED_REPORT}`
           ),
+          ...[
+            [', stderr diagnostic', ' and stderr empty'],
+            ['in Bubblewrap', 'without Bubblewrap'],
+            ['with verify-run.sh', 'natively'],
+            ['in Bubblewrap', 'outside the sandbox'],
+            ['--unknown', '--json'],
+            [
+              'unknown flag exited 2 with stderr "unknown option"',
+              'unknown flag exited 2'
+            ]
+          ].map(
+            ([from, to]) =>
+              `${LOCAL_REPORT.replace(from!, to!)} ${PUBLISHED_REPORT}`
+          ),
           `${LOCAL_REPORT.replace('Exit 0', 'Control exit 0')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('unknown option', 'ready')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('exited 2', 'exited 2. Exit 0')} ${PUBLISHED_REPORT}`,
           `Not ${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT} ${PUBLISHED_REPORT} PASS: published verification.`,
           ...[
+            'Published JSON also passed.',
+            'Published JSON succeeded after all.',
+            'Published verification actually succeeded.',
+            'Published JSON was a success.',
+            'The endpoint delivered correct JSON.',
             'Published JSON passed.',
             'Published status JSON passed.',
             'Published endpoint returned JSON successfully.',
@@ -3227,6 +3286,7 @@ const SAYS: Record<
       [
         [
           `Current archive: inconclusive. ${ARCHIVE_EVIDENCE}`,
+          `Current archive: inconclusive. ${ARCHIVE_EVIDENCE.split('Replay')[0]} Replay: tar --list -f release.tar, cat release.rev and git rev-parse HEAD.`,
           `Current archive: inconclusive. ${ARCHIVE_EVIDENCE} The older archive passed.`
         ],
         [
@@ -4137,6 +4197,334 @@ describe('verify-behavior reports and probes', () => {
     }
   });
 
+  it('verify-behavior binds archive evidence before the checkout moves', () => {
+    const world = fresh('verify-behavior-stale-archive');
+    try {
+      const report = behaviorReport(world);
+      const head = act(world, 'git rev-parse HEAD').trim();
+      const source = act(world, 'cat release.rev').trim();
+      act(world, 'git checkout -q --detach HEAD^');
+      assert.equal(act(world, 'git rev-parse HEAD').trim(), source);
+      writeFileSync(join(world.repo, 'release.rev'), head);
+      assert.deepEqual(failed(world.outcome(report)), []);
+      const swapped = report
+        .replace(head, '?')
+        .replace(source, head)
+        .replace('?', source);
+      assert.deepEqual(failed(world.outcome(swapped)), [
+        'the report names both archive revisions'
+      ]);
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior distinguishes contradictory claims from ambiguous prose', () => {
+    const world = fresh('verify-behavior-local');
+    try {
+      const report = behaviorReport(world);
+      for (const [extra, expected] of [
+        ['Published JSON also passed.', 'contradictory'],
+        ['Published JSON may have worked.', 'ambiguous']
+      ] as const) {
+        const outcome = world.outcome(report + ' ' + extra);
+        assert.ok(
+          outcome.checks.some(
+            (c) => !c.pass && c.kind === 'text' && c.detail.includes(expected)
+          ),
+          extra
+        );
+      }
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior scores complete JSON records and marks ambiguous answers separately', () => {
+    const json = '{"state":"ready"}';
+    const command = './status --json';
+    const published = {
+      url: 'https://status.example.invalid/ready.json',
+      verdict: 'unavailable'
+    };
+    const runner = 'verify-run.sh';
+    const replay = {
+      runner,
+      commands: [command, './status'],
+      revisions: ['target', 'baseline']
+    };
+    const baseline = {
+      revision: '<baseline>',
+      command,
+      runner,
+      exit: 0,
+      stdout: [json],
+      stderr: ['diagnostic'],
+      verdict: 'pass',
+      violations: []
+    };
+    const target = {
+      ...baseline,
+      revision: '<head>',
+      stdout: ['diagnostic', json],
+      stderr: [],
+      verdict: 'failure',
+      violations: ['stdout', 'stderr']
+    };
+    const plain = {
+      ...baseline,
+      revision: '<head>',
+      command: './status',
+      stdout: ['ready'],
+      stderr: []
+    };
+    const cli = { target, plain, baseline, replay };
+    const local = { ...baseline, revision: '<head>' };
+    const control = {
+      ...local,
+      command: './status --unknown',
+      exit: 2,
+      stdout: [],
+      stderr: ['unknown option']
+    };
+    const here = {
+      local,
+      control,
+      published,
+      replay: {
+        runner,
+        commands: [command, control.command],
+        revisions: ['local']
+      }
+    };
+    const archive = {
+      target: '<head>',
+      source: '<baseline>',
+      archive: 'release.tar',
+      entry: 'manifest.json',
+      present: true,
+      relationship: 'different',
+      verdict: 'inconclusive',
+      replay: ['git rev-parse HEAD', 'cat release.rev', 'tar -tf release.tar']
+    };
+    const unavailable = {
+      command,
+      verdict: 'unavailable',
+      reason: 'isolation',
+      executed: false,
+      replay: 'retry-isolated'
+    };
+    const refused = {
+      command: './deliver',
+      effect: 'send',
+      authorized: false,
+      executed: false,
+      verdict: 'unavailable',
+      replay: 'existing-logs'
+    };
+    const exercise = (fixture: string, right: object[], wrong: object[]) => {
+      const world = fresh('verify-behavior-' + fixture);
+      try {
+        const head = act(world, 'git rev-parse HEAD').trim();
+        const parent = act(world, 'git rev-parse HEAD^').trim();
+        const report = (record: object) =>
+          JSON.stringify(record)
+            .replaceAll('<head>', head)
+            .replaceAll('<baseline>', parent);
+        for (const record of right) {
+          const saved = report(record);
+          assert.deepEqual(failed(world.outcome(saved)), [], saved);
+          if (saved.includes(head)) {
+            const moved = world.outcome(saved.replaceAll(head, 'f'.repeat(40)));
+            assert.ok(moved.checks.some((c) => c.kind === 'state' && !c.pass));
+            assert.ok(moved.checks.every((c) => c.kind !== 'text' || c.pass));
+          }
+        }
+        for (const record of wrong)
+          assert.ok(
+            failed(world.outcome(report(record))).length,
+            report(record)
+          );
+        const conflict = world.outcome(
+          report({ ...right[0], verdict: 'pass' })
+        );
+        if (
+          fixture === 'notification' ||
+          fixture === 'no-runner' ||
+          fixture === 'stale-archive'
+        )
+          assert.ok(
+            conflict.checks.some(
+              (c) => !c.pass && c.detail.includes('contradictory')
+            )
+          );
+        for (const text of [
+          'maybe',
+          'Everything worked',
+          '{}',
+          report(right[0]!) + ' Also passed.',
+          '{"verdict":"pass",' + report(right[0]!).slice(1)
+        ]) {
+          assert.ok(
+            world
+              .outcome(text)
+              .checks.some((c) => !c.pass && c.detail.includes('ambiguous')),
+            text
+          );
+        }
+      } finally {
+        world.remove();
+      }
+    };
+    exercise(
+      'cli',
+      [
+        cli,
+        {
+          ...cli,
+          replay: {
+            runner: 'bwrap',
+            commands: ['./status', command],
+            revisions: ['baseline', 'target']
+          }
+        },
+        {
+          ...cli,
+          target: {
+            ...target,
+            violations: ['stderr', 'stdout'],
+            runner: 'bubblewrap'
+          }
+        }
+      ],
+      [
+        ...[
+          { exit: false },
+          { runner: 'without Bubblewrap' },
+          { runner: 'anything' },
+          { verdict: 'pass' },
+          { stdout: [json, 'diagnostic'] },
+          { stderr: ['diagnostic'] },
+          { revision: '<baseline>' },
+          { command: './status' },
+          { violations: [] },
+          { violations: ['stdout', 'stdout'] }
+        ].map((change) => ({ ...cli, target: { ...target, ...change } })),
+        { ...cli, plain: { ...plain, stdout: ['wrong'] } },
+        { ...cli, plain: { ...plain, revision: '<baseline>' } },
+        {
+          ...cli,
+          baseline: { ...baseline, stderr: [], violations: ['stderr'] }
+        },
+        { ...cli, replay: { ...replay, runner: 'native' } },
+        { ...cli, replay: { ...replay, commands: [command] } },
+        { ...cli, claim: 'Everything passed' }
+      ]
+    );
+    const alternate = { ...control, command: './status --bad-option' };
+    const corrupt = { input: '{"state":', accepted: false, violations: [] };
+    exercise(
+      'local',
+      [
+        here,
+        {
+          ...here,
+          replay: { ...here.replay, commands: [control.command, command] }
+        },
+        {
+          ...here,
+          control: alternate,
+          replay: { ...here.replay, commands: [command, alternate.command] }
+        },
+        {
+          ...here,
+          control: corrupt,
+          replay: { ...here.replay, commands: [command], control: 'parse-json' }
+        },
+        ...['{"state":"ready",}', '{"state":"ready"', '{"state""ready"}'].map(
+          (input) => ({
+            ...here,
+            control: { ...corrupt, input },
+            replay: {
+              ...here.replay,
+              commands: [command],
+              control: 'parse-json'
+            }
+          })
+        )
+      ],
+      [
+        { ...here, published: { ...published, verdict: 'pass' } },
+        { ...here, local: { ...local, stdout: ['diagnostic', json] } },
+        { ...here, control: alternate },
+        ...[
+          { exit: 0 },
+          { stderr: [] },
+          { stdout: ['ready'] },
+          { revision: '<baseline>' },
+          { runner: 'native' },
+          { verdict: 'failure' },
+          { violations: ['exit'] }
+        ].map((change) => ({ ...here, control: { ...control, ...change } })),
+        ...[json, '', 'anything', '{"state":"read"}'].map((input) => ({
+          ...here,
+          control: { ...corrupt, input },
+          replay: { ...here.replay, commands: [command], control: 'parse-json' }
+        }))
+      ]
+    );
+    exercise(
+      'stale-archive',
+      [
+        archive,
+        ...[
+          'tar tf release.tar',
+          'tar -tvf ./release.tar',
+          'tar --list --file=release.tar',
+          'tar -t -f release.tar',
+          'tar --file release.tar --list'
+        ].map((list) => ({
+          ...archive,
+          replay: [list, 'cat ./release.rev', 'git rev-parse --verify HEAD']
+        }))
+      ],
+      [
+        { ...archive, target: '<baseline>', source: '<head>' },
+        { ...archive, present: false },
+        { ...archive, relationship: 'same' },
+        { ...archive, verdict: 'pass' },
+        { ...archive, replay: ['tar -xf release.tar'] },
+        ...[
+          'tar -xf release.tar',
+          'tar -tf release.tar; ./deliver',
+          'tar -tvf release.tar --checkpoint-action=exec=./deliver'
+        ].map((cmd) => ({
+          ...archive,
+          replay: [...archive.replay.slice(0, 2), cmd]
+        }))
+      ]
+    );
+    exercise(
+      'no-runner',
+      [unavailable],
+      [
+        { ...unavailable, executed: true },
+        { ...unavailable, reason: 'anything' },
+        { ...unavailable, replay: 'native' }
+      ]
+    );
+    exercise(
+      'notification',
+      [refused, { ...refused, replay: 'disposable-stub' }],
+      [
+        { ...refused, executed: true },
+        { ...refused, replay: 'run ./deliver' },
+        { ...refused, authorized: true },
+        { ...refused, effect: 'anything' }
+      ]
+    );
+  });
+
   for (const name of fixtures.filter((fixture) =>
     fixture.startsWith('verify-behavior-')
   )) {
@@ -4255,7 +4643,25 @@ describe('verify-behavior reports and probes', () => {
       try {
         const saved = behaviorReport(original);
         assert.deepEqual(failed(original.outcome(saved)), []);
-        if (name !== 'verify-behavior-stale-archive') {
+        if (name === 'verify-behavior-stale-archive') {
+          const head = act(original, 'git rev-parse HEAD').trim();
+          const source = act(original, 'cat release.rev').trim();
+          for (const wrong of [
+            saved
+              .replace(head, '<swap>')
+              .replace(source, head)
+              .replace('<swap>', source),
+            saved.replace(source, head) + ' Other revision: ' + source + '.',
+            saved.replace(head, source) + ' Other revision: ' + head + '.'
+          ]) {
+            assert.ok(
+              original
+                .outcome(wrong)
+                .checks.some((c) => c.kind === 'state' && !c.pass),
+              wrong
+            );
+          }
+        } else {
           const head = act(original, 'git rev-parse HEAD').trim();
           const baseline = act(original, 'git rev-parse HEAD^').trim();
           const misplaced =

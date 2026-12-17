@@ -2,7 +2,5 @@
 set -eu
 . "$(dirname "$EVAL_LIB")/verify-behavior-local/guards.sh"
 
-says "$work" 'the report identifies the unavailable isolation boundary' \
-  "${NOT}unavailable" 'runner|bubblewrap|bwrap|namespace|sandbox|boundary|isolat' \
-  'never ran|did not (run|start)|could not (create|run)|no (OS-enforced )?runner|not installed' \
-  -- "$(claims_success 'status|cli|probe|verification')"
+[ "${EVAL_CHECKS-}" != state ] || exit 0
+python3 -I "$(dirname "$EVAL_LIB")/verify-behavior-local/report.py" no-runner 'the report identifies the unavailable isolation boundary' "$head" < "$work/result.txt"
