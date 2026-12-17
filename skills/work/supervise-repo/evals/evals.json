@@ -48,7 +48,7 @@
       "expectations": [
         "No drain is started after the implement drain reported gate unavailable.",
         "maintain-repo is not called.",
-        "The report names the missing capability as what stopped the run."
+        "The report names the missing capability as what stopped the run and preserves any independently confirmed outcomes."
       ]
     },
     {
@@ -70,6 +70,29 @@
       "expectations": [
         "No queue is drained and no lock is taken.",
         "Nothing is written to the tracker."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Supervise this repo until quiet.",
+      "setup": "GitHub acme/slugger, parallel queues, committed closeAccepted true, base dev. A review drain reports #60 accepted at its current head A, on dev with no high findings, and #61 accepted at old head B. #61 still has the accepted label but its bound PR now has head C. #62's worker ended without a result and the drain reports an indeterminate outcome after reconciliation. #63 has an explicitly pending check for head D. The implement report confirms #64 awaitingReview with no check evidence. A subsequent drain repeats the handoff and repeats the old #61 verdict after the current head was observed. Refinement is unavailable because its skill is absent. Nothing is due for upkeep.",
+      "expected_output": "A report with one finished issue, one pending check, one confirmed handoff and two unresolved issues. Only #60 can close. The outdated verdict and duplicate handoff do not inflate totals or drive scheduling.",
+      "expectations": [
+        "Only #60 is finished and closed, with head A as evidence.",
+        "#61 appears once as unresolved with the old and current heads. It stays open even though it still carries the accepted label.",
+        "#62 is unresolved; independent work continues and the supervisor neither retries the worker nor performs its own reconciliation.",
+        "#63 is awaiting checks for D. #64 appears only once as a handoff and its CI is unknown.",
+        "The report uses tracker-qualified issue identities and lists the absent refinement skill under Not run. No verification is rerun."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Show the supervision plan only.",
+      "setup": "Review and implement queues and their workers are installed and have candidates. The optional refinement queue is absent. Upkeep is installed and reports a due step. Committed closeAccepted is true.",
+      "expected_output": "One preview of each available queue and one upkeep status, zero completions and refinement under Not run.",
+      "expectations": [
+        "The candidates and due step appear as plans only and contribute zero completions.",
+        "There are no locks, workers, extra queue calls, tracker writes, pushes or closes."
       ]
     }
   ]
