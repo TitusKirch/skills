@@ -1,5 +1,5 @@
 {
-  "total": 2084448,
+  "total": 2079340,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -27,6 +27,10 @@
       "skillMd": 13075,
       "markdown": 35216
     },
+    "repo/explain-why": {
+      "skillMd": 3469,
+      "markdown": 3469
+    },
     "repo/maintain-repo": {
       "skillMd": 14901,
       "markdown": 47129
@@ -34,6 +38,18 @@
     "repo/merge-deps": {
       "skillMd": 23798,
       "markdown": 88860
+    },
+    "repo/optimize": {
+      "skillMd": 4853,
+      "markdown": 6292
+    },
+    "repo/optimize-ci": {
+      "skillMd": 4289,
+      "markdown": 10879
+    },
+    "repo/prevent-regressions": {
+      "skillMd": 3606,
+      "markdown": 4098
     },
     "repo/prune-branches": {
       "skillMd": 18753,
@@ -49,7 +65,7 @@
     },
     "repo/release": {
       "skillMd": 9174,
-      "markdown": 88230
+      "markdown": 79993
     },
     "repo/review-external-pr": {
       "skillMd": 16853,
@@ -65,11 +81,11 @@
     },
     "repo/update-deps": {
       "skillMd": 25361,
-      "markdown": 136135
+      "markdown": 124821
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,
-      "markdown": 59906
+      "markdown": 54347
     },
     "work/decide": {
       "skillMd": 17945,
@@ -120,8 +136,8 @@
       "markdown": 18540
     },
     "work/triage-inbox": {
-      "skillMd": 15172,
-      "markdown": 74676
+      "skillMd": 10436,
+      "markdown": 69940
     },
     "docs/build-brand": {
       "skillMd": 1190,
