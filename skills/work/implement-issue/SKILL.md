@@ -98,7 +98,7 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 **For a bug**, drive `work.diagnoseWith` (default `diagnosing-bugs`) and get a red feedback loop before hypothesising. If absent or off, proceed without it ([diagnosis](REFERENCE.md#diagnosis-discipline)).
 
-**Keep code comments short.** Explain the why, an invariant or a workaround. Apply the [comment delete test](REFERENCE.md#the-self-check-before-the-commit) to your diff before verification.
+**Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct, in-scope fix.** Then apply the [comment self-check](REFERENCE.md#comments-in-the-change) to this run's diff before verification.
 
 ### 7. Verify
 
