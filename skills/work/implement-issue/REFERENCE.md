@@ -11,7 +11,8 @@ Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-iss
 | on a forge (`github`, `gitlab`)                 | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
 | `worktree` mode                                 | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
 | `branch:<name>` mode                            | [Branch strategy](#branch-strategy), [The shared-branch gate lock](#the-shared-branch-gate-lock), [Dependency ordering](#dependency-ordering)                                                  |
-| changing code                                   | [Running the repo's checks](#running-the-repos-checks), [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                       |
+| verifying a change                              | [Running the repo's checks](#running-the-repos-checks), [Outcome evidence](#outcome-evidence)                                                                                                  |
+| changing code                                   | [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                                                                               |
 | reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
 | a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker)              |
 | a parallel drain                                | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
@@ -511,25 +512,27 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 ## Test discipline (tdd)
 
-The gate says whether the tree passes, not how the code was written. Where the change touches **code**, [step 6](SKILL.md) drives the `tdd` skill in full: red before green, one vertical slice at a time, tests at **seams** rather than internals.
+For code, [step 6](SKILL.md) drives `tdd` in full: red before green, one vertical slice at a time, testing **seams**. The approved requirements and acceptance criteria confirm those seams. No seam for changed code → `blocked` with the reason. Prose-only changes and an absent `tdd` skill proceed without it.
 
-- **The issue body stands in for the human** who would confirm the seams: the approved issue's **requirements and acceptance criteria are the agreed seams**.
-- **Code touched, and the body yields no seams → `blocked`**, with the reason commented. The run never picks its own seams.
-- **A prose-only change drives `tdd` not at all**, and that is not a block: a missing seam blocks only where there is code behind it.
-- **Red inside step 6 is the loop working** and never reaches `blocked`. Step 7 is the only gate.
-- **The reviewer is told, not bound.** The hand-off note of step 8 names the **seams** read out of the body and the **slices** `tdd` drove, with what came of them, or says that the change was prose-only or `tdd` absent. `review-issue` still judges the diff against the requirements.
-- **`tdd` is optional**: not installed → implement without it, and no block.
+Red in step 6 is part of TDD. Step 7 decides delivery. The hand-off names the seams, slices and results, or says the change was prose-only or `tdd` was absent. The reviewer still judges the change against the requirements.
+
+## Outcome evidence
+
+For each affected approved criterion, record the observable probe, expected and actual result, target revision or tree, and environment. One existing test can cover every claim it demonstrates. Reuse its observed results when the gate already ran it. For prose-only work, record a brief inspection and its result alongside the full gate.
+
+The implementer can reuse `verify-behavior` when installed and helpful, or choose and run the smallest sufficient probes directly. Keep execution isolated under the rules above and within existing authority. Record any unavailable preview and why. An authorized substitute can establish the outcome unless the brief requires that method. Only supplementary gaps can remain at hand-off.
+
+Use the [diagnosis discipline](#diagnosis-discipline) for a failed required probe. Fix within scope and recheck. An unresolved failure or missing required evidence follows the unfinished-work `blocked` exit. An unavailable full gate still returns `gateUnavailable`.
+
+After edits, hooks, rebases, conflict resolution or retries, repeat affected probes and any whose validity is uncertain on the final candidate. Keep unaffected evidence with its original target and why it still applies. Keep the existing gate reruns, locks and tracker checks. Put the evidence in the existing hand-off or same-head confirmation.
 
 ## Diagnosis discipline
 
-Two moments turn on a judgement about a bug: **step 6, when the issue itself is a bug**, where the work _is_ the diagnosis, and **step 7's "red and unfixable"**. Both drive the skill `work.diagnoseWith` names ([three states](#reading-the-skill-keys--three-states-not-two); absent `diagnosing-bugs`). It builds a **feedback loop that goes red on this bug before any hypothesis**, trying its ladder of constructions in order and tightening the loop it gets.
+Diagnose an issue that is itself a bug (step 6) or a failed gate or required probe (step 7). Drive `work.diagnoseWith` ([three states](#reading-the-skill-keys--three-states-not-two), default `diagnosing-bugs`). Try its loop constructions in order, get red before any hypothesis, and tighten the loop.
 
-- **Optional call.** Not installed, or not model-invocable (a config error, reported): step 6 implements and step 7 blocks without it. **`null` / `false` turns diagnosis off**: the `blocked` comment then says **diagnosis is turned off** in `work.diagnoseWith` and lists no loop constructions.
-- **Only red takes this path.** _Spec ambiguous_ and _a genuine human decision_ block at once.
-- **The last rung is unreachable unattended**: it drives a human at a terminal. A ladder exhausted up to there is a legitimate `blocked`, and the comment says so. Never improvise around the gap, and never hypothesise without a loop.
-- **The `blocked` comment carries the attempt**: which loop constructions were **tried** and **how each failed**, that the human-in-the-loop rung was unreachable where the ladder got that far, and where the cause **landed** when it proved to sit outside this issue.
-- **A diagnosis widens no scope.** A cause outside this issue is a finding to block on, not work to do here.
-- A `blocked` issue goes to a human, never into the review loop.
+- Absent or not model-invocable (report the config error) → step 6 implements and step 7 blocks without diagnosis. With `null` or `false`, the block comment says diagnosis is off in `work.diagnoseWith` and lists no loops.
+- Ambiguity or a human decision blocks at once. The terminal rung needs a human. Unattended, stop there and report it, without improvising or hypothesising without a loop.
+- Comment which loops were tried, how each failed, and any cause shown to be outside scope. An outside cause blocks. Send `blocked` to a human, never review.
 
 ## Review fixes and open decisions
 
