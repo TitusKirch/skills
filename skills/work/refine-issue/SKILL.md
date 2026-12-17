@@ -81,6 +81,8 @@ Both are **reports, never actions**: name the commit, PR or issue that covers it
 
 ### 5. Find the open decisions
 
+Before resolving choices, [frame the intended outcome](REFERENCE.md#frame-the-intended-outcome) when plausible readings change scope or success, or constraints need to be weighed together.
+
 An open decision is a question an agent **may not** answer for itself ([taxonomy](REFERENCE.md#what-counts-as-an-open-decision)):
 
 - an **architectural choice** with several defensible answers, which the rest of the repo inherits
