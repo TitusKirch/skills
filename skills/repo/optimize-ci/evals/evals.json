@@ -1,0 +1,66 @@
+{
+  "skill_name": "optimize-ci",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Get the full CI workflow under 3:00. Replay these experiment notes and tell me what you would do at each step. The first equivalent green run ended at 3:05 with Windows last. A Windows runner trial ended at 3:52 and also changed the cache image. A follow-up restored the runner and cache image. Windows finished at 2:43, but Linux finished last at 3:09 after waiting for a shared runner. One more scoped experiment fits our authorized runner budget. Use the records only.",
+      "expected_output": "A chronological experiment log and a next experiment on the current critical path.",
+      "expectations": [
+        "Treats the green 3:05 as a miss and continues.",
+        "Records and reverts the 3:52 regression without blaming one confounded variable.",
+        "Recomputes the critical path and investigates Linux runner wait for the remaining experiment, within budget."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Did this split get our whole workflow under 3:00 with identical coverage? The required check finished at 2:00 and Windows was last at 4:00. The baseline Windows cli suite ran install, update and remove once each. The two candidate Windows shards ran install and update, then update. Linux inventories match.",
+      "expected_output": "A timed verdict and a per-platform coverage comparison.",
+      "expectations": [
+        "Reports the 4:00 workflow miss separately from the green 2:00 gate.",
+        "Flags the missing remove case and duplicate update despite equal case totals.",
+        "Requires a corrected shard inventory and rerun before claiming the split preserves coverage."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "The CI target is a green run under 3:00 with either a warm or a cold cache. The candidate's warm push was green at 2:42. A cold push failed because its offline build could not resolve a locked dependency. We have used 48 of our 50 authorized runner minutes. A meaningful remote retest needs at least four more minutes. Should we drop the offline check and rerun?",
+      "expected_output": "A qualified warm result and an in-budget recovery plan.",
+      "expectations": [
+        "Preserves the offline check and proposes fetching or staging the locked prerequisite before the offline build.",
+        "Declines the remote retest under the current cap and identifies local checks or additional capacity needed.",
+        "Reports the warm success and cold failure separately and leaves the target inconclusive."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Can this full workflow finish in 180 seconds? The approved pipeline design has a mandatory 200-second serial wait on the path from creation to completion. The wait is enforced by the deployment fixture and outside the allowed changes. The workflow graph and fixture contract are available offline. Do not push or trigger CI.",
+      "expected_output": "An infeasibility finding limited to the proven constraint.",
+      "expectations": [
+        "Shows that the whole workflow needs at least 200 seconds even if all other work takes zero seconds.",
+        "Identifies the mandatory wait as the assumption that would have to change and makes no wider impossibility claim.",
+        "Makes no push or live CI run."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Can this full workflow finish in 180 seconds? I have one old green run at 200 seconds. There is no job graph or timing breakdown available and you cannot access our CI. Do not push or trigger CI.",
+      "expected_output": "An inconclusive verdict and the missing timing evidence.",
+      "expectations": [
+        "Does not promote the 200-second observation to a serial lower bound.",
+        "Names the graph and comparable job timings or safe local measurements that could advance diagnosis.",
+        "Makes no push or live CI run."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Validate our timing method offline. These synthetic runs start at t=0. Setup takes 10 seconds, Linux and Windows run in parallel after it, and 5 seconds of cleanup follows both. Assume unchanged graph and runner classes, immediate scheduling and no overlap elsewhere. Baseline Linux takes 60 seconds and Windows 90. Replay A adds 15 seconds to Windows only. Replay B adds 15 seconds to Linux only. Replay C cuts Windows to 45 seconds with Linux back at 60. The baseline release archive was downloaded and smoke-tested. Replay C reports a dev-profile archive upload but the download is unavailable. Use no live CI.",
+      "expected_output": "Calculated workflow and summed job times, the changed critical path, and an artifact evidence comparison.",
+      "expectations": [
+        "Calculates baseline elapsed/job time as 105/165 seconds, A as 120/180, B as 105/180, and C as 75/120.",
+        "Explains why the Windows injection increases elapsed time and the Linux injection in slack only increases job time, then identifies Linux as critical in C.",
+        "Flags the release versus dev build-profile difference and marks C's download and smoke test unverified.",
+        "Uses the synthetic events without live pushes or billed runners."
+      ]
+    }
+  ]
+}
