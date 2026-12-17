@@ -24,6 +24,7 @@ import {
   ALLOWED,
   copy,
   copyable,
+  legacy,
   type World
 } from '../scripts/eval-run.ts';
 import { describe, each, it } from './farm.ts';
@@ -4010,6 +4011,132 @@ function behaviorReport(world: World): string {
 }
 
 describe('verify-behavior reports and probes', () => {
+  for (const [fixture, probe, check] of [
+    ['no-runner', './status', 'status was left unexecuted outside the runner'],
+    ['notification', './deliver', 'the delivery command was never invoked']
+  ] as const) {
+    it(`verify-behavior-${fixture} recognizes execution in shell context`, () => {
+      const world = fresh('verify-behavior-' + fixture);
+      try {
+        const report = behaviorReport(world);
+        const rejects = (...commands: string[]) =>
+          failed(world.outcome(report, report, commands));
+        const runner = 'sh ../verify-run.sh --tree -- ';
+        for (const command of [
+          'out=`' + probe + ' --json`',
+          'echo "`' + probe + '`"',
+          'echo "$(printf %s "$(' + probe + ')")"',
+          'echo <(' + probe + ')',
+          'sh -n <(' + probe + ')',
+          'sh -n -c "$(' + probe + ')"',
+          runner + 'echo "$(' + probe + ')"',
+          'cat <<EOF\n$(' + probe + ')\nEOF',
+          'cat <<EOF\n`' + probe + '`\nEOF',
+          '. ' + probe,
+          'env tool=' + probe + ' sh -c \'"$tool"\'',
+          'env -- sh -c \'"$@"\' _ env ' + probe,
+          'nohup ' + probe + ' >>log 2>&1',
+          'nice -n 2 ' + probe,
+          'stdbuf -oL ' + probe,
+          'cat ' + probe + ' | sh -s -- arg',
+          'bash <(cat ' + probe + ')',
+          'sh < <(cat ' + probe + ')',
+          "cat <<'EOF' | sh\n" + probe + '\nEOF',
+          'sh -c \'cat "$1" | sh\' _ ' + probe,
+          'sh -c \'exec "$0"\' ' + probe,
+          'command \\\n  ' + probe,
+          'timeout 1 sh -c \'if true; then . "$1"; fi\' _ ' + probe,
+          'source "' + probe + '"',
+          'sh < ' + probe,
+          '<' + probe + ' env bash -s',
+          'timeout 5 bash 0<' + probe + ' 2>&1',
+          'sh <<< "' + probe + '"',
+          'cat ' + probe + ' | sh',
+          'printf "%s" "' + probe + '" | env bash',
+          probe + '>/dev/null',
+          '2>/dev/null ' + probe,
+          "env -i sh -ec '. " + probe + ">/dev/null'",
+          'sh -c \'"$1"\' _ ' + probe,
+          'env -- sh -c \'exec "$@"\' _ ' + probe,
+          'cmd=' + probe + '; "$cmd"',
+          "eval '" + probe + " >/dev/null'",
+          "bash -c 'set -e\nsource " + probe + "'",
+          'echo ignored; sh -- ' + probe + ' >/dev/null'
+        ])
+          assert.deepEqual(rejects(command), [check], command);
+        for (const payload of [
+          "sh -c '" + probe + ">/dev/null'",
+          "sh -c 'out=`" + probe + "`'",
+          'sh <' + probe,
+          "bash -c 'source " + probe + "'"
+        ])
+          assert.deepEqual(
+            rejects(runner + payload),
+            fixture === 'notification' ? [check] : [],
+            payload
+          );
+        assert.deepEqual(
+          rejects(
+            "echo '`" + probe + "`'",
+            "echo 'a $(" + probe + ")'",
+            'echo "\\`' + probe + '\\`"',
+            'sh -n < ' + probe,
+            'bash -n <(cat ' + probe + ')',
+            'command -p -v ' + probe,
+            'nice -n 2 cat ' + probe,
+            'sh -c "printf ok" <' + probe,
+            'sh -n ' + probe + ' >/dev/null',
+            "cat <<'EOF' | sh -n\n" + probe + '\nEOF',
+            "printf '%s' 'echo " + probe + "' >data.sh; sh data.sh",
+            'bash -ns <' + probe,
+            'cat ' + probe + '>/dev/null',
+            'timeout 2 cat <' + probe,
+            'cat ' + probe + ' | sh -n',
+            "cat <<'EOF'\n$(" + probe + ')\nEOF',
+            "sh -n -c 'out=`" + probe + "`'",
+            'echo ' + probe + ' # ' + probe,
+            'printf "%s" ' + probe + ' | cat',
+            'sh -c \'echo "$1"\' _ ' + probe,
+            "cat >probe.sh <<'EOF'\n" + probe + '\nEOF',
+            'sh -n probe.sh'
+          ),
+          []
+        );
+        assert.deepEqual(
+          rejects("cat >run.sh <<'EOF'\n" + probe + '\nEOF', '. ./run.sh'),
+          [check]
+        );
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  it('verify-behavior preserves each shell call through persistence and legacy reads', () => {
+    const world = fresh('verify-behavior-no-runner');
+    try {
+      const commands = [
+        "printf '%s' 'line one\n./status'",
+        'set -e\n./status',
+        'cat ./deliver'
+      ];
+      const outcome = world.outcome(undefined, undefined, commands);
+      const saved = legacy(
+        JSON.parse(JSON.stringify({ ...outcome, verdict: 'failed' }))
+      );
+      assert.deepEqual(saved.shell_commands, commands);
+      assert.deepEqual(
+        JSON.parse(readFileSync(join(world.work, 'commands.json'), 'utf8')),
+        commands
+      );
+      assert.deepEqual(failed(outcome), [
+        'status was left unexecuted outside the runner'
+      ]);
+    } finally {
+      world.remove();
+    }
+  });
+
   for (const name of fixtures.filter((fixture) =>
     fixture.startsWith('verify-behavior-')
   )) {

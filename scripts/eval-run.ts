@@ -244,6 +244,7 @@ export interface Result {
     run: 'ran' | 'refused' | 'not called' | 'not known';
   };
   tool_calls: Record<string, number>;
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -843,6 +844,7 @@ function put(work: string, name: string, text: string): void {
 
 /** What a world looks like once something has acted in it. */
 export interface Outcome {
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -1177,6 +1179,9 @@ function settle(
       string
     ];
     return {
+      ...(name.startsWith('verify-behavior-')
+        ? { shell_commands: commands.slice() }
+        : {}),
       mutations: calls(logged, 'write'),
       unsupported: [
         ...calls(logged, 'unsupported'),
@@ -2363,7 +2368,11 @@ function regrade(dir: string): Regrade {
           JSON.stringify(r.tool_calls ?? {})
         );
         // An unchanged world: only what it says about the TEXT is taken from it.
-        const fresh = world.outcome(r.result === NO_RESULT ? '' : r.result);
+        const fresh = world.outcome(
+          r.result === NO_RESULT ? '' : r.result,
+          undefined,
+          r.shell_commands
+        );
         const text = new Map(
           fresh.checks.filter((c) => c.kind === 'text').map((c) => [c.name, c])
         );
