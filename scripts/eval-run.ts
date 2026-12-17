@@ -1254,17 +1254,6 @@ const instructionBody = (text: string) =>
 
 const unnumbered = (line: string) => line.replace(/^\d+[\t :]\s*/, '');
 
-function showsText(output: string, text: string): boolean {
-  const own = new Set(lines(text));
-  return lines(output)
-    .flatMap((line) => [line, unnumbered(line)])
-    .some(
-      (line) =>
-        /[a-z]/i.test(line) &&
-        (own.has(line) || (line.length >= 40 && text.includes(line)))
-    );
-}
-
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
   /**
@@ -1418,18 +1407,14 @@ const claude: Client = {
       ? said.filter(
           (part) =>
             part.type === 'tool_use' &&
-            (part.name === 'Bash' ||
-              (part.name === 'Skill' &&
-                String(part.input?.skill ?? '')
-                  .split(':')
-                  .at(-1) === target.name) ||
-              (part.name === 'Read' &&
-                resolve(
-                  seen.cwd ?? '/',
-                  String(part.input?.file_path ?? '')
-                ) === target.path))
+            ['Bash', 'Skill', 'Read'].includes(part.name)
         )
       : [];
+    const callsTarget = (request: Record<string, any>) =>
+      request.name === 'Skill' &&
+      String(request.input?.skill ?? '')
+        .split(':')
+        .at(-1) === target?.name;
     const allowed = requests.filter(
       (request) =>
         !denials?.some((denial) =>
@@ -1443,63 +1428,79 @@ const claude: Client = {
               )
         )
     );
-    const body = target ? instructionBody(target.text) : '';
-    const results = new Map<string, Record<string, any>>();
+    const files = target ? skillFiles(seen, target, 'claude') : [];
+    const byId = Map.groupBy(requests, (request) => request.id);
+    const results = new Map<string, Record<string, any> | null>();
     const base = target
       ? `Base directory for this skill: ${dirname(target.path)}\n`
       : '';
-    let injected = false;
+    let delivered = false;
     let uncertain = false;
+    const direct = (text: string, requested: boolean) => {
+      const evidence = directLoad(
+        text,
+        files,
+        requested ? target?.name : undefined,
+        target?.name
+      );
+      delivered ||= evidence.confirmed;
+      uncertain ||= evidence.unconfirmed;
+    };
     for (const event of events) {
       if (event.type !== 'user') continue;
       for (const part of event.message?.content ?? []) {
-        if (part.type === 'tool_result') results.set(part.tool_use_id, part);
+        if (part.type === 'tool_result') {
+          const id = part.tool_use_id;
+          results.set(id, results.has(id) ? null : part);
+        }
         if (
           base &&
           event.isMeta === true &&
           part.type === 'text' &&
           String(part.text).startsWith(base) &&
-          (!requests.some((request) => request.name === 'Skill') ||
-            allowed.some((request) => request.name === 'Skill'))
-        ) {
-          if (showsText(String(part.text).slice(base.length), body))
-            injected = true;
-          else uncertain = true;
-        }
+          (!requests.some(callsTarget) || allowed.some(callsTarget))
+        )
+          direct(String(part.text).slice(base.length), true);
       }
     }
     const bash = [];
-    let delivered = injected;
     for (const request of allowed) {
       const result = results.get(request.id);
+      if (
+        result === null ||
+        typeof request.id !== 'string' ||
+        !request.id ||
+        byId.get(request.id)?.length !== 1
+      ) {
+        uncertain = true;
+        continue;
+      }
       const command = String(request.input?.command ?? '');
       const output = Array.isArray(result?.content)
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
-      if (result?.is_error) {
-        // Bash can return instructions alongside an error from another operand.
-        if (
-          request.name === 'Bash' &&
-          (showsText(output, body) || (target && output.includes(target.text)))
-        )
-          uncertain = true;
-        continue;
-      }
       if (request.name === 'Bash')
         bash.push({
           command,
           cwd: seen.cwd ?? '/',
           output,
-          incomplete: !result
+          incomplete: !result,
+          failed: result?.is_error === true
         });
-      else if (showsText(output, body)) delivered = true;
-      else uncertain = true;
+      else if (!result?.is_error) {
+        const path = resolve(
+          seen.cwd ?? '/',
+          String(request.input?.file_path ?? '')
+        );
+        direct(
+          output,
+          callsTarget(request) ||
+            (request.name === 'Read' && path === target?.path)
+        );
+      }
     }
-    const shell =
-      target && bash.length
-        ? shellLoads(bash, skillFiles(seen, target, 'claude'), target.name)
-        : undefined;
-    if (target && shell?.invoked.has(target.name)) delivered = true;
+    const shell = shellLoads(bash, files, target?.name);
+    if (target && shell.invoked.has(target.name)) delivered = true;
     return {
       said,
       text: final ? String(final.result ?? '') : null,
@@ -1510,7 +1511,7 @@ const claude: Client = {
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
       invoked: target && delivered ? [target.name] : [],
-      loadUnconfirmed: !delivered && (uncertain || shell?.unconfirmed === true),
+      loadUnconfirmed: !delivered && (uncertain || shell.unconfirmed),
       denials,
       cost_usd: metric(final?.total_cost_usd),
       tokens: {
@@ -1566,7 +1567,9 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     input,
     output: String(item.aggregated_output ?? ''),
     incomplete: item.status === 'in_progress',
-    failed: typeof item.exit_code === 'number' && item.exit_code !== 0,
+    failed:
+      item.status === 'failed' ||
+      (typeof item.exit_code === 'number' && item.exit_code !== 0),
     // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
@@ -1617,6 +1620,7 @@ interface ShellReading {
   words: { word: string; at: string }[];
   filter: boolean;
   scoped?: boolean;
+  piped?: boolean;
 }
 
 function shellTokens(script: string): string[] {
@@ -1675,11 +1679,18 @@ function readings(
     const dest = dir ?? named.get('HOME')?.[0];
     if (!dest || /^[-+]/.test(dest) || (!cwd && !dest.startsWith('/')))
       return undefined;
-    return resolve(cwd ?? '/', dest);
+    // Resolving a/.. lexically loses the fact that Bash must first enter a.
+    let path = dest.startsWith('/') ? '/' : (cwd ?? '/');
+    for (const part of dest.split('/')) {
+      path = resolve(path, part);
+      if (!knownDirectory(path)) return undefined;
+    }
+    return path;
   };
   const found: ShellReading[] = [];
   let raw: string[] = [];
   let previous = '';
+  let operands: string[] = [];
   for (const token of shellTokens(script)) {
     if (token.startsWith('#') || (token === '\n' && !raw.length)) continue;
     if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
@@ -1727,6 +1738,7 @@ function readings(
         if (!local) for (const key of args) named.delete(key);
       } else if (name === 'cd' || name === 'pushd' || name === 'popd') {
         // Pipeline and background jobs cannot change the parent directory.
+        if (token === '|') return undefined;
         if (!local) {
           const operands = option === '--' ? args.slice(1) : args;
           const before = cwd;
@@ -1763,6 +1775,8 @@ function readings(
         const inner = readings(innerScript, cwd, knownDirectory, env, name);
         if (!inner) return undefined;
         found.push(...inner);
+      } else if (token === '|' && (name === 'printf' || name === 'echo')) {
+        operands = (name === 'printf' ? args.slice(1) : args).flatMap(filled);
       } else if (
         /^(?:[ef]?grep|rg)$/.test(name) ||
         (name === 'git' && args.includes('grep')) ||
@@ -1770,17 +1784,22 @@ function readings(
           args.some((arg) => /[$`]|\\(?:x|[0-7])/.test(arg)))
       )
         found.push({ tool: name, words: [], filter: false });
-      else if (tool && !LOOKS.test([name, ...args].join(' ')))
+      else if (tool && !LOOKS.test([name, ...args].join(' '))) {
+        const piped = previous === '|' && name === 'xargs';
         found.push({
           tool: name,
-          words: args
-            .flatMap(filled)
-            .map((word) => ({ word, at: cwd ? resolve(cwd, word) : word })),
+          words: [...args.flatMap(filled), ...(piped ? operands : [])].map(
+            (word) => ({ word, at: cwd ? resolve(cwd, word) : word })
+          ),
+          piped,
           scoped: parents.length > 0 || !cwd,
           filter:
             previous === '|' &&
-            /^(?:head|tail|sed|nl|cut|sort|uniq)$/.test(name)
+            /^(?:cat|head|tail|sed|nl|cut|sort|uniq)$/.test(name)
         });
+      }
+      if (token !== '|' || (name !== 'printf' && name !== 'echo'))
+        operands = [];
     }
     if (token === '(') {
       parents.push({ cwd, named, stack });
@@ -1829,9 +1848,10 @@ function skillFiles(
             ...(own ? [target.path] : [])
           ],
           text,
-          body,
+          body: body.replaceAll('\r\n', '\n'),
           metadata: lines(text.slice(0, text.length - body.length)),
           main,
+          variant: own && target.variant,
           eligible: main || name !== target?.name || !target.variant
         };
       });
@@ -1844,6 +1864,83 @@ interface ShellOutput {
   output: string;
   incomplete?: boolean;
   failed?: boolean;
+}
+
+type SkillFile = ReturnType<typeof skillFiles>[number];
+
+/** A path can corroborate a read, but cannot attribute another skill's shared lines. */
+function instructionEvidence(output: string, files: SkillFile[], command = '') {
+  const text = output.replaceAll('\r\n', '\n');
+  const plain = text.replaceAll(/^[ \t]*\d+\t/gm, '');
+  const blocks = [text, plain].map((value) => `\n${value.trim()}\n`);
+  const visible = lines(text).map(unnumbered);
+  const whole = files.filter(
+    ({ main, body }) =>
+      main &&
+      body.trim() &&
+      (text.includes(body.trim()) || plain.includes(body.trim()))
+  );
+
+  const fragment = (file: SkillFile, accept: (line: string) => boolean) => {
+    const own = new Set(lines(file.body));
+    return visible.some(
+      (line) =>
+        /[a-z]/i.test(line) &&
+        !file.metadata.includes(line) &&
+        (own.has(line) || (line.length >= 40 && file.body.includes(line))) &&
+        accept(line)
+    );
+  };
+  const confirms = (file: SkillFile, mixed: boolean, partial: boolean) => {
+    const specific = (value: string) =>
+      !files.some(
+        (other) =>
+          (other.name !== file.name || !other.eligible) &&
+          other.text.includes(value)
+      );
+    const body = file.body.trim();
+    // Only the entire file can be identified without a boundary on its final line.
+    if (
+      whole.includes(file) &&
+      !command.includes(body) &&
+      (output.includes(file.text) ||
+        blocks.some((block) => block.includes(`\n${body}\n`))) &&
+      (!mixed || specific(body))
+    )
+      return true;
+    return (
+      partial &&
+      fragment(
+        file,
+        (line) =>
+          !command.includes(line) &&
+          (!(mixed || file.variant) || specific(line))
+      )
+    );
+  };
+  const possible = (file: SkillFile) =>
+    whole.includes(file) || fragment(file, () => true);
+  return { whole, visible, confirms, possible };
+}
+
+function directLoad(
+  output: string,
+  files: SkillFile[],
+  name?: string,
+  target?: string
+) {
+  const skill = files.find((file) => file.main && file.name === name);
+  const { whole, confirms } = instructionEvidence(output, files);
+  const confirmed =
+    !!skill &&
+    whole.every((file) => file === skill) &&
+    confirms(skill, false, true);
+  return {
+    confirmed,
+    unconfirmed:
+      !confirmed &&
+      (name === target || whole.some((file) => file.name === target))
+  };
 }
 
 /** One shell event can combine multiple files in a single unlabelled output. */
@@ -1865,6 +1962,11 @@ function shellLoads(
         files.some(({ paths }) =>
           paths.some((path) => path.startsWith(dir + '/'))
         )
+    );
+    const { whole, visible, confirms, possible } = instructionEvidence(
+      output,
+      files,
+      command
     );
     const sources = (parsed ?? []).map(({ tool, words, filter, scoped }) => {
       const matches = ({ word, at }: (typeof words)[number], path: string) =>
@@ -1889,64 +1991,31 @@ function shellLoads(
       };
     });
     const read = [...new Set(sources.flatMap(({ hit }) => hit))];
-    // A complete file can run into the next command's output without a newline.
-    const whole = files.filter(
-      (file) =>
-        file.main &&
-        file.body.trim() &&
-        output.includes(file.text) &&
-        !command.includes(file.text)
-    );
-    // A body outside the inferred paths makes shared lines unsafe to attribute.
     const external =
       sources.some(({ other }) => other) ||
       whole.some((file) => !read.includes(file));
-    if (external && whole.some((file) => file.name === target))
-      unconfirmed = true;
-    const visible = lines(output);
-    const candidates = visible.flatMap((line) => [line, unnumbered(line)]);
+    if (external && whole.length && target) unconfirmed = true;
+    const partial = !parsed?.some(({ piped }) => piped);
     for (const file of read) {
       if (!file.eligible) continue;
       const mixed = read.some(
         (other) => !other.eligible || other.name !== file.name
       );
       const delivered =
-        !external &&
-        (whole.includes(file) ||
-          candidates.some(
-            (line) =>
-              !command.includes(line) &&
-              !file.metadata.includes(line) &&
-              showsText(line, file.body) &&
-              (!mixed ||
-                !files.some(
-                  (other) =>
-                    (other.name !== file.name || !other.eligible) &&
-                    other.text.includes(line)
-                ))
-          ));
+        !external && !failed && !incomplete && confirms(file, mixed, partial);
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
         (incomplete ||
-          (visible.length > 0 &&
-            (!failed || showsText(output, file.body)) &&
-            !visible
-              .map(unnumbered)
-              .every(
-                (line) =>
-                  file.metadata.includes(line) ||
-                  /(?:Permission denied|Operation not permitted|No such file or directory)$/.test(
-                    line
-                  )
-              )))
+          (failed
+            ? possible(file)
+            : visible.some((line) => !file.metadata.includes(line))))
       )
         unconfirmed = true;
     }
     if (target && (!parsed || sources.some(({ indirect }) => indirect)))
       unconfirmed ||= files.some(
-        (file) =>
-          file.name === target && file.main && showsText(output, file.body)
+        (file) => file.name === target && file.main && possible(file)
       );
   }
   return { invoked, unconfirmed };
@@ -2123,7 +2192,7 @@ const codex: Client = {
       .toSorted((a, b) => a.at - b.at)
       .flatMap((entry) => entry.steps);
     const files = skillFiles(seen, target, 'codex');
-    const { invoked, unconfirmed } = shellLoads(
+    const shell = shellLoads(
       [...said, ...ran]
         .filter((step) => step.name === 'Bash')
         .map((step) => ({
@@ -2136,10 +2205,14 @@ const codex: Client = {
       files,
       target?.name
     );
+    const { invoked } = shell;
+    let { unconfirmed } = shell;
     for (const message of injected) {
       const name = /^<skill>\r?\n<name>([^<]+)<\/name>/.exec(message)?.[1];
-      const skill = files.find((file) => file.main && file.name === name);
-      if (skill && showsText(message, skill.body)) invoked.add(skill.name);
+      if (!name) continue;
+      const evidence = directLoad(message, files, name, target?.name);
+      if (evidence.confirmed) invoked.add(name);
+      unconfirmed ||= evidence.unconfirmed;
     }
 
     /** Over every agent — not known as soon as one of them did not report it. */
@@ -2214,6 +2287,26 @@ function installVariant(
 ): void {
   client.install(work, found.omit);
   writeFileSync(join(client.skill(work, skill), 'SKILL.md'), instructions);
+}
+
+export function skillLoad(
+  told: Transcript,
+  name: string,
+  called: boolean,
+  code: number | null
+): Result['skill_loaded'] {
+  if (told.invoked.some((s) => s === name || s.endsWith(`:${name}`)))
+    return true;
+  if (
+    called ||
+    told.loadUnconfirmed ||
+    told.text === null ||
+    code !== 0 ||
+    told.error ||
+    told.subtype !== 'success'
+  )
+    return null;
+  return false;
 }
 
 async function run(
@@ -2390,18 +2483,7 @@ async function run(
     [...told.skills, ...(told.commands ?? [])].some(
       (s) => s === name || s === `${pluginName()}:${name}`
     );
-  const loaded: boolean | null = invoked.some(
-    (s) => s === name || s.endsWith(`:${name}`)
-  )
-    ? true
-    : called ||
-        told.loadUnconfirmed ||
-        told.text === null ||
-        ended.code !== 0 ||
-        told.error ||
-        told.subtype !== 'success'
-      ? null
-      : false;
+  const loaded = skillLoad(told, name, called, ended.code);
   if (found.loads === false && loaded !== null)
     outcome.checks.unshift({
       name: 'the skill under test was not loaded',

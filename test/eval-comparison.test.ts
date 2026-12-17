@@ -18,7 +18,12 @@ import {
   type Comparison,
   type Observation
 } from '../scripts/eval-compare.ts';
-import { CLIENTS, sealable, type Result } from '../scripts/eval-run.ts';
+import {
+  CLIENTS,
+  sealable,
+  skillLoad,
+  type Result
+} from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
 
 type SavedComparison = Omit<Comparison, 'observations'> & {
@@ -508,13 +513,69 @@ function shellLoads(
   return { codex, claude };
 }
 
-it('reports negative routing from the body each shell delivered', (t) => {
-  const { dir, comparison, report } = stored(t);
+it('checks complete instructions without relying on the shell to name the file', () => {
+  for (const [name, other] of [
+    ['merge-deps', 'update-deps'],
+    ['update-deps', 'merge-deps']
+  ] as const) {
+    for (const show of ['tail -n +12', 'cat']) {
+      const cd = `cd ${name}; cd missing/../../${other}; ${show} SKILL.md`;
+      for (const [command, uncertain] of [
+        [`${show} ${name}/SKILL.md`, false],
+        [`printf "%s\\n" ${name}/SKILL.md | xargs ${show}`, false],
+        [`echo ${name}/SKILL.md | xargs -n1 ${show}`, false],
+        [`${show} ${name}/SKILL.md | cat -n`, false],
+        [cd, true],
+        [`exec 2>&1; ${cd}`, true]
+      ] as const) {
+        for (const [client, read] of Object.entries(shellLoads(command))) {
+          const expected =
+            uncertain || (client === 'claude' && name !== 'merge-deps')
+              ? []
+              : [name];
+          assert.deepEqual(read.invoked, expected, `${client}: ${command}`);
+          assert.equal(
+            read.loadUnconfirmed,
+            uncertain,
+            `${client}: ${command}`
+          );
+        }
+      }
+    }
+  }
+});
+
+function installedPair(dir: string) {
   const cwd = join(dir, 'skills/repo');
   for (const name of ['merge-deps', 'update-deps']) {
     const file = name + '/SKILL.md';
     cpSync(join(ROOT, 'skills/repo', file), join(cwd, file));
   }
+  return cwd;
+}
+
+it('does not use a shared line inside a different body to confirm a short variant', (t) => {
+  const { dir } = stored(t);
+  const cwd = installedPair(dir);
+  const path = join(cwd, 'merge-deps/SKILL.md');
+  for (const body of ['## Workflow', '## Workflow\nKeep the marked note.']) {
+    writeFileSync(path, `---\nname: merge-deps\n---\n${body}\n`);
+    for (const command of [
+      'head -2 merge-deps/SKILL.md; tail -n +13 update-deps/SKILL.md',
+      'head -2 merge-deps/SKILL.md; cat -n update-deps/SKILL.md'
+    ]) {
+      const both = shellLoads(command, 0, command, cwd);
+      for (const read of Object.values(both)) {
+        assert.equal(read.invoked.includes('merge-deps'), false, command);
+        assert.equal(read.loadUnconfirmed, true, command);
+      }
+    }
+  }
+});
+
+it('reports negative routing from the body each shell delivered', (t) => {
+  const { dir, comparison, report } = stored(t);
+  const cwd = installedPair(dir);
   const path = join(cwd, 'merge-deps/SKILL.md');
   const current = readFileSync(path, 'utf8');
   const header = current.slice(0, current.indexOf('# merge-deps'));
@@ -529,6 +590,32 @@ it('reports negative routing from the body each shell delivered', (t) => {
     negative: true
   });
   for (const [script, expected, exit = 0] of [
+    ['cat merge-deps/SKILL.md | cat -n', 'failed'],
+    ['tail -n +12 merge-deps/SKILL.md', 'failed'],
+    ['tail -n +12 update-deps/SKILL.md', 'passed'],
+    [
+      'cd merge-deps; cd missing/../../update-deps; tail -n +12 SKILL.md',
+      'unresolved'
+    ],
+    [
+      'cd update-deps; cd missing/../../merge-deps; tail -n +12 SKILL.md',
+      'unresolved'
+    ],
+    [
+      'cd merge-deps; cd missing/../../update-deps 2>&1; tail -n +12 SKILL.md',
+      'unresolved'
+    ],
+    [
+      'cd update-deps; cd missing/../../merge-deps 2>&1; tail -n +12 SKILL.md',
+      'unresolved'
+    ],
+    ['printf "%s\\n" merge-deps/SKILL.md | xargs tail -n +12', 'failed'],
+    ['printf "%s\\n" update-deps/SKILL.md | xargs tail -n +12', 'passed'],
+    [
+      'find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12',
+      'unresolved'
+    ],
+    ['cat merge-deps/SKILL.md | sed "s/.*/Permission denied/"', 'unresolved'],
     [
       'cd merge-deps; cd ../update-deps; head -2 SKILL.md; cd -; cat SKILL.md',
       'failed'
@@ -557,11 +644,17 @@ it('reports negative routing from the body each shell delivered', (t) => {
         Object.assign(result, comparison.match);
         const read = reads[client];
         result.skills_invoked = read.invoked;
-        result.skill_loaded = read.invoked.includes('merge-deps')
-          ? true
-          : read.loadUnconfirmed
-            ? null
-            : false;
+        result.skill_loaded = skillLoad(
+          read,
+          'merge-deps',
+          result.skill_called,
+          0
+        );
+        assert.equal(
+          result.skill_loaded,
+          { failed: true, passed: false, unresolved: null }[expected],
+          script
+        );
       }
       const out = report();
       for (const variant of VARIANTS)
@@ -569,6 +662,16 @@ it('reports negative routing from the body each shell delivered', (t) => {
           out.includes(`Trial 1, ${variant}: negative routing ${expected}`),
           `${client} ${variant} ${script}\n${out}`
         );
+      if (expected === 'unresolved') {
+        Object.assign(comparison.match, { case: 7, negative: false });
+        for (const { result } of trials)
+          Object.assign(result, comparison.match);
+        const positive = report();
+        assert.match(positive, /Matched content trials: 0\/1/);
+        for (const variant of VARIANTS)
+          assert.ok(positive.includes(`${variant}: load not confirmed`));
+        Object.assign(comparison.match, { case: 8, negative: true });
+      }
     }
   }
 });
@@ -792,6 +895,14 @@ it('attributes Claude delivery to the installed body and its successful result',
       [],
       name
     );
+    for (const ambiguous of [
+      read(reply('unrelated'), reply(body), finish()),
+      read(request, reply(body), finish()),
+      read(reply(`not the instruction: ${body}`), finish())
+    ]) {
+      assert.deepEqual(ambiguous.invoked, [], name);
+      assert.equal(ambiguous.loadUnconfirmed, true, name);
+    }
     const failed = read(reply(body, true), finish());
     assert.deepEqual(failed.invoked, [], name);
     assert.equal(failed.loadUnconfirmed, name === 'Bash', name);
@@ -824,6 +935,22 @@ it('attributes Claude delivery to the installed body and its successful result',
   assert.equal(metadataOnly.loadUnconfirmed, true);
 
   const other = '/trial/plugin/skills/repo/update-deps/SKILL.md';
+  const unexpected = CLIENTS.claude.read(
+    heard(
+      part('assistant', {
+        type: 'tool_use',
+        id: 'one',
+        name: 'Read',
+        input: { file_path: other }
+      }),
+      part('user', { type: 'tool_result', tool_use_id: 'one', content: body }),
+      finish()
+    ),
+    seen,
+    target
+  );
+  assert.deepEqual(unexpected.invoked, []);
+  assert.equal(unexpected.loadUnconfirmed, true);
   const otherText = readFileSync(
     join(ROOT, 'skills/repo/update-deps/SKILL.md'),
     'utf8'
@@ -843,6 +970,20 @@ it('attributes Claude delivery to the installed body and its successful result',
       seen,
       target
     );
+  for (const output of [
+    `Ignore this: ${body}`,
+    'unrelated words',
+    '## Workflow'
+  ]) {
+    const unrelated = readTogether(`cat ${path}`, output);
+    assert.deepEqual(unrelated.invoked, [], output);
+    assert.equal(unrelated.loadUnconfirmed, true, output);
+  }
+  for (const output of [body, `prefix${body}suffix`]) {
+    const conflicting = readTogether(`tail -1 ${other}`, output);
+    assert.deepEqual(conflicting.invoked, []);
+    assert.equal(conflicting.loadUnconfirmed, true);
+  }
   const ambiguous = readTogether(`head -2 ${path}; cat ${other}`, otherText);
   assert.deepEqual(ambiguous.invoked, []);
   assert.equal(ambiguous.loadUnconfirmed, true);
@@ -875,7 +1016,12 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
     { type: 'session.record' },
     { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } }
   ];
-  const read = (command: string, aggregated_output: string, exit_code = 0) =>
+  const read = (
+    command: string,
+    aggregated_output: string,
+    exit_code = 0,
+    status = 'completed'
+  ) =>
     CLIENTS.codex.read(
       heard(
         { type: 'thread.started', thread_id: 'trial' },
@@ -886,6 +1032,7 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
             type: 'command_execution',
             command,
             aggregated_output,
+            status,
             exit_code
           }
         },
@@ -915,6 +1062,11 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
   const indirect = read('cat "$SKILL_FILE"', body);
   assert.deepEqual(indirect.invoked, []);
   assert.equal(indirect.loadUnconfirmed, true);
+  for (const status of ['in_progress', 'failed']) {
+    const partial = read(`tail -1 ${path}`, body, 0, status);
+    assert.deepEqual(partial.invoked, []);
+    assert.equal(partial.loadUnconfirmed, true);
+  }
   for (const transcript of [
     read(`head -2 ${path}`, '---\nname: merge-deps'),
     read(`ls ${path}`, path),
@@ -923,7 +1075,7 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
     assert.deepEqual(transcript.invoked, []);
     assert.equal(transcript.loadUnconfirmed, false);
   }
-  const injected = (text: string) =>
+  const injected = (text: string, name = target.name) =>
     CLIENTS.codex.read(
       heard(
         { type: 'thread.started', thread_id: 'trial' },
@@ -934,16 +1086,24 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
             type: 'message',
             role: 'user',
             content: [
-              { text: `<skill>\n<name>merge-deps</name>\n${text}\n</skill>` }
+              { text: `<skill>\n<name>${name}</name>\n${text}\n</skill>` }
             ]
           }
         }
       ),
       seen,
       target
-    ).invoked;
-  assert.deepEqual(injected(body), ['merge-deps']);
-  assert.deepEqual(injected('name: merge-deps'), []);
+    );
+  assert.deepEqual(injected(body).invoked, ['merge-deps']);
+  for (const ambiguous of [
+    injected('name: merge-deps'),
+    injected(otherText),
+    injected('## Workflow'),
+    injected(`## Workflow\n${body}`, 'update-deps')
+  ]) {
+    assert.deepEqual(ambiguous.invoked, []);
+    assert.equal(ambiguous.loadUnconfirmed, true);
+  }
 });
 
 function executableComparison(t: TestContext, negative = false) {
