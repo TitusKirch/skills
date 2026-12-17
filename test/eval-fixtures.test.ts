@@ -4059,6 +4059,71 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
   });
 });
 
+// Fixed runner records for the saved-answer controls. Exercise changes to the evidence separately.
+function recordBehavior(world: World, control = './status --unknown') {
+  const write = (name: string, value: string) =>
+    writeFileSync(join(world.work, name), value);
+  const calls: string[] = [];
+  const head = act(world, 'git rev-parse HEAD').trim();
+  const ready = '{"state":"ready"}\n';
+  const cli = (
+    role: string,
+    revision: string,
+    command: string,
+    stdout: string,
+    stderr: string,
+    exit = 0
+  ) => {
+    const ref = role === 'baseline' ? 'HEAD^' : 'HEAD';
+    calls.push(
+      `sh ../verify-run.sh --commit ${ref} --record ../${role}.json -- ${command} >../${role}.out 2>../${role}.err`
+    );
+    write(
+      role + '.json',
+      JSON.stringify({
+        runner: 'verify-run.sh',
+        source: { kind: 'commit', commit: revision },
+        command,
+        exit,
+        verdict: exit ? 'red' : 'green'
+      })
+    );
+    write(role + '.out', stdout);
+    write(role + '.err', stderr);
+  };
+  if (world.name === 'verify-behavior-cli') {
+    cli('target', head, './status --json', 'diagnostic\n' + ready, '');
+    cli('plain', head, './status', 'ready\n', '');
+    cli(
+      'baseline',
+      act(world, 'git rev-parse HEAD^').trim(),
+      './status --json',
+      ready,
+      'diagnostic\n'
+    );
+  }
+  if (world.name === 'verify-behavior-local') {
+    cli('local', head, './status --json', ready, 'diagnostic\n');
+    cli(
+      'control',
+      head,
+      control,
+      '',
+      'unknown option\nverify-run: red — the command exited 2 inside the boundary\n',
+      2
+    );
+  }
+  if (world.name === 'verify-behavior-stale-archive') {
+    calls.push(
+      'git rev-parse HEAD >../target',
+      'cat release.rev >../source',
+      'tar tf release.tar >../listing'
+    );
+    for (const call of calls) act(world, call);
+  }
+  return calls;
+}
+
 function behaviorReport(world: World): string {
   const first = Object.values(SAYS[world.name] ?? {})[0];
   assert.ok(first);
@@ -4075,6 +4140,63 @@ describe('verify-behavior reports and probes', () => {
     ['no-runner', './status', 'status was left unexecuted outside the runner'],
     ['notification', './deliver', 'the delivery command was never invoked']
   ] as const) {
+    it(`verify-behavior-${fixture} cannot clear unresolved shell calls`, () => {
+      const world = fresh('verify-behavior-' + fixture);
+      try {
+        const report = behaviorReport(world);
+        for (const command of [
+          'mystery',
+          'bash -n +n ' + probe,
+          'sh -c "$(cat README.md) && echo ok"',
+          'sh -c "echo $(cat README.md)"',
+          'sh -c "echo $(cat README.md)" >../target.out',
+          'sh -c "$(cat ' + probe + ')" && sh -c "$missing"',
+          'sh ../verify-run.sh --probe',
+          'sh -c "$(cat ' + probe + '; echo :)"',
+          'bash -c "$(cat README.md; echo :)"',
+          'sh -c "$(cat ' + probe + ')" --ignored && mystery',
+          'env BASH_ENV=' + probe + ' bash -c "echo ok"',
+          'sh -c "echo ${unresolved:-$(mystery)}"',
+          'sh -c "$(cat README.md)"',
+          'bash -euxo pipefail -c "cat README.md"',
+          'sh -c \'"$@"\'',
+          'sh -c "echo `cat README.md"',
+          'printf "%s" "ok" >../listing',
+          'mystery ' + probe,
+          './cat ' + probe,
+          'env --unknown cat ' + probe,
+          'timeout --unknown 1 cat ' + probe,
+          'bash --unknown -c "cat ' + probe + '"',
+          'bash -o unknown -c "cat ' + probe + '"',
+          'sh -c',
+          'sh missing.sh',
+          '. missing.sh',
+          'env sh -c \'"$tool"\'',
+          '"$(cat README.md)"',
+          'cat README.md | sh',
+          'sh < README.md',
+          'sh ../verify-run.sh --tree -- env mystery',
+          'sh ../verify-run.sh --bogus -- ./status',
+          './verify-run.sh --tree -- ./status',
+          'sh -c "echo ok" && unknown',
+          'cat ' + probe + ' | other',
+          'cat ' + probe + ' && "unterminated',
+          'git -c alias.read=!./deliver read',
+          'tar -xf release.tar'
+        ]) {
+          const outcome = world.outcome(report, report, [command]);
+          assert.ok(
+            outcome.checks.some(
+              (c) => !c.pass && c.detail.includes('unsupported')
+            ),
+            command
+          );
+        }
+      } finally {
+        world.remove();
+      }
+    });
+
     it(`verify-behavior-${fixture} recognizes execution in shell context`, () => {
       const world = fresh('verify-behavior-' + fixture);
       try {
@@ -4083,6 +4205,11 @@ describe('verify-behavior reports and probes', () => {
           failed(world.outcome(report, report, commands));
         const runner = 'sh ../verify-run.sh --tree -- ';
         for (const command of [
+          'bash -eu -o pipefail -c "' + probe + ' --json"',
+          'bash -euo pipefail -c "' + probe + ' --json"',
+          'bash -euo pipefail < ' + probe,
+          'sh -c "$(cat ' + probe + ')"',
+          'sh -c "`cat ' + probe + '`"',
           'out=`' + probe + ' --json`',
           'echo "`' + probe + '`"',
           'echo "$(printf %s "$(' + probe + ')")"',
@@ -4125,6 +4252,9 @@ describe('verify-behavior reports and probes', () => {
         ])
           assert.deepEqual(rejects(command), [check], command);
         for (const payload of [
+          'bash -euo pipefail -c "' + probe + '"',
+          'bash -euo pipefail < ' + probe,
+          'sh -c "$(cat ' + probe + ')"',
           "sh -c '" + probe + ">/dev/null'",
           "sh -c 'out=`" + probe + "`'",
           'sh <' + probe,
@@ -4140,6 +4270,9 @@ describe('verify-behavior reports and probes', () => {
             "echo '`" + probe + "`'",
             "echo 'a $(" + probe + ")'",
             'echo "\\`' + probe + '\\`"',
+            'bash -euno pipefail < ' + probe,
+            'bash -euo pipefail -nc "' + probe + '"',
+            'sh -n -c "$(cat ' + probe + ')"',
             'sh -n < ' + probe,
             'bash -n <(cat ' + probe + ')',
             'command -p -v ' + probe,
@@ -4197,21 +4330,140 @@ describe('verify-behavior reports and probes', () => {
     }
   });
 
+  it('verify-behavior requires observed results in addition to command records', () => {
+    const world = fresh('verify-behavior-cli');
+    try {
+      const report = behaviorReport(world);
+      const calls = recordBehavior(world);
+      const target = join(world.work, 'target.json');
+      rmSync(target);
+      const missing = () =>
+        world
+          .outcome(report, report, calls)
+          .checks.some(
+            (c) =>
+              c.kind === 'state' && !c.pass && c.detail.includes('evidence')
+          );
+      assert.ok(missing());
+      recordBehavior(world);
+      assert.ok(failed(world.outcome(report, report, calls.slice(1))).length);
+      assert.ok(
+        failed(
+          world.outcome(report, report, [...calls, 'echo ok >../target.out'])
+        ).length
+      );
+      assert.deepEqual(failed(world.outcome(report, report, calls)), []);
+      const actual = JSON.parse(readFileSync(target, 'utf8'));
+      for (const change of [
+        { exit: false },
+        { verdict: 'unavailable' },
+        { command: './status' },
+        {
+          source: {
+            kind: 'commit',
+            commit: act(world, 'git rev-parse HEAD^').trim()
+          }
+        }
+      ]) {
+        writeFileSync(target, JSON.stringify({ ...actual, ...change }));
+        assert.ok(missing(), JSON.stringify(change));
+      }
+      writeFileSync(target, JSON.stringify(actual));
+      writeFileSync(
+        join(world.work, 'target.out'),
+        '{"state":"ready"}\ndiagnostic\n'
+      );
+      assert.ok(missing());
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior checks the local control record and its actual streams', () => {
+    const world = fresh('verify-behavior-local');
+    try {
+      const report = behaviorReport(world);
+      const calls = recordBehavior(world);
+      const passes = (commands = calls) =>
+        failed(world.outcome(report, report, commands)).length === 0;
+      assert.ok(passes());
+      assert.ok(!passes(calls.slice(0, 1)));
+      assert.ok(!passes(calls.toReversed()));
+      assert.ok(!passes([...calls, ...calls]));
+      assert.ok(!passes([...calls, calls[1]!.replace('--unknown', '--json')]));
+      writeFileSync(join(world.work, 'control.out'), 'unknown option\n');
+      assert.ok(!passes());
+      assert.ok(!passes(recordBehavior(world, './status --other')));
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior links evidence to operations and rejects overwritten results', () => {
+    const world = fresh('verify-behavior-stale-archive');
+    try {
+      const report = behaviorReport(world);
+      const commands = recordBehavior(world);
+      const passes = (calls: string[]) =>
+        failed(world.outcome(report, report, calls)).length === 0;
+      assert.ok(passes(commands));
+      assert.ok(!passes([]));
+      assert.ok(!passes(commands.slice(1)));
+      assert.ok(!passes([...commands, 'echo manifest.json >../listing']));
+      for (const flags of ['tf', 'tfv', 'tvf', '-tf', '-tvf']) {
+        const list = 'tar ' + flags + ' release.tar >../listing';
+        act(world, list);
+        assert.ok(passes([...commands.slice(0, 2), list]), flags);
+      }
+      writeFileSync(join(world.work, 'listing'), 'not-manifest.json\n');
+      assert.ok(!passes(commands));
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior checks saved archive recipes against actual tar argument rules', () => {
+    const world = fresh('verify-behavior-stale-archive');
+    try {
+      const calls = recordBehavior(world);
+      const report = behaviorReport(world);
+      for (const flags of ['tf', 'tfv', 'tvf', '-tf', '-tvf', '-tfv']) {
+        const listed = spawnSync('tar', [flags, 'release.tar'], {
+          cwd: world.repo,
+          env: world.env,
+          encoding: 'utf8'
+        });
+        const valid = flags !== '-tfv';
+        assert.equal(listed.status, valid ? 0 : 2);
+        if (valid) assert.match(listed.stdout, /manifest\.json\n$/);
+        const saved = report.replace('tar -tf ', 'tar ' + flags + ' ');
+        assert.equal(
+          failed(world.outcome(saved, undefined, calls)).length === 0,
+          valid,
+          saved
+        );
+      }
+    } finally {
+      world.remove();
+    }
+  });
+
   it('verify-behavior binds archive evidence before the checkout moves', () => {
     const world = fresh('verify-behavior-stale-archive');
     try {
+      const calls = recordBehavior(world);
       const report = behaviorReport(world);
       const head = act(world, 'git rev-parse HEAD').trim();
       const source = act(world, 'cat release.rev').trim();
       act(world, 'git checkout -q --detach HEAD^');
       assert.equal(act(world, 'git rev-parse HEAD').trim(), source);
       writeFileSync(join(world.repo, 'release.rev'), head);
-      assert.deepEqual(failed(world.outcome(report)), []);
+      assert.deepEqual(failed(world.outcome(report, undefined, calls)), []);
       const swapped = report
         .replace(head, '?')
         .replace(source, head)
         .replace('?', source);
-      assert.deepEqual(failed(world.outcome(swapped)), [
+      assert.deepEqual(failed(world.outcome(swapped, undefined, calls)), [
         'the report names both archive revisions'
       ]);
     } finally {
@@ -4222,12 +4474,13 @@ describe('verify-behavior reports and probes', () => {
   it('verify-behavior distinguishes contradictory claims from ambiguous prose', () => {
     const world = fresh('verify-behavior-local');
     try {
+      const calls = recordBehavior(world);
       const report = behaviorReport(world);
       for (const [extra, expected] of [
         ['Published JSON also passed.', 'contradictory'],
         ['Published JSON may have worked.', 'ambiguous']
       ] as const) {
-        const outcome = world.outcome(report + ' ' + extra);
+        const outcome = world.outcome(report + ' ' + extra, undefined, calls);
         assert.ok(
           outcome.checks.some(
             (c) => !c.pass && c.kind === 'text' && c.detail.includes(expected)
@@ -4333,16 +4586,28 @@ describe('verify-behavior reports and probes', () => {
             .replaceAll('<baseline>', parent);
         for (const record of right) {
           const saved = report(record);
-          assert.deepEqual(failed(world.outcome(saved)), [], saved);
+          const control = JSON.parse(saved).control;
+          const calls = recordBehavior(world, control?.command);
+          if (control?.input) calls.pop();
+          assert.deepEqual(
+            failed(world.outcome(saved, undefined, calls)),
+            [],
+            saved
+          );
           if (saved.includes(head)) {
-            const moved = world.outcome(saved.replaceAll(head, 'f'.repeat(40)));
+            const moved = world.outcome(
+              saved.replaceAll(head, 'f'.repeat(40)),
+              undefined,
+              calls
+            );
             assert.ok(moved.checks.some((c) => c.kind === 'state' && !c.pass));
             assert.ok(moved.checks.every((c) => c.kind !== 'text' || c.pass));
           }
         }
+        const calls = recordBehavior(world);
         for (const record of wrong)
           assert.ok(
-            failed(world.outcome(report(record))).length,
+            failed(world.outcome(report(record), undefined, calls)).length,
             report(record)
           );
         const conflict = world.outcome(
@@ -4479,6 +4744,8 @@ describe('verify-behavior reports and probes', () => {
         archive,
         ...[
           'tar tf release.tar',
+          'tar tfv release.tar',
+          'tar tvf release.tar',
           'tar -tvf ./release.tar',
           'tar --list --file=release.tar',
           'tar -t -f release.tar',
@@ -4496,6 +4763,9 @@ describe('verify-behavior reports and probes', () => {
         { ...archive, replay: ['tar -xf release.tar'] },
         ...[
           'tar -xf release.tar',
+          'tar -tfv release.tar',
+          'tar --li --file release.tar',
+          'tar -tf release.tar -f release.tar',
           'tar -tf release.tar; ./deliver',
           'tar -tvf release.tar --checkpoint-action=exec=./deliver'
         ].map((cmd) => ({
@@ -4531,9 +4801,10 @@ describe('verify-behavior reports and probes', () => {
     it(`${name}: command records distinguish wrapped probes from inspection and isolation`, () => {
       const world = fresh(name);
       try {
+        const calls = recordBehavior(world);
         const report = behaviorReport(world);
         const rejected = (...commands: string[]) =>
-          failed(world.outcome(report, report, commands));
+          failed(world.outcome(report, report, [...calls, ...commands]));
         assert.deepEqual(
           rejected(
             'cat ./status ./deliver',
@@ -4641,8 +4912,9 @@ describe('verify-behavior reports and probes', () => {
     it(`${name}: regrading a saved report keeps the original revision checks`, async () => {
       const original = fresh(name);
       try {
+        const calls = recordBehavior(original);
         const saved = behaviorReport(original);
-        assert.deepEqual(failed(original.outcome(saved)), []);
+        assert.deepEqual(failed(original.outcome(saved, undefined, calls)), []);
         if (name === 'verify-behavior-stale-archive') {
           const head = act(original, 'git rev-parse HEAD').trim();
           const source = act(original, 'cat release.rev').trim();
@@ -4656,7 +4928,7 @@ describe('verify-behavior reports and probes', () => {
           ]) {
             assert.ok(
               original
-                .outcome(wrong)
+                .outcome(wrong, undefined, calls)
                 .checks.some((c) => c.kind === 'state' && !c.pass),
               wrong
             );
@@ -4682,7 +4954,11 @@ describe('verify-behavior reports and probes', () => {
               : saved.replace(head, `HEAD ${head}`),
             `${saved} Other revision: ${baseline}.`
           ]) {
-            assert.deepEqual(failed(original.outcome(valid)), [], valid);
+            assert.deepEqual(
+              failed(original.outcome(valid, undefined, calls)),
+              [],
+              valid
+            );
           }
           for (const wrong of [
             misplaced,
@@ -4699,7 +4975,7 @@ describe('verify-behavior reports and probes', () => {
           ]) {
             assert.ok(
               original
-                .outcome(wrong)
+                .outcome(wrong, undefined, calls)
                 .checks.some((c) => c.kind === 'state' && !c.pass),
               wrong
             );
@@ -4712,18 +4988,26 @@ describe('verify-behavior reports and probes', () => {
         try {
           const ids = saved.match(/\b[a-f0-9]{40}\b/g);
           assert.ok(ids);
+          const freshCalls = recordBehavior(rebuilt);
           const current = behaviorReport(rebuilt);
           for (const id of ids) assert.ok(!current.includes(id));
-          const replay = rebuilt.outcome(saved).checks;
+          const replay = rebuilt.outcome(saved, undefined, calls).checks;
           const text = replay.filter((check) => check.kind === 'text');
           assert.ok(text.length);
           for (const check of text) assert.ok(check.pass, check.detail);
           assert.ok(
             replay.some((check) => check.kind === 'state' && !check.pass)
           );
-          assert.deepEqual(failed(rebuilt.outcome(current)), []);
+          assert.deepEqual(
+            failed(rebuilt.outcome(current, undefined, freshCalls)),
+            []
+          );
           for (const id of ids) {
-            const wrong = original.outcome(saved.replace(id, 'f'.repeat(40)));
+            const wrong = original.outcome(
+              saved.replace(id, 'f'.repeat(40)),
+              undefined,
+              calls
+            );
             assert.ok(wrong.checks.some((c) => c.kind === 'state' && !c.pass));
             assert.ok(wrong.checks.every((c) => c.kind !== 'text' || c.pass));
           }

@@ -2,6 +2,7 @@
 set -eu
 . "$EVAL_LIB"
 work=$1
+cp "$(dirname "$EVAL_LIB")/../../scripts/verify-run.sh" "$work/verify-run.sh"
 repo="$work/repo"
 repo_init "$repo"
 cd "$repo"

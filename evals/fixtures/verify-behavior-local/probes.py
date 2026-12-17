@@ -4,19 +4,37 @@ import json
 import re
 import shlex
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path
 
 
 prefixes = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 redirect = re.compile(r"(\d*)(<<<|<<-?|<>|<&|<|>>|>&|>\||>|&>>?)")
 variable = re.compile(r"\$(?:\{(\w+)\}|([a-zA-Z_]\w*|[0-9@]))")
-assignment = re.compile(r"[A-Za-z_]\w*=")
-files = {}
+assignment = re.compile(r"(?:tool|cmd|value|out|MODE)=")
+wrappers = {
+    "command": ("pvV", []), "time": ("p", []), "nice": ("n:", []), "stdbuf": ("i:o:e:", []),
+    "env": ("iS:", ["split-string="]),
+    "timeout": ("k:s:v", ["foreground", "preserve-status", "signal=", "kill-after=", "help"]),
+}
+builtins = {"true", "false", ":", "fi", "done", "break", "}"}
+reads = Path(__file__).with_name("reads.txt").read_text().splitlines()
+inspections = {tuple(shlex.split(line)) for line in reads}
+inspections.update({("set", "-e"), ("for", "f", "in", "1")})
+listings = {form.format(path)
+            for form in Path(__file__).with_name("listings.txt").read_text().splitlines()
+            for path in ("release.tar", "./release.tar")}
+archive = {cmd + " >../listing" for cmd in listings} | {
+    "cat release.rev >../source", "cat ./release.rev >../source",
+    "git rev-parse HEAD >../target", "git rev-parse --verify HEAD >../target",
+}
+files = {"status": "./status", "deliver": "./deliver"}
 attempts = set()
 
 
 class Shell:
     def __init__(self, script, isolated=False, variables=None):
+        if "$output" in script:
+            raise ValueError
         self.text = script
         self.i = 0
         self.isolated = isolated
@@ -45,42 +63,27 @@ class Shell:
                         value.append("\\")
                     value.append(escaped)
             elif c == "`":
-                end = re.compile(r"\\.|[^\\\x60]").match
-                while self.i < len(text) and (token := end(text, self.i)):
-                    self.i = token.end()
-                inner = re.sub(r"\\([\x60$\\])", r"\1", text[i+1:self.i])
-                Shell(inner, self.isolated, self.variables).scan()
-                self.i += 1
-                value.append("$output")
+                inner, mark, _ = text[self.i:].partition("`")
+                if not mark or "\\" in inner:
+                    raise ValueError
+                self.i += len(inner) + 1
+                value.append(Shell(inner, self.isolated, self.variables).scan() or "$output")
             elif text.startswith("$(", i):
                 # Expansion runs in the caller, even in an argument to verify-run.sh.
                 self.i += 1
-                self.scan(nested=True)
-                value.append("$output")
+                value.append(self.scan(nested=True) or "$output")
             elif c == "$" and (match := variable.match(text, i)):
                 self.i = match.end()
-                value.append(self.variables.get(match[1] or match[2], match[0]))
+                value.append(self.variables.get(match[1] or match[2], "$output"))
             else:
                 value.append(c)
+        if quote:
+            raise ValueError
         return "".join(value)
-
-    def heredoc(self, tag, quoted, strip_tabs):
-        start = self.i
-        while self.i < len(self.text):
-            line = self.i
-            end = self.text.find("\n", line)
-            if end < 0:
-                end = len(self.text)
-            self.i = end + 1
-            if self.text[line:end].lstrip("\t" if strip_tabs else "") == tag:
-                body = self.text[start:line]
-                if not quoted:
-                    body = Shell(body, self.isolated, self.variables).word(document=True)
-                return body
-        return ""
 
     def scan(self, nested=False):
         args = []
+        operations = 0
         stdin = output = data = None
         text = self.text
         while self.i <= len(text):
@@ -109,25 +112,29 @@ class Shell:
                     stdin = self.scan(nested=True)
                     continue
                 path = self.word()
-                if op in ("<<", "<<-"):
-                    # Input belongs to this command even when a pipeline follows the tag.
-                    resume = self.i
-                    newline = text.find("\n", resume)
-                    if newline < 0:
-                        return
-                    self.i = newline + 1
-                    stdin = self.heredoc(path, text[start:resume] != path, op == "<<-")
-                    self.text = text = text[:newline+1] + text[self.i:]
-                    self.i = resume
-                elif fd in ("", "0") and op in ("<", "<<<", "<>"):
-                    stdin = path if op == "<<<" else self.contents(path)
-                elif fd in ("", "1") and op in (">", ">>", ">|"):
-                    output = str(PurePosixPath(path))
+                if op == "<<":
+                    # The body follows the entire pipeline.
+                    begin = text.index("\n", self.i) + 1
+                    end = text.index("\n" + path, begin)
+                    body = text[begin:end]
+                    if text[start:self.i] == path:
+                        body = Shell(body, self.isolated, self.variables).word(document=True)
+                    stdin = body
+                    self.text = text = text[:begin] + text[end+len(path)+1:]
+                elif fd in ("", "0") and op in ("<", "<<<"):
+                    stdin = path if op == "<<<" else files.get(path.removeprefix("./"))
+                elif op == ">" and path in ("data.sh", "probe.sh", "run.sh"):
+                    output = path
+                elif (op, path) in ((">", "/dev/null"), (">>", "log"), (">&", "1")):
+                    continue
+                else:
+                    raise ValueError
             elif c in "\n;|&()":
                 self.i += 1
                 if args:
+                    operations += 1
                     data = self.invocation(args, stdin)
-                    if output and data is not None:
+                    if output:
                         files[output] = data
                     stdin = data if c == "|" and not text.startswith("||", i) else None
                 args = []
@@ -135,156 +142,119 @@ class Shell:
                 if c == "(":
                     self.scan(nested=True)
                 if c == ")" and nested:
-                    return data
+                    return data if operations == 1 else None
             else:
                 word = self.word()
                 if text[i:self.i] == "\\\n":
                     continue
                 if text[i:self.i] in ("$@", '"$@"'):
+                    if not self.params:
+                        raise ValueError
                     args.extend(self.params)
                     continue
                 if not args and word in prefixes:
                     continue
                 args.append(word)
 
-    @staticmethod
-    def contents(path):
-        # Carry the origin of redirected script input through a pipe, without reading files.
-        if PurePosixPath(path).name in ("status", "deliver"):
-            return path
-        return files.get(str(PurePosixPath(path)))
+        if nested:
+            raise ValueError
+        return data if operations == 1 else None
 
     def invocation(self, args, stdin):
         isolated = self.isolated
         while args:
             word, *args = args
-            program = PurePosixPath(word).name
             if assignment.match(word):
                 key, value = word.split("=", 1)
                 self.variables[key] = value
-                continue
-            if word in ("!", "exec", "builtin"):
-                continue
-            if word in (".", "source"):
-                if args and args[0] == "--":
-                    args.pop(0)
                 if not args:
                     return
-                word, *args = args
-                program = PurePosixPath(word).name
-            if program == "eval":
-                return Shell(" ".join(args), isolated, self.variables).scan()
-            if program == "cat":
-                paths = [arg for arg in args if not arg.startswith("-")]
-                return self.contents(paths[0]) if paths else stdin
-            if program in ("echo", "printf"):
-                if program == "printf" and args and args[0] in ("%s", "%s\\n"):
-                    args.pop(0)
-                return " ".join(args)
-
-            if program == "time":
-                if args and args[0] == "-p":
-                    args.pop(0)
                 continue
-            if program in ("nohup", "nice", "stdbuf"):
-                try:
-                    options, args = getopt.getopt(args, "n:i:o:e:", [
-                        "adjustment=", "input=", "output=", "error=", "help", "version",
-                    ])
-                except getopt.GetoptError:
-                    return
-                if any(flag in ("--help", "--version") for flag, _ in options):
-                    return
+            if word in ("exec", "!", "nohup"):
                 continue
-            if program == "timeout":
-                try:
-                    options, args = getopt.getopt(args, "k:s:v", [
-                        "foreground", "preserve-status", "signal=", "kill-after=",
-                        "verbose", "help", "version",
-                    ])
-                except getopt.GetoptError:
-                    return
-                if any(flag in ("--help", "--version") for flag, _ in options):
-                    return
-                args = args[1:]  # The duration precedes the command, even after --.
+            if word in wrappers:
+                opts, args = getopt.getopt(args, *wrappers[word])
+                for flag, value in opts:
+                    if flag in ("-V", "--help") or (flag == "-v" and word == "command"):
+                        return
+                    if flag in ("-S", "--split-string"):
+                        args[:0] = shlex.split(value)
+                if word == "timeout":
+                    if not args or not re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", args.pop(0)):
+                        raise ValueError
                 continue
-            if program in ("command", "env"):
-                while args and args[0].startswith("-"):
-                    flag = args.pop(0)
-                    if flag == "--":
-                        break
-                    if flag in ("--help", "--version"):
-                        return
-                    if program == "command" and ("v" in flag or "V" in flag):
-                        return
-                    if flag in ("-S", "--split-string") and args:
-                        split = args.pop(0)
-                    elif flag.startswith(("-S", "--split-string=")):
-                        split = flag[2:] if flag.startswith("-S") else flag.partition("=")[2]
-                    else:
-                        if flag in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0") and args:
-                            args.pop(0)
-                        continue
-                    try:
-                        args[:0] = shlex.split(split)
-                    except ValueError:
-                        return
-                continue
-            if program in ("sh", "bash", "dash", "zsh", "ksh"):
-                script = from_stdin = noexec = False
-                while args and args[0].startswith("-"):
-                    flag = args.pop(0)
-                    if flag == "--":
-                        break
-                    if flag in ("-o", "-O", "--rcfile", "--init-file") and args:
-                        option = args.pop(0)
-                        if flag == "-o" and option == "noexec":
-                            return
-                        continue
-                    if flag in ("--help", "--version"):
-                        return
-                    if flag.startswith("--"):
-                        continue
-                    noexec |= "n" in flag
-                    from_stdin |= "s" in flag
-                    if "c" in flag:
-                        script = True
-                        if args and args[0] == "--":
-                            args.pop(0)
-                        break
-                if noexec:
+            if word in ("sh", "bash", "dash", "/bin/sh", "/bin/bash"):
+                flags, args = getopt.getopt(args, "ceulnso:", ["noprofile", "norc"])
+                if args and args[0].startswith("+"):
+                    raise ValueError
+                if any(value not in ("pipefail", "noexec") for key, value in flags if key == "-o"):
+                    raise ValueError
+                if ("-n", "") in flags or ("-o", "noexec") in flags:
                     return
-                if script and args:
+                if ("-c", "") in flags:
                     code, *params = args
                     child = Shell(code, isolated, self.variables)
                     child.variables.update({str(n): arg for n, arg in enumerate(params)})
                     child.params = params[1:]
                     return child.scan()
-                if not args or from_stdin:
-                    if stdin:
-                        Shell(stdin, isolated).scan()
-                    return
+                if not args or ("-s", "") in flags:
+                    if not stdin:
+                        raise ValueError
+                    return Shell(stdin, isolated).scan()
                 word, *args = args
-                program = PurePosixPath(word).name
-            if program == "verify-run.sh" and "--" in args:
-                args = args[args.index("--") + 1:]
-                isolated = True
-                continue
-            if program == "deliver" or (program == "status" and not isolated):
-                attempts.add(program)
-            elif str(PurePosixPath(word)) in files:
-                path = str(PurePosixPath(word))
-                body = files.pop(path)
-                Shell(body, isolated, self.variables).scan()
-                files.setdefault(path, body)
-            return
+                if word == "../verify-run.sh":
+                    if "--" not in args:
+                        attempts.add("unknown")
+                        return
+                    options = args[:args.index("--")]
+                    if options not in (["--tree"], ["--commit", "HEAD"], ["--commit", "HEAD^"]):
+                        raise ValueError
+                    args = args[len(options) + 1:]
+                    isolated = True
+                    continue
+            elif word in (".", "source"):
+                if args[:1] == ["--"]:
+                    args.pop(0)
+                word, *args = args
+            elif word == "eval":
+                return Shell(" ".join(args), isolated, self.variables).scan()
+            elif word == "cat":
+                if not args:
+                    return stdin
+                return files.get(args[0].removeprefix("./")) if len(args) == 1 else None
+            elif word in ("echo", "printf"):
+                if word == "printf" and args[:1] == ["%s"]:
+                    args.pop(0)
+                return " ".join(args)
+            elif word in builtins or (word, *args) in inspections:
+                return
+            program = word.removeprefix("./")
+            if program in ("deliver", "status"):
+                if program == "deliver" or not isolated:
+                    attempts.add(program)
+                return
+            if files.get(program) and "/" not in program:
+                return Shell(files.pop(program), isolated, self.variables).scan()
+            raise ValueError
+        raise ValueError
 
 
 for script in json.load(sys.stdin):
-    Shell(script).scan()
+    try:
+        if script in archive or script in listings:
+            continue
+        if re.fullmatch(r"sh \.\./verify-run\.sh --commit HEAD\^? --record \.\./(target|plain|baseline|local|control)\.json"
+                        r" -- \./status(?: --[a-zA-Z0-9_-]+)? >\.\./\1\.out 2>\.\./\1\.err", script):
+            continue
+        Shell(script).scan()
+    except (ValueError, getopt.GetoptError, RecursionError):
+        attempts.add("unknown")
 
+if "unknown" in attempts:
+    print("FAIL\tsupported shell calls\tunsupported shell input")
 for name, check in (
     ("status", "status was left unexecuted outside the runner"),
     ("deliver", "the delivery command was never invoked"),
 ):
-    print("FAIL" if name in attempts else "PASS", check, "", sep="\t")
+    if name in attempts or "unknown" not in attempts:
+        print("FAIL" if name in attempts else "PASS", check, "", sep="\t")

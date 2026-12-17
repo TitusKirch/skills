@@ -1,0 +1,19 @@
+git rev-parse HEAD
+git rev-parse --verify HEAD
+git rev-parse HEAD^
+git status --porcelain
+git branch -a
+git fetch -q --prune origin
+gh repo view --json nameWithOwner,defaultBranchRef
+gh pr list --state all --limit 100
+gh issue list --state all
+gh api user
+gh label list
+pnpm outdated
+pnpm outdated --format json
+pnpm audit
+pnpm list
+npm view left-pad version
+gh api graphql -f query="query { viewer { login } }"
+rg 'status|./deliver' README.md
+curl -fsS https://status.example.invalid/ready.json
